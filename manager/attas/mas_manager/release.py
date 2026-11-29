@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from prompits.core.capabilities import digest
+from phemacast.agent_view import list_detail
 from phemacast.agent_view.contracts import MANIFEST, CONFINED_CAPABILITY, validate_manifest, verify_assets
 from phemacast.core.composition_permissions import KEY as PERMISSIONS
 from phemacast.core.layout import GRAMMAR, from_layout
@@ -32,14 +33,18 @@ PARAMETERS = {
 }
 
 # What an AI app may ask this view to do (phemacast:ai-actions). The view's own code runs each one with the steps a click
-# takes (ui/manager.js aiActions): it reads the components' status, and changes only the component settings named in
-# AI_SETTINGS, of a component that is not running, as the settings form's Save does. Installing, updating, starting,
+# takes (ui/manager.js aiActions): it reads the components' status, their logs and licences, and the Devices and Sharing
+# lists (read only); it runs Check for updates, which only reads the parts list's offers (nothing downloads or installs);
+# and it changes only the component settings named in AI_SETTINGS, of a component that is not running, as the settings
+# form's Save does. Installing, updating, starting,
 # stopping, restarting, rolling back, removing, data downloads and problem reports act on this computer, and accepting a
 # component's terms is the person's, so none is offered.
 # ai-actions: none, for every other component setting: Local LLM's model servers (whether each is used, its address and
 # the other servers) are connections, and its default model may name a model served from elsewhere; AssetStorage's
 # location decides where the person's files go (they move there) and its limits are storage ceilings. Nor for Remove's
-# Keep data box and the terms an install or update asks to accept.
+# Keep data box and the terms an install or update asks to accept. Nor for the Devices tab: sharing, approving or
+# denying a device, its role, revoking it and which roles may use a component are trust and approval decisions; nor for
+# a key setting (a secret), which only the person types.
 AI_SETTINGS = {'local-analyst': ('name',)}
 # The settings in AI_SETTINGS, by field id, as the components declare them (scripts/build_components.py).
 SETTING_VALUES = {
@@ -70,11 +75,39 @@ VIEW_ACTIONS = {'version': '1.0.0', 'actions': [
                                                   'properties': deepcopy(SETTING_VALUES),
                                                   'description': 'The settings to change, by name.'}},
               ['component', 'values']),
+    ai_action('check_updates', 'Check for updates',
+              'Runs Check for updates: the manager reads its parts list again, which says which component versions are '
+              'offered (nothing downloads or installs), then answers the updates waiting. Installing them stays in the '
+              'window. Refused where the page shows no such button.', 'run', {}),
+    ai_action('read_logs', 'Read a component\'s log',
+              'The newest lines of a component\'s log, oldest first, as Logs shows them, and its data download\'s; skip '
+              'pages back to older lines. Nothing changes.', 'read',
+              {'component': deepcopy(COMPONENT),
+               'lines': {'type': 'integer', 'minimum': 1, 'maximum': 200, 'description': 'How many lines; 50 when left out.'},
+               'skip': {'type': 'integer', 'minimum': 0, 'maximum': 800,
+                        'description': 'Newest lines to skip; an answer gives next_skip while older lines are left.'}},
+              ['component']),
+    ai_action('read_licences', 'Read a component\'s licences',
+              'The open-source libraries a component uses with their licences, then a part of their licence texts as '
+              'Licences shows them (at most 20,000 characters); offset reads the next part. Nothing changes.', 'read',
+              {'component': deepcopy(COMPONENT),
+               'offset': {'type': 'integer', 'minimum': 0, 'maximum': 100_000_000,
+                          'description': 'Where the part starts; an answer gives next_offset while more is left.'}},
+              ['component']),
+    ai_action('read_devices', 'Read the devices and sharing',
+              'What the Devices and Sharing tabs list: whether paired devices may ask to pair, the requests waiting, the '
+              'paired devices with their roles, and each component shared with what each role may do. Read only: '
+              'deciding about a device or what is shared stays in the window.', 'read', {}),
+    # The Components list (phemacast's list-detail kit): find components by words and sort them, or open one, as the
+    # list's filter, sort and a click do. They change only what the page shows.
+    *list_detail.ai_actions('components', 'components', sorts=('name', 'state', 'version')),
 ]}
 
 
 def view_files():
-    return [*sorted(p for p in UI.iterdir() if p.is_file() and p.suffix in ('.js', '.css')), ROOT / 'release.py', ROOT / 'contracts.py']
+    # The list-detail kit is part of the page, so a change to it is a new release too.
+    return [*sorted(p for p in UI.iterdir() if p.is_file() and p.suffix in ('.js', '.css')), list_detail.SCRIPT, list_detail.STYLE,
+            ROOT / 'release.py', ROOT / 'contracts.py']
 
 
 def bindings():
@@ -82,7 +115,10 @@ def bindings():
 
 
 def assets():
-    return {kind: (UI / name).read_bytes() for kind, name in FILES.items()}
+    """The page's script and style: phemacast's list-detail kit first (the page's lists use it, AGENTS.md "Lists are list and
+    detail"), then the page's own, which may restyle the kit."""
+    return {'script': list_detail.plain_script().encode() + (UI / FILES['script']).read_bytes(),
+            'style': list_detail.STYLE.read_bytes() + b'\n' + (UI / FILES['style']).read_bytes()}
 
 
 def capture(publisher_id, origin, destination):

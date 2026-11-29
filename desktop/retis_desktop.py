@@ -668,6 +668,12 @@ def login_item():
     command = [background_python(), str(Path(__file__).resolve()), 'manager']
     if sys.platform == 'darwin':
         return Path.home() / 'Library' / 'LaunchAgents' / (LOGIN_LABEL + '.plist'), command
+    if os.name == 'nt':
+        # The installed app starts it through RetisMASManager.exe beside RetisTerminal.exe, which runs the same command:
+        # Windows' startup list then names Retis MAS Manager and its publisher, where it named pythonw.exe with none.
+        launcher = Path(__file__).resolve().parents[1] / 'RetisMASManager.exe'
+        if launcher.is_file():
+            return None, [str(launcher)]
     return None, command
 
 

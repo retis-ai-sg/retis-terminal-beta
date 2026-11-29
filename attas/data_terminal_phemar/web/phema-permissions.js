@@ -8,6 +8,12 @@ function destination(ref,data){
  if(target.agentId&&typeof target.agentId==='object')return label('Sends its inputs to the agent you choose on the page');
  // A program running on this computer, such as Local RSS, is never on Plaza: the inputs stay here.
  if(typeof target.agentId==='string'&&(data.localAgents||[]).includes(target.agentId)){
+  // A program another computer shares with this device: the inputs go to that computer.
+  const computer=data.pairedComputers?.[target.agentId];
+  if(computer){
+   if(target.pulse==='data_fetch')return name?label('Asks {0} on {1} for data; only the symbols are sent',name,computer):label('Asks a program on {0} for data; only the symbols are sent',computer);
+   return name?label('Sends its inputs to {0} on {1}',name,computer):label('Sends its inputs to a program on {0}',computer);
+  }
   if(target.pulse==='data_fetch')return name?label('Asks {0} on this computer for data; only the symbols are sent',name):label('Asks a program on this computer for data; only the symbols are sent');
   return name?label('Sends its inputs to {0} on this computer',name):label('Sends its inputs to a program on this computer');
  }

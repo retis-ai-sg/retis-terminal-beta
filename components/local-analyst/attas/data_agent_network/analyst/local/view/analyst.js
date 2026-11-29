@@ -416,10 +416,11 @@ function mount(root,bridge){
    return found;
   }catch(error){if(!disposed)detail.replaceChildren(el('p','la-status la-error',error.message));return null;}
  }
- async function history(){
+ // `raise`: an AI app's refresh gets the error back as well as the note.
+ async function history(raise=false){
   if(!values.store){rows=[];tagging=[];scored=[];renderTable();return;}
   try{const found=await call('analyst_history',{store:values.store,limit:50});rows=found.rows||[];tagging=found.tagging||[];scored=found.stock||[];}
-  catch(error){note(error.message,true);}
+  catch(error){note(error.message,true);if(raise){if(!disposed)renderTable();throw error;}}
   if(!disposed)renderTable();
  }
  refresh.onclick=()=>history();
@@ -445,7 +446,9 @@ function mount(root,bridge){
  // Each action takes the steps a click takes, through the same functions, so the window shows the outcome and the
  // Terminal keeps the rules as it always does. Items are named as people name them: a list by its name; an analyst, news
  // source or AssetStorage by the name the window shows; a rule by its number in the list of rules. Not offered: Remove,
- // Run automatically (it schedules runs that spend points), and changes to a rule that runs automatically.
+ // Run automatically (it schedules runs that spend points), and changes to a rule that runs automatically. set_list only
+ // adds members and URLs, and never switches a list between typed-in and read from URLs: the window's switch drops the
+ // members (or the URLs) the list had.
  // Undo (the Terminal's, `undo` in an edit's answer): the lists, rules and AssetStorage live only in the window's
  // parameter values, which start() reads back as they are ('parameters'); set_store gives its inverse instead.
  const KIND_OF={tagging:'tag',sentiment:'sent',stock:'stock'},KIND_WORD={tag:'tagging',sent:'sentiment',stock:'stock'};
@@ -510,29 +513,84 @@ function mount(root,bridge){
   return out;
  }
  const MISSING={tag:'A tagging rule needs its news, and tags or lists.',sent:'A sentiment rule needs its tag.',stock:'A stock rule needs its list.'};
+ // Members added to a static list, as typing them into its Entries box adds them: one already listed (by its code, or
+ // else its name) keeps its place and takes the other names it lacks; nothing is dropped.
+ function addEntries(have,given){
+  const next=[...have];let added=0,listed=0;
+  for(const e of given){
+   const at=next.findIndex(x=>e.code?same(x.code,e.code):same(x.name,e.name));
+   if(at<0){next.push(e);added++;continue;}
+   listed++;const held=next[at],aliases=[...(held.aliases||[])];
+   for(const other of [e.name,...(e.aliases||[])])if(other&&!same(other,held.name)&&!aliases.some(x=>same(x,other))&&aliases.length<6)aliases.push(other);
+   if(aliases.length!==(held.aliases||[]).length)next[at]={...held,aliases};
+  }
+  return {next,added,listed};
+ }
+ // URLs added to a dynamic list; one already listed takes the columns and suffix given. Nothing is dropped.
+ function addSources(have,given){
+  const next=[...have];let added=0,listed=0;
+  for(const source of given){const at=next.findIndex(x=>x.url===source.url);if(at<0){next.push(source);added++;}else{next[at]={...next[at],...source};listed++;}}
+  return {next,added,listed};
+ }
+ const KIND_RECORDS={sentiment:()=>rows,tagging:()=>tagging,stock:()=>scored},RECORD_PAGE=10;
+ const recordFacts=r=>({period:r.window_start,hours:r.hours??null,tag:r.tag,analyst:r.analyst||null,score:r.score??null,label:r.label||null,comment:brief(r.comment)});
+ const taggingFacts=r=>({from:r.from,upto:r.upto,items:r.items??null,tags:[...(r.tags||[])]});
+ const scoringFacts=r=>({from:r.from,upto:r.upto,list:r.list,items:r.items??null,opinions:r.opinions??null});
+ const FACTS={sentiment:recordFacts,tagging:taggingFacts,stock:scoringFacts};
+ const member=m=>m.name+(m.code&&m.code!==m.name?' ('+m.code+')':'');
  const actions={
   async describe(){
    await starting;
    return {store:values.store?.name||null,
     named_lists:(values.named_lists||[]).map(listFacts),
     rules:ordered().map(({kind,rule},at)=>ruleFacts(kind,rule,at+1)),
-    records:rows.slice(0,10).map(r=>({period:r.window_start,hours:r.hours??null,tag:r.tag,analyst:r.analyst||null,score:r.score??null,label:r.label||null,comment:brief(r.comment)})),
-    recent_tagging:tagging.slice(0,3).map(r=>({from:r.from,upto:r.upto,items:r.items??null,tags:[...(r.tags||[])]})),
-    recent_stock_scoring:scored.slice(0,3).map(r=>({from:r.from,upto:r.upto,list:r.list,opinions:r.opinions??null})),
+    records:rows.slice(0,RECORD_PAGE).map(recordFacts),records_total:rows.length,
+    recent_tagging:tagging.slice(0,3).map(taggingFacts),recent_stock_scoring:scored.slice(0,3).map(scoringFacts),
+    ...(rows.length>RECORD_PAGE||tagging.length>3||scored.length>3?{more:'list_records lists every record, '+RECORD_PAGE+' to a page.'}:{}),
     choices:{analysts:(choices?.analysts||[]).map(a=>({name:a.name||a.agentId,on_this_computer:!!a.local})),news:(choices?.news||[]).map(s=>s.name),
      stores:(choices?.stores||[]).map(s=>s.name),presets:(choices?.presets||[]).map(p=>p.title?.[language]||p.title?.en||p.id)},
     ...(outdated?{note:t('This Analyst Sentiment is an older copy without rules. In New Data Browser, select Analyst Sentiment, click 更新 and open a new one.')}:{})};
   },
-  async show_record({tag,period}){
+  async show_record({kind:word='sentiment',tag,period,list}){
    await starting;
-   const at=Date.parse(period),row=rows.find(r=>same(r.tag,tag)&&(r.window_start===period||Number.isFinite(at)&&Date.parse(r.window_start)===at));
-   if(!row)throw fail('No record of '+quoted(tag)+' for '+period+' is listed. describe lists the latest records.');
-   const found=await open(row);
+   const at=Date.parse(period),starts=value=>value===period||Number.isFinite(at)&&Date.parse(value)===at;
+   if(word!=='sentiment'&&tag!==undefined)throw fail('A '+(word==='tagging'?'tagging run':'stock scoring')+' is named by when it starts; tag names a sentiment record.');
+   if(word!=='stock'&&list!==undefined)throw fail('list names a stock scoring.');
+   if(word==='sentiment'){
+    if(tag===undefined)throw fail('Name the sentiment record by its tag and period.');
+    const row=rows.find(r=>same(r.tag,tag)&&starts(r.window_start));
+    if(!row)throw fail('No record of '+quoted(tag)+' for '+period+' is listed. describe lists the latest records.');
+    const found=await open(row);
+    if(!found)throw fail(detail.textContent||'That record could not be read.');
+    const sentiment=found.sentiment||{};
+    return {tag:found.tag||row.tag,period:found.window?.start||row.window_start,hours:found.window?.hours??row.hours??null,analyst:found.analyst?.name||row.analyst||null,
+     score:sentiment.score??null,label:sentiment.label||null,comment:brief(found.comment,2000),articles:(found.items||[]).length,
+     titles:(found.items||[]).slice(0,10).map(a=>a.title)};
+   }
+   // A Recent tagging or Recent stock scoring link, or one list_records lists.
+   const what=word==='tagging'?'tagging run':'stock scoring',matching=KIND_RECORDS[word]().filter(r=>starts(r.from)&&(list===undefined||same(r.list,list)));
+   if(!matching.length)throw fail('No '+what+' starting '+period+(list!==undefined?' for '+quoted(list):'')+' is listed. list_records lists them.');
+   if(matching.length>1)throw fail('More than one '+what+' starts '+period+'; name its list.');
+   const row=matching[0],found=await open(row);
    if(!found)throw fail(detail.textContent||'That record could not be read.');
-   const sentiment=found.sentiment||{};
-   return {tag:found.tag||row.tag,period:found.window?.start||row.window_start,hours:found.window?.hours??row.hours??null,analyst:found.analyst?.name||row.analyst||null,
-    score:sentiment.score??null,label:sentiment.label||null,comment:brief(found.comment,2000),articles:(found.items||[]).length,
-    titles:(found.items||[]).slice(0,10).map(a=>a.title)};
+   const items=found.items||[];
+   if(word==='tagging')return {kind:'tagging',from:row.from,upto:row.upto,analyst:found.analyst?.name||null,items:items.length,
+    news:items.slice(0,20).map(a=>({title:a.title,published_at:a.published_at||null,tags:[...(a.tags||[])],members:(a.entities||[]).map(member)}))};
+   return {kind:'stock',from:row.from,upto:row.upto,list:found.list||row.list,analyst:found.analyst?.name||null,items:items.length,
+    news:items.slice(0,20).map(a=>({title:a.title,published_at:a.published_at||null,
+     opinions:(a.opinions||[]).map(o=>({name:o.name||o.code,code:o.code,score:o.score,confidence:o.confidence??null}))}))};
+  },
+  async list_records({kind:word='sentiment',page=1}){
+   await starting;
+   const all=KIND_RECORDS[word](),pages=Math.max(1,Math.ceil(all.length/RECORD_PAGE)),at=Math.min(Math.max(1,page),pages);
+   return {kind:word,store:values.store?.name||null,count:all.length,page:at,pages,records:all.slice((at-1)*RECORD_PAGE,at*RECORD_PAGE).map(FACTS[word])};
+  },
+  async refresh(){
+   await starting;
+   if(!values.store)throw fail('No AssetStorage is chosen; set_store chooses one.');
+   // As Refresh does.
+   await history(true);
+   return {store:values.store.name,records:rows.length,tagging:tagging.length,stock_scoring:scored.length};
   },
   async set_store({store:name}){
    await starting;if(outdated)writable();
@@ -571,15 +629,30 @@ function mount(root,bridge){
   async set_list({list,name,entries,sources,refresh_hours}){
    await starting;writable();
    const found=named(values.named_lists||[],list,'named list'),index=values.named_lists.indexOf(found);
-   if(entries&&found.kind==='dynamic')throw fail(quoted(found.name)+' is read from URLs; give it sources.');
-   if((sources||refresh_hours!==undefined)&&found.kind!=='dynamic')throw fail(quoted(found.name)+' is typed in; give it entries.');
+   // The window's switch between typed-in members and URLs drops what the list had, so it is left to the window.
+   if(entries&&found.kind==='dynamic')throw fail(quoted(found.name)+' is read from URLs; give it sources. Switching it to typed-in members would drop its URLs, so only the window does that.');
+   if((sources||refresh_hours!==undefined)&&found.kind!=='dynamic')throw fail(quoted(found.name)+' is typed in; give it entries. Switching it to URLs would drop its members, so only the window does that.');
    if(name!==undefined)checkName(name,found);
    const using=[...(values.tagging_rules||[]).filter(r=>(r.lists||[]).includes(found.id)).map(r=>['tag',r]),...(values.stock_rules||[]).filter(r=>r.list===found.id).map(r=>['stock',r])];
    if(using.some(([kind,rule])=>automatic(kind,rule)))throw fail(quoted(found.name)+' is used by a rule that runs automatically.'+AUTOMATIC);
-   const patch={...(name!==undefined?{name}:{}),...(entries?{entries:entriesOf(entries)}:{}),...(sources?{sources:sourcesOf(sources)}:{}),...(refresh_hours!==undefined?{refresh_hours}:{})};
+   // Only additions: the members and URLs the list has stay.
+   const members=entries?addEntries(found.entries||[],entriesOf(entries)):null,urls=sources?addSources(found.sources||[],sourcesOf(sources)):null;
+   if(members&&members.next.length>MAX_STATIC)throw fail('A list keeps up to '+MAX_STATIC+' members; '+quoted(found.name)+' has '+(found.entries||[]).length+'.');
+   if(urls&&urls.next.length>MAX_SOURCES)throw fail('A list is read from up to '+MAX_SOURCES+' URLs; '+quoted(found.name)+' has '+(found.sources||[]).length+'.');
+   const patch={...(name!==undefined?{name}:{}),...(members?{entries:members.next}:{}),...(urls?{sources:urls.next}:{}),...(refresh_hours!==undefined?{refresh_hours}:{})};
    if(!await changeList(index,patch))throw unsaved();
    if(sources)await checkList(clean(kept(found.id)));
-   return {list:listFacts(kept(found.id)),undo:'parameters'};
+   const counts=members||urls;
+   return {list:listFacts(kept(found.id)),...(counts?{added:counts.added,already_listed:counts.listed}:{}),undo:'parameters'};
+  },
+  async read_list({list,page=1}){
+   await starting;
+   const found=named(values.named_lists||[],list,'named list'),facts=listFacts(found);
+   if((found.kind||'static')==='dynamic')return {list:facts};
+   // A static list's members, as its Entries box lists them, 50 to a page.
+   const all=found.entries||[],pages=Math.max(1,Math.ceil(all.length/50)),at=Math.min(Math.max(1,page),pages);
+   return {list:facts,count:all.length,page:at,pages,members:all.slice((at-1)*50,at*50).map(e=>({...(e.code?{code:e.code}:{}),name:e.name,
+    ...((e.aliases||[]).length?{other_names:[...e.aliases]}:{})}))};
   },
   async check_list({list}){
    await starting;writable();

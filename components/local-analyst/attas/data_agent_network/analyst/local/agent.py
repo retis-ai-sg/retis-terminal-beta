@@ -15,6 +15,14 @@ from .run import dispatch
 
 
 class LocalAnalyst(Pulser):
+    # What a paired device may do with Local Analyst (phemacast/network/paired.py): read what the analysts said, or have
+    # them tag and score (which keeps results in a store). Only in the local descriptor.
+    LOCAL_PERMISSION_GROUPS = [
+        {'name': 'Read analyses', 'level': 'read', 'description': 'Read the analysts, their tags, lists, history and details.',
+         'operations': ['analyst_local:analyst_choices', 'analyst_local:analyst_tags', 'analyst_local:analyst_list_check', 'analyst_local:analyst_history', 'analyst_local:analyst_detail']},
+        {'name': 'Run analysts', 'level': 'write', 'description': 'Tag stories and score sentiment and stocks, keeping the results.',
+         'operations': ['analyst_local:analyst_tag', 'analyst_local:analyst_score', 'analyst_local:analyst_stock_score']},
+    ]
     PIT_TYPE = 'Processor'
 
     def __init__(self, config, *, index=None, **kwargs):

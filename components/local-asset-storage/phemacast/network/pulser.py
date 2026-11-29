@@ -20,6 +20,13 @@ def install_pulser_local(pulser, *, views=None, phemas=None):
     if not config:
         return None
     allowed = set(config.get('pulses', []))
+    # What a paired device may do here, as Retis MAS Manager decides it (phemacast/network/paired.py): groups of this
+    # resource's operations ({name, description, operations, level: read|write}), from its local configuration or its
+    # class. Only in this computer's descriptor, never on a Plaza card. A declaration that isn't valid stops the start.
+    groups = copy.deepcopy(config.get('permission_groups') or getattr(pulser, 'LOCAL_PERMISSION_GROUPS', None) or [])
+    if groups:
+        from prompits.core.access_roles import normalize_groups
+        normalize_groups(groups)
 
     def describe():
         public_fields = {'name', 'description', 'input_schema', 'output_schema', 'tags'}
@@ -32,6 +39,8 @@ def install_pulser_local(pulser, *, views=None, phemas=None):
         catalog = card.get('phemacast_agent_views')
         if views is not None and catalog:
             meta['phemacast_agent_views'] = catalog
+        if groups:
+            meta['permission_groups'] = copy.deepcopy(groups)
         return {'name': pulser.name, 'pulses': pulses, 'meta': meta}
 
     async def schema(parameters, caller):

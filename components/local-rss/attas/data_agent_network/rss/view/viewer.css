@@ -2,6 +2,9 @@
    panel instead of painting a white edge around the reader (as attas/app_consultant/chart_view/view.css does). */
 :root[data-theme=dark]{color-scheme:dark}:root[data-theme=light]{color-scheme:light}
 :root,:root body{background:transparent;margin:0}
+/* The page fills its frame, and the frame fills the window (AGENTS.md "Fill the window"). */
+:root,:root body{height:100%}
+:root body>main{height:100%;margin:0}
 /* The Terminal's theme: the frame sets --host-background, --host-surface, --host-text and --host-accent from it (Dark,
    Light, Attas, Fugle or the person's own colours) and keeps them current; the fallbacks are the Dark and Light themes.
    The reader stays transparent over the Terminal panel, and its lines and quiet text are mixed from those colours. */

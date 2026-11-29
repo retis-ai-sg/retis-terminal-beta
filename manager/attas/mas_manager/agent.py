@@ -19,7 +19,8 @@ from fastapi import HTTPException
 from phemacast.agents.pulser import Pulser
 from prompits.components.installer import https_opener
 from prompits.components.manager import ComponentManager, ManagerError
-from .contracts import ENVELOPE, NAME, SCHEMAS, check, definition
+from . import devices as D
+from .contracts import DEVICE_OPERATIONS, ENVELOPE, NAME, OWNER_OPERATIONS, SCHEMAS, check, definition
 from .control import expect_key, terminal_report
 
 TICK_SECONDS = 3.0
@@ -110,6 +111,9 @@ class MasManager(Pulser):
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.resource = None   # this manager's local-resource listener, once it runs
+        # Paired devices (devices.py) and the LAN door they use (door.py), once `__main__.serve` sets them up.
+        self.devices: D.Devices | None = None
+        self.door = None
 
     # ----- background work
     def run_background(self):
@@ -184,9 +188,10 @@ class MasManager(Pulser):
         return {'accepted': True, 'component': component_id, 'job': dict(job)}
 
     # ----- the pulse
-    def get_pulse_data(self, input_data=None, pulse_name=None, pulse_address=None, output_schema=None):
-        name = pulse_name or (pulse_address.removeprefix('attas:') if pulse_address else NAME)
-        if name != NAME or not isinstance(input_data, dict):
+    @staticmethod
+    def _envelope(input_data):
+        """(operation, parameters, receipt) of one call, each checked against its own schema."""
+        if not isinstance(input_data, dict):
             raise HTTPException(422, 'Choose the manager operation with object input.')
         try:
             value = check(ENVELOPE, {key: item for key, item in input_data.items() if key != '_caller'})
@@ -198,16 +203,115 @@ class MasManager(Pulser):
             raise HTTPException(422, str(error))
         parameters.pop('host', None)
         # The Terminal's view channel matches each answer to its call by `channel_receipt`.
-        receipt = {'request_key': value['request_key'], 'channel_receipt': value['request_key']}
+        return operation, parameters, {'request_key': value['request_key'], 'channel_receipt': value['request_key']}
+
+    @staticmethod
+    def _answer(operation, receipt, work):
         try:
-            return {'operation': operation, 'response': self.dispatch(operation, parameters), **receipt}
+            return {'operation': operation, 'response': work(), **receipt}
         except ManagerError as error:
             return {'operation': operation, 'error': str(error), **receipt}
         except HTTPException as error:
             return {'operation': operation, 'error': str(error.detail), **receipt}
 
+    def get_pulse_data(self, input_data=None, pulse_name=None, pulse_address=None, output_schema=None):
+        name = pulse_name or (pulse_address.removeprefix('attas:') if pulse_address else NAME)
+        if name != NAME:
+            raise HTTPException(422, 'Choose the manager operation with object input.')
+        operation, parameters, receipt = self._envelope(input_data)
+        return self._answer(operation, receipt, lambda: self.dispatch(operation, parameters))
+
+    # ----- paired devices
+    def device_dispatch(self, device: str, input_data, door) -> dict:
+        """One call of the Manager's page from a paired device (through the door): only DEVICE_OPERATIONS, each as its
+        role allows, and only for components the owner switched on for it."""
+        operation, parameters, receipt = self._envelope(input_data)
+        if operation not in DEVICE_OPERATIONS:
+            return {'operation': operation, 'error': 'Only the owner can do that, on this computer.', **receipt}
+        return self._answer(operation, receipt, lambda: self._device_operation(device, operation, parameters, door))
+
+    def _device_operation(self, device, operation, parameters, door):
+        devices, component = self.devices, parameters.get('component')
+        if operation == 'mas_status':
+            status = self.status(parameters.get('language', 'en'))
+            visible = {cid for cid in door._installed() if devices.visible(device, cid)}
+            status['components'] = [row for row in status['components'] if row['id'] in visible]
+            status['events'] = [event for event in status['events'] if event.get('component') in visible]
+            status['alerts'], status['disk'] = [], {}
+            status['device'] = {
+                'role': devices.role_of(device),
+                'install': devices.allows(device, D.MANAGER, D.MANAGER_CARD, ['mas_install']),
+                'allowed': {cid: [op for op in (*D.CONTROL_OPERATIONS, *D.CONFIGURE_OPERATIONS)
+                                  if devices.allows(device, cid, door.card(cid)[0], [op])] for cid in sorted(visible)}}
+            return status
+        if operation in D.INSTALL_OPERATIONS:
+            if not devices.allows(device, D.MANAGER, D.MANAGER_CARD, [operation]):
+                raise ManagerError("This device's role can't install on this computer.")
+            if component in door.never_shared():
+                raise ManagerError('That program is not shared with devices.')
+            return self.dispatch(operation, parameters)
+        if not component or component in door.never_shared() or not devices.visible(device, component):
+            raise ManagerError('That component is not shared with this device.')
+        if operation != 'mas_notices' and not devices.allows(device, component, door.card(component)[0], [operation]):
+            raise ManagerError("This device's role doesn't allow that here.")
+        return self.dispatch(operation, parameters)
+
+    def owner_devices(self, operation: str, parameters: dict) -> dict:
+        """The owner's decisions about paired devices, from the Manager's page on this computer."""
+        devices, door = self.devices, self.door
+        if devices is None or door is None:
+            raise ManagerError('Paired devices are not available in this Manager.')
+        try:
+            if operation == 'mas_device_approve':
+                devices.approve(parameters['device'], parameters['role'])
+            elif operation == 'mas_device_deny':
+                devices.deny(parameters['device'])
+            elif operation == 'mas_device_role':
+                devices.set_role(parameters['device'], parameters['role'])
+            elif operation == 'mas_device_revoke':
+                devices.revoke(parameters['device'])
+            elif operation == 'mas_sharing':
+                devices.set_sharing(parameters['on'])
+                door.follow_sharing()
+            elif operation == 'mas_component_share':
+                component = parameters['component']
+                if component in door.never_shared() or component not in door._installed():
+                    raise ManagerError('That program is not shared with devices.')
+                card, levels = door.describe_now(component)
+                devices.share(component, card, levels, parameters['on'])
+            elif operation == 'mas_permission':
+                agent = parameters['agent']
+                if agent != D.MANAGER and (agent in door.never_shared() or agent not in door._installed()):
+                    raise ManagerError('That program is not shared with devices.')
+                card = D.MANAGER_CARD if agent == D.MANAGER else door.describe_now(agent)[0]
+                if parameters['group'] not in {group['name'] for group in card['meta'].get('permission_groups') or []}:
+                    raise ManagerError('That component has no such permission group.')
+                devices.attach(agent, parameters['group'], parameters['role'], parameters['on'])
+        except D.DeviceError as error:
+            raise ManagerError(str(error)) from error
+        return self.devices_view()
+
+    def devices_view(self) -> dict:
+        """Everything the page's Devices tab shows: sharing, the door, waiting requests with their codes, paired
+        devices, and each component's groups with the roles attached to them."""
+        devices, door = self.devices, self.door
+        components = []
+        for cid in door._installed():
+            card, levels = door.card(cid)
+            groups = [{'name': group['name'], 'description': group.get('description', ''),
+                       'level': levels.get(group['name'], 'write'), 'operations': group['operations']}
+                      for group in card['meta'].get('permission_groups') or [] if isinstance(group, dict)]
+            components.append({'component': cid, 'shared': devices.shared(cid), 'groups': groups,
+                               'attachments': devices.attachments(cid)})
+        manager = {'groups': [{**group, 'level': 'configure'} for group in D.MANAGER_CARD['meta']['permission_groups']],
+                   'attachments': devices.attachments(D.MANAGER)}
+        return {**devices.listing(), 'door': door.summary(), 'components': components, 'manager': manager}
+
     def dispatch(self, operation: str, parameters: dict):
         component = parameters.get('component')
+        if operation in OWNER_OPERATIONS:
+            return self.devices_view() if operation == 'mas_devices' and self.devices and self.door else \
+                self.owner_devices(operation, parameters)
         if operation == 'mas_status':
             return self.status(parameters.get('language', 'en'))
         if operation == 'mas_check_updates':

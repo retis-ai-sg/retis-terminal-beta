@@ -151,6 +151,9 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   * named in `unanswered`. Each library's session closes when its answer is in. */
  async searchLibraries({query='',storages=discover}={}){
   const found=[],unanswered=[];
+  // When this window last opened each one, or when it was saved if later, as the chooser's Last opened order uses.
+  const remembered=preference?.get?.()||{},opened=new Map((Array.isArray(remembered.opened)?remembered.opened:[])
+   .filter(row=>typeof row?.storage==='string'&&typeof row.key==='string'&&Number.isFinite(row.at)).map(row=>[row.storage+'\n'+row.key,row.at]));
   for(const storage of await librariesOf(storages)){
    let setup=null;
    try{
@@ -158,10 +161,17 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
     const value=await setup.session.read(setup.picker.catalogReference,{query:String(query||'').slice(0,499)});
     if(value?.schema!=='phemacast:selection-catalog/1'||!Array.isArray(value.items))throw Error('The owner returned an invalid Phema list.');
     for(const item of value.items.slice(0,200))if(typeof item?.key==='string'&&typeof item.name==='string'&&item.available!==false)
-     found.push({name:item.name,description:typeof item.description==='string'?item.description:'',library:storage.name,storage:storage.id,key:item.key});
+     found.push({name:item.name,description:typeof item.description==='string'?item.description:'',library:storage.name,storage:storage.id,key:item.key,
+      ...(Number.isFinite(Number(item.savedAt))&&Number(item.savedAt)>0?{savedAt:Number(item.savedAt)}:{}),
+      ...(opened.has(storage.id+'\n'+item.key)?{lastOpened:Math.round(opened.get(storage.id+'\n'+item.key)/1000)}:{})});
    }catch{unanswered.push(storage.name);}
    finally{setup?.session.close().catch(()=>{});}
   }
+  // The chooser's order: newest opened or saved first, each library's own order after that, or by name if the person
+  // sorts the chooser so.
+  const when=item=>Math.max(item.lastOpened||0,item.savedAt||0),position=new Map(found.map((item,i)=>[item,i]));
+  if(remembered.sort!=='name')found.sort((a,b)=>when(b)-when(a)||position.get(a)-position.get(b));
+  else{const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});found.sort((a,b)=>collator.compare(a.name,b.name)||position.get(a)-position.get(b));}
   return {found,unanswered};
  },
  /** Open a library's Phema by its name (and library, when several have one so named), as the dialog's Open does with

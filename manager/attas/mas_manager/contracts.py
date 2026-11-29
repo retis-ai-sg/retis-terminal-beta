@@ -14,6 +14,10 @@ COMPONENT = {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9-]{0,62}$'}
 TERMS = {'type': 'array', 'maxItems': 20, 'uniqueItems': True,
          'items': {'type': 'string', 'pattern': '^[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}$'}}
 LANGUAGE = {'enum': ['en', 'zh-Hant', 'zh-Hans', 'ja', 'es', 'fr']}
+DEVICE = {'type': 'string', 'pattern': '^dev-[0-9a-f]{24}$'}
+ROLE = {'enum': ['Viewer', 'Operator', 'Admin']}
+GROUP = {'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9 ._:-]{0,63}$'}
+AGENT = {'type': 'string', 'pattern': '^(manager|[a-z0-9][a-z0-9-]{0,62})$'}
 # The Phema's read-only `host` parameter: a manager manages only the computer it runs on.
 THIS_COMPUTER = 'this-computer'
 HOST = {'const': THIS_COMPUTER}
@@ -50,7 +54,23 @@ _OPERATIONS = {
     # The settings an installed component declares, as the page's form gives them (field id -> value); a running
     # component restarts to read them. The manager checks each value against the component's own declaration.
     'mas_settings': record({'component': COMPONENT, 'values': {'type': 'object', 'maxProperties': 16}}, ['component', 'values']),
+    # Paired devices (devices.py, door.py): the owner's decisions, on this computer only.
+    'mas_devices': record({'language': LANGUAGE}),
+    'mas_device_approve': record({'device': DEVICE, 'role': ROLE}, ['device', 'role']),
+    'mas_device_deny': record({'device': DEVICE}, ['device']),
+    'mas_device_role': record({'device': DEVICE, 'role': ROLE}, ['device', 'role']),
+    'mas_device_revoke': record({'device': DEVICE}, ['device']),
+    'mas_sharing': record({'on': {'type': 'boolean'}}, ['on']),
+    'mas_component_share': record({'component': COMPONENT, 'on': {'type': 'boolean'}}, ['component', 'on']),
+    'mas_permission': record({'agent': AGENT, 'group': GROUP, 'role': ROLE, 'on': {'type': 'boolean'}},
+                             ['agent', 'group', 'role', 'on']),
 }
+# Only the owner, on this computer, decides who pairs and what is shared; the door never runs these for a device.
+OWNER_OPERATIONS = frozenset({'mas_devices', 'mas_device_approve', 'mas_device_deny', 'mas_device_role', 'mas_device_revoke',
+                              'mas_sharing', 'mas_component_share', 'mas_permission'})
+# What a paired device may ask of this Manager through the door, each further limited by its role; never a problem
+# report, which carries this computer's logs and its Terminal's.
+DEVICE_OPERATIONS = frozenset(_OPERATIONS) - OWNER_OPERATIONS - {'mas_report'}
 # The page may name this computer as the host; no manager answers for another computer.
 SCHEMAS = {name: {**schema, 'properties': {**schema['properties'], 'host': HOST}} for name, schema in _OPERATIONS.items()}
 

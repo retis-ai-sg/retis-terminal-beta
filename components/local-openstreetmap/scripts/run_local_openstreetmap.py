@@ -68,21 +68,53 @@ def health(source, resource):
     return health_payload(ready=True, version='')
 
 
+def stop_on_signals(stopping):
+    """Retis MAS Manager stops a component with SIGTERM (CTRL_BREAK on Windows, SIGBREAK here). Each of them, and
+    Ctrl+C, sets `stopping`, so serve() closes the source and logs that it stopped: by default the process ended at
+    once and its log had no stop line (seen in a walk on 2026-11-29). Returns what puts the earlier handlers back."""
+    import signal
+    loop = asyncio.get_running_loop()
+    earlier = {}
+
+    def stop(*_):
+        loop.call_soon_threadsafe(stopping.set)
+    for name in ('SIGTERM', 'SIGINT', 'SIGBREAK'):
+        if hasattr(signal, name):
+            number = getattr(signal, name)
+            earlier[number] = signal.signal(number, stop)
+
+    def restore():
+        for number, handler in earlier.items():
+            signal.signal(number, handler)
+    return restore
+
+
 async def serve(path, health_port=None):
     from prompits.components.health import serve_health
     port = json.loads(Path(path).read_text())['local_network']['port']
     LOG.info('%s is starting on 127.0.0.1:%s', NAME, port)
-    source, resource = build(path)
-    await resource.start()
-    checker = await serve_health(health_port, lambda: health(source, resource)) if health_port else None
-    LOG.info('%s is ready', NAME)
+    stopping = asyncio.Event()
+    restore = stop_on_signals(stopping)
+    checker = waiter = None
     try:
-        await resource.task
+        source, resource = build(path)
+        await resource.start()
+        checker = await serve_health(health_port, lambda: health(source, resource)) if health_port else None
+        LOG.info('%s is ready', NAME)
+        try:
+            waiter = asyncio.ensure_future(stopping.wait())
+            await asyncio.wait({resource.task, waiter}, return_when=asyncio.FIRST_COMPLETED)
+            if not stopping.is_set():
+                resource.task.result()  # the source ended by itself: its error ends the component as before
+        finally:
+            if waiter:
+                waiter.cancel()
+            if checker:
+                checker.close()
+            await resource.close()
+            LOG.info('%s stopped', NAME)
     finally:
-        if checker:
-            checker.close()
-        await resource.close()
-        LOG.info('%s stopped', NAME)
+        restore()
 
 
 if __name__ == '__main__':

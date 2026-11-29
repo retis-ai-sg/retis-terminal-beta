@@ -12,14 +12,18 @@ const REASONS={'waiting for handover':'Starts when you open Retis Terminal','por
  'health check answered in an unknown format':'Its health check answered in an unknown format'};
 // Components the viewer depends on while this page is open: an update asks before restarting them.
 const ASK_BEFORE_RESTART=new Set(['terminal']);
-const HELP=['Each row is one Retis component on this computer: install it, update it, start or stop it, or read its log.',
+const HELP=['Choose a Retis component on the left to see it on the right: install it, update it, start or stop it, or read its log.',
+ 'Devices: approve each device that asks to pair if its code matches, with a role; change its role or revoke it later.',
+ 'Sharing: choose the components your paired devices may use, and what each role may do with them.',
  'Updates install beside the current version; Roll back returns to the previous one.',
  'Large data never comes with a component: a component that says Needs data offers its own download.',
  'A component works in your Terminal as soon as it runs: no sign-in or pairing.',
  'Remove keeps the component\'s data unless you untick Keep data.'];
 const MESSAGES={
  'Refresh':'重新整理','Check for updates':'檢查更新','How to use':'使用說明','This computer':'這台電腦',
- 'Component':'元件','Version':'版本','Status':'狀態','Actions':'操作',
+ 'Component':'元件','Version':'版本','Status':'狀態','Actions':'操作','State':'目前狀態',
+ 'Memory':'記憶體','On disk':'磁碟用量','Data':'資料','Platform':'平台','Pairing request':'配對要求','Can use':'可使用',
+ 'Code':'配對碼','Updates at next start':'下次啟動時更新',
  'Not installed':'未安裝','Installing':'安裝中','Stopped':'已停止','Starting':'啟動中','Running':'執行中','Needs data':'需要資料',
  'Unhealthy':'異常','Restarting':'重新啟動中','Waiting':'等待中','Starts when you open Retis Terminal':'開啟 Retis Terminal 時啟動',
  'Starting…':'啟動中…','Stopping…':'停止中…','Restarting…':'重新啟動中…','Removing…':'移除中…','Rolling back…':'復原中…',
@@ -43,11 +47,31 @@ const MESSAGES={
  'CPU {0}% · memory {1}':'CPU {0}% · 記憶體 {1}','{0} on disk':'磁碟用量 {0}','{0} on disk ({1} data)':'磁碟用量 {0}（資料 {1}）','Data download':'資料下載','Free disk: {0}':'可用磁碟：{0}',
  '{0} keeps crashing.':'{0} 一再當機。','{0} has been unhealthy for a while.':'{0} 已異常一段時間。',
  '{0} could not download its data.':'{0} 無法下載資料。',
- 'Each row is one Retis component on this computer: install it, update it, start or stop it, or read its log.':'每一列是這台電腦上的一個 Retis 元件：可安裝、更新、啟動、停止或查看記錄。',
+ 'Choose a Retis component on the left to see it on the right: install it, update it, start or stop it, or read its log.':'在左側選擇 Retis 元件，右側即顯示它：可安裝、更新、啟動、停止或查看記錄。',
  'Updates install beside the current version; Roll back returns to the previous one.':'更新會安裝在目前版本旁；「復原」可回到上一版。',
  'Large data never comes with a component: a component that says Needs data offers its own download.':'大型資料不隨元件安裝；顯示「需要資料」的元件會提供自己的下載。',
  'A component works in your Terminal as soon as it runs: no sign-in or pairing.':'元件一執行，終端即可使用，無需登入或配對。',
  'Remove keeps the component\'s data unless you untick Keep data.':'移除時會保留元件資料，除非取消勾選「保留資料」。'};
+// Paired devices (the Devices tab, on this computer only) and a paired device's own view of this page.
+Object.assign(MESSAGES,{'Components':'元件','Devices':'裝置','Share with paired devices':'與配對裝置分享',
+ 'Devices: approve each device that asks to pair if its code matches, with a role; change its role or revoke it later.':
+  '裝置：要求配對的裝置代碼相符時，核准並指定角色；之後可變更角色或撤銷。',
+ 'Sharing: choose the components your paired devices may use, and what each role may do with them.':
+  '分享：選擇配對裝置可使用的元件，以及各角色可對它們做的事。',
+ 'Not sharing.':'未分享。','Devices on this network can ask to pair: {0}':'這個網路上的裝置可要求配對：{0}','No network to share on.':'沒有可分享的網路。',
+ 'Port {0} is busy.':'連接埠 {0} 已被使用。','Waiting for approval':'等待核准','Approve only if this code matches the one on the device.':'只有在代碼與裝置上顯示的相同時才核准。',
+ 'Waiting for the device…':'等待裝置…','Approve':'核准','Deny':'拒絕','Paired devices':'已配對裝置','Revoke':'撤銷','Revoke {0}?':'撤銷 {0}？',
+ 'Last seen {0}':'最後連線 {0}','Never connected':'尚未連線','Role':'角色','Viewer':'檢視者','Operator':'操作者','Admin':'管理者',
+ 'Shared components':'分享的元件','Share':'分享','Permission':'權限','Installs on this computer':'在這台電腦上安裝',
+ 'No devices yet. On the device, open Retis Terminal and choose this computer to pair.':'尚無裝置。在裝置上開啟 Retis Terminal 並選擇這台電腦配對。',
+ 'Waiting for the manager… {0} s':'等待管理員… {0} 秒','Paired computer':'配對的電腦',
+ 'Set · type a new one to replace it':'已設定 · 輸入新值以取代','Not set':'未設定'});
+// The lists (phemacast's list-detail kit): their filters, sorts and the chosen item's details.
+Object.assign(MESSAGES,{'Sharing':'分享','Filter components':'篩選元件','Filter devices':'篩選裝置','No components.':'尚無元件。',
+ 'No components match.':'沒有符合的元件。','No devices match.':'沒有符合的裝置。','Device':'裝置','Waiting first':'等待核准優先',
+ 'Last seen':'最後連線','Shared':'已分享','Not shared':'未分享','Shared first':'已分享優先','Can use: {0}':'可使用：{0}',', ':'、',
+ 'No component is shared.':'尚未分享任何元件。','What each role may install on this computer.':'各角色可在這台電腦上安裝的元件。',
+ 'Paired devices can\'t use it.':'配對的裝置無法使用。','Retis MAS Manager':'Retis MAS 管理員'});
 // A component's settings (its parts list declares them; their names and notes come in the viewer's language).
 Object.assign(MESSAGES,{'Settings':'設定','Save':'儲存','Save and restart':'儲存並重新啟動','One per line':'每行一個',
  'Settings saved':'設定已儲存','{0} restarts with the new settings.':'{0} 已用新設定重新啟動。',
@@ -109,6 +133,18 @@ function actions(row){
  return [...new Set(list)];
 }
 function busy(row){return !!(row.job&&row.job.state==='running');}
+// On a paired device (its status carries `device`), a row offers only what the device's role allows there.
+const ACTION_OPERATIONS={install:'mas_install',update:'mas_update',start:'mas_start',stop:'mas_stop',restart:'mas_restart',
+ rollback:'mas_rollback',logs:'mas_logs',remove:'mas_remove',settings:'mas_settings',licences:'mas_notices',
+ download:'mas_download_data',stop_download:'mas_stop_download'};
+function allowedFor(device,id,kind){
+ if(!device)return true;
+ const operation=ACTION_OPERATIONS[kind];
+ if(operation==='mas_notices')return true;
+ if(operation==='mas_install')return !!device.install;
+ return ((device.allowed||{})[id]||[]).includes(operation);
+}
+const ROLES=['Viewer','Operator','Admin'];
 // The actions the manager runs as a background job on a row (its status then says Install · Pending or Update · Pending).
 const JOB_KINDS=new Set(['install','update']);
 /** A row's state and job as the manager's status gives them: a pressed Install or Update waits for this to change. */
@@ -174,7 +210,7 @@ const ALERTS={crash_loop:'{0} keeps crashing.',unhealthy:'{0} has been unhealthy
 const RUNNING_STATES=['running','starting','needs_data','unhealthy','restarting'];
 // What an AI app may ask this view to do (release.py VIEW_ACTIONS), and the only component settings it may change
 // (release.py AI_SETTINGS): none decides a connection, a key, trust or where files go.
-const AI_ACTION_IDS=Object.freeze(['describe','set_settings']);
+const AI_ACTION_IDS=Object.freeze(['describe','set_settings','check_updates','read_logs','read_licences','read_devices']);
 const AI_SETTINGS=Object.freeze({'local-analyst':['name']});
 
 function mount(root,bridge){
@@ -208,11 +244,16 @@ function mount(root,bridge){
  };
  presentTitle();
 
+ // Every list on the page is a list beside the chosen item, drawn by phemacast's list-detail kit, which the release
+ // puts before this script (AGENTS.md "Lists are list and detail"; Alvin, 2026-11-27).
+ const kit=globalThis.phemacastListDetail;
+ if(!kit||typeof kit.mountListDetail!=='function')throw Error('This view release lacks its list-detail kit.');
  const bar=el('div','mm-bar'),host=el('strong','mm-host',t('This computer')),note=el('p','mm-status'),parts=el('span','mm-parts');
  note.setAttribute('role','status');
  // A failed status read says so until a later one answers; what an action or a button reports stays until the next one.
  let statusNote=false;
  const say=(text,fromStatus=false)=>{note.textContent=text;statusNote=fromStatus&&!!text;};
+ // list-detail: none, the help's lines of text, not items to choose
  const help=el('details','mm-help'),helpList=el('ul');
  help.append(el('summary',null,t('How to use')),helpList);helpList.replaceChildren(...HELP.map(line=>el('li',null,t(line))));
  // Where the report was saved: on its own line under the bar, since a long path would wrap into the bar.
@@ -223,36 +264,41 @@ function mount(root,bridge){
   catch(error){say(error.message);}
  });
  const space=el('span','mm-parts');
- const check=button('Check for updates',async()=>{
-  say('');
+ // Check for updates: the manager reads its parts list again, which only says what each component offers (nothing
+ // downloads or installs), then the page reads the status. Answers why it failed, if it did.
+ async function checkUpdates(){
+  say('');let failure=null;
   try{const result=await call('mas_check_updates',{});if(result&&result.configured===false)say(t('Component updates come with new Retis Terminal versions.'));}
-  catch(error){say(error.message);}
+  catch(error){failure=error;say(error.message);}
   await load();
- });
+  return failure;
+ }
+ const check=button('Check for updates',()=>checkUpdates());
  // Shown once the first status says there is a parts list to check: a manager without one never flashes it.
  check.hidden=true;
- bar.append(host,button('Refresh',()=>load()),check,report,parts,space,note,help);
+ // Components, Devices (pairing and roles) and Sharing (which components, and what each role may do there): the owner's
+ // three views. A paired device sees only Components.
+ const tabs=el('div','mm-tabs'),componentsTab=button('Components',()=>showTab('components')),devicesTab=button('Devices',()=>showTab('devices')),
+  sharingTab=button('Sharing',()=>showTab('sharing'));
+ componentsTab.setAttribute('aria-pressed','true');tabs.append(componentsTab,devicesTab,sharingTab);tabs.hidden=true;
+ bar.append(host,tabs,button('Refresh',()=>tab==='components'?load():loadDevices()),check,report,parts,space,note,help);
+ // list-detail: none, a few alert lines over the page, each naming its component
  const alertBox=el('ul','mm-alerts');alertBox.hidden=true;
  const dialog=el('section','mm-dialog');dialog.hidden=true;
- const table=el('table','mm-table'),body=el('tbody');
- const head=el('tr');for(const label of ['Component','Version','Status','Actions'])head.append(el('th',null,t(label)));
- const thead=el('thead');thead.append(head);table.append(thead,body);
- const logs=el('section','mm-logs');logs.hidden=true;
- // Recent events are always shown, below the list, and take the rest of the window (Alvin, 2026-11-26: "you still
- // leave a lot of blank under the component list"): the window has no empty band at any height.
- const events=el('section','mm-events');events.setAttribute('aria-label',t('Recent events'));
  // A popup over the page (the frame has no dialog element): a component's settings open here.
  const modal=el('div','mm-modal'),modalBox=el('section','mm-modal-box');modal.hidden=true;
  modalBox.setAttribute('role','dialog');modalBox.setAttribute('aria-modal','true');modal.append(modalBox);
  modal.onclick=event=>{if(event&&event.target===modal)closeModal();};
  if(typeof modalBox.addEventListener==='function')modalBox.addEventListener('keydown',event=>{if(event.key==='Escape')closeModal();});
- // The page fills its window: the list keeps its own height (scrolling only in a short window), and Recent events
- // fill what is left, so nothing ends short of the window's bottom edge.
- const list=el('div','mm-list');list.append(table);
- root.replaceChildren(bar,savedLine,alertBox,dialog,list,logs,events,modal);
+ // Each tab takes the window below the bar: its list on the left, the chosen item on the right.
+ const componentsBox=el('section','mm-components');
+ const devicesBox=el('section','mm-devices'),devicesTop=el('div','mm-share-top'),devicesList=el('div','mm-list-box');
+ const sharingBox=el('section','mm-sharing'),sharingTop=el('div','mm-share-top'),sharingList=el('div','mm-list-box');
+ devicesBox.append(devicesTop,devicesList);sharingBox.append(sharingTop,sharingList);devicesBox.hidden=true;sharingBox.hidden=true;
+ root.replaceChildren(bar,savedLine,alertBox,dialog,componentsBox,devicesBox,sharingBox,modal);
 
  // Operations this page asked for and is waiting on, shown at once: the manager answers when they are done.
- let disposed=false,timer=null,rows=[];const asked=new Map(),usageOpen=new Set();
+ let disposed=false,timer=null,rows=[],noticesShown=0;const asked=new Map();
  // The last status the manager gave and why the last read failed ('' when it answered); the component whose settings
  // are open in the popup ('' when none is).
  let latest=null,statusError='',settingsOpen='';
@@ -260,6 +306,28 @@ function mount(root,bridge){
  // disabled until the manager's status shows the row changed (its job running, done or failed), so a second press never
  // asks again. A refused request frees it at once.
  const pressed=new Map();
+ const waitingWords=t('Waiting for the manager… {0} s');
+ /** What a component's state says: an operation this page waits on, a job pending, or its state (with an install's
+  * progress). */
+ function stateText(row){
+  if(row.operation)return t(OPERATIONS[row.operation.kind]||'Pending');
+  if(busy(row))return t(row.job.kind==='update'?'Update':'Install')+' · '+t('Pending');
+  let text=t(STATES[row.state]||row.state);
+  if(row.state==='installing'&&row.progress&&row.progress.total)text+=' '+Math.floor(row.progress.received*100/row.progress.total)+'%';
+  return text;
+ }
+ // An operation this page is waiting on shows before the manager's next status says so.
+ const withAsked=shown=>shown.operation||!asked.has(shown.id)?shown:{...shown,operation:asked.get(shown.id)};
+ // Components: each one's name and its state (Alvin, 2026-11-28: a row shows the one or two fields that matter most);
+ // the chosen one's fields in groups, buttons and log beside it, and the recent events in a third pane that folds away.
+ const components=kit.mountListDetail(componentsBox,{name:'components',label:t('Components'),locale:context.locale,kept:bridge.kept,
+  filter:t('Filter components'),
+  columns:[{key:'name',label:t('Component')},{key:'state',label:t('Status'),align:'end',text:stateText},{key:'version',label:t('Version'),hidden:true}],
+  key:row=>row.id,search:row=>[row.name,row.description,stateText(row),row.version].filter(Boolean).join(' '),
+  state:row=>row.operation?'changing':row.state,redraw:'choice',waiting:waitingWords,
+  empty:t('No components.'),none:t('No components match.'),detail:(row,pane)=>drawComponent(row,pane),
+  secondary:{label:t('Recent events'),minWidth:180,draw:(row,pane)=>drawEvents(pane)}});
+ components.wait(waitingWords);
  async function call(operation,parameters){
   const reply=await bridge.invoke({compositionReference:REFERENCE,sourceMode:'parameters',
    input:{operation,parameters,request_key:crypto.randomUUID()}});
@@ -296,16 +364,19 @@ function mount(root,bridge){
    const status=await call('mas_status',{language:lang});if(disposed)return;
    latest=status;statusError='';
    rows=status.components||[];
-   host.textContent=t('This computer')+' · '+(status.host&&status.host.name||'');
+   const device=status.device||null;
+   host.textContent=(device?t('Paired computer'):t('This computer'))+' · '+(status.host&&status.host.name||'');
+   // The owner's tabs and problem report are for this computer only; a device may check updates only where it installs.
+   tabs.hidden=!!device;report.hidden=!!device;
    const list=status.parts_list||{};
    // Without a parts list (the desktop app), components come with the app: there is nothing to check.
-   check.hidden=list.configured===false;
+   check.hidden=list.configured===false||!!(device&&!device.install);
    parts.textContent=list.configured===false?t('Component updates come with new Retis Terminal versions.')
     :list.sequence!=null?t('Parts list {0} · checked {1}',list.sequence,when(list.checked_at)):t('Updates not checked yet.');
    if(list.error)say(list.error,true);else if(statusNote)say('');
    space.textContent=status.disk?t('Free disk: {0}',bytes(status.disk.free_bytes)):'';
-   renderAlerts(status.alerts||[]);render(rows);renderEvents(status.events||[]);
-  }catch(error){if(!disposed){statusError=error.message;say(error.message,true);}}
+   renderAlerts(status.alerts||[]);render(rows);renderEvents();
+  }catch(error){if(!disposed){statusError=error.message;say(error.message,true);if(!latest)components.note(error.message,true);}}
   schedule();
  }
  function confirmBox(message,choices){
@@ -329,8 +400,8 @@ function mount(root,bridge){
    parts.push(title);if(text)parts.push(el('p','mm-note',text));
   }
   if(installing&&notices.length){
+   // list-detail: none, the first libraries an install downloads, named in its terms (Licences lists every one)
    const list=el('ul','mm-notices');
-   // The libraries the note names come first; Licences lists every one.
    for(const item of notices.slice(0,5))list.append(el('li',null,item.name+' '+item.version+(item.license?' ('+item.license+')':'')));
    if(notices.length>5)list.append(el('li',null,t('and {0} more',notices.length-5)));
    parts.push(el('p',null,t('Install downloads these from the Python Package Index (PyPI):')),list);
@@ -377,32 +448,38 @@ function mount(root,bridge){
   if(kind==='licences')return showNotices(row);
   return run('mas_'+kind,{component},{start:'Start',stop:'Stop',restart:'Restart',rollback:'Roll back'}[kind]);
  }
- let noticesShown=0;
+ /** The chosen component's log panel, under its buttons: the component is chosen first when it isn't. */
+ function logsFor(row){
+  if(!chosen||chosen.id!==row.id)components.select(row.id);
+  return chosen&&chosen.id===row.id?chosen.logs:null;
+ }
  async function showNotices(row){
   // The notices come in parts (a view takes at most 300,000 characters in one value or one drawing request); each
-  // part is added to the text as it arrives, until the last, or until another view of the panel replaces it.
+  // part is added to the text as it arrives, until the last, or until another component or view replaces it.
+  const panel=logsFor(row);if(!panel)return;
   const shown=++noticesShown;
   try{
-   let result=await call('mas_notices',{component:row.id});if(disposed)return;
+   let result=await call('mas_notices',{component:row.id});if(disposed||shown!==noticesShown)return;
    const text=el('pre',null,result.text||t('No notices.'));
    // The licence texts stay as their authors published them; a line in the viewer's language says what they are.
    const about=el('p','mm-note',t('These are the licences of the open-source libraries {0} uses, as their authors published them (in English).',row.name));
-   logs.replaceChildren(el('h3',null,t('Third-party notices')+' · '+row.name),about,text,button('Close',()=>{logs.hidden=true;}));logs.hidden=false;
+   panel.replaceChildren(el('h3',null,t('Third-party notices')+' · '+row.name),about,text,button('Close',()=>{panel.hidden=true;}));panel.hidden=false;
    for(let part=1;result.next!=null&&part<200;part++){
     result=await call('mas_notices',{component:row.id,offset:result.next});
-    if(disposed||shown!==noticesShown||logs.hidden)return;
+    if(disposed||shown!==noticesShown||panel.hidden)return;
     text.append(result.text);
    }
   }catch(error){say(error.message);}
  }
  async function showLogs(row){
-  noticesShown++;  // the panel shows the logs now: notices still loading stop
+  const panel=logsFor(row);if(!panel)return;
+  const shown=++noticesShown;  // the panel shows the logs now: notices still loading stop
   try{
-   const result=await call('mas_logs',{component:row.id,lines:200});if(disposed)return;
+   const result=await call('mas_logs',{component:row.id,lines:200});if(disposed||shown!==noticesShown)return;
    const parts=[el('h3',null,t('Logs')+' · '+row.name)];
    if((result.lines||[]).length||!(result.data_lines||[]).length)parts.push(el('pre',null,(result.lines||[]).join('\n')||'—'));
    if((result.data_lines||[]).length)parts.push(el('h4',null,t('Data download')),el('pre',null,result.data_lines.join('\n')));
-   logs.replaceChildren(...parts,button('Close',()=>{logs.hidden=true;}));logs.hidden=false;
+   panel.replaceChildren(...parts,button('Close',()=>{panel.hidden=true;}));panel.hidden=false;
   }catch(error){say(error.message);}
  }
  /** The component's settings as a form in a popup over the page: each field's own control, never JSON. Fields of
@@ -430,6 +507,11 @@ function mount(root,bridge){
     control=el('select');
     for(const option of field.options||[]){const node=el('option',null,option.name);node.value=option.value;control.append(node);}
     control.value=field.value;
+   }else if(field.type==='secret'){
+    // A key is never shown again: the box starts empty, and an empty box keeps the one saved.
+    control=el('input');control.type='password';control.setAttribute('autocomplete','off');control.value='';
+    control.placeholder=field.set?t('Set · type a new one to replace it'):t('Not set');
+    if(field.max_length)control.maxLength=field.max_length;
    }else{
     control=el('input');control.type=field.type==='number'?'number':'text';control.value=field.value==null?'':String(field.value);
     if(field.type==='number'){if(field.minimum!=null)control.min=String(field.minimum);if(field.maximum!=null)control.max=String(field.maximum);control.step=field.integer?'1':'any';}
@@ -444,6 +526,7 @@ function mount(root,bridge){
   }
   if(groups.size){
    const answering=id=>found[id]&&found[id].state&&found[id].state!=='off'?0:1;
+   // list-detail: none, one row of fields per model server in the component's settings form
    const table=el('table','mm-groups');
    for(const id of [...groups.keys()].sort((a,b)=>answering(a)-answering(b))){
     const {group,fields}=groups.get(id),tr=el('tr');tr.dataset.state=found[id]&&found[id].state||'';
@@ -471,6 +554,7 @@ function mount(root,bridge){
    if(field.description)label.append(el('small',null,field.description));
    const states=entries[field.id];
    if(field.type==='list'&&states&&Array.isArray(field.value)){
+    // list-detail: none, what the component found at each address the field lists, under that field
     const list=el('ul','mm-entries');
     for(const value of field.value){const state=said(states[value],'');if(state)list.append(el('li',null,value+' · '+state));}
     if(list.children.length)label.append(list);
@@ -483,7 +567,7 @@ function mount(root,bridge){
   const running=RUNNING_STATES.includes(row.state);
   const problem=el('p','mm-error');problem.setAttribute('role','alert');problem.hidden=true;
   const save=button(running?'Save and restart':'Save',async()=>{
-   const values={};for(const item of controls)values[item.field.id]=valueOf(item);
+   const values={};for(const item of controls)if(item.field.type!=='secret'||item.control.value)values[item.field.id]=valueOf(item);
    save.disabled=true;problem.hidden=true;say('');
    if(running){asked.set(row.id,{kind:'restart'});render(rows);}
    try{
@@ -499,85 +583,210 @@ function mount(root,bridge){
  const LABELS={install:'Install',update:'Update',start:'Start',stop:'Stop',restart:'Restart',rollback:'Roll back',logs:'Logs',remove:'Remove',licences:'Licences',settings:'Settings'};
  function render(list){
   for(const shown of list)if(pressed.has(shown.id)&&pressed.get(shown.id)!==jobMark(shown))pressed.delete(shown.id);
-  body.replaceChildren(...list.map(shown=>{
-   // An operation this page is waiting on shows before the manager's next status says so.
-   const row=shown.operation||!asked.has(shown.id)?shown:{...shown,operation:asked.get(shown.id)};
-   const tr=el('tr');tr.dataset.state=row.state;
-   const name=el('td','mm-name');name.append(el('span',null,row.name));if(row.description)name.title=row.description;
-   if(!row.available_here&&row.state==='not_installed')name.append(el('small',null,t('Not offered for this computer')));
-   // One line per row, also in a narrow panel: an update waiting is a mark beside the version, the version it brings
-   // in its hover text (and on the Update button's).
-   const version=el('td','mm-version',row.version||'—');
-   if(row.update){const mark=el('span','mm-up','↑');mark.title=t('Update to {0}',row.update);mark.append(el('span','mm-sr',' '+t('Update to {0}',row.update)));version.append(mark);}
-   if(row.pending)version.append(el('small',null,t('Updates at next start: {0}',row.pending)));
-   const state=el('td','mm-state');const dot=el('span','mm-dot');dot.dataset.state=row.operation?'changing':row.state;
-   let text=t(STATES[row.state]||row.state);
-   if(row.state==='installing'&&row.progress&&row.progress.total)text+=' '+Math.floor(row.progress.received*100/row.progress.total)+'%';
-   if(busy(row))text=t(row.job.kind==='update'?'Update':'Install')+' · '+t('Pending');
-   if(row.operation)text=t(OPERATIONS[row.operation.kind]||'Pending');
-   state.append(dot,el('span',null,text));
-   // CPU, memory and disk use fold into an icon beside the state: a row keeps one line until it is opened.
-   const usage=[];
-   if(row.resources)usage.push(t('CPU {0}% · memory {1}',row.resources.cpu_percent,bytes(row.resources.memory_bytes)));
-   if(row.disk_bytes)usage.push(row.data_bytes?t('{0} on disk ({1} data)',bytes(row.disk_bytes),bytes(row.data_bytes)):t('{0} on disk',bytes(row.disk_bytes)));
-   if(usage.length){
-    const more=el('details','mm-usage'),summary=el('summary');summary.title=usage.join('\n');
-    summary.append(icon('usage'),el('span','mm-sr',t('Usage')));more.append(summary,...usage.map(line=>el('small',null,line)));
-    more.open=usageOpen.has(row.id);more.ontoggle=()=>{if(more.open)usageOpen.add(row.id);else usageOpen.delete(row.id);};
-    state.append(more);
+  components.update(list.map(withAsked));
+  fillComponent();
+ }
+ // An action of the chosen component: its icon, then its name, which is also its hover text.
+ const labelled=(kind,label,onclick,className='')=>{
+  const node=el('button','mm-act'+(className?' '+className:''));node.type='button';node.title=t(label);
+  node.append(icon(kind),el('span','mm-label',t(label)));node.onclick=onclick;return node;
+ };
+ // The chosen component: its name and description, what it says now and its buttons (filled again at each status), and
+ // its log or licences when asked for, which stay until another component is chosen.
+ let chosen=null;
+ function drawComponent(row,pane){
+  const head=el('header','mm-head'),name=el('h3','mm-name',row.name),about=el('small','mm-note',row.description||'');about.hidden=!row.description;
+  head.append(name,about);
+  const facts=el('div','mm-facts'),buttons=el('div','mm-actions'),logs=el('section','mm-logs');logs.hidden=true;
+  pane.append(head,facts,buttons,logs);
+  chosen={id:row.id,name,about,facts,buttons,logs};
+  fillComponent();
+  return ()=>{noticesShown++;if(chosen&&chosen.logs===logs)chosen=null;};
+ }
+ function fillComponent(){
+  if(!chosen)return;
+  const shown=rows.find(item=>item.id===chosen.id);if(!shown)return;
+  const row=withAsked(shown),device=latest&&latest.device;
+  chosen.name.textContent=row.name;chosen.about.textContent=row.description||'';chosen.about.hidden=!row.description;
+  // What went wrong stays a line of its own over the fields; the fields are in groups, label over value.
+  const alerts=[];
+  if(!row.available_here&&row.state==='not_installed')alerts.push(el('p','mm-note',t('Not offered for this computer')));
+  if(row.job&&row.job.state==='failed')alerts.push(el('p','mm-error',t('{0} failed: {1}',t(row.job.kind==='update'?'Update':'Install'),row.job.error)));
+  else if(row.last_error)alerts.push(el('p','mm-error',t('Last error: {0}',row.last_error)));
+  const job=row.data_job,why=row.operation?'':reason(row,t),e=kit.escapeHTML;
+  const download=job&&job.state==='running'?t('Downloading: {0}',job.last_line||'…'):job&&job.state==='failed'?t('Download failed'):job&&job.state==='done'?t('Download finished'):'';
+  const fields=el('div','mm-fields');
+  fields.innerHTML=kit.fieldsMarkup([
+   {label:t('Status'),fields:[{label:t('State'),markup:`<span class="mm-dot" data-state="${e(row.operation?'changing':row.state)}"></span>${e(stateText(row))}${why?`<small class="mm-why">${e(why)}</small>`:''}`},
+    {label:t('Version'),value:row.version||'—'},{label:t('Update'),value:row.update?t('Update to {0}',row.update):''},
+    {label:t('Updates at next start'),value:row.pending||''},{label:t('Data download'),value:download}]},
+   {label:t('Usage'),fields:[{label:'CPU',value:row.resources?row.resources.cpu_percent+'%':''},{label:t('Memory'),value:row.resources?bytes(row.resources.memory_bytes):''},
+    {label:t('On disk'),value:row.disk_bytes?bytes(row.disk_bytes):''},{label:t('Data'),value:row.data_bytes?bytes(row.data_bytes):''}]}],{locale:context.locale});
+  chosen.facts.replaceChildren(...alerts,fields);
+  const nodes=[],offered=downloads(row);
+  for(const item of offered.filter(()=>allowedFor(device,row.id,'download'))){
+   const label=offered.length>1?t('Download {0}',item.names&&(item.names[lang]||item.names.en)||item.id):t('Download data');
+   nodes.push(labelled('download',label,()=>run('mas_download_data',{component:row.id,data:item.id},'Download data')));
+  }
+  if(downloading(row)&&allowedFor(device,row.id,'stop_download'))nodes.push(labelled('stop_download','Stop download',()=>run('mas_stop_download',{component:row.id},'Stop download')));
+  for(const kind of actions(row).filter(kind=>allowedFor(device,row.id,kind))){
+   const node=labelled(kind,LABELS[kind],()=>act(row,kind),kind==='remove'?'mm-danger':JOB_KINDS.has(kind)?'mm-primary':'');
+   if(kind==='update'&&row.update)node.title=t('Update to {0}',row.update);
+   // A pressed Install or Update waits until the manager's status shows it taken up.
+   if(JOB_KINDS.has(kind)&&pressed.has(row.id))node.disabled=true;
+   nodes.push(node);
+  }
+  // While a start, stop, restart, removal or roll back is under way, its buttons stay where they are but wait.
+  if(row.operation)for(const node of nodes)node.disabled=true;
+  chosen.buttons.replaceChildren(...nodes);
+ }
+ // Devices (pairing requests first, then the paired devices) and Sharing (each component, and what this computer's
+ // installs allow), both from one read of the manager's devices view.
+ const devices=kit.mountListDetail(devicesList,{name:'devices',label:t('Devices'),locale:context.locale,kept:bridge.kept,filter:t('Filter devices'),
+  columns:[{key:'name',label:t('Device')},{key:'role',label:t('Role'),align:'end',value:row=>row.request?t('Waiting for approval'):t(row.role||'Viewer')},
+   {key:'order',label:t('Waiting first'),hidden:true,sort:'number',value:row=>row.request?0:1},
+   {key:'seen',label:t('Last seen'),hidden:true,sort:'time',value:row=>row.last_seen?row.last_seen*1000:null}],
+  sort:{key:'order',descending:false},key:row=>(row.request?'request:':'device:')+row.device,state:row=>row.request?'waiting':'paired',
+  empty:t('No devices yet. On the device, open Retis Terminal and choose this computer to pair.'),none:t('No devices match.'),
+  detail:(row,pane)=>drawDevice(row,pane)});
+ const sharing=kit.mountListDetail(sharingList,{name:'sharing',label:t('Sharing'),locale:context.locale,kept:bridge.kept,filter:t('Filter components'),
+  columns:[{key:'name',label:t('Component')},{key:'sharing',label:t('Share'),align:'end',value:row=>row.manager?t('Retis MAS Manager'):row.shared?t('Shared'):t('Not shared')},
+   {key:'shared',label:t('Shared first'),hidden:true,sort:'number',value:row=>row.manager?2:row.shared?0:1}],
+  key:row=>row.manager?'manager':row.component,state:row=>row.manager?'manager':row.shared?'shared':'off',
+  empty:t('No components.'),none:t('No components match.'),detail:(row,pane)=>drawShared(row,pane)});
+ let tab='components',devicesTimer=null,devicesShown='',devicesView=null;
+ function showTab(name){
+  tab=name;
+  for(const [node,id] of [[componentsTab,'components'],[devicesTab,'devices'],[sharingTab,'sharing']])node.setAttribute('aria-pressed',String(name===id));
+  componentsBox.hidden=name!=='components';devicesBox.hidden=name!=='devices';sharingBox.hidden=name!=='sharing';
+  clearTimeout(devicesTimer);
+  if(name!=='components')loadDevices();
+ }
+ async function loadDevices(){
+  clearTimeout(devicesTimer);
+  // The first read shows its waiting seconds in both lists; later reads keep what they show.
+  const stops=devicesView?[]:[devices.wait(waitingWords),sharing.wait(waitingWords)];
+  try{
+   const view=await call('mas_devices',{language:lang});if(disposed)return;
+   const mark=JSON.stringify(view);
+   if(mark!==devicesShown){devicesShown=mark;renderDevices(view);}
+  }catch(error){if(!disposed){devices.note(error.message,true);sharing.note(error.message,true);devicesShown='';}}
+  finally{for(const stop of stops)stop();}
+  // New requests show while the tab is open.
+  if(!disposed&&tab!=='components')devicesTimer=setTimeout(loadDevices,5000);
+ }
+ async function decide(operation,parameters){
+  say('');
+  // The controls wait while the manager decides; the lists' filters stay usable.
+  for(const scope of [devices.panes.detail,sharing.panes.detail,devicesTop,sharingTop])
+   for(const node of scope.querySelectorAll?.('button,input,select')||[])node.disabled=true;
+  try{const view=await call(operation,parameters);devicesShown=JSON.stringify(view);renderDevices(view);}
+  catch(error){say(error.message);devicesShown='';await loadDevices();}
+  finally{devices.redraw();sharing.redraw();}
+ }
+ function roleSelect(value,onchange){
+  const select=el('select');select.setAttribute('aria-label',t('Role'));
+  for(const role of ROLES){const option=el('option',null,t(role));option.value=role;select.append(option);}
+  select.value=value||'Viewer';if(onchange)select.onchange=()=>onchange(select.value);return select;
+ }
+ function permissionTable(agent,groups,attachments){
+  // list-detail: none, the chosen component's permissions by role: a grid inside its detail
+  const table=el('table','mm-permissions'),headRow=el('tr');
+  headRow.append(el('th',null,t('Permission')),...ROLES.map(role=>el('th',null,t(role))));
+  const head=el('thead');head.append(headRow);const tbody=el('tbody');
+  // list-detail: none, one row per permission of the grid
+  for(const group of groups){
+   const tr=el('tr'),name=el('td');name.append(el('span',null,group.name));if(group.description)name.title=group.description;
+   tr.append(name);
+   for(const role of ROLES){
+    const box=el('input');box.type='checkbox';box.checked=(attachments[group.name]||[]).includes(role);
+    box.setAttribute('aria-label',group.name+' · '+t(role));
+    box.onchange=()=>decide('mas_permission',{agent,group:group.name,role,on:box.checked});
+    const cell=el('td');cell.append(box);tr.append(cell);
    }
-   const why=row.operation?'':reason(row,t);
-   if(why)state.append(el('small',null,why));
-   if(row.job&&row.job.state==='failed')state.append(el('small','mm-error',t('{0} failed: {1}',t(row.job.kind==='update'?'Update':'Install'),row.job.error)));
-   else if(row.last_error)state.append(el('small','mm-error',t('Last error: {0}',row.last_error)));
-   const job=row.data_job;
-   if(job&&job.state==='running')state.append(el('small','mm-badge',t('Downloading: {0}',job.last_line||'…')));
-   else if(job&&job.state==='failed')state.append(el('small','mm-error',t('Download failed')));
-   else if(job&&job.state==='done')state.append(el('small',null,t('Download finished')));
-   // The buttons go in a box inside the cell, which stays a table cell (see manager.css).
-   const cell=el('td'),buttons=el('div','mm-actions');cell.append(buttons);
-   const offered=downloads(row);
-   for(const item of offered){
-    const label=offered.length>1?t('Download {0}',item.names&&(item.names[lang]||item.names.en)||item.id):t('Download data');
-    const node=iconButton('download',label,()=>run('mas_download_data',{component:row.id,data:item.id},'Download data'));
-    buttons.append(node);
-   }
-   if(downloading(row))buttons.append(iconButton('stop_download','Stop download',()=>run('mas_stop_download',{component:row.id},'Stop download')));
-   for(const kind of actions(row)){
-    const node=iconButton(kind,LABELS[kind],()=>act(row,kind),kind==='remove'?'mm-danger':JOB_KINDS.has(kind)?'mm-primary':'');
-    if(kind==='update'&&row.update)node.title=t('Update to {0}',row.update);
-    // A pressed Install or Update waits until the manager's status shows it taken up.
-    if(JOB_KINDS.has(kind)&&pressed.has(row.id))node.disabled=true;
-    buttons.append(node);
-   }
-   // While a start, stop, restart, removal or roll back is under way, its buttons stay where they are but wait.
-   if(row.operation)for(const node of buttons.children)node.disabled=true;
-   tr.append(name,version,state,cell);return tr;
-  }));
+   tbody.append(tr);
+  }
+  table.append(head,tbody);return table;
+ }
+ /** Whether paired devices may ask to pair and use what is shared, and where they reach this computer. */
+ function shareRow(view){
+  const share=el('label','mm-share'),toggle=el('input');toggle.type='checkbox';toggle.checked=!!view.sharing;
+  toggle.onchange=()=>decide('mas_sharing',{on:toggle.checked});share.append(toggle,' '+t('Share with paired devices'));
+  const door=view.door||{},where=(door.addresses||[]).map(address=>address+':'+door.port).join(', ');
+  const doorLine=el('small','mm-note',!view.sharing?t('Not sharing.'):door.state==='listening'?t('Devices on this network can ask to pair: {0}',where)
+   :door.state==='port-busy'?t('Port {0} is busy.',door.port):door.state==='no-network'?t('No network to share on.'):'');
+  const top=el('div','mm-share-row');top.append(share,doorLine);return top;
+ }
+ function renderDevices(view){
+  devicesView=view;
+  devicesTop.replaceChildren(shareRow(view));sharingTop.replaceChildren(shareRow(view));
+  devices.update([...(view.requests||[]).map(request=>({...request,request:true})),...(view.devices||[])]);
+  const nameOf=id=>(rows.find(row=>row.id===id)||{}).name||id;
+  sharing.update([...(view.components||[]).map(item=>({...item,name:nameOf(item.component)})),
+   ...(view.manager?[{...view.manager,manager:true,name:t('Installs on this computer')}]:[])]);
+ }
+ /** A pairing request (its code to compare, a role, Approve and Deny), or a paired device (its role, when it was last
+  * seen, Revoke, and the components it may use). */
+ function drawDevice(row,pane){
+  pane.append(el('h3',null,row.name));
+  const line=el('div','mm-device'),fields=el('div','mm-fields'),e=kit.escapeHTML;
+  if(row.request){
+   const role=roleSelect('Viewer'),approve=button('Approve',()=>decide('mas_device_approve',{device:row.device,role:role.value}),'mm-primary');
+   approve.disabled=!row.code;
+   fields.innerHTML=kit.fieldsMarkup([{label:t('Pairing request'),fields:[{label:t('Platform'),value:row.platform||''},
+    {label:t('Code'),markup:row.code?`<strong class="mm-code">${e(row.code.slice(0,3)+' '+row.code.slice(3))}</strong>`:`<small>${e(t('Waiting for the device…'))}</small>`}]}],{locale:context.locale});
+   line.append(role,approve,button('Deny',()=>decide('mas_device_deny',{device:row.device}),'mm-danger'));
+   pane.append(fields,el('p','mm-note',t('Approve only if this code matches the one on the device.')),line);
+   return;
+  }
+  const nameOf=id=>(rows.find(item=>item.id===id)||{}).name||id;
+  const shared=(devicesView&&devicesView.components||[]).filter(item=>item.shared).map(item=>nameOf(item.component));
+  fields.innerHTML=kit.fieldsMarkup([{label:t('Device'),fields:[{label:t('Platform'),value:row.platform||''},{label:t('Role'),value:t(row.role||'Viewer')},
+    {label:t('Last seen'),value:row.last_seen?when(row.last_seen):t('Never connected')}]},
+   {label:t('Can use'),fields:[{label:t('Can use'),markup:shared.length?kit.readableMarkup(shared):e(t('No component is shared.'))}]}],{locale:context.locale});
+  const revoke=button('Revoke',()=>confirmBox(t('Revoke {0}?',row.name),[button('Revoke',()=>{closeDialog();decide('mas_device_revoke',{device:row.device});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger');
+  line.append(roleSelect(row.role,role=>decide('mas_device_role',{device:row.device,role})),revoke);
+  pane.append(fields,line);
+ }
+ /** A component's Share switch and, while it is shared, what each role may do with it; or what each role may install. */
+ function drawShared(row,pane){
+  pane.append(el('h3',null,row.name));
+  if(row.manager){pane.append(el('p','mm-note',t('What each role may install on this computer.')),permissionTable('manager',row.groups||[],row.attachments||{}));return;}
+  const label=el('label','mm-share'),box=el('input');box.type='checkbox';box.checked=!!row.shared;
+  box.onchange=()=>decide('mas_component_share',{component:row.component,on:box.checked});
+  label.append(box,' '+t('Share'));pane.append(label);
+  pane.append(row.shared?permissionTable(row.component,row.groups||[],row.attachments||{}):el('p','mm-note',t('Paired devices can\'t use it.')));
  }
  function renderAlerts(list){
   const name=id=>(rows.find(row=>row.id===id)||{}).name||id;
+  // list-detail: none, a few alert lines over the page
   alertBox.replaceChildren(...list.map(alert=>{
    const item=el('li','mm-alert',t(ALERTS[alert.kind]||alert.kind,name(alert.component)));
    item.dataset.severity=alert.severity||'info';return item;
   }));
   alertBox.hidden=!list.length;
  }
- function renderEvents(list){
-  const items=el('ul');
-  // Each component by its name in the viewer's language, as its row shows it; one no longer listed by its id.
-  const name=id=>(rows.find(row=>row.id===id)||{}).name||id||'';
+ /** Recent events, newest first, each naming its component as its row does (one no longer listed by its id). */
+ function drawEvents(pane){
+  const name=id=>(rows.find(row=>row.id===id)||{}).name||id||'',list=latest&&latest.events||[];
+  // list-detail: none, a log of what happened, newest first: lines to read, not items to choose
+  const items=el('ul','mm-event-list');
   for(const event of list.slice().reverse())items.append(el('li',null,[when(event.at),name(event.component),t(EVENTS[event.kind]||event.kind)].filter(Boolean).join(' · ')));
   if(!list.length)items.append(el('li','mm-none',t('No events in the last 3 days.')));
-  events.replaceChildren(el('h3',null,t('Recent events')),items);
+  pane.replaceChildren(items);
  }
+ function renderEvents(){if(components.panes.secondary)drawEvents(components.panes.secondary);}
  /* What an AI app may ask for (release.py VIEW_ACTIONS), each with the steps a click takes, so the page shows the
   * outcome as after that click: describe reads the status again as Refresh does, and set_settings saves a stopped
   * component's settings as its form's Save does, only those AI_SETTINGS names. It refuses rather than restart a running
-  * component or take over a settings popup the person has open. Components are named as their rows name them (or by
-  * their id); answers are in English and carry no other ids. */
+  * component or take over a settings popup the person has open. check_updates runs Check for updates (the parts list's
+  * offers only: nothing downloads or installs). read_logs and read_licences read what Logs and Licences show, a part at a
+  * time, and read_devices what the Devices and Sharing tabs list; they change nothing on the page. Components are named
+  * as their rows name them (or by their id); answers are in English and carry no other ids. */
  function aiActions(){
-  const en=(key,...values)=>translate('en',key,...values),quoted=text=>'“'+text+'”',short=text=>String(text).slice(0,300);
+  const en=(key,...values)=>translate('en',key,...values),quoted=text=>'“'+text+'”',short=(text,most=300)=>String(text??'').slice(0,most);
+  const clean=value=>Object.fromEntries(Object.entries(value).filter(([,item])=>item!==undefined&&item!==null&&item!==''));
+  const iso=seconds=>seconds?new Date(seconds*1000).toISOString():undefined;
   const nameOf=id=>(rows.find(row=>row.id===id)||{}).name||id||'';
   const settable=row=>(row.settings||[]).filter(field=>(AI_SETTINGS[row.id]||[]).includes(field.id));
   const named=text=>{const wanted=String(text||'').trim().toLowerCase();
@@ -589,6 +798,25 @@ function mount(root,bridge){
    if(disposed)throw Error('The view is closed.');
    if(statusError||!latest)throw Error(statusError||en('The manager returned no result.'));
   }
+  // A component as its row names it (or its id); one not listed says so.
+  function rowOf(component){
+   const row=named(component);
+   if(!row)throw Error('No component named '+quoted(component)+' on this computer; describe lists them.');
+   return row;
+  }
+  // A read the page offers this component now, as its button: by its state, and on a paired device by its role.
+  function offered(row,kind,what){
+   if(!actions(row).includes(kind))throw Error(quoted(row.name||row.id)+' offers no '+what+' while it is '+(STATES[row.state]||row.state).toLowerCase()+'.');
+   if(!allowedFor(latest&&latest.device,row.id,kind))throw Error('This device\'s role doesn\'t allow reading '+quoted(row.name||row.id)+'\'s '+what+'.');
+  }
+  async function ask(operation,parameters){
+   let answer;
+   try{answer=await call(operation,parameters);}catch(error){throw Error(error.message);}
+   if(disposed)throw Error('The view is closed.');
+   return answer||{};
+  }
+  // Licence texts come a part at a time: at most this many characters, cut at a line's end.
+  const LICENCE_PART=20000;
   function facts(row){
    const found={name:row.name||row.id,state:STATES[row.state]||row.state};
    if(row.version)found.version=row.version;
@@ -627,7 +855,7 @@ function mount(root,bridge){
     if(row.operation||busy(row)||asked.has(row.id)||pressed.has(row.id))throw Error(quoted(row.name)+' is being changed; try again in a moment.');
     if(RUNNING_STATES.includes(row.state))throw Error(quoted(row.name)+' is running, and saving its settings restarts it. Stop it in the window first.');
     // Every field goes, as Save sends them: the ones not named keep their values.
-    const before=Object.fromEntries((row.settings||[]).map(field=>[field.id,field.value]));
+    const before=Object.fromEntries((row.settings||[]).filter(field=>field.type!=='secret').map(field=>[field.id,field.value]));
     try{await call('mas_settings',{component:row.id,values:{...before,...values}});}
     catch(error){throw Error(refusal(error.message,row,en));}
     say(t('Settings saved'));
@@ -639,15 +867,77 @@ function mount(root,bridge){
     return {component:row.name,before:earlier,after:{...values},
      ...(given.every(id=>earlier[id]!=null)?{undo:{action:'set_settings',input:{component:by,values:earlier}}}:{})};
    },
+   // Check for updates, as the button: refused where the page shows no button (no parts list, or a device's role).
+   async check_updates(){
+    await fresh();
+    const list=latest.parts_list||{};
+    if(list.configured===false)throw Error(en('Component updates come with new Retis Terminal versions.')+' There is nothing to check.');
+    if(latest.device&&!latest.device.install)throw Error('This device\'s role can\'t check for updates on this computer.');
+    const failure=await checkUpdates();
+    if(disposed)throw Error('The view is closed.');
+    if(failure)throw Error(failure.message);
+    if(statusError||!latest)throw Error(statusError||en('The manager returned no result.'));
+    const checked=latest.parts_list||{};
+    return clean({parts_list:checked.sequence,checked_at:iso(checked.checked_at),
+     updates:rows.filter(row=>row.update).map(row=>clean({component:row.name||row.id,version:row.version,update:row.update,
+      ...(row.available_here?{}:{note:en('Not offered for this computer')})}))});
+   },
+   // Logs: the newest lines of a component's log (and its data download's), oldest first; skip pages back.
+   async read_logs({component,lines=50,skip=0}={}){
+    await fresh();
+    const row=rowOf(component);offered(row,'logs','log');
+    const wanted=Math.min(1000,skip+lines),result=await ask('mas_logs',{component:row.id,lines:wanted});
+    const all=Array.isArray(result.lines)?result.lines:[],data=Array.isArray(result.data_lines)?result.data_lines:[];
+    const end=Math.max(0,all.length-skip),shown=all.slice(Math.max(0,end-lines),end).map(line=>short(line,500));
+    // As many lines as asked for came back: older ones may be left.
+    const more=all.length>=wanted&&wanted<1000;
+    return {component:row.name||row.id,lines:shown,skipped_newest:skip,...(more?{next_skip:skip+lines}:{}),
+     ...(data.length?{data_download:data.slice(-lines).map(line=>short(line,500))}:{})};
+   },
+   // Licences: the libraries a component uses, then their licence texts as their authors published them, a part at a time.
+   async read_licences({component,offset=0}={}){
+    await fresh();
+    const row=rowOf(component),notices=row.notices||[];
+    if(!notices.length)throw Error(quoted(row.name||row.id)+' lists no licences.');
+    const result=await ask('mas_notices',{component:row.id,offset});
+    const text=String(result.text||''),cut=text.length>LICENCE_PART?(text.lastIndexOf('\n',LICENCE_PART-1)+1||LICENCE_PART):text.length;
+    const start=Number.isInteger(result.offset)?result.offset:offset,next=cut<text.length?start+cut:result.next;
+    return {component:row.name||row.id,libraries:notices.slice(0,100).map(item=>clean({name:short(item.name,120),version:short(item.version,40),licence:short(item.license,120)})),
+     ...(notices.length>100?{libraries_total:notices.length}:{}),offset:start,...(Number.isInteger(result.size)?{characters:result.size}:{}),
+     text:text.slice(0,cut),...(next!=null?{next_offset:next}:{})};
+   },
+   // Devices and Sharing, as their lists show them: read only. Deciding about a device or what is shared stays the person's.
+   async read_devices(){
+    await fresh();
+    if(latest.device)throw Error('Devices and Sharing are on the Manager\'s own page on that computer.');
+    const view=await ask('mas_devices',{language:lang});
+    const door=view.door||{},most=50;
+    const pairing=!view.sharing?'Not sharing.':door.state==='listening'?'Devices on this network can ask to pair.'
+     :door.state==='port-busy'?'Its port is busy.':door.state==='no-network'?'No network to share on.':'';
+    const permissions=item=>(item.groups||[]).map(group=>({permission:short(group.name,80),
+     roles:ROLES.filter(role=>((item.attachments||{})[group.name]||[]).includes(role))}));
+    const requests=(view.requests||[]).map(request=>clean({name:short(request.name,80),platform:short(request.platform,40),
+     waiting_for:request.code?'approval (the code shows in the window)':'the device'}));
+    const paired=(view.devices||[]).map(device=>clean({name:short(device.name,80),platform:short(device.platform,40),role:device.role||'Viewer',
+     last_seen:iso(device.last_seen)||'never connected'}));
+    return clean({sharing:!!view.sharing,pairing,
+     requests:{total:requests.length,items:requests.slice(0,most)},devices:{total:paired.length,items:paired.slice(0,most)},
+     components:(view.components||[]).slice(0,most).map(item=>clean({component:nameOf(item.component),shared:!!item.shared,
+      ...(item.shared?{permissions:permissions(item)}:{})})),
+     installs_on_this_computer:view.manager?permissions(view.manager):undefined});
+   },
   };
  }
  // An older host has no `actions`: the page works as before.
- if(typeof bridge.actions?.handle==='function'){const handlers=aiActions();for(const name of AI_ACTION_IDS)bridge.actions.handle(name,handlers[name]);}
+ if(typeof bridge.actions?.handle==='function'){const handlers=aiActions();for(const name of AI_ACTION_IDS)bridge.actions.handle(name,handlers[name]);
+  // The Components list's own: find components by words and sort them, or open one (release.py, list_detail.ai_actions).
+  components.handleActions(bridge.actions,{find:'find_components',open:'open_components'});}
  load();
- return ()=>{disposed=true;clearTimeout(timer);document.removeEventListener('phemacast:context',onContext);root.replaceChildren();};
+ return ()=>{disposed=true;clearTimeout(timer);clearTimeout(devicesTimer);document.removeEventListener('phemacast:context',onContext);
+  for(const list of [components,devices,sharing])list.dispose();root.replaceChildren();};
 }
 
-globalThis.MasManagerView=Object.freeze({mount,actions,downloads,bytes,nextRefresh,translate,language,unaccepted,reason,refusal,
+globalThis.MasManagerView=Object.freeze({mount,actions,allowedFor,downloads,bytes,nextRefresh,translate,language,unaccepted,reason,refusal,
  MESSAGES,HELP,ALERTS,OPERATIONS,REASONS,EVENTS,AI_ACTION_IDS,AI_SETTINGS});
 const bridge=globalThis.phemacastAgentView;
 if(bridge&&typeof document!=='undefined'){

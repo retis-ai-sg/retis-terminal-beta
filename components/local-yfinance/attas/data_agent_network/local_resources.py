@@ -42,6 +42,13 @@ def public_card(agent, *, views=False):
     meta = (agent.agent_card or {}).get('meta', {})
     keys = ('data_source', 'data_consultant_runtime', 'supported_pulses', 'model_outputs') + (('phemacast_agent_views',) if views else ())
     result = {key: copy.deepcopy(meta[key]) for key in keys if key in meta}
+    # What a paired device may do here, as Retis MAS Manager decides it: the source's local permission groups, only in
+    # this computer's descriptor (never its Plaza card). A declaration that isn't valid stops the start.
+    groups = getattr(agent, 'LOCAL_PERMISSION_GROUPS', None)
+    if groups:
+        from prompits.core.access_roles import normalize_groups
+        normalize_groups(groups)
+        result['permission_groups'] = copy.deepcopy(groups)
     return {'meta': result}
 
 

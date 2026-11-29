@@ -11,6 +11,10 @@ Visibility: `private` (the owner), `owner` (agents of the same verified owner ac
 
 Bytes arrive in parts of PART_BYTES (the last one shorter) so each part fits a JSON request and a Terminal view value.
 An upload is checked against its declared size and sha256 when its last part arrives; until then nothing is visible.
+
+Stores (`asset_stores.py`): each asset is kept in one store of its kind, files and media on blob pools, tables, vector
+sets and graphs (collections, `asset_collections.py`) on pools with those capabilities. A store built without a stores
+list keeps files and media in `blob_pool` and has no collections.
 """
 from __future__ import annotations
 
@@ -240,7 +244,8 @@ class AssetStore:
     """Asset metadata in `meta_pool`'s tables and bytes in `blob_pool` (default: the same pool)."""
 
     def __init__(self, meta_pool: Pool, blob_pool: Optional[Pool] = None, *, limits: Optional[Limits] = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, stores: Any = None):
+        from prompits.core.asset_stores import AssetStores
         self.meta = meta_pool
         self.blobs = blob_pool or meta_pool
         if not self.blobs.supports_blobs():
@@ -248,6 +253,10 @@ class AssetStore:
         self.limits = limits or Limits.from_config()
         self.clock = clock
         self.lock = threading.RLock()
+        # Where each kind of asset is kept; uploads are always staged in `blob_pool` (the built-in files store).
+        self.stores = stores or AssetStores(files_pool=self.blobs)
+        if self.stores.files_pool is not self.blobs:
+            raise ValueError("The stores' built-in files pool must be this store's blob pool.")
         for name in (ASSETS, UPLOADS):
             if not self.meta._TableExists(name):
                 self.meta._CreateTable(name, _table(name))
@@ -291,6 +300,20 @@ class AssetStore:
     @staticmethod
     def _blob_key(record: Mapping[str, Any]) -> str:
         return f"assets/{record['owner_ns']}/{record['sha256']}"
+
+    @staticmethod
+    def store_of(record: Mapping[str, Any]) -> str:
+        """The store an asset is kept in; records from before stores are in their kind's built-in store."""
+        from prompits.core.asset_stores import KIND_OF_TYPE
+        return record.get('store') or KIND_OF_TYPE.get(record.get('asset_type'), 'files')
+
+    def _pool_of(self, record: Mapping[str, Any]) -> Pool:
+        return self.stores.pool(self.store_of(record))
+
+    @staticmethod
+    def is_collection(record: Mapping[str, Any]) -> bool:
+        from prompits.core.asset_collections import COLLECTIONS
+        return record.get('asset_type') in COLLECTIONS
 
     # ---- access ----------------------------------------------------------------------------------------------
 
@@ -403,18 +426,22 @@ class AssetStore:
                 'assets': len(records), 'uploads': len(uploads),
                 'quota_bytes': quota_bytes, 'quota_assets': quota_assets}
 
-    def _check_room(self, owner: Owner, size: int, replacing: Optional[Mapping[str, Any]]) -> None:
+    def _check_room(self, owner: Owner, size: int, replacing: Optional[Mapping[str, Any]], store: Optional[str] = None,
+                    *, upload: bool = True, new_asset: Optional[bool] = None) -> None:
+        """Refuse a write of `size` more bytes that would go over the owner's quota, the store's total, or the free
+        space kept on the disk that holds `store` (the built-in files store when None)."""
         used = self.usage(owner)
         freed = replacing['size'] if replacing else 0
-        if used['uploads'] >= self.limits.uploads_per_owner:
+        new_asset = not replacing if new_asset is None else new_asset
+        if upload and used['uploads'] >= self.limits.uploads_per_owner:
             raise AssetError(429, 'Finish or wait out your other uploads first.')
-        if used['bytes'] - freed + size > used['quota_bytes'] or (not replacing and used['assets'] >= used['quota_assets']):
+        if used['bytes'] - freed + size > used['quota_bytes'] or (new_asset and used['assets'] >= used['quota_assets']):
             raise AssetError(507, 'This would go over your storage quota.')
         total = sum(r['size'] for r in self._rows(ASSETS) if r.get('status') == 'ready')
         total += sum(u['size'] for u in self._rows(UPLOADS) if u.get('expires', 0) > self.clock())
         if total - freed + size > self.limits.max_total_bytes:
             raise AssetError(507, 'The asset store is full.')
-        free = self._disk_free()
+        free = self.stores.free_bytes(store) if store else self._disk_free()
         if free is not None and free - size < self.limits.min_free_bytes:
             raise AssetError(507, 'The disk is too full to keep this asset.')
 
@@ -422,13 +449,16 @@ class AssetStore:
 
     def begin(self, principal: Principal, fields: Mapping[str, Any]) -> Dict[str, Any]:
         """Start an upload: `fields` has asset_type, media_type, size, sha256, name and optional description, tags,
-        labels, visibility, expires_at, source_ref, owner ('agent', 'user' or 'site') and replace (an asset id).
-        Returns {upload_id, part_bytes, parts, expires_at}."""
+        labels, visibility, expires_at, source_ref, owner ('agent', 'user' or 'site'), store (a store of the type's
+        kind; its kind's default otherwise) and replace (an asset id). Returns {upload_id, part_bytes, parts,
+        expires_at}."""
+        from prompits.core.asset_stores import KIND_OF_TYPE
         with self.lock:
             replacing = None
             if fields.get('replace') is not None:
                 replacing = self.record(fields.get('replace'))
-                if not replacing or replacing.get('status') != 'ready' or not self.may_change(replacing, principal):
+                if (not replacing or replacing.get('status') != 'ready' or self.is_collection(replacing)
+                        or not self.may_change(replacing, principal)):
                     raise AssetError(404, 'No such asset.')
                 owner = Owner(**replacing['owner'])
                 # A new file for the same asset keeps its name, labels and sharing unless the call changes them.
@@ -438,7 +468,12 @@ class AssetStore:
             checked = self._check_fields(fields, local=principal.local)
             if checked['visibility'] == 'owner' and not principal.account:
                 raise AssetError(503, 'Your owner account could not be confirmed; choose private or site.')
-            self._check_room(owner, checked['size'], replacing)
+            wanted = fields.get('store')
+            if wanted is None and replacing and KIND_OF_TYPE[replacing['asset_type']] == KIND_OF_TYPE[checked['asset_type']]:
+                wanted = self.store_of(replacing)  # a new file for an asset stays in its store
+            store = self.stores.for_type(checked['asset_type'], wanted)
+            self.stores.pool(store)  # a store that cannot be reached now is said before any part is sent
+            self._check_room(owner, checked['size'], replacing, store)
             now = self.clock()
             upload = {
                 'id': 'u-' + secrets.token_hex(12), 'owner_key': owner.key,
@@ -446,7 +481,7 @@ class AssetStore:
                 'writer_agent_id': principal.agent_id, 'account': principal.account if owner.kind != 'user' else owner.id,
                 'replace': replacing['id'] if replacing else None, 'received': [],
                 'parts': max(1, math.ceil(checked['size'] / PART_BYTES)), 'created': now,
-                'expires': now + self.limits.upload_seconds, **checked,
+                'expires': now + self.limits.upload_seconds, 'store': store, **checked,
             }
             self._save(UPLOADS, upload)
             return {'upload_id': upload['id'], 'part_bytes': PART_BYTES, 'parts': upload['parts'],
@@ -514,30 +549,37 @@ class AssetStore:
             self._drop_upload(upload)
             raise AssetError(422, 'The file does not match its size and sha256; start again.')
         key = f"assets/{upload['owner_ns']}/{upload['sha256']}"
-        if self.blobs.blob_size(key) != size:
-            self.blobs.put_blob(key, self._parts(upload))
+        store = upload.get('store') or self.store_of(upload)
+        pool = self.stores.pool(store)
+        if pool.blob_size(key) != size:
+            pool.put_blob(key, self._parts(upload))
         now = self.clock()
         old = self.record(upload['replace']) if upload.get('replace') else None
         record = {
             'id': old['id'] if old else 'a-' + secrets.token_hex(12),
             'revision': old['revision'] + 1 if old else 1,
-            'created_at': old['created_at'] if old else now, 'updated_at': now, 'status': 'ready',
+            'created_at': old['created_at'] if old else now, 'updated_at': now, 'status': 'ready', 'store': store,
             **{k: upload[k] for k in ('owner_key', 'owner', 'owner_ns', 'writer_agent_id', 'account', 'asset_type',
                                       'media_type', 'size', 'sha256', 'name', 'description', 'tags', 'labels',
                                       'source_ref', 'visibility', 'expires_at')},
         }
         self._save(ASSETS, record)
         self._drop_upload(upload)
-        if old and old['sha256'] != record['sha256']:
+        if old and (old['sha256'] != record['sha256'] or self.store_of(old) != store):
             self._release_blob(old)
         return record
 
     def _release_blob(self, record: Mapping[str, Any]) -> None:
-        """Remove a record's bytes unless another asset of the same owner holds the same file."""
+        """Remove a record's bytes unless another asset of the same owner holds the same file in the same store. A store
+        that cannot be reached now keeps them; the sweep removes them once it can."""
+        store = self.store_of(record)
         others = [r for r in self._rows(ASSETS, {'owner_key': record['owner_key']})
-                  if r['id'] != record['id'] and r.get('sha256') == record['sha256']]
+                  if r['id'] != record['id'] and r.get('sha256') == record['sha256'] and self.store_of(r) == store]
         if not others:
-            self.blobs.delete_blob(self._blob_key(record))
+            try:
+                self.stores.pool(store).delete_blob(self._blob_key(record))
+            except AssetError:
+                pass
 
     def update(self, principal: Principal, asset_id: Any, changes: Mapping[str, Any]) -> Dict[str, Any]:
         """Change name, description, tags, labels, visibility, expires_at or source_ref."""
@@ -561,8 +603,11 @@ class AssetStore:
             record = self.record(asset_id)
             if not record or not self.may_delete(record, principal):
                 raise AssetError(404, 'No such asset.')
+            if self.is_collection(record):
+                self._drop_collection(record)  # its store must be reachable: a table left behind would hold its rows
             self.meta.delete_row(ASSETS, record['id'])
-            self._release_blob(record)
+            if not self.is_collection(record):
+                self._release_blob(record)
             return True
 
     # ---- reading ---------------------------------------------------------------------------------------------
@@ -572,22 +617,31 @@ class AssetStore:
         if type(offset) is not int or offset < 0 or type(length) is not int or not 0 < length <= PART_BYTES:
             raise AssetError(422, f'Read 1 to {PART_BYTES} bytes from a non-negative offset.')
         record = self.readable(asset_id, principal)
+        if self.is_collection(record):
+            raise AssetError(422, f"A {record['asset_type']} has no file to read; query it instead.")
         if offset > record['size']:
             raise AssetError(416, 'The offset is past the end of the asset.')
-        data = self.blobs.read_blob(self._blob_key(record), offset, length)
+        data = self._pool_of(record).read_blob(self._blob_key(record), offset, length)
         if data is None:
             raise AssetError(503, "The asset's bytes are unavailable.")
         return record, data
 
     def list(self, principal: Principal, *, scope: str, owner: str = 'agent', asset_type: Optional[str] = None,
-             tag: Optional[str] = None, name: Optional[str] = None, limit: int = 20, cursor: Optional[str] = None
-             ) -> Dict[str, Any]:
+             tag: Optional[str] = None, name: Optional[str] = None, limit: int = 20, cursor: Optional[str] = None,
+             kind: Optional[str] = None, store: Optional[str] = None, maximum: int = LIST_LIMIT) -> Dict[str, Any]:
         """Assets in `scope`: 'mine' (what this caller owns as `owner`) or 'site' (shared with the whole site), at
-        most LIST_LIMIT at a time, newest first."""
-        if type(limit) is not int or not 1 <= limit <= LIST_LIMIT:
-            raise AssetError(422, f'List 1 to {LIST_LIMIT} assets at a time.')
-        if asset_type is not None and asset_type not in TYPES:
+        most LIST_LIMIT at a time, newest first. `kind` (files, media, database, vectors, graph) and `store` (a store
+        id) narrow it to one kind of store or one store."""
+        from prompits.core.asset_collections import COLLECTIONS
+        from prompits.core.asset_stores import KIND_OF_TYPE, KINDS
+        if type(limit) is not int or not 1 <= limit <= maximum:
+            raise AssetError(422, f'List 1 to {maximum} assets at a time.')
+        if asset_type is not None and asset_type not in TYPES and asset_type not in COLLECTIONS:
             raise AssetError(422, 'Unknown asset type.')
+        if kind is not None and kind not in KINDS:
+            raise AssetError(422, 'Unknown kind of store.')
+        if store is not None:
+            self.stores.get(store)
         if tag is not None and (not isinstance(tag, str) or not TAG.fullmatch(tag)):
             raise AssetError(422, 'Invalid tag.')
         name = _short_text(name, 'name filter', 200).lower() if name is not None else ''
@@ -603,7 +657,9 @@ class AssetStore:
             raise AssetError(422, "Scope is 'mine'" + ("" if principal.local else " or 'site'") + '.')
         rows = [r for r in rows if r.get('status') == 'ready' and not self._expired(r) and self.may_read(r, principal)
                 and (asset_type is None or r['asset_type'] == asset_type) and (tag is None or tag in r['tags'])
-                and (not name or name in r['name'].lower())]
+                and (not name or name in r['name'].lower())
+                and (kind is None or KIND_OF_TYPE.get(r['asset_type']) == kind)
+                and (store is None or self.store_of(r) == store)]
         rows.sort(key=lambda r: (-r['updated_at'], r['id']))
         page = rows[start:start + limit]
         following = start + limit if start + limit < len(rows) else None
@@ -623,12 +679,261 @@ class AssetStore:
 
     def content(self, record: Mapping[str, Any], limit: int) -> bytes:
         """The whole file of an asset record of at most `limit` bytes, without any access check (see tagged())."""
+        if self.is_collection(record):
+            raise AssetError(422, f"A {record['asset_type']} has no file to read.")
         if record['size'] > limit:
             raise AssetError(413, f'The asset is larger than {limit} bytes.')
-        data = self.blobs.read_blob(self._blob_key(record), 0, record['size'])
+        data = self._pool_of(record).read_blob(self._blob_key(record), 0, record['size'])
         if data is None or len(data) != record['size']:
             raise AssetError(503, "The asset's bytes are unavailable.")
         return data
+
+    # ---- collections: tables, vector sets, graphs ------------------------------------------------------------
+
+    def create_collection(self, principal: Principal, fields: Mapping[str, Any]) -> Dict[str, Any]:
+        """Make an empty table (`columns`), vector set (`dimensions`, `metric`) or graph, with the details a file has
+        (name, description, tags, labels, visibility, expires_at, source_ref), an `owner` and a `store`."""
+        from prompits.core import asset_collections as C
+        asset_type = fields.get('asset_type')
+        if asset_type not in C.COLLECTIONS:
+            raise AssetError(422, 'A collection is a table, vectors or graph.')
+        allowed = {'asset_type', 'owner', 'store', 'columns', 'dimensions', 'metric', *DETAILS}
+        if set(fields) - allowed:
+            raise AssetError(422, 'Unexpected fields: ' + ', '.join(sorted(set(fields) - allowed)) + '.')
+        with self.lock:
+            owner = self.owner_for(principal, str(fields.get('owner') or 'agent'))
+            details = self._check_details(fields, local=principal.local, creating=True)
+            if details['visibility'] == 'owner' and not principal.account:
+                raise AssetError(503, 'Your owner account could not be confirmed; choose private or site.')
+            spec: Dict[str, Any] = {}
+            if asset_type == 'table':
+                spec['columns'] = C.check_columns(fields.get('columns'))
+            elif asset_type == 'vectors':
+                dimensions, metric = fields.get('dimensions'), fields.get('metric', 'cosine')
+                if type(dimensions) is not int or not 1 <= dimensions <= 4096:
+                    raise AssetError(422, 'A vector set has 1 to 4096 dimensions.')
+                if metric not in C.METRICS:
+                    raise AssetError(422, 'The metric is one of: ' + ', '.join(C.METRICS) + '.')
+                spec.update(dimensions=dimensions, metric=metric)
+            elif set(fields) & {'columns', 'dimensions', 'metric'}:
+                raise AssetError(422, 'A graph has no columns or dimensions.')
+            store = self.stores.for_type(asset_type, fields.get('store'))
+            pool = self.stores.pool(store)
+            self._check_room(owner, 0, None, store, upload=False)
+            now = self.clock()
+            record = {
+                'id': 'a-' + secrets.token_hex(12), 'revision': 1, 'created_at': now, 'updated_at': now,
+                'status': 'ready', 'store': store, 'owner_key': owner.key, 'owner': {'kind': owner.kind, 'id': owner.id},
+                'owner_ns': owner.namespace, 'writer_agent_id': principal.agent_id,
+                'account': principal.account if owner.kind != 'user' else owner.id, 'asset_type': asset_type,
+                'media_type': C.COLLECTIONS[asset_type]['media'], 'size': 0, 'sha256': '', 'items': 0,
+                **spec, **details,
+            }
+            name = C.physical(record)
+            if asset_type == 'table':
+                made = self._collection_call(pool._CreateTable, name, C.table_schema(record))
+                if made is False:
+                    raise AssetError(503, 'The store could not make the table.')
+            elif asset_type == 'vectors':
+                self._collection_call(pool.vector_create, name, spec['dimensions'], spec['metric'])
+            else:
+                self._collection_call(pool.graph_create, name)
+            self._save(ASSETS, record)
+            return record
+
+    @staticmethod
+    def _collection_call(fn: Callable, *args: Any, **kwargs: Any) -> Any:
+        """A pool operation on a collection, its refusals as AssetErrors."""
+        try:
+            return fn(*args, **kwargs)
+        except AssetError:
+            raise
+        except NotImplementedError:
+            raise AssetError(501, "This store's backend cannot do that.") from None
+        except KeyError:
+            raise AssetError(409, 'The collection is missing from its store.') from None
+        except ValueError as exc:
+            raise AssetError(422, str(exc)[:300]) from None
+        except Exception as exc:  # a database that stopped answering
+            raise AssetError(503, 'The store did not answer: ' + str(exc)[:160]) from None
+
+    def _collection(self, principal: Principal, asset_id: Any, asset_type: str, *, write: bool) -> Dict[str, Any]:
+        record = self.readable(asset_id, principal)
+        if record['asset_type'] != asset_type:
+            raise AssetError(422, f'That asset is not a {asset_type}.')
+        if write and not self.may_change(record, principal):
+            raise AssetError(403, 'Only the owner changes an asset.')
+        return record
+
+    def _wrote(self, record: Dict[str, Any], written: List[Any], items: int, **counts: int) -> None:
+        from prompits.core.asset_collections import grow
+        grow(record, written, items)
+        record.update(counts, revision=record['revision'] + 1, updated_at=self.clock())
+        self._save(ASSETS, record)
+
+    def rows_put(self, principal: Principal, asset_id: Any, rows: Any = None, delete: Any = None) -> Dict[str, Any]:
+        """Write rows (a row with an existing id replaces it) and delete rows by id."""
+        from prompits.core import asset_collections as C
+        with self.lock:
+            record = self._collection(principal, asset_id, 'table', write=True)
+            rows, ids = C.check_rows(record['columns'], rows or []), C.check_ids(delete, 'rows')
+            pool, name = self._pool_of(record), C.physical(record)
+            if self._collection_call(pool.count_rows, name) + len(rows) > C.MAX_ROWS:
+                raise AssetError(507, f'A table holds up to {C.MAX_ROWS} rows.')
+            self._check_room(Owner(**record['owner']), C.estimate(record, rows), None, self.store_of(record),
+                             upload=False, new_asset=False)
+            if rows and self._collection_call(pool._InsertMany, name, rows) is False:
+                raise AssetError(503, 'The store could not write the rows.')
+            deleted = sum(1 for row_id in ids if self._collection_call(pool.delete_row, name, row_id))
+            items = self._collection_call(pool.count_rows, name)
+            self._wrote(record, rows, items)
+            return {'written': len(rows), 'deleted': deleted, 'items': items, 'asset': record}
+
+    def rows_query(self, principal: Principal, asset_id: Any, *, filters: Any = None, order_by: Any = None,
+                   descending: Any = False, offset: Any = None, limit: Any = None) -> Dict[str, Any]:
+        """A page of rows matching every filter ({column, op, value}), sorted by `order_by`, with the total."""
+        from prompits.core import asset_collections as C
+        record = self._collection(principal, asset_id, 'table', write=False)
+        checked = C.check_filters(record['columns'], filters)
+        if order_by is not None and order_by not in {c['name'] for c in record['columns']} | {'id'}:
+            raise AssetError(422, 'Sort by one of the columns.')
+        if type(descending) is not bool:
+            raise AssetError(422, 'descending is true or false.')
+        offset, limit = C.page(offset, 0, 10 ** 9, 'offset'), max(1, C.page(limit, 50, C.QUERY_LIMIT, 'limit'))
+        pool, name = self._pool_of(record), C.physical(record)
+        rows = self._collection_call(pool.select_rows, name, filters=checked, order_by=order_by, descending=descending,
+                                     offset=offset, limit=limit)
+        total = self._collection_call(pool.count_rows, name, filters=checked)
+        following = offset + len(rows)
+        return {'columns': [dict(c) for c in record['columns']], 'rows': [C.decode_row(record, r) for r in rows],
+                'total': total, 'next_offset': following if following < total else None, 'asset': record}
+
+    def vectors_put(self, principal: Principal, asset_id: Any, items: Any = None, delete: Any = None) -> Dict[str, Any]:
+        """Write vectors ({id, vector, metadata}; an existing id is replaced) and delete vectors by id."""
+        from prompits.core import asset_collections as C
+        with self.lock:
+            record = self._collection(principal, asset_id, 'vectors', write=True)
+            items, ids = C.check_vector_items(items or [], record['dimensions']), C.check_ids(delete, 'vectors')
+            pool, name = self._pool_of(record), C.physical(record)
+            self._check_room(Owner(**record['owner']), C.estimate(record, items), None, self.store_of(record),
+                             upload=False, new_asset=False)
+            written = self._collection_call(pool.vector_put, name, items) if items else 0
+            deleted = self._collection_call(pool.vector_delete, name, ids) if ids else 0
+            info = self._collection_call(pool.vector_info, name) or {}
+            self._wrote(record, items, int(info.get('count', 0)))
+            return {'written': written, 'deleted': deleted, 'items': record['items'], 'asset': record}
+
+    def vectors_search(self, principal: Principal, asset_id: Any, *, vector: Any = None, like: Any = None,
+                       where: Any = None, limit: Any = None, offset: Any = None) -> Dict[str, Any]:
+        """The vectors nearest `vector`, or nearest the vector `like` names (itself left out), best first; with neither,
+        a page of the set in id order with its total. `where` keeps those whose metadata has these values."""
+        from prompits.core import asset_collections as C
+        record = self._collection(principal, asset_id, 'vectors', write=False)
+        pool, name = self._pool_of(record), C.physical(record)
+        if where is not None and (not isinstance(where, Mapping) or len(where) > 10 or any(
+                isinstance(v, (dict, list)) for v in where.values())):
+            raise AssetError(422, 'where is up to 10 metadata values to match.')
+        if vector is None and like is None:
+            offset, limit = C.page(offset, 0, 10 ** 9, 'offset'), max(1, C.page(limit, 50, C.QUERY_LIMIT, 'limit'))
+            items = self._collection_call(pool.vector_list, name, offset=offset, limit=limit)
+            total = int((self._collection_call(pool.vector_info, name) or {}).get('count', 0))
+            following = offset + len(items)
+            return {'items': items, 'total': total, 'next_offset': following if following < total else None,
+                    'asset': record}
+        limit = max(1, C.page(limit, 10, 100, 'limit'))
+        if like is not None:
+            if not isinstance(like, str) or not C.ROW_ID.fullmatch(like):
+                raise AssetError(422, 'like names a vector by its id.')
+            found = self._collection_call(pool.vector_get, name, [like])
+            if not found:
+                raise AssetError(404, 'No such vector.')
+            vector = found[0]['vector']
+        query = C.check_vector(vector, record['dimensions'])
+        hits = self._collection_call(pool.vector_search, name, query, limit=min(100, limit + (1 if like else 0)),
+                                     where=dict(where) if where else None)
+        hits = [hit for hit in hits if hit['id'] != like][:limit]
+        return {'items': hits, 'metric': record['metric'], 'asset': record}
+
+    def graph_put(self, principal: Principal, asset_id: Any, *, nodes: Any = None, edges: Any = None,
+                  delete_nodes: Any = None, delete_edges: Any = None) -> Dict[str, Any]:
+        """Write nodes, then edges between existing nodes; delete edges, then nodes (with their edges), by id."""
+        from prompits.core import asset_collections as C
+        with self.lock:
+            record = self._collection(principal, asset_id, 'graph', write=True)
+            nodes, edges = C.check_nodes(nodes), C.check_edges(edges)
+            node_ids, edge_ids = C.check_ids(delete_nodes, 'nodes'), C.check_ids(delete_edges, 'edges')
+            pool, name = self._pool_of(record), C.physical(record)
+            self._check_room(Owner(**record['owner']), C.estimate(record, nodes + edges), None, self.store_of(record),
+                             upload=False, new_asset=False)
+            written = (self._collection_call(pool.graph_put_nodes, name, nodes) if nodes else 0) + (
+                self._collection_call(pool.graph_put_edges, name, edges) if edges else 0)
+            deleted = (self._collection_call(pool.graph_delete_edges, name, edge_ids) if edge_ids else 0) + (
+                self._collection_call(pool.graph_delete_nodes, name, node_ids) if node_ids else 0)
+            info = self._collection_call(pool.graph_info, name) or {}
+            counts = {'nodes': int(info.get('nodes', 0)), 'edges': int(info.get('edges', 0))}
+            self._wrote(record, nodes + edges, counts['nodes'] + counts['edges'], **counts)
+            return {'written': written, 'deleted': deleted, 'items': record['items'], 'asset': record}
+
+    def graph_query(self, principal: Principal, asset_id: Any, query: Any, *, label: Any = None, node: Any = None,
+                    source: Any = None, target: Any = None, direction: Any = 'both', max_depth: Any = 4,
+                    offset: Any = None, limit: Any = None) -> Dict[str, Any]:
+        """`nodes` (by label) or `edges` (by label, touching `node`), a page in id order; `neighbors` of `node`
+        (direction out, in or both; edges with `label`); or the shortest `path` from `source` to `target`."""
+        from prompits.core import asset_collections as C
+        record = self._collection(principal, asset_id, 'graph', write=False)
+        pool, name = self._pool_of(record), C.physical(record)
+        label = C.optional_text(label, 'label')
+        if query in ('nodes', 'edges'):
+            offset, limit = C.page(offset, 0, 10 ** 9, 'offset'), max(1, C.page(limit, 50, C.QUERY_LIMIT, 'limit'))
+            if query == 'nodes':
+                items = self._collection_call(pool.graph_nodes, name, label=label, offset=offset, limit=limit)
+            else:
+                node = C.optional_text(node, 'node', 200)
+                items = self._collection_call(pool.graph_edges, name, label=label, node=node, offset=offset, limit=limit)
+            return {query: items, 'next_offset': offset + len(items) if len(items) == limit else None, 'asset': record}
+        if query == 'neighbors':
+            if direction not in ('out', 'in', 'both'):
+                raise AssetError(422, 'direction is out, in or both.')
+            found = self._collection_call(pool.graph_neighbors, name, C.optional_text(node, 'node', 200) or '',
+                                          direction=direction, label=label, limit=max(1, C.page(limit, 100, 500, 'limit')))
+            return {**found, 'asset': record}
+        if query == 'path':
+            if type(max_depth) is not int or not 1 <= max_depth <= 6:
+                raise AssetError(422, 'max_depth is 1 to 6.')
+            path = self._collection_call(pool.graph_path, name, C.optional_text(source, 'source', 200) or '',
+                                         C.optional_text(target, 'target', 200) or '', max_depth=max_depth, label=label)
+            return {'path': path, 'asset': record}
+        raise AssetError(422, 'query is nodes, edges, neighbors or path.')
+
+    def _drop_collection(self, record: Mapping[str, Any]) -> None:
+        from prompits.core.asset_collections import physical
+        pool, name = self._pool_of(record), physical(record)
+        drop = {'table': 'drop_table', 'vectors': 'vector_drop', 'graph': 'graph_drop'}[record['asset_type']]
+        self._collection_call(getattr(pool, drop), name)
+
+    def store_in_use(self, store_id: str) -> int:
+        """How many assets and open uploads a store holds."""
+        assets = sum(1 for r in self._rows(ASSETS) if self.store_of(r) == store_id)
+        return assets + sum(1 for u in self._rows(UPLOADS) if u.get('store') == store_id and u.get('expires', 0) > self.clock())
+
+    def kind_counts(self, owner: Owner) -> Dict[str, int]:
+        """How many ready assets `owner` keeps in each kind of store."""
+        from prompits.core.asset_stores import KIND_OF_TYPE, KINDS
+        counts = {kind: 0 for kind in KINDS}
+        for record in self._rows(ASSETS, {'owner_key': owner.key}):
+            if record.get('status') == 'ready' and not self._expired(record):
+                counts[KIND_OF_TYPE.get(record['asset_type'], 'files')] += 1
+        return counts
+
+    def store_usage(self) -> Dict[str, Dict[str, int]]:
+        """Assets and bytes in each store, every owner together."""
+        used: Dict[str, Dict[str, int]] = {}
+        for record in self._rows(ASSETS):
+            if record.get('status') == 'ready':
+                row = used.setdefault(self.store_of(record), {'assets': 0, 'bytes': 0})
+                row['assets'] += 1
+                row['bytes'] += int(record.get('size') or 0)
+        return used
 
     # ---- housekeeping ----------------------------------------------------------------------------------------
 
@@ -639,8 +944,14 @@ class AssetStore:
             now = self.clock()
             for record in self._rows(ASSETS):
                 if self._expired(record):
+                    if self.is_collection(record):
+                        try:
+                            self._drop_collection(record)
+                        except AssetError:
+                            continue  # its store is not reachable now: the next sweep tries again
                     self.meta.delete_row(ASSETS, record['id'])
-                    self._release_blob(record)
+                    if not self.is_collection(record):
+                        self._release_blob(record)
                     removed['assets'] += 1
             open_uploads = set()
             for upload in self._rows(UPLOADS):
@@ -649,11 +960,18 @@ class AssetStore:
                     removed['uploads'] += 1
                 else:
                     open_uploads.add(upload['id'])
-            held = {self._blob_key(r) for r in self._rows(ASSETS)}
-            for key in self.blobs.list_blobs('assets/'):
-                if key not in held:
-                    self.blobs.delete_blob(key)
-                    removed['blobs'] += 1
+            # Bytes no asset holds, in each blob pool made so far (stores sharing a pool are swept together).
+            records = [r for r in self._rows(ASSETS) if not self.is_collection(r)]
+            pools: Dict[int, Tuple[Pool, set]] = {}
+            for store_id, pool in self.stores.opened().items():
+                if pool.supports_blobs():
+                    pools.setdefault(id(pool), (pool, set()))[1].add(store_id)
+            for pool, store_ids in pools.values():
+                held = {self._blob_key(r) for r in records if self.store_of(r) in store_ids}
+                for key in pool.list_blobs('assets/'):
+                    if key not in held:
+                        pool.delete_blob(key)
+                        removed['blobs'] += 1
             for key in self.blobs.list_blobs('uploads/'):
                 if key.split('/')[1] not in open_uploads:
                     self.blobs.delete_blob(key)
@@ -662,16 +980,23 @@ class AssetStore:
 
 
 def public_view(record: Mapping[str, Any], principal: Principal) -> Dict[str, Any]:
-    """What a caller sees of an asset: never the owner's id, the account or storage paths."""
-    return {
+    """What a caller sees of an asset: never the owner's id, the account or storage paths. `store` is the store's id
+    and `kind` its kind; a table, vector set or graph also says what it holds (asset_collections.describe)."""
+    from prompits.core.asset_collections import describe
+    from prompits.core.asset_stores import KIND_OF_TYPE
+    view = {
         'asset_id': record['id'], 'asset_type': record['asset_type'], 'media_type': record['media_type'],
         'name': record['name'], 'description': record.get('description', ''), 'tags': list(record.get('tags') or []),
-        'labels': dict(record.get('labels') or {}), 'size': record['size'], 'sha256': record['sha256'],
+        'labels': dict(record.get('labels') or {}), 'size': record['size'], 'sha256': record.get('sha256', ''),
         'revision': record['revision'], 'visibility': record['visibility'], 'owner_kind': record['owner']['kind'],
         'mine': AssetStore.is_owner(record, principal), 'source_ref': record.get('source_ref', ''),
         'created_at': _iso(record['created_at']), 'updated_at': _iso(record['updated_at']),
         'expires_at': _iso(record['expires_at']) if record.get('expires_at') else None,
+        'store': AssetStore.store_of(record), 'kind': KIND_OF_TYPE.get(record['asset_type'], 'files'),
     }
+    if AssetStore.is_collection(record):
+        view.update(describe(record))
+    return view
 
 
 def encode(data: bytes) -> str:

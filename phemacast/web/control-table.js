@@ -77,6 +77,34 @@ function itemsOf(column,scope){
  return rows.map(row=>Object.hasOwn(row,'value')&&Object.keys(row).length===1?{value:row.value,text:row.value}:{value:column.valueMember?row[column.valueMember]:row.value??row.id,text:column.displayMember?row[column.displayMember]:row.text??row.name??row.value});
 }
 
+/** The page values a row of this table sets, each with the field it takes from the row: the `setParameter` actions of
+ * its events whose value is the row's own field ({"$event": "/row/<field>"}). */
+export function rowChoices(doc){
+ const found=[];
+ for(const actions of Object.values(doc?.events||{}))for(const action of Array.isArray(actions)?actions:[]){
+  const field=/^\/row\/([^/]+)$/.exec(String(action?.value?.$event||''))?.[1];
+  if(action?.action==='setParameter'&&NAME.test(String(action.name||''))&&field&&!found.some(c=>c.name===action.name))found.push({name:action.name,field});
+ }
+ return found;
+}
+
+/** The highlighted row follows the page's chosen value: when a value a row sets changes (the page's dropdown chose
+ * another stock, or a row was clicked), the row with that value is the selected one, and none when no row has it.
+ * `followed` is what was followed before; only a change moves the selection, so the viewer's own choice of several
+ * rows stays until the page's value changes. A value whose row has not arrived yet is followed again later.
+ * Returns {selected, followed}, or null when nothing changes. */
+export function followChoice(doc,parameters,rows,followed={}){
+ let selected=null;const next={...followed};
+ for(const {name,field} of rowChoices(doc)){
+  const chosen=(parameters||{})[name],key=JSON.stringify(chosen??null);
+  if(followed[name]===key||chosen!==null&&chosen!==undefined&&typeof chosen==='object')continue;
+  const entry=chosen===null||chosen===undefined?null:rows.find(row=>row.row&&String(row.row[field])===String(chosen));
+  selected=entry?new Set([entry.index]):new Set();
+  if(entry||chosen===null||chosen===undefined)next[name]=key;
+ }
+ return selected?{selected,followed:next}:null;
+}
+
 /** Everything the table draws, from the panel's value: {control, parameters, results, own}. */
 export function model(value,overrides={},state={}){
  const doc={...DEFAULTS,...value.control,...overrides};
@@ -142,6 +170,9 @@ export function mountTable(host,value,context){
  let m;
  const view=()=>{
   m=model(value,overrides.get(window+'|'+name)||{},{...state,controlState:controlState(window)});
+  // The page's chosen value picks the highlighted row (a dropdown that changed the stock moves it).
+  const follow=followChoice(m.doc,value.parameters,m.rows,state.followed);
+  if(follow){state.followed=follow.followed;state.selected=follow.selected;if(state.current&&!follow.selected.has(state.current.index))state.current=null;}
   // A redraw keeps where the viewer was: the scroll position and the keyboard focus.
   const scroller=host.querySelector('.control-scroll'),top=scroller?.scrollTop||0,left=scroller?.scrollLeft||0;
   const focused=host.contains(document.activeElement)&&!document.activeElement.closest('[data-cell-editor]');

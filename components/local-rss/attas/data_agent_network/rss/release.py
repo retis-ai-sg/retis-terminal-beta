@@ -11,11 +11,12 @@ from copy import deepcopy
 from pathlib import Path
 from prompits.core.capabilities import digest
 from phemacast.agent_view.contracts import CAPABILITY
+from phemacast.agent_view import list_detail
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY
 from phemacast.core.layout import GRAMMAR, from_layout
-from .contracts import (AGENT_ID, GROUP_ENTRY, GROUP_ID, GROUP_NAME, INPUT, LOCAL_ENVELOPE, LOCAL_PULSE, LOCAL_REFERENCE,
-                        PULSE, READER_VIEW_ID, REFERENCE, VIEW_ID, VIEWER_FEED, record)
+from .contracts import (AGENT_ID, GROUP_ENTRY, GROUP_ID, GROUP_NAME, INPUT, LANGUAGES, LOCAL_ENVELOPE, LOCAL_PULSE,
+                        LOCAL_REFERENCE, PULSE, READER_VIEW_ID, REFERENCE, VIEW_ID, VIEWER_FEED, record)
 from .defaults import FEEDS as DEFAULT_FEEDS, GROUP_OF
 
 PACKAGE = Path(__file__).resolve().parent
@@ -31,7 +32,10 @@ RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
 # 5: Local RSS keeps the subscriptions (AGENTS.md: a local service may keep its user's data, Alvin 2026-11-24): the
 # reader view, one `rss_local` reference, `source_agent` as the RSS source picked, and `follow` for groups another
 # panel asks it to follow. `feeds` and `groups` stay, read once, so an earlier copy's list moves into Local RSS.
-PHEMA_REVISION = 5
+# 6: translating a story with a Plaza model costs points: the `rss_local` reference may spend up to TRANSLATE_POINTS
+# on one call (one part of a story), which the viewer allows in the Phema's permission review (♧). Every other call is free.
+PHEMA_REVISION = 6
+TRANSLATE_POINTS = 20
 MAX_FEEDS = 100  # the viewer reads them INPUT's 20 at a time; 100 feeds stay well under a panel value's 32 KB
 MAX_GROUPS = 40
 PLACEHOLDER = '/*rss-defaults*/[]'
@@ -76,9 +80,13 @@ def script() -> str:
 # action with the steps a click takes (the `actions` reader.js, viewer.js and groups.js register), so Local RSS (or, for
 # a viewer from before revision 5, the Terminal's page values) keeps the subscriptions as it always does. Subscribing
 # and following, turning feeds and groups on or off, their frequencies and names change only the user's own
-# subscriptions: they are edits. Never declared: Remove, Remove group and Unfollow (deletes), Translate (it pays a model
-# or the user's own key), Open article, and a note left empty (it removes the note). Items are named as people name
-# them: a feed by its name or address, a group or a story by its name or title.
+# subscriptions: they are edits. Translate (the reader only; the viewer from before revision 5 has none) is a paid run
+# with a Plaza model alone, at most TRANSLATE_POINTS an action within the AI app's daily points (Alvin, "Yes, fix them
+# first", 2026-11-29). Never declared: translating with the user's own key or a model on this computer (keys are never
+# offered to AI apps; those stay in the window), Remove, Remove group and Unfollow (deletes), Import OPML from a file
+# (the text is enough), Open article (`show` answers with the story's address), and a note left empty (it removes the
+# note). Items are named as people name them: a feed by its name or address, a group or a story by its name or title,
+# an RSS source, an AssetStorage, a Plaza model or a saved snapshot by the name the window shows.
 def ai_action(identity, title, description, effect, properties, required=(), points=0, modes=('parameters',), **schema):
     return {'id': identity, 'title': title, 'description': description, 'effect': effect,
             'inputSchema': {'type': 'object', 'additionalProperties': False, 'properties': deepcopy(properties),
@@ -99,14 +107,43 @@ NEW_FEED = {'url': FEED_URL, 'name': {'type': 'string', 'maxLength': 100}, 'grou
 SHOW = {'filter': {'type': 'string', 'maxLength': 2048, 'description': 'A group or feed to list, by its name; empty for all feeds.'},
         'search': {'type': 'string', 'maxLength': 200}, 'article': TITLE}
 DESCRIBE = ('Lists the subscriptions by group (each feed\'s name, address, whether it is on and how often it is read), the '
-            'stories the list shows (titles, feeds, times) and the story open. Nothing changes.')
+            'stories the list shows (titles, feeds, times, tags) and the story open. Nothing changes.')
+# The saved snapshots a view in snapshot mode lists in its Snapshot menu, by the name the menu shows.
+SNAPSHOT = {'type': 'string', 'minLength': 1, 'maxLength': 200,
+            'description': 'A saved snapshot, by its name or the time it was saved, as describe lists it.'}
+VIEW_SNAPSHOT = ('Picks a saved snapshot in the Snapshot menu and shows its content, as View Content does, and answers with '
+                 'the stories it holds. Only in snapshot mode; nothing is read from the feeds.')
+DATES = {'enum': ['', 'today', '24h', '3d', '7d', '30d'],
+         'description': 'How recent the stories are, as the Date menu says: empty for any time, today, or the last 24 hours, 3, 7 or 30 days.'}
+LANGUAGE = {'enum': ['', *LANGUAGES], 'description': 'A language code, as browse lists them, or empty for all.'}
+PAGE = {'type': 'integer', 'minimum': 1, 'maximum': 100, 'description': 'Which page of the answer, 20 groups to a page.'}
 READER_ACTIONS = (
-    ai_action('describe', 'Describe the RSS Viewer', DESCRIBE + ' Also the RSS source picked and the tab shown.', 'read', {},
+    ai_action('describe', 'Describe the RSS Viewer', DESCRIBE + ' Also the RSS sources there are and the one picked, the '
+              'AssetStorages notes may go to, the Plaza models translate may use (with their points), the tab shown, the '
+              'date filter, the sort and the text sizes; in snapshot mode, the saved snapshots.', 'read', {},
               modes=('parameters', 'snapshot')),
     ai_action('show', 'Show stories or subscriptions',
-              'Shows the Articles or Subscriptions tab, lists one group or feed, searches the list, or opens a story, as '
-              'clicking them does. Opening a story answers with its title, feed, time, address and the start of its text.',
-              'view', {'tab': {'enum': ['articles', 'subscriptions']}, **SHOW}, minProperties=1),
+              'Shows the Articles, Subscriptions or Browse groups tab, lists one group or feed, searches, filters by date or '
+              'sorts the list, opens a story or shows its original or the translation kept for it, and searches or chooses '
+              'a group of your subscriptions, as clicking them does. Opening a story answers with its title, feed, time, '
+              'address, tags and the start of its text; the Browse groups tab answers with the directory\'s first page.',
+              'view', {'tab': {'enum': ['articles', 'subscriptions', 'browse']}, **SHOW, 'when': DATES,
+                       'sort': {'enum': ['date', 'title', 'feed'], 'description': 'What the list is sorted by.'},
+                       'descending': {'type': 'boolean', 'description': 'Newest, or Z to A, first; a date sort starts newest first.'},
+                       'original': {'type': 'boolean', 'description': 'True shows the story\'s original text, false the translation '
+                                    'this window keeps for it (as Show original and Show translation do); translate makes one.'},
+                       'group_search': {'type': 'string', 'maxLength': 80, 'description': 'Searches your groups, as their filter box does.'},
+                       'group': {**GROUP_REF, 'description': 'One of your groups to open beside the list, by its name.'}},
+              minProperties=1),
+    ai_action('browse', 'Browse the feed group directory',
+              'Shows the Browse groups tab of the RSS source picked, by language and topic, searches it or opens one group, '
+              'as its menus, filter box and list do, and answers with the directory a page at a time: the languages and '
+              'topics, and each group\'s name, language, topics, number of feeds and whether you follow it. An opened group '
+              'answers with its description and feeds. follow_group follows one.', 'view',
+              {'language': LANGUAGE, 'topic': {'type': 'string', 'maxLength': 40, 'description': 'A topic, by its name or code as '
+                                               'browse lists them, or empty for all.'},
+               'search': {'type': 'string', 'maxLength': 80}, 'group': {**GROUP_REF, 'description': 'A directory group to open, by its name.'},
+               'page': PAGE}),
     ai_action('add_feed', 'Subscribe to a feed',
               'Subscribes to a feed by its address, as Add feed does, in a group of your own (new or existing) or none, '
               'and reads it at once.', 'edit', NEW_FEED, ['url']),
@@ -138,23 +175,47 @@ READER_ACTIONS = (
               {'article': TITLE, 'text': {'type': 'string', 'minLength': 1, 'maxLength': 20000, 'pattern': '\\S'},
                'store': {'type': 'string', 'minLength': 1, 'maxLength': 120, 'description': 'An AssetStorage, by its name.'}},
               ['article', 'text']),
+    ai_action('read_note', 'Read the note on a story',
+              'Reads your note on a story from the AssetStorage picked for notes (or the one named), as the note pane shows '
+              'it, with when it was saved. Nothing changes.', 'read',
+              {'article': TITLE, 'store': {'type': 'string', 'minLength': 1, 'maxLength': 120, 'description': 'An AssetStorage, by its name.'}},
+              ['article']),
+    # A Plaza model only: the user's own key and models on this computer stay in the window (keys are never offered).
+    ai_action('translate', 'Translate a story',
+              'Translates the story open (or the one named) with a Plaza model, as the Model and Translate to menus and '
+              'Translate do, and the window shows it. Each part of a story costs the model\'s points; one action spends '
+              f'at most {TRANSLATE_POINTS}, so a long story may need translate again to go on, and parts already translated '
+              'cost nothing. Answers with the translated title and text, the parts done and the points by the model\'s price.',
+              'run', {'article': TITLE,
+                      'language': {'enum': list(LANGUAGES), 'description': 'The language to translate into, as the Translate '
+                                   'to menu offers it; without it, the one the menu shows.'},
+                      'model': {'type': 'string', 'minLength': 1, 'maxLength': 200, 'description': 'A Plaza model, by its name '
+                                'as describe lists it; without it, the one picked if it is a Plaza model, else the first.'}},
+              points=TRANSLATE_POINTS),
+    ai_action('set_text_size', 'Set a text size',
+              'Sets the text size of the list, the story or the note pane, as its A− and A+ do (1 is the usual size).', 'view',
+              {'pane': {'enum': ['list', 'story', 'note']}, 'size': {'enum': [0.85, 1, 1.15, 1.3, 1.5, 1.75]}}, ['pane', 'size']),
+    ai_action('view_snapshot', 'View a saved snapshot', VIEW_SNAPSHOT, 'read', {'snapshot': SNAPSHOT}, ['snapshot'], modes=('snapshot',)),
 )
 # The RSS Viewer from before revision 5, which keeps its feeds as page values.
 VIEWER_ACTIONS = (
-    ai_action('describe', 'Describe the RSS Viewer', DESCRIBE, 'read', {}, modes=('parameters', 'snapshot')),
+    ai_action('describe', 'Describe the RSS Viewer', DESCRIBE + ' In snapshot mode, also the saved snapshots.', 'read', {},
+              modes=('parameters', 'snapshot')),
     ai_action('show', 'Show stories', 'Lists one group or feed, searches the list, or opens a story, as clicking them does.',
               'view', SHOW, minProperties=1),
     ai_action('add_feed', 'Subscribe to a feed', 'Adds a feed by its address, as Add feed does, in a group or none.', 'edit',
               NEW_FEED, ['url']),
-    ai_action('set_feed', 'Change a feed', "Turns a feed on or off, sets its frequency, or changes its name or group, as its "
-              'controls and Edit do. Only what is named changes.', 'edit',
+    ai_action('set_feed', 'Change a feed', "Turns a feed on or off, sets its frequency, or changes its address, name or group, "
+              'as its controls and Edit do. Only what is named changes.', 'edit',
               {'feed': FEED_REF, 'on': {'type': 'boolean'}, 'frequency_seconds': FREQUENCY,
+               'url': {**FEED_URL, 'description': "The feed's new public http or https address, as Edit changes it."},
                'name': {'type': 'string', 'maxLength': 100}, 'group': {'type': 'string', 'maxLength': 60}}, ['feed'], minProperties=2),
     ai_action('set_group', 'Change a group', "Turns a group's feeds on or off or renames it, as its controls do.", 'edit',
               {'group': GROUP_REF, 'on': {'type': 'boolean'}, 'name': NEW_NAME}, ['group'], minProperties=2),
     ai_action('import_opml', 'Import OPML', 'Adds the feeds in OPML text, as Import OPML does; feeds already listed are '
               'skipped.', 'edit', {'opml': OPML}, ['opml']),
     ai_action('refresh', 'Refresh', 'Reads every feed that is on now, as Refresh does. Free.', 'run', {}),
+    ai_action('view_snapshot', 'View a saved snapshot', VIEW_SNAPSHOT, 'read', {'snapshot': SNAPSHOT}, ['snapshot'], modes=('snapshot',)),
 )
 
 
@@ -172,16 +233,18 @@ VIEW = RSSViewRelease(view_id=VIEW_ID, sources=PACKAGE / 'view', entry='viewer.j
 
 
 class ReaderRelease(ViewRelease):
-    """opml.js and reader.js in one script, without a bundler."""
+    """phemacast's list-detail kit, opml.js and reader.js in one script, without a bundler: the reader's lists are lists
+    beside the chosen item (AGENTS.md "Lists are list and detail")."""
 
     def build(self, dependencies, directory):
         entry = Path(self.sources) / self.entry
         opml = PACKAGE / 'view/opml.js'
-        return (opml.read_text(encoding='utf-8') + '\n' + entry.read_text(encoding='utf-8')).encode('utf-8'), [opml, entry]
+        return (list_detail.plain_script() + '\n' + opml.read_text(encoding='utf-8') + '\n' + entry.read_text(encoding='utf-8')).encode('utf-8'), \
+            [list_detail.SCRIPT, opml, entry]
 
 
 READER = ReaderRelease(view_id=READER_VIEW_ID, sources=PACKAGE / 'view', entry='reader.js',
-    styles=(str(PACKAGE / 'view/viewer.css'), str(PACKAGE / 'view/reader.css')), prefix=PREFIX,
+    styles=(str(list_detail.STYLE), str(PACKAGE / 'view/viewer.css'), str(PACKAGE / 'view/reader.css')), prefix=PREFIX,
     html='<main id="rss-viewer"></main>', owner='RSSDataSource',
     bindings=({'id': LOCAL_REFERENCE, 'schemaDigest': digest(LOCAL_ENVELOPE)},),
     implementation=(str(PACKAGE / 'release.py'), str(PACKAGE / 'contracts.py'), str(PACKAGE / 'view/opml.js')),
@@ -201,7 +264,7 @@ def phema(publisher, owner=''):
                 {'id': 'reader', 'title': 'RSS Viewer', 'renderer': deepcopy(RENDERER),
                  'position': {'column': 1, 'row': 1, 'columnSpan': 12, 'rowSpan': 6}, 'media': READER.reference(publisher)}]}}}
     permissions = {'version': '1', 'references': [{'id': LOCAL_REFERENCE, 'effect': 'action', 'classification': 'private',
-                                                   'maxPoints': 0}],
+                                                   'maxPoints': TRANSLATE_POINTS}],
                    'dataFlows': [], 'mediaOrigins': [], 'localOrigins': [], 'requirements': [], 'privateFields': [],
                    'plugins': [], 'childAuthority': {}}
     return from_layout(document, owner=owner, references=refs, capabilities=[{'id': KEY, 'version': '1.0.0'}],

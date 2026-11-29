@@ -103,7 +103,10 @@ def pulser_config(document):
     pulses = copy.deepcopy(site['supported_pulses']) + [copy.deepcopy(MODELS_PULSE)]
     for pulse in pulses:
         pulse['cost'] = 0
-    network = document['local_network']
+    # A paired device may use the models here (Retis MAS Manager decides it); nothing it does changes what this keeps.
+    network = {**document['local_network'], 'permission_groups': [
+        {'name': 'Use models', 'level': 'read', 'description': 'Chat with the models and list them.',
+         'operations': [pulse['name'] for pulse in pulses]}]}
     return {'name': NAME, 'host': '127.0.0.1', 'port': network['port'], 'plaza_url': '', 'role': 'pulser',
             'description': 'LLM chat with the models on this computer (Ollama, LM Studio, vLLM, llama.cpp and others), '
                            'or with your own vendor key from your Terminal.',

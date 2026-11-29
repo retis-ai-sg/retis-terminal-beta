@@ -80,7 +80,15 @@ def build(path):
 
 async def serve(path, runtime=None):
     from .control import Control
+    from .devices import Devices
+    from .door import Door
     agent, resource = build(path)
+    state = Path(path).parent
+    # Paired devices (another device uses this computer's components through this Manager's LAN door, only while the
+    # owner has sharing on, and only as the owner allowed each device).
+    agent.state_folder = state
+    agent.devices = Devices(state / 'devices', resource.config['resourceId'], record=agent.manager.state.record_event)
+    agent.door = door = Door(agent, agent.devices, state / 'devices')
     agent.run_background()
     def stop():  # the channel's shutdown ends the listener, and with it this process
         if resource.server:
@@ -89,9 +97,11 @@ async def serve(path, runtime=None):
     control = Control(agent, Path(path).parent, runtime, on_shutdown=stop)
     await control.start()
     await resource.start()
+    await door.start()
     try:
         await resource.task
     finally:
+        await door.close()
         control.close()
         agent.stop_background()
         await resource.close()

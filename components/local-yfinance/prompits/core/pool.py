@@ -66,6 +66,131 @@ def check_blob_key(key: Any) -> str:
     return key
 
 
+# Collections: paged row reads on any table pool, and vector sets and graphs (PoolCap.VECTOR, PoolCap.GRAPH) named by a
+# collection name. Names never start with `_`, so the pool's own tables (`_pool_*`) stay out of reach.
+TABLE_NAME = re.compile(r'^[a-z][a-z0-9_]{0,62}$')
+COLUMN_NAME = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
+COLLECTION_NAME = re.compile(r'^[a-z0-9][a-z0-9_.-]{0,99}$')
+ROW_FILTER_OPS = ('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'contains')
+MAX_ROWS_PAGE = 500
+VECTOR_METRICS = ('cosine', 'dot', 'euclidean')
+MAX_VECTOR_DIMENSIONS = 4096
+MAX_VECTORS = 200_000
+MAX_GRAPH_NODES = 200_000
+MAX_GRAPH_EDGES = 500_000
+MAX_COLLECTION_BATCH = 1000
+MAX_COLLECTION_JSON_BYTES = 4096
+
+
+def check_table_name(table: Any) -> str:
+    """Return `table` when it is a valid table name for the row operations; raise ValueError otherwise."""
+    if not isinstance(table, str) or not TABLE_NAME.fullmatch(table):
+        raise ValueError('Invalid table name.')
+    return table
+
+
+def check_column_name(column: Any) -> str:
+    """Return `column` when it is a valid column name; raise ValueError otherwise."""
+    if not isinstance(column, str) or not COLUMN_NAME.fullmatch(column):
+        raise ValueError('Invalid column name.')
+    return column
+
+
+def check_collection_name(name: Any) -> str:
+    """Return `name` when it is a valid vector set or graph name; raise ValueError otherwise."""
+    if not isinstance(name, str) or not COLLECTION_NAME.fullmatch(name):
+        raise ValueError('Invalid collection name.')
+    return name
+
+
+def check_page(offset: Any, limit: Any, max_limit: int = MAX_ROWS_PAGE) -> tuple:
+    """Return `(offset, limit)` when offset >= 0 and 1 <= limit <= max_limit; raise ValueError otherwise."""
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError('Offset must be a whole number of at least 0.')
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= max_limit:
+        raise ValueError(f'Limit must be a whole number from 1 to {max_limit}.')
+    return offset, limit
+
+
+def _check_scalar(value: Any) -> Any:
+    """A filter value: None, a bool, a finite number or a string."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float) and value == value and value not in (float('inf'), float('-inf')):
+        return value
+    raise ValueError('Filter values must be None, a boolean, a finite number or a string.')
+
+
+def check_row_filters(filters: Any) -> List[tuple]:
+    """Return the filters as `(column, op, value)` tuples; raise ValueError for a bad column, op or value.
+
+    `eq`/`ne` with None test for a missing value; `lt`/`le`/`gt`/`ge` need a value; `contains` (case-insensitive
+    substring on the value's text) needs a string.
+    """
+    if filters is None:
+        return []
+    if not isinstance(filters, (list, tuple)):
+        raise ValueError('Filters must be a list of (column, op, value).')
+    checked = []
+    for item in filters:
+        if not isinstance(item, (list, tuple)) or len(item) != 3:
+            raise ValueError('Each filter must be (column, op, value).')
+        column, op, value = item
+        check_column_name(column)
+        if op not in ROW_FILTER_OPS:
+            raise ValueError(f'Filter op must be one of {", ".join(ROW_FILTER_OPS)}.')
+        value = _check_scalar(value)
+        if op == 'contains' and not isinstance(value, str):
+            raise ValueError('A contains filter needs a string.')
+        if op in ('lt', 'le', 'gt', 'ge') and value is None:
+            raise ValueError(f'A {op} filter needs a value.')
+        checked.append((column, op, value))
+    return checked
+
+
+def row_value_text(value: Any) -> str:
+    """The text a `contains` filter searches in a value."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (dict, list)):
+        import json
+        return json.dumps(value)
+    return str(value)
+
+
+def row_matches(row: Dict[str, Any], conditions: List[tuple]) -> bool:
+    """Whether one row passes every filter (a missing column counts as None)."""
+    for column, op, value in conditions:
+        current = row.get(column)
+        if op == 'eq':
+            ok = current is None if value is None else (current is not None and current == value)
+        elif op == 'ne':
+            ok = current is not None if value is None else (current is None or current != value)
+        elif op == 'contains':
+            ok = current is not None and value.lower() in row_value_text(current).lower()
+        else:
+            if current is None:
+                return False
+            try:
+                ok = {'lt': current < value, 'le': current <= value, 'gt': current > value, 'ge': current >= value}[op]
+            except TypeError:
+                ok = False
+        if not ok:
+            return False
+    return True
+
+
+def row_sort_key(value: Any) -> tuple:
+    """Sort key that puts None first, then numbers, then text, then anything else."""
+    if value is None:
+        return (0, 0, 0)
+    if isinstance(value, (bool, int, float)):
+        return (1, 0, value)
+    if isinstance(value, str):
+        return (1, 1, value)
+    return (1, 2, row_value_text(value))
+
+
 class PoolOperationPractice(Practice, ABC):
     """
     Abstract practice wrapper for one pool operation.
@@ -408,6 +533,152 @@ class Pool(Pit, ABC):
     def list_blobs(self, prefix: str = '') -> List[str]:
         """Every blob key that starts with `prefix`, sorted."""
         raise NotImplementedError(f'{self.__class__.__name__} does not store blobs.')
+
+    def supports(self, cap: Union[PoolCap, str]) -> bool:
+        """Whether this pool declares the capability (a PoolCap or its value)."""
+        try:
+            return PoolCap(cap) in self.capabilities
+        except ValueError:
+            return False
+
+    # Rows (every PoolCap.TABLE pool): filtered, sorted, paged reads. This default reads the table through
+    # `_GetTableData` and works in Python; SQL pools override it with one query that gives the same rows. Rows are
+    # ordered by `order_by` (None first ascending, last descending), then by `id`.
+
+    def _filtered_rows(self, table: str, filters: Any) -> List[Dict[str, Any]]:
+        """Every row of `table` that passes `filters` (checked first)."""
+        check_table_name(table)
+        conditions = check_row_filters(filters)
+        return [row for row in self._GetTableData(table) or [] if isinstance(row, dict) and row_matches(row, conditions)]
+
+    def select_rows(
+        self,
+        table: str,
+        *,
+        filters: Optional[List[tuple]] = None,
+        order_by: Optional[str] = None,
+        descending: bool = False,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> List[Dict[str, Any]]:
+        """Up to `limit` rows from `offset` that pass every `(column, op, value)` filter, sorted by `order_by` (None
+        first, last when `descending`). An unknown column reads as None; a missing table has no rows."""
+        check_table_name(table)
+        check_row_filters(filters)
+        if order_by is not None:
+            check_column_name(order_by)
+        offset, limit = check_page(offset, limit)
+        rows = self._filtered_rows(table, filters)
+        rows.sort(key=lambda row: row_sort_key(row.get('id')))
+        if order_by is not None and order_by != 'id':
+            # A stable sort keeps ties in id order, also when descending.
+            rows.sort(key=lambda row: row_sort_key(row.get(order_by)), reverse=bool(descending))
+        elif order_by == 'id' and descending:
+            rows.reverse()
+        return rows[offset:offset + limit]
+
+    def count_rows(self, table: str, *, filters: Optional[List[tuple]] = None) -> int:
+        """How many rows of `table` pass every filter; 0 for a missing table."""
+        return len(self._filtered_rows(table, filters))
+
+    def drop_table(self, table: str) -> bool:
+        """Remove the table and its rows; True when it existed. Optional: pools without it raise NotImplementedError."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not drop tables.')
+
+    # Vector sets (PoolCap.VECTOR): fixed-length float vectors with JSON metadata under an id, searched exactly. Optional:
+    # a pool that does not declare PoolCap.VECTOR raises NotImplementedError.
+
+    def vector_create(self, collection: str, dimensions: int, metric: str = 'cosine') -> bool:
+        """Create the vector set; True when new, False when it exists with the same settings (ValueError otherwise)."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store vectors.')
+
+    def vector_info(self, collection: str) -> Optional[Dict[str, Any]]:
+        """`{'dimensions', 'metric', 'count'}`, or None when there is no such set."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store vectors.')
+
+    def vector_put(self, collection: str, items: List[Dict[str, Any]]) -> int:
+        """Insert or replace `{'id', 'vector', 'metadata'}` items; return how many were written."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store vectors.')
+
+    def vector_get(self, collection: str, ids: List[str]) -> List[Dict[str, Any]]:
+        """The stored `{'id', 'vector', 'metadata'}` items among `ids`, in the order asked."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store vectors.')
+
+    def vector_list(self, collection: str, *, offset: int = 0, limit: int = 50) -> List[Dict[str, Any]]:
+        """A page of `{'id', 'metadata'}` ordered by id."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store vectors.')
+
+    def vector_search(
+        self,
+        collection: str,
+        vector: List[float],
+        *,
+        limit: int = 10,
+        where: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        """The `limit` nearest `{'id', 'score', 'metadata'}`, highest score first, among items whose metadata has
+        every `where` key with that value."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store vectors.')
+
+    def vector_delete(self, collection: str, ids: List[str]) -> int:
+        """Remove the items; return how many were removed."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store vectors.')
+
+    def vector_drop(self, collection: str) -> bool:
+        """Remove the set and its items; True when it existed."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store vectors.')
+
+    # Graphs (PoolCap.GRAPH): labelled nodes and edges with JSON properties. Optional: a pool that does not declare
+    # PoolCap.GRAPH raises NotImplementedError.
+
+    def graph_create(self, graph: str) -> bool:
+        """Create the graph; True when new, False when it already existed."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_info(self, graph: str) -> Optional[Dict[str, int]]:
+        """`{'nodes', 'edges'}` counts, or None when there is no such graph."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_put_nodes(self, graph: str, nodes: List[Dict[str, Any]]) -> int:
+        """Insert or replace `{'id', 'labels', 'properties'}` nodes; return how many were written."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_put_edges(self, graph: str, edges: List[Dict[str, Any]]) -> int:
+        """Insert or replace `{'id', 'source', 'target', 'label', 'properties'}` edges between existing nodes."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_nodes(self, graph: str, *, label: Optional[str] = None, offset: int = 0,
+                    limit: int = 50) -> List[Dict[str, Any]]:
+        """A page of nodes (with `label` when given) ordered by id."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_edges(self, graph: str, *, label: Optional[str] = None, node: Optional[str] = None, offset: int = 0,
+                    limit: int = 50) -> List[Dict[str, Any]]:
+        """A page of edges (with `label`, touching `node`, when given) ordered by id."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_neighbors(self, graph: str, node_id: str, *, direction: str = 'both', label: Optional[str] = None,
+                        limit: int = 100) -> Dict[str, List[Dict[str, Any]]]:
+        """`{'nodes', 'edges'}`: up to `limit` edges leaving (`out`), entering (`in`) or touching (`both`) the node,
+        and the nodes at their other ends."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_path(self, graph: str, source: str, target: str, *, max_depth: int = 4, label: Optional[str] = None,
+                   direction: str = 'out') -> Optional[Dict[str, List[Dict[str, Any]]]]:
+        """A shortest path `{'nodes', 'edges'}` from source to target of at most `max_depth` edges, or None."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_delete_nodes(self, graph: str, ids: List[str]) -> int:
+        """Remove the nodes and every edge touching them; return how many nodes were removed."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_delete_edges(self, graph: str, ids: List[str]) -> int:
+        """Remove the edges; return how many were removed."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
+
+    def graph_drop(self, graph: str) -> bool:
+        """Remove the graph with its nodes and edges; True when it existed."""
+        raise NotImplementedError(f'{self.__class__.__name__} does not store graphs.')
 
     def get_operation_practices(self) -> List[Practice]:
         """Return the operation practices."""

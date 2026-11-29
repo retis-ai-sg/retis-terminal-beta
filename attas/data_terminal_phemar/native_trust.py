@@ -122,6 +122,8 @@ async def component_pages(network,phema,agents):
     if not clients:return False,None
     target,newer=behaviour(phema),None
     names={row['id']:row.get('name') for row in clients.discovery.resources()}
+    # A paired computer's component keeps its Phemas under that computer (phema_library.local_offers).
+    paired={row['id']:row['paired'] for row in clients.discovery.resources() if row.get('paired')}
     for agent in sorted(agents):
         local_id=agent.removeprefix('local-')
         try:described=await clients.describe(local_id)
@@ -134,7 +136,8 @@ async def component_pages(network,phema,agents):
                 try:revision=max(1,int(item.get('revision') or 1))
                 except (TypeError,ValueError):revision=1
                 name=names.get(local_id)
-                newer={'name':name.strip()[:80] if isinstance(name,str) else '','key':'local:'+item['id'],'revision':revision}
+                key='local:'+(paired[local_id]+':' if local_id in paired else '')+item['id']
+                newer={'name':name.strip()[:80] if isinstance(name,str) else '','key':key,'revision':revision}
     return False,newer
 
 

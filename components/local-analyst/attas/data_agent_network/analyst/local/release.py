@@ -56,9 +56,10 @@ class AnalystViewRelease(ViewRelease):
 # What an AI app may ask this view to do (manifest extension phemacast:ai-actions). The view's own code (view/analyst.js,
 # the `actions` it registers) runs each action with the steps a click takes, so the Terminal keeps the rules as page
 # values as it always does. Items are named as people name them: a list by its name, an analyst, news source or
-# AssetStorage by the name the window shows, a rule by its number in the window's list of rules. Never declared:
-# Remove (rules, lists, sources), Run automatically (it schedules runs that spend points), and anything that would
-# change a rule that runs automatically.
+# AssetStorage by the name the window shows, a rule by its number in the window's list of rules, a record by its kind
+# and period. Never declared: Remove (rules, lists, members, sources), Run automatically (it schedules runs that spend
+# points), and anything that would change a rule that runs automatically. set_list only adds members and URLs, and
+# never switches a list between typed-in members and URLs: the window's switch drops what the list had.
 def ai_action(identity, title, description, effect, properties, required=(), points=0, **schema):
     return {'id': identity, 'title': title, 'description': description, 'effect': effect,
             'inputSchema': {'type': 'object', 'additionalProperties': False, 'properties': deepcopy(properties),
@@ -87,16 +88,30 @@ RULE_FIELDS = {
     'period_hours': {'enum': list(PERIODS), 'description': 'Sentiment rules: the hours one record covers.'},
     'list': {**LIST_NAME, 'description': 'Stock rules: the named list whose members are scored.'},
 }
+RECORD_KIND = {'enum': ['sentiment', 'tagging', 'stock'],
+               'description': 'Sentiment records (the table), tagging runs or stock scoring (the Recent links); sentiment by default.'}
+RECORD_PAGE = 10  # records in one page of list_records
 VIEW_ACTIONS = (
     ai_action('describe', 'Describe the rules',
               'Lists the named lists, the rules (numbered as the window lists them, with each one\'s analyst, news, tags, '
               'lists, period and whether it runs automatically), the AssetStorage the records go to, the latest records '
-              'and the analysts, news sources, AssetStorages and presets there are to choose from. Nothing changes.', 'read', {}),
+              'and how many there are, the recent tagging and stock scoring, and the analysts, news sources, AssetStorages '
+              'and presets there are to choose from. Nothing changes.', 'read', {}),
     ai_action('show_record', 'Show a record',
-              'Opens one sentiment record in the window, as clicking its row does, and answers with its comment, score and '
-              'article titles. Name it by its tag and period as describe lists them.', 'view',
-              {'tag': deepcopy(TAG), 'period': {'type': 'string', 'minLength': 10, 'maxLength': 40,
-                                                'description': 'The period\'s start, as describe lists it.'}}, ['tag', 'period']),
+              'Opens one record in the window, as clicking its row or its Recent tagging or Recent stock scoring link does: '
+              'a sentiment record by its tag and period answers with its comment, score and article titles; a tagging run '
+              'or stock scoring by when it starts (and its list) answers with its items, their tags, list members or '
+              'opinions. Name it as describe or list_records lists it.', 'view',
+              {'kind': RECORD_KIND, 'tag': deepcopy(TAG),
+               'period': {'type': 'string', 'minLength': 10, 'maxLength': 40,
+                          'description': 'The period\'s start (a sentiment record) or the run\'s start (from), as listed.'},
+               'list': {**TAG, 'description': 'Stock scoring: its list, when two start at the same time.'}}, ['period']),
+    ai_action('list_records', 'List records',
+              f'Lists the records the window has read from the AssetStorage, newest first, {RECORD_PAGE} to a page: sentiment '
+              'records, tagging runs or stock scoring, and how many there are. Nothing changes.', 'read',
+              {'kind': RECORD_KIND, 'page': {'type': 'integer', 'minimum': 1, 'maximum': 10}}),
+    ai_action('refresh', 'Refresh', 'Reads the records again from the AssetStorage, as Refresh does, and answers with how '
+              'many there are. Free.', 'view', {}),
     ai_action('set_store', 'Choose the AssetStorage',
               'Chooses the AssetStorage the rules keep their records in and the window reads them from, as the AssetStorage '
               'menu does.', 'edit', {'store': {**CHOICE, 'description': 'The AssetStorage, by the name the window shows.'}}, ['store']),
@@ -107,10 +122,17 @@ VIEW_ACTIONS = (
               {'preset': {**CHOICE, 'description': 'A preset\'s title, as describe lists it.'}, 'name': deepcopy(LIST_NAME),
                'entries': ENTRIES, 'sources': SOURCES, 'refresh_hours': {'enum': list(REFRESH_HOURS)}}, minProperties=1),
     ai_action('set_list', 'Change a named list',
-              'Changes a named list\'s name, a static list\'s members (all of them, as its Entries box does) or a dynamic '
-              'list\'s URLs and how often they are read. Refused while a rule using it runs automatically.', 'edit',
-              {'list': deepcopy(LIST_NAME), 'name': deepcopy(LIST_NAME), 'entries': ENTRIES, 'sources': SOURCES,
+              'Changes a named list\'s name, adds members to a static list (one already listed, by its code or else its '
+              'name, keeps its place and takes the other names it lacks), or adds URLs to a dynamic list (a URL already '
+              'listed takes the columns and suffix given) and sets how often they are read. Nothing is removed, and a list '
+              'stays typed in or read from URLs. Refused while a rule using it runs automatically.', 'edit',
+              {'list': deepcopy(LIST_NAME), 'name': deepcopy(LIST_NAME), 'entries': {**ENTRIES, 'description': 'Members to add.'},
+               'sources': {**SOURCES, 'description': 'URLs to add, or listed URLs with their columns and suffix.'},
                'refresh_hours': {'enum': list(REFRESH_HOURS)}}, ['list'], minProperties=2),
+    ai_action('read_list', 'Read a named list',
+              'One named list as the window shows it: a static list\'s members (code, name and other names), 50 to a page, '
+              'or a dynamic list\'s URLs, their columns and its last check. Nothing changes.', 'read',
+              {'list': deepcopy(LIST_NAME), 'page': {'type': 'integer', 'minimum': 1, 'maximum': 6}}, ['list']),
     ai_action('check_list', 'Check a named list',
               'Reads a named list as a run reads it, as Check does, and answers with its size and each URL\'s columns. Free.',
               'run', {'list': deepcopy(LIST_NAME)}, ['list']),

@@ -13,6 +13,13 @@ Two modes, set by `asset_storage.mode` in its configuration:
 Pulses: asset_put, asset_put_part, asset_get, asset_list, asset_update, asset_delete, asset_usage. Bytes travel as
 base64 parts of at most PART_BYTES, so a part fits one JSON request and one Terminal view value.
 
+Stores (prompits.core.asset_stores): each kind (files, media, database, vectors, graph) is kept in a store on a prompits
+pool; `asset_stores` lists them and lets this store's owner (on a site) or this computer's user (local) add, change and
+remove them. Collections (prompits.core.asset_collections): `asset_put` with asset_type table, vectors or graph makes an
+empty one; `asset_rows_put` / `asset_rows_query`, `asset_vectors_put` / `asset_vectors_search` and `asset_graph_put` /
+`asset_graph_query` write and read them. `asset_console` is the Asset Storage view's one reference
+(phemacast/asset_storage).
+
 In site mode it is also a Phema library (asset_phema_library.py): the Phemas people keep here, listed and opened in
 the New Data Browser with Plaza's See / Open / Change parameters lists. `asset_storage.phema_library: false` turns
 it off.
@@ -29,10 +36,23 @@ from typing import Any, Dict, Mapping, Optional
 from fastapi import HTTPException
 
 from phemacast.agents.pulser import ConfigInput, Pulser, _read_config
+from phemacast.asset_storage.contracts import OPERATIONS, PULSE as CONSOLE
+from prompits.core.asset_collections import COLLECTIONS
 from prompits.core.asset_store import (PART_BYTES, TYPES, AssetError, AssetStore, Limits, Principal, decode, encode,
                                        public_view)
+from prompits.core.asset_stores import BACKEND_NAMES, BACKENDS, KINDS, AssetStores, backend_ready
 
-PULSES = ('asset_put', 'asset_put_part', 'asset_get', 'asset_list', 'asset_update', 'asset_delete', 'asset_usage')
+FILE_PULSES = ('asset_put', 'asset_put_part', 'asset_get', 'asset_list', 'asset_update', 'asset_delete', 'asset_usage')
+COLLECTION_PULSES = ('asset_rows_put', 'asset_rows_query', 'asset_vectors_put', 'asset_vectors_search', 'asset_graph_put',
+                     'asset_graph_query')
+PULSES = FILE_PULSES + COLLECTION_PULSES + ('asset_stores', CONSOLE)
+# What the view previews inline: a picture the Terminal's confined frame can draw (images.put takes up to 220 KB of
+# base64), the start of a text file.
+PICTURES = ('image/png', 'image/jpeg', 'image/webp')
+PICTURE_BYTES = 160 * 1024
+VIEW_LIST_LIMIT = 500  # the view's list filters and sorts what it holds itself, so it takes larger pages
+TEXTS = ('text/plain', 'text/markdown', 'text/csv', 'application/json', 'application/geo+json')
+TEXT_BYTES = 64 * 1024
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / 'configs' / 'asset_storage.pulser'
 ACCOUNT_SECONDS = 60
 
@@ -65,10 +85,11 @@ class AssetStoragePulser(Pulser):
         self.asset_mode = options.get('mode', 'site')
         if self.asset_mode not in ('site', 'local'):
             raise ValueError("asset_storage.mode is 'site' or 'local'.")
-        self.asset_store = store or AssetStore(
-            _pool(options.get('metadata_pool') or {}, 'metadata_pool'),
-            _pool(options['blob_pool'], 'blob_pool') if options.get('blob_pool') else None,
-            limits=Limits.from_config(options.get('limits')))
+        self.settings_place = str(options.get('settings_place') or '')
+        # On a site, where it captures the Asset Storage view's release once it knows its agent id (publish_site).
+        self.view_releases = str(options.get('view_releases') or '') if options.get('mode', 'site') == 'site' else ''
+        self.view_manifest = None
+        self.asset_store = store or self._make_store(options)
         self._asset_marker = object()
         self._accounts: Dict[str, tuple] = {}
         self._accounts_lock = threading.Lock()
@@ -91,13 +112,31 @@ class AssetStoragePulser(Pulser):
         if self.plaza_url and register:
             self.register()
 
+    def _make_store(self, options: Mapping[str, Any]) -> AssetStore:
+        """The asset store and its stores. Unless the configuration names them, the built-in collections stores and the
+        stores' list live beside the asset records (`collections/`, `stores.json`); on a site, added stores stay in that
+        folder (`allowed_roots`)."""
+        meta = _pool(options.get('metadata_pool') or {}, 'metadata_pool')
+        blobs = _pool(options['blob_pool'], 'blob_pool') if options.get('blob_pool') else meta
+        records = Path(getattr(meta, 'db_path', '') or getattr(meta, 'root_path', '') or '.').expanduser()
+        home = records.parent if getattr(meta, 'db_path', None) else records
+        roots = options.get('allowed_roots')
+        stores = AssetStores(
+            files_pool=blobs, collections_root=Path(options.get('collections_root') or home / 'collections').expanduser(),
+            config_path=Path(options.get('stores_file') or home / 'stores.json').expanduser(),
+            connections=options.get('connections') or {},
+            allowed_roots=[Path(p) for p in roots] if isinstance(roots, list) else (None if self.asset_mode == 'local' else [home]))
+        return AssetStore(meta, blobs, limits=Limits.from_config(options.get('limits')), stores=stores)
+
     def _advertise_asset_storage(self) -> None:
-        """Put the store's mode, part size and types in the card's meta."""
+        """Put the store's mode, part size, types and kinds of store in the card's meta."""
         meta = self.agent_card.setdefault('meta', {})
         meta['asset_storage'] = {
             'mode': self.asset_mode, 'part_bytes': PART_BYTES,
             'types': {name: {'media_types': list(spec['media']), 'max_bytes': self.asset_store.limits.type_max[name]}
                       for name, spec in TYPES.items()},
+            'collections': {name: {'kind': spec['kind']} for name, spec in COLLECTIONS.items()},
+            'kinds': {kind: {'backends': [b for b in BACKENDS[kind] if backend_ready(b)]} for kind in KINDS},
         }
 
     def apply_pulser_config(self, config_data, *args: Any, **kwargs: Any) -> None:
@@ -108,6 +147,9 @@ class AssetStoragePulser(Pulser):
             self._advertise_asset_storage()
         if getattr(self, 'phema_library', None) is not None:
             self.phema_library.advertise()
+        if getattr(self, 'view_manifest', None):
+            from phemacast.asset_storage.release import SITE_PREFIX, release
+            release(SITE_PREFIX).advertise(self.agent_card, self.view_manifest)
 
     # ---- the Phema library (site mode) -----------------------------------------------------------------------
 
@@ -127,7 +169,13 @@ class AssetStoragePulser(Pulser):
         contracts name, so the card goes once more with them."""
         response = super().register(**kwargs)
         library = getattr(self, 'phema_library', None)
-        if library is not None and self.plaza_token and library.ensure():
+        again = library is not None and self.plaza_token and library.ensure()
+        if self.view_releases and self.view_manifest is None and getattr(self, 'agent_id', None):
+            # The Asset Storage view, served from this agent's app and listed on the card the next registration sends.
+            from phemacast.asset_storage.release import publish_site
+            self.view_manifest = publish_site(self, Path(self.view_releases).expanduser())
+            again = again or bool(self.view_manifest)
+        if again:
             self._force_plaza_register_once = True
             response = super().register(**kwargs)
         return response
@@ -214,6 +262,8 @@ class AssetStoragePulser(Pulser):
         caller = data.pop('_caller', None)
         if self.asset_mode == 'local' and caller is not None:
             raise HTTPException(422, 'Caller details are not accepted.')
+        if name == CONSOLE:
+            return self._console(caller, data)
         principal = self._principal(caller)
         with self._track_pulser_work(f'{name} request', f'Serving {name}.'):
             try:
@@ -228,8 +278,11 @@ class AssetStoragePulser(Pulser):
             raise AssetError(422, 'Unexpected fields: ' + ', '.join(sorted(extra)) + '.')
 
     def _asset_put(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
+        if data.get('asset_type') in COLLECTIONS:
+            record = self.asset_store.create_collection(principal, data)
+            return {'asset': public_view(record, principal)}
         self._only(data, {'asset_type', 'media_type', 'name', 'description', 'tags', 'labels', 'visibility',
-                          'expires_at', 'source_ref', 'owner', 'replace', 'size', 'sha256', 'content_base64'})
+                          'expires_at', 'source_ref', 'owner', 'replace', 'size', 'sha256', 'content_base64', 'store'})
         if 'content_base64' in data:
             # A file of one part in one call; a declared size or sha256 must match it.
             content = decode(data.pop('content_base64'))
@@ -262,10 +315,11 @@ class AssetStoragePulser(Pulser):
                 'next_offset': following if following < record['size'] else None}
 
     def _asset_list(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
-        self._only(data, {'scope', 'owner', 'asset_type', 'tag', 'name', 'limit', 'cursor'})
+        self._only(data, {'scope', 'owner', 'asset_type', 'tag', 'name', 'limit', 'cursor', 'kind', 'store'})
         page = self.asset_store.list(principal, scope=data.get('scope', 'mine'), owner=data.get('owner', 'agent'),
                                      asset_type=data.get('asset_type'), tag=data.get('tag'), name=data.get('name'),
-                                     limit=data.get('limit', 20), cursor=data.get('cursor'))
+                                     limit=data.get('limit', 20), cursor=data.get('cursor'), kind=data.get('kind'),
+                                     store=data.get('store'))
         return {'assets': [public_view(r, principal) for r in page['assets']], 'next_cursor': page['next_cursor']}
 
     def _asset_update(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -288,6 +342,180 @@ class AssetStoragePulser(Pulser):
     def _asset_usage(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
         self._only(data, {'owner'})
         return self.asset_store.usage(self.asset_store.owner_for(principal, data.get('owner', 'agent')))
+
+    # ---- collections -----------------------------------------------------------------------------------------
+
+    def _written(self, result: Dict[str, Any], principal: Principal) -> Dict[str, Any]:
+        return {**result, 'asset': public_view(result['asset'], principal)}
+
+    def _asset_rows_put(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(data, {'asset_id', 'rows', 'delete'})
+        return self._written(self.asset_store.rows_put(principal, data.get('asset_id'), data.get('rows'),
+                                                       data.get('delete')), principal)
+
+    def _asset_rows_query(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(data, {'asset_id', 'filters', 'order_by', 'descending', 'offset', 'limit'})
+        found = self.asset_store.rows_query(principal, data.pop('asset_id', None), **data)
+        return self._written(found, principal)
+
+    def _asset_vectors_put(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(data, {'asset_id', 'items', 'delete'})
+        return self._written(self.asset_store.vectors_put(principal, data.get('asset_id'), data.get('items'),
+                                                          data.get('delete')), principal)
+
+    def _asset_vectors_search(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(data, {'asset_id', 'vector', 'like', 'where', 'offset', 'limit'})
+        return self._written(self.asset_store.vectors_search(principal, data.pop('asset_id', None), **data), principal)
+
+    def _asset_graph_put(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(data, {'asset_id', 'nodes', 'edges', 'delete_nodes', 'delete_edges'})
+        return self._written(self.asset_store.graph_put(principal, data.pop('asset_id', None), **data), principal)
+
+    def _asset_graph_query(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(data, {'asset_id', 'query', 'label', 'node', 'source', 'target', 'direction', 'max_depth', 'offset',
+                          'limit'})
+        asset_id, query = data.pop('asset_id', None), data.pop('query', None)
+        return self._written(self.asset_store.graph_query(principal, asset_id, query, **data), principal)
+
+    # ---- stores ----------------------------------------------------------------------------------------------
+
+    def may_manage(self, principal: Principal) -> bool:
+        """Who changes the stores: this computer's user on a local store, the store's own owner on a site."""
+        return principal.local or principal.site_owner
+
+    def _store_rows(self, principal: Principal) -> list:
+        """Every store with its state and what it holds; only those who manage the stores see where each one is."""
+        stores, manage = self.asset_store.stores, self.may_manage(principal)
+        used = self.asset_store.store_usage() if manage else {}
+        rows = []
+        for row in stores.rows():
+            shown = {k: row[k] for k in ('id', 'name', 'kind', 'backend', 'builtin', 'default')}
+            shown['backend_name'] = BACKEND_NAMES[row['backend']]
+            if manage:
+                shown.update(location=row.get('location', ''), connection=row.get('connection', ''),
+                             **stores.state(row['id']), **used.get(row['id'], {'assets': 0, 'bytes': 0}))
+            rows.append(shown)
+        return rows
+
+    def _asset_stores(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(data, {'operation', 'store_id', 'fields'})
+        operation, stores = data.get('operation', 'list'), self.asset_store.stores
+        if operation == 'list':
+            return {'stores': self._store_rows(principal),
+                    'connections': stores.connection_rows() if self.may_manage(principal) else []}
+        if not self.may_manage(principal):
+            raise AssetError(403, "Only this AssetStorage's owner changes its stores.")
+        fields = data.get('fields') if isinstance(data.get('fields'), dict) else {}
+        with self.asset_store.lock:
+            if operation == 'add':
+                store = stores.add(fields)
+            elif operation == 'change':
+                store_id = data.get('store_id')
+                store = stores.change(store_id, fields, empty=self.asset_store.store_in_use(str(store_id)) == 0)
+            elif operation == 'remove':
+                store_id = str(data.get('store_id') or '')
+                stores.remove(store_id, empty=self.asset_store.store_in_use(store_id) == 0)
+                store = {'id': store_id, 'removed': True}
+            else:
+                raise AssetError(422, 'operation is list, add, change or remove.')
+        return {'store': store, 'stores': self._store_rows(principal)}
+
+    # ---- the Asset Storage view ------------------------------------------------------------------------------
+
+    def _console(self, caller: Any, data: Dict[str, Any]) -> Dict[str, Any]:
+        """The view's one reference: {operation, parameters, request_key} -> {response | error, channel_receipt}."""
+        receipt = data.get('request_key') if isinstance(data.get('request_key'), str) else None
+        receipt_part = {'channel_receipt': receipt} if receipt else {}
+        try:
+            if set(data) != {'operation', 'parameters', 'request_key'} or data.get('operation') not in OPERATIONS \
+                    or not isinstance(data.get('parameters'), dict) or not receipt or len(receipt) > 200:
+                raise AssetError(422, 'Choose an Asset Storage operation.')
+            principal = self._principal(caller)
+            with self._track_pulser_work(f"{CONSOLE} {data['operation']}", 'Serving the Asset Storage view.'):
+                answer = getattr(self, '_view_' + data['operation'])(principal, dict(data['parameters']))
+            return {'response': answer, **receipt_part}
+        except AssetError as exc:
+            return {'error': exc.message, **receipt_part}
+        except HTTPException as exc:
+            return {'error': str(exc.detail), **receipt_part}
+
+    def _view_owner(self, principal: Principal) -> str:
+        return 'local' if principal.local else ('user' if principal.user_id else 'agent')
+
+    def _view_overview(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        """What the view opens with: the caller's own use against the quota, how many of their assets each kind holds,
+        the stores, the connections, the store's limits and where the rest of its settings are changed."""
+        self._only(params, set())
+        store, owner = self.asset_store, self._view_owner(principal)
+        mine = store.owner_for(principal, owner)
+        manage = self.may_manage(principal)
+        return {'mode': self.asset_mode, 'manage': manage, 'owner': owner,
+                'usage': store.usage(mine), 'counts': store.kind_counts(mine),
+                'stores': self._store_rows(principal), 'connections': store.stores.connection_rows() if manage else [],
+                'places': store.stores.places() if manage else [],
+                'kinds': {kind: {'backends': [{'id': b, 'name': BACKEND_NAMES[b]} for b in BACKENDS[kind] if backend_ready(b)]}
+                          for kind in KINDS},
+                'limits': {'max_total_bytes': store.limits.max_total_bytes, 'min_free_bytes': store.limits.min_free_bytes}
+                if manage else {}, 'settings_place': self.settings_place, 'part_bytes': PART_BYTES}
+
+    def _view_list(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(params, {'kind', 'store', 'asset_type', 'tag', 'name', 'cursor', 'limit', 'scope'})
+        scope = params.get('scope', 'mine')
+        page = self.asset_store.list(principal, scope=scope, owner=self._view_owner(principal),
+                                     asset_type=params.get('asset_type'), tag=params.get('tag'),
+                                     name=params.get('name') or None, limit=params.get('limit', 50),
+                                     cursor=params.get('cursor'), kind=params.get('kind'), store=params.get('store'),
+                                     maximum=VIEW_LIST_LIMIT)
+        return {'assets': [public_view(r, principal) for r in page['assets']], 'next_cursor': page['next_cursor']}
+
+    def _view_get(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        """An asset's details and, for a small picture or a text file, what the view shows of it."""
+        self._only(params, {'asset_id'})
+        record = self.asset_store.readable(params.get('asset_id'), principal)
+        answer: Dict[str, Any] = {'asset': public_view(record, principal), 'preview': None}
+        media = record.get('media_type')
+        if media in PICTURES and record['size'] <= PICTURE_BYTES:
+            _, content = self.asset_store.read(principal, record['id'], 0, record['size'])
+            answer['preview'] = {'kind': 'image', 'media_type': media, 'content_base64': encode(content)}
+        elif media in TEXTS:
+            _, content = self.asset_store.read(principal, record['id'], 0, min(record['size'], TEXT_BYTES))
+            answer['preview'] = {'kind': 'text', 'text': content.decode('utf-8', 'replace'),
+                                 'truncated': record['size'] > TEXT_BYTES}
+        return answer
+
+    def _view_rows(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        return self._asset_rows_query(principal, params)
+
+    def _view_vectors(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        return self._asset_vectors_search(principal, params)
+
+    def _view_graph(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        return self._asset_graph_query(principal, params)
+
+    def _view_update(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(params, {'asset_id', 'changes'})
+        changes = params.get('changes')
+        if not isinstance(changes, dict) or set(changes) - {'name', 'description', 'tags'}:
+            raise AssetError(422, 'Change the name, description or tags.')
+        return self._asset_update(principal, params)
+
+    def _view_delete(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        record = self.asset_store.readable(params.get('asset_id'), principal)
+        if not self.asset_store.may_change(record, principal):
+            raise AssetError(403, 'Only the owner deletes an asset.')
+        return self._asset_delete(principal, params)
+
+    def _view_store_add(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(params, {'fields'})
+        return self._asset_stores(principal, {'operation': 'add', 'fields': params.get('fields')})
+
+    def _view_store_change(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(params, {'store_id', 'fields'})
+        return self._asset_stores(principal, {'operation': 'change', **params})
+
+    def _view_store_remove(self, principal: Principal, params: Dict[str, Any]) -> Dict[str, Any]:
+        self._only(params, {'store_id'})
+        return self._asset_stores(principal, {'operation': 'remove', **params})
 
     # ---- housekeeping ----------------------------------------------------------------------------------------
 

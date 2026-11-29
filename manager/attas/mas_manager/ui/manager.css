@@ -7,11 +7,24 @@
 .mm[data-theme=light]{--text:#24394b;--surface:#fff;--raised:#f1f5f8;--line:#c7d3dc;--muted:#50697e;--accent:#9a6a1f;--bad:#c0392b;--good:#1e8449;--wait:#b7791f}
 .mm[data-theme=dark]{--text:#e7ecf2;--surface:#121820;--raised:#171e28;--line:#26303b;--muted:#8a98aa;--accent:#e0b577;--bad:#ff6b5e;--good:#3ccf7e;--wait:#e0b577}
 .mm{color:var(--text,#24394b);display:flex;flex-direction:column;gap:6px;box-sizing:border-box;height:100%;padding:6px 8px;overflow:auto}
-/* Everything keeps its own height except what holds a list: the component list, an open log and the recent events.
- * They share the window and scroll inside, never capped at a fixed height. */
+/* Everything keeps its own height except the open tab, which takes the rest of the window: its list on the left, the
+ * chosen item on the right (phemacast's list-detail kit, AGENTS.md "Lists are list and detail"), each scrolling inside. */
 .mm>*{flex:none}
-/* The list is as tall as its rows, and gives way (scrolling inside) only when the window is too short for them. */
-.mm>.mm-list{flex:0 1 auto;min-height:72px;overflow:auto}
+.mm>.mm-components,.mm>.mm-devices,.mm>.mm-sharing{flex:1 1 0;min-height:0;display:flex;flex-direction:column;gap:6px}
+.mm-components>*,.mm-devices>*,.mm-sharing>*{flex:none}
+.mm-components>.ld-box,.mm .mm-list-box{flex:1 1 0;min-height:0}
+.mm .ld-detail{padding:0 4px 4px 10px}
+/* The kit's sort headers and fold stay plain text, not the page's raised buttons. */
+.mm button.ld-col{background:transparent;border:0;border-radius:0;padding:1px 0}
+.mm .ld-detail>h3{margin:2px 0 4px}
+.mm .ld-detail>p{margin:2px 0 4px}
+/* Each item's state as a dot before its name in the list: a component's, a device's (waiting or paired) and a shared
+ * component's. */
+.mm .ld-row .ld-cell:first-child .ld-text::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--muted,#50697e)}
+.mm .ld-row:is([data-state=running],[data-state=paired],[data-state=shared]) .ld-cell:first-child .ld-text::before{background:var(--good,#1e8449)}
+.mm .ld-row[data-state=unhealthy] .ld-cell:first-child .ld-text::before{background:var(--bad,#c0392b)}
+.mm .ld-row:is([data-state=installing],[data-state=starting],[data-state=restarting],[data-state=changing],[data-state=waiting],[data-state=needs_data]) .ld-cell:first-child .ld-text::before{background:var(--wait,#b7791f)}
+.mm .ld-row[data-state=manager] .ld-cell:first-child .ld-text::before{background:var(--accent,#9a6a1f)}
 .mm [hidden]{display:none!important}
 .mm button,.mm input{font:inherit;color:inherit}
 .mm button{background:var(--raised,#f1f5f8);border:1px solid var(--line,#c7d3dc);border-radius:4px;padding:2px 8px;cursor:pointer}
@@ -31,45 +44,39 @@
 .mm-dialog strong{flex-basis:100%;font-weight:600}
 .mm-dialog .mm-note{max-width:680px;line-height:1.45}
 .mm-dialog .mm-notices{columns:2 220px;font-size:12px}
-.mm-table{width:100%;border-collapse:collapse}
-.mm-table th{text-align:left;font-weight:600;font-size:12px;color:var(--muted,#50697e);border-bottom:1px solid var(--line,#c7d3dc);padding:3px 6px}
-.mm-table td{border-bottom:1px solid var(--line,#c7d3dc);padding:4px 6px;vertical-align:top}
-.mm-table small{display:block;font-size:11px;color:var(--muted,#50697e)}
-.mm-table .mm-badge{color:var(--accent,#9a6a1f)}
-.mm-table .mm-error{color:var(--bad,#c0392b)}
-/* The buttons sit in a box inside the last cell: a cell that is itself a flex box stops being a table cell, and its
- * borders fall out of line with the rest of its row (most clearly on a row with no buttons). */
-.mm-actions{display:flex;gap:3px;flex-wrap:nowrap}
-/* Each row stays one line, also in a narrow panel: the version and the state don't wrap (a reason or an error under
- * the state still does), and the name gives way first. */
-.mm-table .mm-version,.mm-table .mm-state{white-space:nowrap}
-.mm-table .mm-state small{white-space:normal}
-.mm .mm-up{color:var(--accent,#9a6a1f);font-weight:600;margin-left:4px;cursor:default}
-/* Row actions are icons; the name stays as text for screen readers (.mm-sr) and as the hover text. */
+/* The chosen component: its name and description, what it says now (state, version, use, errors) and its buttons,
+ * each an icon with its name; its log or licences open under them. */
+.mm .mm-head{display:flex;flex-direction:column;gap:1px;margin:2px 0 6px}
+.mm .mm-head h3{margin:0}
+.mm .mm-facts{display:flex;flex-direction:column;gap:4px;font-size:12px;margin:0 0 6px}
+.mm .mm-fields{font-size:12px;margin:0 0 6px}
+.mm .mm-fields .mm-dot{margin-right:5px}
+.mm .mm-fields .mm-why{display:block;color:var(--muted,#50697e)}
+.mm .mm-facts p{margin:0}
+.mm .mm-facts small{color:var(--muted,#50697e);margin-left:6px}
+.mm .mm-facts .mm-usage{color:var(--muted,#50697e)}
+.mm .mm-facts .mm-badge{color:var(--accent,#9a6a1f)}
+.mm .mm-facts .mm-error{color:var(--bad,#c0392b)}
+.mm .mm-actions{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 6px}
+.mm .mm-act{display:inline-flex;align-items:center;gap:4px;padding:2px 8px}
+.mm .mm-act svg{width:14px;height:14px;flex:none;pointer-events:none}
+.mm .mm-up{color:var(--accent,#9a6a1f);font-weight:600;margin-left:6px;cursor:default}
+/* The popup's close button is an icon; its name stays as text for screen readers (.mm-sr) and as the hover text. */
 .mm .mm-icon{width:26px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .mm .mm-icon svg{width:15px;height:15px;pointer-events:none}
 .mm .mm-primary{color:var(--accent,#9a6a1f)}
 .mm .mm-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-/* CPU, memory and disk use: an icon beside the state, opened on demand. */
-.mm .mm-usage{display:inline-block;vertical-align:middle;margin-left:6px}
-.mm .mm-usage[open]{display:block;margin:2px 0 0 14px}
-.mm .mm-usage>summary{list-style:none;cursor:pointer;display:inline-flex;color:var(--muted,#50697e)}
-.mm .mm-usage>summary::-webkit-details-marker{display:none}
-.mm .mm-usage>summary svg{width:13px;height:13px}
 .mm-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--muted,#50697e)}
 .mm-dot[data-state=running]{background:var(--good,#1e8449)}
 .mm-dot[data-state=unhealthy]{background:var(--bad,#c0392b)}
 .mm-dot[data-state=installing],.mm-dot[data-state=starting],.mm-dot[data-state=restarting],.mm-dot[data-state=changing],.mm-dot[data-state=waiting],.mm-dot[data-state=needs_data],.mm-dot[data-state=not_paired]{background:var(--wait,#b7791f)}
+/* A log or the licences, under the chosen component's buttons; the detail pane scrolls, a long line scrolls sideways. */
+.mm .mm-logs{border-top:1px solid var(--line,#c7d3dc);padding-top:4px}
 .mm-logs .mm-note{margin:0 0 4px;font-size:12px;color:var(--muted,#50697e)}
-.mm>.mm-logs{flex:1 1 0;min-height:140px;display:flex;flex-direction:column}
-.mm-logs>*{flex:none}
-.mm-logs>pre{flex:1 1 0;min-height:48px;overflow:auto;background:var(--raised,#f1f5f8);border:1px solid var(--line,#c7d3dc);border-radius:4px;padding:6px;font-size:11px;margin:0 0 4px}
-.mm-events{font-size:12px;color:var(--muted,#50697e)}
-/* Recent events take the rest of the window below the list; the list of events scrolls under its title. */
-.mm>.mm-events{flex:1 1 0;min-height:96px;display:flex;flex-direction:column;border-top:1px solid var(--line,#c7d3dc);padding-top:4px}
-.mm-events>h3{flex:none;font-size:12px;color:var(--muted,#50697e)}
-.mm-events>ul{flex:1 1 0;min-height:0;overflow:auto;margin:0;padding-left:18px}
-.mm-events .mm-none{list-style:none;margin-left:-18px}
+.mm-logs>pre{overflow-x:auto;background:var(--raised,#f1f5f8);border:1px solid var(--line,#c7d3dc);border-radius:4px;padding:6px;font-size:11px;margin:0 0 4px}
+/* Recent events, in the third pane: one line each, newest first. */
+.mm .mm-event-list{margin:0;padding-left:16px;font-size:12px;color:var(--muted,#50697e)}
+.mm .mm-event-list .mm-none{list-style:none;margin-left:-16px}
 .mm-alerts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .mm-alert{font-size:12px;padding:3px 8px;border-radius:4px;border:1px solid var(--line,#c7d3dc);background:var(--raised,#f1f5f8)}
 .mm-alert[data-severity=error]{border-color:var(--bad,#c0392b);color:var(--bad,#c0392b)}
@@ -100,3 +107,20 @@
 .mm .mm-groups tr[data-state=ready] .mm-group-state{color:var(--good,#2e7d32)}
 .mm .mm-groups tr[data-state=empty] .mm-group-state,.mm .mm-groups tr[data-state=key] .mm-group-state{color:var(--warn,#b26a00)}
 .mm .mm-entries{margin:2px 0 0;padding-left:16px;font-size:11px;color:var(--muted,#50697e)}
+/* Components, Devices and Sharing: the owner's three views of this page. */
+.mm-tabs{display:inline-flex;gap:0}
+.mm-tabs button{border-radius:0}
+.mm-tabs button:first-child{border-radius:4px 0 0 4px}
+.mm-tabs button:last-child{border-radius:0 4px 4px 0;margin-left:-1px}
+.mm-tabs button[aria-pressed=true]{background:var(--surface,#fff);font-weight:600}
+.mm-share-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mm-share{display:inline-flex;align-items:center;gap:4px;font-weight:600}
+.mm-device{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:3px 0}
+.mm .mm-code{font-size:16px;letter-spacing:2px;font-variant-numeric:tabular-nums}
+.mm .mm-note{color:var(--muted,#50697e)}
+.mm .mm-none{color:var(--muted,#50697e);margin:2px 0}
+.mm .mm-permissions{border-collapse:collapse;font-size:12px;margin:4px 0;align-self:flex-start}
+.mm .mm-permissions th,.mm .mm-permissions td{padding:2px 10px 2px 0;text-align:left;border-bottom:1px solid var(--line,#c7d3dc)}
+.mm .mm-permissions td:not(:first-child),.mm .mm-permissions th:not(:first-child){text-align:center}
+.mm .mm-waiting{font-size:12px;color:var(--muted,#50697e);margin:0}
+.mm select{font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#c7d3dc);border-radius:4px;padding:1px 4px}

@@ -268,6 +268,14 @@ function mount(root,bridge){
  // this Phema's page values as always. Feeds are named by their names or addresses, groups and stories by their names
  // and titles. Not offered: Remove and Remove group.
  let started=Promise.resolve();
+ // Snapshot mode: the saved snapshots the Snapshot menu lists, and View Content.
+ let picker=null,savedList=null,savedLoading=Promise.resolve(),savedProblem='';
+ const snapshotLabel=row=>row.label||when(row.createdAt);
+ async function openSnapshot(id){
+  const saved=await bridge.readSnapshot(id);if(disposed)return;const result=saved.results?.[REF]?.value;const data=result?.response||result;
+  feeds=saved.parameters?.feeds||[];rows={};for(const row of data?.feeds||[]){rows[row.url]=row;if(!feeds.some(f=>f.url===row.url))feeds.push({url:row.url,name:row.name,enabled:true});}
+  render();note(t('Snapshot content · refresh is off.'));
+ }
  const fail=text=>new Error(text),quoted=text=>'“'+text+'”';
  const same=(a,b)=>String(a??'').trim().toLowerCase()===String(b??'').trim().toLowerCase();
  function named(list,name,what,labels){
@@ -295,7 +303,9 @@ function mount(root,bridge){
  const actions={
   async describe(){
    await started;
-   return {...(context.sourceMode==='snapshot'?{snapshot:true}:{}),
+   if(context.sourceMode==='snapshot')await savedLoading;
+   return {...(context.sourceMode==='snapshot'?{snapshot:true,snapshots:(savedList||[]).slice(0,50).map(row=>({name:snapshotLabel(row),saved_at:row.createdAt||null})),
+    ...(savedProblem?{problem:savedProblem}:{})}:{}),
     groups:groupOrder().map(group=>{const members=feeds.filter(f=>(f.group||'')===group);
      return {name:group||t('Other'),on:members.every(f=>f.enabled!==false),feeds:members.map(feedFacts)};}),...listFacts()};
   },
@@ -318,17 +328,18 @@ function mount(root,bridge){
    const item=await serial(async()=>{const made=await saveFeed({url:address,name:label||'',group:group||'',refresh_seconds:frequency_seconds??900},-1);await load(false);return made;});
    return {feed:feedFacts(feeds.find(f=>f.url===item.url)||item),group:item.group||null,undo:'parameters'};
   },
-  async set_feed({feed,on,frequency_seconds,name:label,group}){
+  async set_feed({feed,url:moved,on,frequency_seconds,name:label,group}){
    live();await started;
    const index=feedAt(feed);notEditing(index);
-   const address=feeds[index].url;
+   let address=feeds[index].url;
    await serial(async()=>{
     const at=()=>feeds.findIndex(f=>f.url===address);
-    // The row's checkbox and frequency, then Edit and Save feed for its name or group.
+    // The row's checkbox and frequency, then Edit and Save feed for its address, name or group.
     if(on!==undefined){const next=settings();next[at()].enabled=on;await save(next);}
     if(frequency_seconds!==undefined){const next=settings();next[at()].refresh_seconds=frequency_seconds;await save(next);}
-    if(label!==undefined||group!==undefined){const current=settings()[at()];
-     await saveFeed({url:current.url,name:label??current.name,group:group??current.group??'',refresh_seconds:current.refresh_seconds},at());await load(false);}
+    if(label!==undefined||group!==undefined||moved!==undefined){const current=settings()[at()];
+     const item=await saveFeed({url:moved??current.url,name:label??current.name,group:group??current.group??'',refresh_seconds:current.refresh_seconds},at());
+     address=item.url;await load(false);}
    });
    return {feed:feedFacts(feeds.find(f=>f.url===address)),undo:'parameters'};
   },
@@ -354,13 +365,22 @@ function mount(root,bridge){
    await serial(()=>load(true));
    return {articles:articles().length,problems:Object.values(rows).filter(r=>r.status==='error').length};
   },
+  async view_snapshot({snapshot}){
+   if(context.sourceMode!=='snapshot')throw fail('This view shows live content; a saved snapshot is shown in snapshot mode.');
+   await savedLoading;
+   const row=named(savedList||[],snapshot,'saved snapshot',r=>[snapshotLabel(r),r.createdAt].filter(Boolean));
+   if(picker)picker.value=row.id;
+   await openSnapshot(row.id);
+   return {snapshot:snapshotLabel(row),...listFacts()};
+  },
  };
  // An older Terminal's view host has no `actions`; the view works as before.
  try{for(const [name,fn] of Object.entries(actions))bridge.actions?.handle?.(name,fn);}catch{}
  if(context.sourceMode==='snapshot'){
-  refresh.hidden=true;configure.hidden=true;const picker=el('select'),view=btn('View Content');picker.setAttribute('aria-label',t('Snapshot'));bar.append(picker,view);view.disabled=true;
-  Promise.resolve().then(()=>bridge.snapshots()).then(value=>{if(disposed)return;for(const row of value?.snapshots||[])picker.append(option(row.label||when(row.createdAt),row.id));view.disabled=!picker.options.length;if(view.disabled)note(t('No saved snapshots.'));}).catch(error=>note(error.message,true));
-  view.onclick=async()=>{try{const saved=await bridge.readSnapshot(picker.value);if(disposed)return;const result=saved.results?.[REF]?.value;const data=result?.response||result;feeds=saved.parameters?.feeds||[];rows={};for(const row of data?.feeds||[]){rows[row.url]=row;if(!feeds.some(f=>f.url===row.url))feeds.push({url:row.url,name:row.name,enabled:true});}render();note(t('Snapshot content · refresh is off.'));}catch(error){note(error.message,true);}};
+  refresh.hidden=true;configure.hidden=true;picker=el('select');const view=btn('View Content');picker.setAttribute('aria-label',t('Snapshot'));bar.append(picker,view);view.disabled=true;
+  savedLoading=Promise.resolve().then(()=>bridge.snapshots()).then(value=>{if(disposed)return;savedList=value?.snapshots||[];for(const row of savedList)picker.append(option(snapshotLabel(row),row.id));view.disabled=!picker.options.length;if(view.disabled)note(t('No saved snapshots.'));})
+   .catch(error=>{savedList=[];savedProblem=error.message;note(error.message,true);});
+  view.onclick=async()=>{try{await openSnapshot(picker.value);}catch(error){note(error.message,true);}};
   render();return stop;
  }
  if(context.sourceMode&&context.sourceMode!=='parameters'){note('Select parameters or a saved snapshot.',true);refresh.disabled=true;return stop;}

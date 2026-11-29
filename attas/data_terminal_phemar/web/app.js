@@ -3,6 +3,7 @@ import {reloadBrowserPhema,setCompositionViewParameters} from './connected.js';
 import {installPhemaEdit,mountPhemaEdit,phemaEditToolbar,togglePhemaEdit,phemaEditGesture} from './browser-phema-edit.js';
 import {uiBundle} from './phema-i18n.js';
 import {currentComponentPage,carriedValues} from './component-page.js';
+import {managerPage} from './manager-entry.js';
 
 import {normalizeResearchState} from './workspace-storage.js';
 import {normalizeContentOverrides} from './content-policies.js';
@@ -73,8 +74,7 @@ import {terminalURL,terminalWindow} from './terminal-session.js';
 import {onWindowSignIn} from './window-signin.js';
 let workspaceClient=new WorkspaceClient(api,scopedStorage());
 import { initializeTheme, applyAccountTheme, renderThemeSettings } from './theme.js';
-import { sessionNameTagHTML, applySessionName, sessionNameSettingsHTML } from './session-name.js';
-import { reopenTabsButtonHTML } from './reopen-tabs.js';
+import { sessionNameTagHTML, applySessionName, sessionNameSettingsHTML, windowActionsHTML } from './session-name.js';
 
 import { renderPlazaStatus, closePlazaStatus } from './plaza-status.js';
 import { normalizeFrame, moveFrame, resizeFrame, tileFrames, cascadeFrame, openingFrame } from './window-geometry.js';
@@ -170,13 +170,7 @@ async function restore({strict=false}={}) {
   if (saved) {
     ui.density = saved.settings.density;
     if (typeof saved.settings.sidebarCollapsed === 'boolean') ui.sidebarCollapsed = saved.settings.sidebarCollapsed;
-    ui.workspaces = saved.workspaces.map(w => {
-      const browsers = w.browsers.map(b => ({ ...createBrowser(b.command,b.customLayout), linkGroup:b.linkGroup||null,opened:b.opened||{},layoutSplits:normalizeSplits(b.layoutSplits), terminalDocumentId:b.terminalDocumentId,previewId:b.previewId||crypto.randomUUID(),range:b.range,sourceMode:b.sourceMode||'parameters',contentSnapshotId:b.contentSnapshotId,selectionKey:typeof b.selectionKey==='string'?b.selectionKey:null,uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null, frame:b.frame, z:b.z, messages:b.messages||[], discussionDrafts:b.discussionDrafts||{},interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs, layoutPublication:b.layoutPublication,consultantId:b.consultantId || null,unsupportedLayout:b.unsupportedLayout || null }));
-      topZ = Math.max(topZ, ...browsers.map(b => b.z));
-      const workspace={ id:w.id, name:w.name, updatedAt:w.updatedAt, browsers, activeId:browsers[w.activeIndex]?.id || null, focus:w.focus, arrange:browsers.length>0 && browsers.every(b=>!b.frame), terminalDraft:'' };
-      workspace.lastSnapshot=workspaceContent(workspace);
-      return workspace;
-    });
+    ui.workspaces = saved.workspaces.map(workspaceFromSaved);
     selectWorkspace(ui.workspaces.find(w=>w.id===saved.activeWorkspaceId) || ui.workspaces[0]);
   } else {
     // No saved workspace: start empty. Signed in, with the account's workspace server answering, the window then
@@ -186,6 +180,15 @@ async function restore({strict=false}={}) {
     selectWorkspace(workspace);
     starterPending=!!runtime.user&&!ui.storageError;
   }
+}
+// A saved workspace as this page keeps it: on restore, and for a copy of another Terminal window's (open_workspace).
+// Each Browser window gets a new id here (createBrowser).
+function workspaceFromSaved(w){
+ const browsers = w.browsers.map(b => ({ ...createBrowser(b.command,b.customLayout), linkGroup:b.linkGroup||null,opened:b.opened||{},layoutSplits:normalizeSplits(b.layoutSplits), terminalDocumentId:b.terminalDocumentId,previewId:b.previewId||crypto.randomUUID(),range:b.range,sourceMode:b.sourceMode||'parameters',contentSnapshotId:b.contentSnapshotId,selectionKey:typeof b.selectionKey==='string'?b.selectionKey:null,uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null, frame:b.frame, z:b.z, messages:b.messages||[], discussionDrafts:b.discussionDrafts||{},interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs, layoutPublication:b.layoutPublication,consultantId:b.consultantId || null,unsupportedLayout:b.unsupportedLayout || null }));
+ topZ = Math.max(topZ, ...browsers.map(b => b.z));
+ const workspace={ id:w.id, name:w.name, updatedAt:w.updatedAt, browsers, activeId:browsers[w.activeIndex]?.id || null, focus:w.focus, arrange:browsers.length>0 && browsers.every(b=>!b.frame), terminalDraft:'' };
+ workspace.lastSnapshot=workspaceContent(workspace);
+ return workspace;
 }
 // The starter workspace: the Phemas the App Consultant's Getting started document names, each opened through the
 // App Consultant's own selection like Open in New Data Browser. The Terminal chooses none of them itself. It runs
@@ -656,7 +659,7 @@ function renderWorkspaceManager() {
   return uiHTML`<div class="workspace-manager"><p class="workspace-intro">Workspaces follow your Plaza account.</p>
     <section class="workspace-current" aria-label="Current workspace"><h3>Current workspace</h3><form id="workspace-rename-form" class="workspace-name-form"><label for="workspace-name">Workspace name</label><input id="workspace-name" name="name" aria-label="Workspace name" value="${esc(workspaceName(current))}" maxlength="60" required autocomplete="off"/><button class="button subtle" type="submit">Rename workspace</button></form><div class="workspace-save-row"><span class="workspace-storage-status">${icon(ui.storageError?'clock':'check')} ${label(ui.storageError?'Not saved · session only':'Saved to your account')}</span><button class="button subtle" data-action="save-current-workspace" aria-label="Save current workspace">${icon('save')} Save current workspace</button></div></section>
     ${ui.storageError?uiHTML`<p class="workspace-error" role="alert">${esc(ui.storageError)}</p>`:''}
-    <div class="workspace-save-row"><a class="button" href="./?new-window" target="_blank" rel="noopener" data-new-terminal>New Terminal window</a>${reopenTabsButtonHTML()}<button class="button" data-workspace-action="saved-library">Load saved workspace</button><button class="button" data-workspace-action="export">Export workspace</button><label class="button">Import workspace<input type="file" accept="application/json,.json" data-workspace-import hidden></label>${readWorkspaceStore(localStorage).data?uiHTML`<button class="button" data-workspace-action="legacy">Import legacy workspaces</button>`:''}<button class="button" data-workspace-action="conflicts">Review saved drafts</button><button class="button" data-workspace-action="history">Workspace history</button><button class="button" data-workspace-action="duplicate">Duplicate current</button><button class="button" data-workspace-action="delete">Delete current</button></div><div class="section-label">WORKSPACES <span>${ui.workspaces.length}</span></div><div class="workspace-list" aria-label="Saved workspaces">${ui.workspaces.map(w=>uiHTML`<div class="workspace-entry ${w.id===ui.workspaceId?'is-current':''}" data-workspace-id="${esc(w.id)}"><button class="workspace-load" data-action="load-workspace" data-workspace-id="${esc(w.id)}" aria-label="Load workspace ${esc(workspaceName(w))}" ${w.id===ui.workspaceId?'disabled':''}>${icon('grid')}<span class="workspace-entry-text"><strong title="${esc(workspaceName(w))}">${esc(workspaceName(w))}</strong><small>${w.browsers.length} ${w.browsers.length===1?'browser':'browsers'} · ${ui.storageError?'Open in this session':w.updatedAt?`Saved ${esc(new Date(w.updatedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}`:label('Saved to your account')}</small></span>${w.id===ui.workspaceId?uiHTML`<span class="workspace-active-label">Current</span>`:icon('arrow')}</button></div>`).join('')}</div>
+    <div class="workspace-save-row"><button class="button" data-workspace-action="saved-library">Load saved workspace</button><button class="button" data-workspace-action="export">Export workspace</button><label class="button">Import workspace<input type="file" accept="application/json,.json" data-workspace-import hidden></label>${readWorkspaceStore(localStorage).data?uiHTML`<button class="button" data-workspace-action="legacy">Import legacy workspaces</button>`:''}<button class="button" data-workspace-action="conflicts">Review saved drafts</button><button class="button" data-workspace-action="history">Workspace history</button><button class="button" data-workspace-action="duplicate">Duplicate current</button><button class="button" data-workspace-action="delete">Delete current</button></div><div class="section-label">WORKSPACES <span>${ui.workspaces.length}</span></div><div class="workspace-list" aria-label="Saved workspaces">${ui.workspaces.map(w=>uiHTML`<div class="workspace-entry ${w.id===ui.workspaceId?'is-current':''}" data-workspace-id="${esc(w.id)}"><button class="workspace-load" data-action="load-workspace" data-workspace-id="${esc(w.id)}" aria-label="Load workspace ${esc(workspaceName(w))}" ${w.id===ui.workspaceId?'disabled':''}>${icon('grid')}<span class="workspace-entry-text"><strong title="${esc(workspaceName(w))}">${esc(workspaceName(w))}</strong><small>${w.browsers.length} ${w.browsers.length===1?'browser':'browsers'} · ${ui.storageError?'Open in this session':w.updatedAt?`Saved ${esc(new Date(w.updatedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}`:label('Saved to your account')}</small></span>${w.id===ui.workspaceId?uiHTML`<span class="workspace-active-label">Current</span>`:icon('arrow')}</button></div>`).join('')}</div>
     <form id="workspace-create-form" class="workspace-create-form"><label for="new-workspace-name">New workspace</label><input id="new-workspace-name" name="name" aria-label="New workspace name" placeholder="e.g. Asia markets" maxlength="60" required autocomplete="off"/><button class="button primary" type="submit">${icon('plus')} Create workspace</button></form></div>`;
 }
 function renderModal() {
@@ -665,7 +668,7 @@ function renderModal() {
   if(ui.modal==='workspaces') {
     html=dialogFrame('Workspaces',renderWorkspaceManager());
   } else if(ui.modal==='settings') {
-    html=dialogFrame('Terminal settings',uiHTML`<div class="settings-body terminal-settings"><div class="settings-tabs" role="tablist" aria-label="Terminal settings">${['workspace','sources','connections','runs','ai','plaza'].map(t=>uiHTML`<button type="button" role="tab" id="settings-tab-${t}" aria-controls="settings-panel-${t}" aria-selected="${ui.settingsTab===t}" tabindex="${ui.settingsTab===t?'0':'-1'}" class="${ui.settingsTab===t?'selected':''}" data-action="settings-tab" data-tab="${t}">${label(t==='plaza'?'Plaza account':t==='sources'?'Data sources':t==='runs'?'Scheduled runs':t==='ai'?'AI apps':t[0].toUpperCase()+t.slice(1))}</button>`).join('')}</div>${settingsContent()}</div>`);
+    html=dialogFrame('Terminal settings',uiHTML`<div class="settings-body terminal-settings"><div class="settings-tabs" role="tablist" aria-label="Terminal settings">${['workspace','sources','connections','runs','ai','plaza'].map(t=>uiHTML`<button type="button" role="tab" id="settings-tab-${t}" aria-controls="settings-panel-${t}" aria-selected="${ui.settingsTab===t}" tabindex="${ui.settingsTab===t?'0':'-1'}" class="${ui.settingsTab===t?'selected':''}" data-action="settings-tab" data-tab="${t}">${label(t==='plaza'?'Plaza account':t==='sources'?'Data sources':t==='runs'?'Scheduled runs':t==='ai'?'AI apps':t==='workspace'?'Terminal window':t[0].toUpperCase()+t.slice(1))}</button>`).join('')}</div>${settingsContent()}</div>`);
   } else if(ui.modal==='help') {
     html=dialogFrame('Command reference',uiHTML`<div class="settings-body"><p>Choose an agent workspace to provide a Phema.</p></div>`);
   } else if(ui.modal==='dbl') {
@@ -688,7 +691,7 @@ function renderModal() {
 }
 
 function settingsContent() {
-  return ['workspace','sources','connections','runs','ai','plaza'].map(tab=>uiHTML`<div class="settings-panel" id="settings-panel-${tab}" role="tabpanel" aria-labelledby="settings-tab-${tab}" ${ui.settingsTab===tab?'':'hidden'}>${tab==='plaza'&&ui.signInFirst?uiHTML`<p class="signin-first-note" role="alert">Sign in first to open a Data Browser.</p>`:''}${tab==='workspace'?(runtime.permissions?.canConfigure===true?sessionNameSettingsHTML():'')+renderThemeSettings():''}${settingsHTML(tab)}</div>`).join('');
+  return ['workspace','sources','connections','runs','ai','plaza'].map(tab=>uiHTML`<div class="settings-panel" id="settings-panel-${tab}" role="tabpanel" aria-labelledby="settings-tab-${tab}" ${ui.settingsTab===tab?'':'hidden'}>${tab==='plaza'&&ui.signInFirst?uiHTML`<p class="signin-first-note" role="alert">Sign in first to open a Data Browser.</p>`:''}${tab==='workspace'?(runtime.permissions?.canConfigure===true?sessionNameSettingsHTML():'')+`<div class="window-actions">${windowActionsHTML()}</div>`+renderThemeSettings():''}${settingsHTML(tab)}</div>`).join('');
 }
 function selectSettingsTab(tab) {
   if(!['workspace','sources','connections','runs','ai','plaza'].includes(tab))return;
@@ -957,7 +960,11 @@ function aiDescribe(){
  captureWorkspace();
  const w=currentWorkspace();
  return {workspace:{id:w.id,name:w.name},maximized:!!ui.focus,
-  windows:ui.browsers.map(b=>({id:b.id,title:String(b.design?.title||b.customLayout?.name||b.command||'Browser').slice(0,120),remoteId:remoteIdOf(b.id),parameters:b.parameterValues||{},front:b.id===ui.activeId})),
+  // Each window's place on the canvas (pixels), so an AI app can place one beside another (arrange place).
+  canvas:canvasBounds(),
+  windows:ui.browsers.map(b=>({id:b.id,title:String(b.design?.title||b.customLayout?.name||b.command||'Browser').slice(0,120),remoteId:remoteIdOf(b.id),parameters:b.parameterValues||{},front:b.id===ui.activeId,
+   ...(b.frame?{place:{x:Math.round(b.frame.x),y:Math.round(b.frame.y),width:Math.round(b.frame.width),height:Math.round(b.frame.height)}}:{}),
+   ...(b.sourceMode==='snapshot'?{showing:'snapshot'}:{})})),
   workspaces:ui.workspaces.map(x=>({id:x.id,name:x.name,current:x.id===w.id,browserWindows:x.id===w.id?ui.browsers.length:x.browsers.length}))};
 }
 function aiBrowser(id){const b=ui.browsers.find(x=>x.id===id)||ui.browsers.find(x=>remoteIdOf(x.id)===id);if(!b)throw new Error('No Browser window in the current workspace has that id; show_window lists them.');return b;}
@@ -979,9 +986,11 @@ function aiControlHosts(b,panel){
 }
 function aiWorkspace(key){const w=key?ui.workspaces.find(x=>x.id===key||x.name===key):currentWorkspace();if(!w)throw new Error('No workspace has that id or name.');return w;}
 async function aiSave(by){render();if(by)toast(t('{0} changed this window.',by));if(!await persist())throw new Error(ui.storageError||'This window could not save its workspace.');}
+const aiDecision=answer=>({allowed:answer===true,answered:answer!==null});
 const aiCommands={
  describe:async()=>aiDescribe(),
- confirm_spend:async({points,what},by)=>({allowed:await askToSpend({by,points,what},{label,esc,html:uiHTML})}),
+ // Allow, Deny or no answer (null) within the seconds the server gives (ANSWER_SECONDS in mcp_access.py).
+ confirm_spend:async({points,what,seconds},by,{signal}={})=>aiDecision(await askToSpend({by,points,what,seconds,signal},{label,esc,html:uiHTML})),
  // An AI app's open never rearranges the person's windows (Alvin, 2026-11-27: "never rearrange automatically unless
  // user ask for it"): the new window takes a free spot or cascades, and a workspace it makes starts with Arrange
  // windows off. Tiling is the person's choice, or `arrange` tile at their request.
@@ -1015,14 +1024,45 @@ const aiCommands={
   return {...aiDescribe(),opened:opened?.id||null};
  },
  set_parameters:async({window,values},by)=>{const b=aiBrowser(window);b.parameterValues={...(b.parameterValues||{}),...values};await aiSave(by);return {window:b.id,parameters:b.parameterValues};},
- arrange:async({action,window,workspace},by)=>{
+ arrange:async({action,window,workspace,x,y,width,height},by)=>{
   if(action==='switch'){const w=aiWorkspace(workspace);captureWorkspace();selectWorkspace(w);}
+  // As moving and resizing it by hand does: it keeps that place, which the window opens at again (rememberPlace).
+  else if(action==='place'){const b=aiBrowser(window);ui.focus=false;ui.arrange=false;b.frame=normalizeFrame({x,y,width,height},canvasBounds());bringToFront(b.id);rememberPlace(b);}
   else if(action==='tile'){ui.focus=false;ui.arrange=true;}
   else if(action==='restore')ui.focus=false;
   else if(action==='maximize'){const b=aiBrowser(window);ui.activeId=b.id;ui.focus=true;}
   else if(action==='front')bringToFront(aiBrowser(window).id);
-  else throw new Error('Arrange front, maximize, restore, tile or switch.');
+  else throw new Error('Arrange front, maximize, restore, tile, switch or place.');
   await aiSave(by);return aiDescribe();
+ },
+ // Saved content instead of live content, or live content again, as Phema content's Apply does; the window keeps the choice.
+ show_snapshot:async({window,snapshot=null},by)=>{
+  const b=aiBrowser(window),remote=remoteIdOf(b.id);
+  if(!remote)throw new Error('That Browser window is still opening; try again in a moment.');
+  const body=snapshot?{sourceMode:'snapshot',snapshotId:snapshot}:{sourceMode:'parameters'};
+  await api('/api/instances/'+remote+'/content',{method:'POST',body});
+  b.sourceMode=body.sourceMode;b.contentSnapshotId=snapshot||null;
+  await aiSave(by);
+  return {window:b.id,showing:snapshot?'snapshot':'live',...(snapshot?{snapshot}:{})};
+ },
+ // A kept version of this window's workspaces, as Workspace history's Restore does: the version it replaces stays in
+ // the history. The page reloads to show it once the answer is on its way.
+ restore_version:async({revision},by)=>{
+  await persist();
+  const {records,current}=await api('/api/workspace-state/revisions');
+  if(!current)throw new Error('This window has no saved workspace yet.');
+  if(!records.some(r=>r.revision===revision))throw new Error('This window keeps no version with that revision; workspace_history lists them.');
+  await api('/api/workspace-state/rollback',{method:'POST',body:{previousRevision:revision,revision:current.revision}});
+  if(by)toast(t('{0} changed this window.',by));
+  setTimeout(()=>location.reload(),1500);
+  return {restored:revision,replaced:current.revision};
+ },
+ // This window's name in its title bar and browser tab, as Settings → Terminal window name saves it.
+ rename_window:async({name},by)=>{
+  const saved=await api('/api/settings',{method:'PUT',body:{sessionName:String(name??'')}});
+  runtime.settings.preferences={...runtime.settings.preferences,sessionName:saved.sessionName||''};
+  applySessionName();render();if(by)toast(t('{0} changed this window.',by));
+  return {name:saved.sessionName||''};
  },
  close_window:async({window},by)=>{const b=aiBrowser(window);ui.browsers=ui.browsers.filter(x=>x.id!==b.id);if(ui.activeId===b.id)ui.activeId=ui.browsers[0]?.id;if(!ui.browsers.length)ui.focus=false;await aiSave(by);return aiDescribe();},
  // A data panel's source, as the menu in its heading picks it; the Browser keeps the choice with its saved settings.
@@ -1043,10 +1083,11 @@ const aiCommands={
   if(b&&hidden.has(b.id))throw new Error('That Browser window shows data its source\'s terms keep from AI apps.');
   return {...await captureForAI(node,{hidden,single:!!b}),window:b?.id||null};
  },
+ // Both name the Browser process too (remoteId), so the server needs no second round trip to find it (mcp_access.py).
  view_actions:async({window,panel})=>{const b=aiBrowser(window);
-  return {window:b.id,views:aiViews(b,panel).map(v=>({panel:v.panel,title:v.title,ready:typeof v.handle?.action==='function',
+  return {window:b.id,remoteId:remoteIdOf(b.id),views:aiViews(b,panel).map(v=>({panel:v.panel,title:v.title,ready:typeof v.handle?.action==='function',
    mountId:typeof v.handle?.mountId==='function'?v.handle.mountId()||null:null}))};},
- confirm_action:async({what},by)=>({allowed:await askToAllow({by,what},{label,esc,html:uiHTML})}),
+ confirm_action:async({what,seconds},by,{signal}={})=>aiDecision(await askToAllow({by,what,seconds,signal},{label,esc,html:uiHTML})),
  // The view runs the action with its own code, as a click would. An edit can be undone for 60 s when the view says how
  // (viewUndo): its inverse runs through the view's own code, or the window's earlier parameter values are written back
  // and the view reloaded. An edit the view gives no way back for shows no Undo.
@@ -1070,7 +1111,7 @@ const aiCommands={
  },
  controls:async({window,panel})=>{const b=aiBrowser(window),panels=new Map();
   for(const {host,panel:path} of aiControlHosts(b,panel)){const listed=host._aiControls.list();panels.set(path,[...(panels.get(path)||[]),...listed]);}
-  return {window:b.id,panels:[...panels].map(([path,controls])=>({panel:path,controls}))};},
+  return {window:b.id,remoteId:remoteIdOf(b.id),panels:[...panels].map(([path,controls])=>({panel:path,controls}))};},
  // A set or a click goes through the control's own commit and events, as the person's input would; a set can be
  // undone for 60 s by writing the window's parameter values back.
  use_control:async({window,panel,control,op,value,row,column},by)=>{
@@ -1099,11 +1140,29 @@ const aiCommands={
   else if(action!=='save')throw new Error('Save, rename or duplicate a workspace.');
   await aiSave(by);return aiDescribe();
  },
+ // A workspace by name or id: this window's own, or else the copy mcp_access.py found in another of the account's
+ // Terminal windows, added as the workspace menu's Duplicate adds one. The other window keeps its own.
+ open_workspace:async({workspace,copy},by)=>{
+  captureWorkspace();
+  const own=ui.workspaces.find(x=>x.id===workspace||x.name===workspace);
+  if(own)selectWorkspace(own);
+  else{
+   if(!copy||typeof copy!=='object'||!Array.isArray(copy.browsers))throw new Error('No workspace has that id or name.');
+   if(ui.workspaces.length>=32)throw new Error('This Terminal supports up to 32 workspaces.');
+   const w=workspaceFromSaved({...copy,browsers:copy.browsers.filter(b=>b&&typeof b==='object')}),base=String(copy.name||workspace).slice(0,52);
+   w.id=crypto.randomUUID();w.name=base;for(let n=2;ui.workspaces.some(x=>x.name===w.name);n++)w.name=base+' '+n;
+   // New preview keys too: a window's merge tells its Browser windows apart by them (workspace-merge.js).
+   for(const b of w.browsers)b.previewId=crypto.randomUUID();
+   w.updatedAt=Date.now();delete w.lastSnapshot;
+   ui.workspaces.push(w);selectWorkspace(w);
+  }
+  await aiSave(by);return aiDescribe();
+ },
 };
-installAICommands({api,signedIn:()=>!!runtime.user&&!!terminalWindow(),run:(kind,args,by)=>{
+installAICommands({api,signedIn:()=>!!runtime.user&&!!terminalWindow(),run:(kind,args,by,options)=>{
  if(!Object.hasOwn(aiCommands,kind))throw new Error('This Terminal does not know that command.');
- return aiCommands[kind](args,by);
-}});
+ return aiCommands[kind](args,by,options);
+},withdrawn:by=>toast(t('{0} stopped waiting, so nothing was done.',by||t('An AI app')))});
 
 // An agent's workspace entry is one effect-free read with no inputs, so opening it is
 // the request for it: run it now and open the workspace it returns. If that fails, the
@@ -1196,6 +1255,15 @@ async function updateComponentPage(b,key){
  const opened=ui.browsers.find(x=>x.id===b.id);if(!opened)return;
  opened.parameterValues={...(opened.parameterValues||{}),...carriedValues(values,opened.design?.params)};
  render();await persist();toast(t('Updated to the current version.'));
+}
+// 開啟 Retis MAS 管理員 in the settings (attas-terminal#254): the Manager this computer announces opens its own page in a
+// new window, as New Data Browser opens it; the settings close first.
+document.addEventListener('phemacast:open-manager',()=>{openManager().catch(error=>toast(error.message));});
+async function openManager(){
+ const found=await managerPage(api);
+ if(!found){toast(t('Open {0} from New Data Browser.','Retis MAS Manager'));return;}
+ if(ui.modal)closeModal();
+ await openSelectedPhema({phema:found.phema,sourceMode:'parameters',target:'new',selectionKey:found.key});
 }
 // The openPhema action (Terminal controls C4): a Phema kept in this Terminal's library opens at once with the page
 // values passed to it, in a new panel, in place of the panel that asked, or in a new workspace; any other Phema is

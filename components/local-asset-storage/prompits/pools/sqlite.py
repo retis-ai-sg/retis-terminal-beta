@@ -16,13 +16,22 @@ import traceback
 from typing import Dict, Any, List, Optional, Union
 from datetime import datetime
 import uuid
-from prompits.core.pool import Pool, PoolCap, check_blob_key
+from prompits.core.pool import (Pool, PoolCap, check_blob_key, check_column_name, check_page, check_row_filters,
+                                check_table_name, row_matches)
+from prompits.core.schema import DataType, TableSchema
+from prompits.pools.sql_collections import SQLCollectionsMixin
 
 BLOB_TABLE = '_pool_blobs'
 BLOB_CHUNK = 1024 * 1024
-from prompits.core.schema import DataType, TableSchema
+ROW_COMPARISONS = {'lt': '<', 'le': '<=', 'gt': '>', 'ge': '>='}
 
-class SQLitePool(Pool):
+
+def _casefold_text(value):
+    """Lower-case text the way Python does, for case-insensitive `contains` filters."""
+    return value.lower() if isinstance(value, str) else value
+
+
+class SQLitePool(SQLCollectionsMixin, Pool):
     """
     Pool implementation backed by SQLite.
 
@@ -35,7 +44,8 @@ class SQLitePool(Pool):
         super().__init__(
             name,
             description,
-            capabilities=[PoolCap.TABLE, PoolCap.JSON, PoolCap.BLOB, PoolCap.SEARCH, PoolCap.MEMORY],
+            capabilities=[PoolCap.TABLE, PoolCap.JSON, PoolCap.BLOB, PoolCap.VECTOR, PoolCap.GRAPH, PoolCap.SEARCH,
+                          PoolCap.MEMORY],
         )
         self.db_path = db_path
         self.conn = None
@@ -64,6 +74,7 @@ class SQLitePool(Pool):
             self.conn.execute('PRAGMA journal_mode=WAL')
             self.conn.execute('PRAGMA busy_timeout=30000')
             self.conn.execute('PRAGMA foreign_keys=ON')
+            self.conn.create_function('pool_lower', 1, _casefold_text, deterministic=True)
             self.cursor = self.conn.cursor()
             self.is_connected = True
             return True
@@ -107,6 +118,122 @@ class SQLitePool(Pool):
             removed = self.conn.execute(f'DELETE FROM "{table_name}" WHERE id = ?', (row_id,)).rowcount
             self.conn.commit()
         return removed > 0
+
+    # Rows: filtered, sorted, paged reads in one parameterised query (identifiers checked and quoted, values only as
+    # parameters). A column the table lacks reads as NULL, as in the default `Pool` implementation.
+
+    def _require_connection(self):
+        """Raise unless connected (caller holds the lock)."""
+        if not self._ensure_connection() or not self.conn:
+            raise RuntimeError('SQLite pool is not connected.')
+
+    def _table_columns(self, table):
+        """The table's column names, or None when there is no such table (caller holds the lock)."""
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is None:
+            return None
+        return {row[1] for row in self.conn.execute(f'PRAGMA table_info("{table}")').fetchall()}
+
+    @staticmethod
+    def _row_where(conditions, columns):
+        """` WHERE ...` and its parameters for checked filters."""
+        clauses, params = [], []
+        for column, op, value in conditions:
+            if column not in columns:
+                clauses.append('1=1' if row_matches({}, [(column, op, value)]) else '1=0')
+                continue
+            name = f'"{column}"'
+            if op == 'contains':
+                clauses.append(f'instr(pool_lower(CAST({name} AS TEXT)), ?) > 0')
+                params.append(value.lower())
+            elif value is None:
+                clauses.append(f'{name} IS NULL' if op == 'eq' else f'{name} IS NOT NULL')
+            elif op == 'eq':
+                clauses.append(f'{name} = ?')
+                params.append(value)
+            elif op == 'ne':
+                clauses.append(f'{name} IS NOT ?')
+                params.append(value)
+            else:
+                clauses.append(f'{name} {ROW_COMPARISONS[op]} ?')
+                params.append(value)
+        return (' WHERE ' + ' AND '.join(clauses) if clauses else ''), params
+
+    def select_rows(self, table, *, filters=None, order_by=None, descending=False, offset=0, limit=50):
+        """Up to `limit` rows from `offset` that pass every filter, ordered by `order_by` then `id`."""
+        check_table_name(table)
+        conditions = check_row_filters(filters)
+        if order_by is not None:
+            check_column_name(order_by)
+        offset, limit = check_page(offset, limit)
+        with self.lock:
+            self._require_connection()
+            columns = self._table_columns(table)
+            if columns is None:
+                return []
+            where, params = self._row_where(conditions, columns)
+            order = []
+            if order_by is not None and order_by in columns:
+                order.append(f'"{order_by}" {"DESC" if descending else "ASC"}')
+            if 'id' in columns and order_by != 'id':
+                order.append('"id" ASC')
+            sql = f'SELECT * FROM "{table}"{where}'
+            if order:
+                sql += ' ORDER BY ' + ', '.join(order)
+            cursor = self.conn.execute(sql + ' LIMIT ? OFFSET ?', params + [limit, offset])
+            names = [desc[0] for desc in cursor.description]
+            rows = cursor.fetchall()
+        return [self._decode_row(dict(zip(names, row))) for row in rows]
+
+    def count_rows(self, table, *, filters=None):
+        """How many rows pass every filter; 0 for a missing table."""
+        check_table_name(table)
+        conditions = check_row_filters(filters)
+        with self.lock:
+            self._require_connection()
+            columns = self._table_columns(table)
+            if columns is None:
+                return 0
+            where, params = self._row_where(conditions, columns)
+            return int(self.conn.execute(f'SELECT COUNT(*) FROM "{table}"{where}', params).fetchone()[0])
+
+    def drop_table(self, table):
+        """Drop the table; True when it existed."""
+        check_table_name(table)
+        with self.lock:
+            self._require_connection()
+            if self._table_columns(table) is None:
+                return False
+            if self.conn.in_transaction:
+                self.conn.commit()
+            self.conn.execute(f'DROP TABLE IF EXISTS "{table}"')
+            self.conn.commit()
+        return True
+
+    # Vector sets and graphs (SQLCollectionsMixin): one transaction per piece of work, on this pool's connection.
+
+    def _collection_transaction(self, work, write):
+        """Run `work(execute, executemany)` under the lock; a write runs in one immediate transaction."""
+        with self.lock:
+            self._require_connection()
+            conn = self.conn
+            if write:
+                if conn.in_transaction:
+                    conn.commit()
+                conn.execute('BEGIN IMMEDIATE')
+
+            def execute(sql, params):
+                cursor = conn.execute(sql, params)
+                return (cursor.fetchall() if cursor.description is not None else None), cursor.rowcount
+
+            try:
+                result = work(execute, conn.executemany)
+                if conn.in_transaction:
+                    conn.commit()
+                return result
+            except BaseException:
+                if conn.in_transaction:
+                    conn.rollback()
+                raise
 
     # Blobs: rows of at most BLOB_CHUNK bytes in one table, written in one transaction so a reader sees the whole
     # old blob or the whole new one.
@@ -402,29 +529,31 @@ class SQLitePool(Pool):
                 columns = [desc[0] for desc in cursor.description]
                 rows = cursor.fetchall()
             
-            results = []
-            for row in rows:
-                row_dict = dict(zip(columns, row))
-                # Auto-convert JSON/types
-                for k, v in row_dict.items():
-                    if isinstance(v, str):
-                        if table_schema and k in table_schema.rowSchema.columns:
-                            col_type = DataType.from_string(table_schema.rowSchema.columns[k]["type"])
-                            if col_type == DataType.JSON or col_type == DataType.OBJECT or col_type == DataType.ARRAY:
-                                try:
-                                    row_dict[k] = json.loads(v)
-                                except: pass
-                        else:
-                             # Auto-detect JSON
-                             if (v.startswith('{') and v.endswith('}')) or (v.startswith('[') and v.endswith(']')):
-                                 try:
-                                     row_dict[k] = json.loads(v)
-                                 except: pass
-                results.append(row_dict)
-            return results
+            return [self._decode_row(dict(zip(columns, row)), table_schema) for row in rows]
         except Exception as e:
             print(f"GetTableData Error: {e}")
             return []
+
+    @staticmethod
+    def _decode_row(row_dict: Dict[str, Any], table_schema: TableSchema = None) -> Dict[str, Any]:
+        """Decode JSON text in a row: the schema's JSON columns, or any text that looks like a JSON object or list."""
+        for k, v in row_dict.items():
+            if isinstance(v, str):
+                if table_schema and k in table_schema.rowSchema.columns:
+                    col_type = DataType.from_string(table_schema.rowSchema.columns[k]["type"])
+                    if col_type == DataType.JSON or col_type == DataType.OBJECT or col_type == DataType.ARRAY:
+                        try:
+                            row_dict[k] = json.loads(v)
+                        except Exception:
+                            pass
+                else:
+                    # Auto-detect JSON
+                    if (v.startswith('{') and v.endswith('}')) or (v.startswith('[') and v.endswith(']')):
+                        try:
+                            row_dict[k] = json.loads(v)
+                        except Exception:
+                            pass
+        return row_dict
 
     def _table_unique_conflict_targets(self, table_name: str) -> List[List[str]]:
         """Internal helper to return the table unique conflict targets."""

@@ -23,7 +23,24 @@ sys.path.insert(0, str(ROOT))
 from prompits.components.logs import configure_logging  # noqa: E402  every start's log format, set before it serves
 NAME = 'Local AssetStorage'
 SITE_CONFIG = ROOT / 'phemacast/configs/asset_storage.pulser'
-PULSES = ('asset_put', 'asset_put_part', 'asset_get', 'asset_list', 'asset_update', 'asset_delete', 'asset_usage')
+PULSES = ('asset_put', 'asset_put_part', 'asset_get', 'asset_list', 'asset_update', 'asset_delete', 'asset_usage',
+          'asset_rows_put', 'asset_rows_query', 'asset_vectors_put', 'asset_vectors_search', 'asset_graph_put',
+          'asset_graph_query', 'asset_stores', 'asset_console')
+# What a paired device may do here, as Retis MAS Manager decides it by the device's role: read what is kept, store and
+# change it, or change where each kind is kept (the stores). The view's calls are placed by their operation.
+READS = ['asset_get', 'asset_list', 'asset_usage', 'asset_rows_query', 'asset_vectors_search', 'asset_graph_query',
+         'asset_stores:list', *('asset_console:' + name for name in ('overview', 'list', 'get', 'rows', 'vectors', 'graph'))]
+WRITES = ['asset_put', 'asset_put_part', 'asset_update', 'asset_delete', 'asset_rows_put', 'asset_vectors_put',
+          'asset_graph_put', 'asset_console:update', 'asset_console:delete']
+STORE_CHANGES = ['asset_stores:add', 'asset_stores:change', 'asset_stores:remove',
+                 *('asset_console:' + name for name in ('store_add', 'store_change', 'store_remove'))]
+PERMISSION_GROUPS = [
+    {'name': 'Read files', 'level': 'read', 'description': 'List and read the files, tables, vectors and graphs kept here, and their usage.',
+     'operations': READS},
+    {'name': 'Store files', 'level': 'write', 'description': 'Store, change and delete files, tables, vectors and graphs here.',
+     'operations': WRITES},
+    {'name': 'Configure stores', 'level': 'write', 'description': 'Add, change and remove the stores each kind is kept in.',
+     'operations': STORE_CHANGES}]
 # The user's own disk: a larger store than a site's, and it always leaves room for the computer itself.
 LIMITS = {'max_total_bytes': 20 * 1024 ** 3, 'min_free_bytes': 2 * 1024 ** 3}
 # What it says beside its row in Retis MAS Manager, in English and Traditional Chinese (prompits.components.health
@@ -84,7 +101,7 @@ def prepare(state, port):
 
 # Where the files are kept: the index and the files themselves, in the state folder unless the user chose a location.
 STORE_FOLDER = 'Retis AssetStorage'
-STORE_ITEMS = ('assets.sqlite', 'assets.sqlite-wal', 'assets.sqlite-shm', 'blobs')
+STORE_ITEMS = ('assets.sqlite', 'assets.sqlite-wal', 'assets.sqlite-shm', 'blobs', 'collections')
 STAGING = '.moving'
 
 
@@ -191,59 +208,42 @@ def pulser_config(path, document):
             'role': 'pulser', 'description': 'Files you keep on this computer.', 'tags': site['tags'],
             'pools': [{'type': 'FileSystemPool', 'name': 'local_asset_storage', 'root_path': str(state / 'agent')}],
             'asset_storage': {'mode': 'local', 'sweep_seconds': 3600, 'limits': document['limits'],
+                              # The built-in tables, vectors and graph stores move with the files; the list of stores
+                              # stays in the state folder.
+                              'collections_root': str(store / 'collections'), 'stores_file': str(state / 'stores.json'),
+                              'settings_place': 'manager',
                               'metadata_pool': {'type': 'SQLitePool', 'name': 'asset_metadata',
                                                 'db_path': str(store / 'assets.sqlite')},
                               'blob_pool': {'type': 'FileSystemPool', 'name': 'asset_blobs',
                                             'root_path': str(store / 'blobs')}},
             'supported_pulses': copy.deepcopy([p for p in site['supported_pulses'] if p['name'] in PULSES]),
-            'local_network': document['local_network']}
+            'local_network': {**document['local_network'], 'pulses': list(PULSES),
+                              'permission_groups': copy.deepcopy(PERMISSION_GROUPS)}}
 
 
 def build(path):
+    """The pulser and its local resource, which also serves the Asset Storage view (its release captured in the state
+    folder's view-releases) and ships its Phema."""
+    from phemacast.asset_storage.release import local_publication
     from phemacast.network.pulser import install_pulser_local
     from phemacast.pulsers.asset_storage_pulser import AssetStoragePulser
     document = json.loads(Path(path).read_text())
     pulser = AssetStoragePulser(config=pulser_config(path, document), auto_register=False)
-    return pulser, install_pulser_local(pulser)
-
-
-# Network file systems: their locking does not suit the index (SQLite), so they are not offered.
-NETWORK_FILE_SYSTEMS = {'smbfs', 'nfs', 'nfs4', 'afpfs', 'webdav', 'cifs', 'smb3', 'fuse.sshfs', 'sshfs'}
+    views, phemas = local_publication(pulser, pulser.raw_config['local_network'], Path(path).parent / 'view-releases')
+    return pulser, install_pulser_local(pulser, views=views, phemas=phemas)
 
 
 def network_mounts():
-    """The folders where a network share is mounted, from the mount table; none when it cannot be read."""
-    try:
-        listed = subprocess.run(['mount'], capture_output=True, text=True, timeout=2, check=False).stdout
-    except (OSError, subprocess.SubprocessError):
-        return set()
-    found = set()
-    for line in listed.splitlines():
-        # macOS: "//user@host/share on /Volumes/x (smbfs, ...)"; Linux: "host:/x on /mnt/x type nfs4 (...)"
-        if ' on ' not in line:
-            continue
-        place = line.split(' on ', 1)[1]
-        kind = place.split(' type ', 1)[1].split()[0] if ' type ' in place else place.rsplit(' (', 1)[-1].split(',')[0].rstrip(')')
-        if kind in NETWORK_FILE_SYSTEMS:
-            found.add((place.split(' type ', 1)[0] if ' type ' in place else place.rsplit(' (', 1)[0]).strip())
-    return found
+    """The folders where a network share is mounted (prompits.core.asset_stores.network_mounts)."""
+    from prompits.core.asset_stores import network_mounts as mounts
+    return mounts()
 
 
 def drives():
-    """Drives connected to this computer besides its own disk, to offer as the location: macOS /Volumes (its own disk
-    is a link there), Linux /media/<user>/<drive> and /mnt, Windows drive letters other than C:. Hidden and system
-    entries (Time Machine's), folders where nothing is mounted now and network shares are left out."""
-    found, shared = [], network_mounts()
-    for base, depth in (('/Volumes', 1), ('/media', 2), ('/mnt', 1)):
-        level = [Path(base)] if Path(base).is_dir() else []
-        for _ in range(depth):
-            level = [item for folder in level for item in sorted(folder.iterdir())
-                     if item.is_dir() and not item.is_symlink() and not item.name.startswith(('.', 'com.apple.'))]
-        # Only a drive mounted there now: a leftover empty folder in /Volumes would put the files on this computer's disk.
-        found += [str(item) for item in level if os.path.ismount(item) and str(item) not in shared]
-    if os.name == 'nt':
-        found += [f'{letter}:\\' for letter in 'DEFGHIJKLMNOPQRSTUVWXYZ' if Path(f'{letter}:\\').exists()]
-    return found[:16]
+    """Drives connected to this computer besides its own disk, to offer as the location
+    (prompits.core.asset_stores.connected_drives)."""
+    from prompits.core.asset_stores import connected_drives
+    return connected_drives()
 
 
 def health(pulser, path):

@@ -262,7 +262,13 @@ dialog.connected-reader:has(>.pulse-chat){padding:12px;max-width:min(760px,calc(
 .session-name-row input {flex:1;min-width:0;max-width:320px;color:var(--text,#dce3ec);background:var(--surface,#17202a);padding:6px 8px;border:1px solid var(--line,#344150);border-radius:4px;}
 .session-name-setting small {color:var(--muted,#83909d);}
 .session-name-setting [data-session-name-feedback]:empty {display:none;}
-.topbar .session-name {max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:-16px;padding:3px 9px;border:1px solid color-mix(in srgb,var(--accent,#e0b577) 45%,transparent);border-radius:999px;color:var(--accent,#e0b577);font-size:12px;font-weight:600;}
+.topbar .window-menu {position:relative;display:inline-flex;min-width:0;margin-left:-16px;}
+.topbar .session-name {max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 9px;border:1px solid color-mix(in srgb,var(--accent,#e0b577) 45%,transparent);border-radius:999px;color:var(--accent,#e0b577);background:none;font:inherit;font-size:12px;font-weight:600;cursor:pointer;}
+.topbar .session-name [data-session-unnamed] {color:var(--muted,#83909d);font-weight:500;}
+.topbar .window-menu-list {position:absolute;top:calc(100% + 6px);left:0;z-index:60;display:flex;flex-direction:column;gap:2px;min-width:180px;padding:4px;background:var(--surface,#17202a);border:1px solid var(--line,#344150);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.35);}
+.topbar .window-menu-list[hidden] {display:none;}
+.topbar .window-menu-list .button {justify-content:flex-start;text-align:left;white-space:nowrap;min-height:0;padding:5px 10px;font-size:13px;}
+.window-actions {display:flex;flex-wrap:wrap;gap:8px;padding:0 0 12px;}
 dialog.reopen-tabs {width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 40px);padding:0;overflow:hidden;border:1px solid var(--line,#344150);border-radius:8px;background:var(--surface,#121820);color:var(--text,#dce3ec);}
 dialog.reopen-tabs[open] {display:flex;flex-direction:column;}
 dialog.reopen-tabs::backdrop {background:#050a10a6;}

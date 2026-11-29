@@ -1,0 +1,88 @@
+/* List and detail (list-detail.mjs): the list with its filter and sortable headers, the dragged bar, the chosen item's
+ * detail, and an optional secondary pane. Every pane takes the height the view leaves and scrolls inside itself, so the
+ * whole reaches the window's bottom edge (AGENTS.md "Fill the window"). Colours follow the view's own theme variables
+ * (--text, --muted, --line, --accent, --surface, --raised, --chip, --bad), with neutral fallbacks. */
+.ld-box{container:ld/inline-size;height:100%;min-height:0;min-width:0;box-sizing:border-box}
+.ld{--ld-line:var(--line,color-mix(in srgb,currentColor 18%,transparent));--ld-muted:var(--muted,color-mix(in srgb,currentColor 60%,transparent));
+ --ld-accent:var(--accent,#2f6fdb);--ld-pick:var(--chip,color-mix(in srgb,var(--ld-accent) 14%,transparent));
+ --ld-hover:color-mix(in srgb,currentColor 6%,transparent);
+ display:grid;grid-template-columns:minmax(180px,34%) 6px minmax(240px,1fr);grid-template-rows:minmax(0,1fr);height:100%;min-height:0;min-width:0;box-sizing:border-box}
+.ld-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box}
+.ld-pane>*{flex:none}
+.ld-detail,.ld-secondary-body{flex:1 1 0;overflow:auto;padding:2px 4px 4px 6px}
+.ld-secondary{border-left:1px solid var(--ld-line)}
+/* With nothing to show, the detail goes and the list takes the width (AGENTS.md: no blank areas). */
+.ld[data-empty]{grid-template-columns:minmax(0,1fr)!important}
+.ld[data-empty]>.ld-bar,.ld[data-empty]>.ld-detail,.ld[data-empty]>.ld-secondary{display:none}
+/* The list: filter, Show and sort choices and the count on one line, the view's own buttons, then the headers and rows. */
+.ld-tools{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:0 2px 3px 0;min-width:0}
+.ld-filter{flex:1 1 120px;min-width:0;max-width:100%;font:inherit;color:inherit;background:var(--surface,transparent);border:1px solid var(--ld-line);border-radius:4px;padding:2px 6px;box-sizing:border-box;-webkit-appearance:none;appearance:none}
+.ld-show,.ld-sort{flex:0 1 auto;min-width:0;max-width:45%;font:inherit;color:inherit;background:var(--surface,transparent);border:1px solid var(--ld-line);border-radius:4px;padding:1px 4px}
+.ld-count{flex:none;font-size:11px;color:var(--ld-muted);white-space:nowrap}
+.ld-extra{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:0 2px 3px 0}
+.ld-extra:empty{display:none}
+.ld-note,.ld-wait,.ld-empty,.ld-error{margin:2px 0;font-size:12px;color:var(--ld-muted)}
+.ld-note.ld-error,.ld-error{color:var(--bad,#c0392b)}
+.ld-head,.ld-row{display:grid;grid-template-columns:var(--ld-columns,minmax(0,1fr));column-gap:8px;align-items:baseline}
+.ld-head{border-bottom:1px solid var(--ld-line);padding:0 6px 2px}
+.ld-col{font:inherit;font-size:11px;color:var(--ld-muted);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
+ background:transparent;border:0;padding:1px 0;cursor:default}
+button.ld-col{cursor:pointer}
+button.ld-col:hover,button.ld-col[aria-sort=ascending],button.ld-col[aria-sort=descending]{color:inherit}
+.ld-arrow{font-size:9px;margin-left:3px}
+.ld-end{text-align:right;justify-self:end}
+.ld-rows{flex:1 1 0;min-height:0;overflow:auto;outline-offset:-2px;padding:2px 0}
+.ld-chunk{display:contents}
+/* A row: at most two fields, each one line cut with an ellipsis; the second beside the first, or under it (data-below). */
+.ld-row{padding:2px 6px;border:1px solid transparent;border-radius:4px;cursor:pointer;min-width:0;line-height:1.35}
+.ld-row:hover{background:var(--ld-hover)}
+.ld-row[aria-selected=true]{background:var(--ld-pick);border-color:var(--ld-accent)}
+.ld-cell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ld-first{font-weight:600}
+.ld-second{font-size:11px;color:var(--ld-muted)}
+.ld-list[data-below] .ld-row{grid-template-columns:minmax(0,1fr)}
+.ld-list[data-below] .ld-row>.ld-second{text-align:left;justify-self:stretch}
+.ld-row[data-state=stopped] .ld-second,.ld-row[data-state=failed] .ld-second,.ld-row[data-state=error] .ld-second{color:var(--bad,#c0392b)}
+.ld-rows:focus-visible,.ld-bar:focus-visible,.ld-filter:focus-visible,.ld-col:focus-visible,.ld-fold:focus-visible{outline:2px solid var(--ld-accent);outline-offset:-1px}
+/* The bar: a thin line with a wider grip; dragging it never selects text. */
+.ld-bar{position:relative;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+.ld-bar::before{content:"";position:absolute;top:0;bottom:0;left:2px;width:1px;background:var(--ld-line)}
+.ld-bar:hover::before,.ld-dragging>.ld-bar::before{left:1px;width:3px;background:var(--ld-accent);opacity:.6}
+.ld-dragging{cursor:col-resize;user-select:none;-webkit-user-select:none}
+/* The secondary pane's head: its fold button and title. Folded, only the button shows, in a narrow strip. */
+.ld-secondary-head{display:flex;gap:4px;align-items:center;padding:0 4px 2px;font-size:12px;color:var(--ld-muted);min-width:0}
+.ld-secondary-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ld-fold{font:inherit;color:inherit;background:transparent;border:1px solid var(--ld-line);border-radius:4px;padding:0 5px;cursor:pointer}
+.ld[data-folded]>.ld-bar[data-bar=secondary]{display:none}
+.ld[data-folded]>.ld-secondary{border-left:1px solid var(--ld-line)}
+.ld[data-folded] .ld-secondary-title,.ld[data-folded] .ld-secondary-body{display:none}
+.ld[data-folded] .ld-secondary-head{justify-content:center;padding:0}
+/* A view too narrow for every pane's minimum stacks them, list then detail (then the secondary pane), each scrolling
+ * inside itself, and the bars go. One rule per step the kit picks (list-detail.mjs STACK_STEPS and stackAt). */
+@container ld (max-width:480px){[data-stack-at="480"]>.ld:not([data-empty]){grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(96px,2fr) minmax(0,3fr)}[data-stack-at="480"]>.ld[data-panes="3"]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) minmax(0,1fr)}[data-stack-at="480"]>.ld[data-panes="3"][data-folded]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) auto}[data-stack-at="480"]>.ld>.ld-bar{display:none}[data-stack-at="480"]>.ld>.ld-detail,[data-stack-at="480"]>.ld>.ld-secondary{border-left:0;border-top:1px solid var(--ld-line)}}
+@container ld (max-width:560px){[data-stack-at="560"]>.ld:not([data-empty]){grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(96px,2fr) minmax(0,3fr)}[data-stack-at="560"]>.ld[data-panes="3"]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) minmax(0,1fr)}[data-stack-at="560"]>.ld[data-panes="3"][data-folded]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) auto}[data-stack-at="560"]>.ld>.ld-bar{display:none}[data-stack-at="560"]>.ld>.ld-detail,[data-stack-at="560"]>.ld>.ld-secondary{border-left:0;border-top:1px solid var(--ld-line)}}
+@container ld (max-width:640px){[data-stack-at="640"]>.ld:not([data-empty]){grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(96px,2fr) minmax(0,3fr)}[data-stack-at="640"]>.ld[data-panes="3"]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) minmax(0,1fr)}[data-stack-at="640"]>.ld[data-panes="3"][data-folded]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) auto}[data-stack-at="640"]>.ld>.ld-bar{display:none}[data-stack-at="640"]>.ld>.ld-detail,[data-stack-at="640"]>.ld>.ld-secondary{border-left:0;border-top:1px solid var(--ld-line)}}
+@container ld (max-width:720px){[data-stack-at="720"]>.ld:not([data-empty]){grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(96px,2fr) minmax(0,3fr)}[data-stack-at="720"]>.ld[data-panes="3"]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) minmax(0,1fr)}[data-stack-at="720"]>.ld[data-panes="3"][data-folded]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) auto}[data-stack-at="720"]>.ld>.ld-bar{display:none}[data-stack-at="720"]>.ld>.ld-detail,[data-stack-at="720"]>.ld>.ld-secondary{border-left:0;border-top:1px solid var(--ld-line)}}
+@container ld (max-width:800px){[data-stack-at="800"]>.ld:not([data-empty]){grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(96px,2fr) minmax(0,3fr)}[data-stack-at="800"]>.ld[data-panes="3"]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) minmax(0,1fr)}[data-stack-at="800"]>.ld[data-panes="3"][data-folded]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) auto}[data-stack-at="800"]>.ld>.ld-bar{display:none}[data-stack-at="800"]>.ld>.ld-detail,[data-stack-at="800"]>.ld>.ld-secondary{border-left:0;border-top:1px solid var(--ld-line)}}
+@container ld (max-width:960px){[data-stack-at="960"]>.ld:not([data-empty]){grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(96px,2fr) minmax(0,3fr)}[data-stack-at="960"]>.ld[data-panes="3"]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) minmax(0,1fr)}[data-stack-at="960"]>.ld[data-panes="3"][data-folded]:not([data-empty]){grid-template-rows:minmax(96px,2fr) minmax(0,3fr) auto}[data-stack-at="960"]>.ld>.ld-bar{display:none}[data-stack-at="960"]>.ld>.ld-detail,[data-stack-at="960"]>.ld>.ld-secondary{border-left:0;border-top:1px solid var(--ld-line)}}
+/* The detail's fields (fieldsMarkup, readableMarkup): groups under short headings, label over value, in as many columns
+ * as the pane allows; a long value takes the whole width. Records (a list of objects) are small cards. */
+.ld-groups{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ld-group{min-width:0}
+.ld-group-title{margin:0 0 3px;padding-bottom:2px;font-size:11px;font-weight:600;color:var(--ld-muted);border-bottom:1px solid var(--line,color-mix(in srgb,currentColor 18%,transparent))}
+.ld-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:4px 14px;margin:0;min-width:0}
+.ld-field{min-width:0}
+.ld-field.ld-wide{grid-column:1/-1}
+.ld-field>dt{font-size:11px;color:var(--muted,color-mix(in srgb,currentColor 60%,transparent))}
+.ld-field>dd{margin:0;overflow-wrap:anywhere;min-width:0}
+.ld-chips{display:inline-flex;flex-wrap:wrap;gap:3px}
+.ld-chip{font-size:11px;line-height:1.5;padding:0 6px;border:1px solid var(--line,color-mix(in srgb,currentColor 18%,transparent));border-radius:8px;white-space:nowrap}
+.ld-records{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ld-record{border:1px solid var(--line,color-mix(in srgb,currentColor 18%,transparent));border-radius:4px;padding:4px 6px;min-width:0}
+.ld-record-title{display:block;margin-bottom:2px}
+.ld-more-items{margin:2px 0;font-size:11px;color:var(--muted,color-mix(in srgb,currentColor 60%,transparent))}
+/* A document's content as fields, and its original text on request. */
+.ld-content{display:flex;flex-direction:column;gap:4px;min-width:0;min-height:0}
+.ld-content-tools{display:flex;justify-content:flex-end}
+.ld-original-toggle{font:inherit;font-size:12px;color:inherit;background:transparent;border:1px solid var(--line,color-mix(in srgb,currentColor 18%,transparent));border-radius:4px;padding:1px 8px;cursor:pointer}
+.ld-original{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--raised,color-mix(in srgb,currentColor 5%,transparent));padding:6px;border-radius:4px}

@@ -21,7 +21,7 @@
     "attas/data_agent_network/catalogs/openstreetmap/snapshots/20261114T0000000000-e0586d221216.json": "6109f2140923d78e2e699bbac2b20517fd14cf1acc184caf41f4e71c1f5a4447",
     "attas/data_agent_network/contracts.py": "25e6b680516c71ea03361d53881a34aa8dc24723a61943275ace4b4a614463f8",
     "attas/data_agent_network/lan_endpoint.py": "f39e18d7451f42885167053dd4f7bc05c162e361299af78348f7cfb1dc87d258",
-    "attas/data_agent_network/local_resources.py": "5474670d5835c55268919442f123a03666cbeb5a3c73af1ba4bfee13ae6933b9",
+    "attas/data_agent_network/local_resources.py": "7666d9280582694c3d593fdc14e141e0b773aa59bf80187ae66360030860685f",
     "attas/data_agent_network/open_data/__init__.py": "5f6b81eba9bd7b51c2dc0ef6938a74b568228562e65b29430c184b04829bcc94",
     "attas/data_agent_network/open_data/source.py": "8582d2f862e9fdd39d58eedf4777b90a41acad97cfd9371690bde08124ef1489",
     "attas/data_agent_network/open_data/tile_cache.py": "0a704e5dd7f7d5dc36824a3f5d5cd6b1c2c77e75eb6eb2fb933bb3886e405319",
@@ -86,7 +86,7 @@
     "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
     "prompits/components/health.py": "bfe78a3e89a45c32cb3e723782c274e237b379276e499576b171795f0ee3c761",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
-    "prompits/core/access_roles.py": "36830be740f49a3363ce015f5decd82931f2f10b3ece299cfbd46a64120711c9",
+    "prompits/core/access_roles.py": "797b1793f194938a87a7dcd75b3028ac1642898370ba3a3075eceb02c5441781",
     "prompits/core/agent_config.py": "ab4cd19280b954c2ea2946a7a4e1ef469681d31569f21f5a5c2a595b3d11947e",
     "prompits/core/approved_access.py": "ea837a6fdd5e6cd6ede2bbebfa045602203713cf000f3144f13dc180bc299baa",
     "prompits/core/call_grants.py": "0fc6b2ac7f3fdaa63be8ba61927f9fcf19ccf7818de9a0892225e6cad2b213e5",
@@ -102,7 +102,7 @@
     "prompits/core/observability_routes.py": "4762c601cca7c7e85f79b28a22bc4e61f40ceb61c50d509d7cfdb46e2a3e3f28",
     "prompits/core/pit.py": "ba8c3659fbca8972c1a2fe96622c1a0842237872598585197f1e3d81d7b86b8d",
     "prompits/core/plaza_jobs.py": "4593aee1c7d0303e1c1db7930afe5dbc368e5923e28d894dc88ca3a556adc76f",
-    "prompits/core/pool.py": "89d205287836fa3082fb6f9d78a10a17a975cf4085c3a394fb5055a1982593d2",
+    "prompits/core/pool.py": "b68d640413b3e6338969d6bcb374dd643f5efa0019733aa7bc84ad19e52269c5",
     "prompits/core/practice.py": "f2c78c398a502b17c5618cbc65768ce7814083a0dd0be1d0843e1ccf551fc9c7",
     "prompits/core/process_utils.py": "2f43f9170834747796a23809498c3e0a8dcab88f1e9ec2bd48258bef505947bb",
     "prompits/core/pulse_mapping.py": "5b49f650f6df82d4426cd54f31fdb65a2d78cee3476e0a196b3f75d2f5af5531",
@@ -113,7 +113,7 @@
     "prompits/practices/__init__.py": "62ced013e74813246af027247e3bbf373453091aae95847d4ee6bde6f54087cc",
     "prompits/practices/plaza.py": "7a54e4f4524dde4d8152d6a6afc3eca39ac8d508228384dbe3607d8f1e9a221e",
     "requirements.lock": "fe5b8bd3bdf5af5154d8284a286579ef68efb9db839ba4f5ead3945fdc62fe5c",
-    "scripts/run_local_openstreetmap.py": "1611014931ae6379a8b2a9269709c3e38e63343b3b4fe79905554087988ea187",
+    "scripts/run_local_openstreetmap.py": "a17639eb858e8364ea82058680799ca495cd7c14b33597896349a600a5889b22",
     "start.py": "9e17d018e2eff9e4088655ccc829f923a3528e5b570e668600f55f2ce9d96d6b"
   },
   "id": "local-openstreetmap",
@@ -382,7 +382,7 @@
         "version": "2026-11-18"
       }
     ],
-    "version": "0.1.9-beta"
+    "version": "0.1.10-beta"
   },
-  "version": "0.1.9-beta"
+  "version": "0.1.10-beta"
 }

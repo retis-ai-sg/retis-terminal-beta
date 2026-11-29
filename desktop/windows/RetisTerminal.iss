@@ -145,6 +145,12 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Data: String;
 begin
+  { Windows keeps the person's on/off choice for the MAS Manager's start at login under StartupApproved\Run, by the
+    Run value's name. Only removing the app deletes it: an update never runs this uninstaller, so the choice survives
+    updates. Other programs' choices stay. }
+  if CurUninstallStep = usUninstall then
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
+                   'RetisMASManager');
   if CurUninstallStep = usPostUninstall then
   begin
     Data := ExpandConstant('{localappdata}\Retis Terminal');

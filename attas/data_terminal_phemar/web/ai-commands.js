@@ -11,7 +11,10 @@ export function installAICommands(host){
   while(true){
    if(!host.signedIn()){await wait(3000);continue;}
    let reply;
-   try{reply=await host.api('/api/mcp/commands/next');failures=0;}
+   // Never through the browser's HTTP cache: Chrome lets one request per URL out at a time, so with two Terminal windows
+   // open one window's poll waited up to 20 s for the other's (its cache-lock timeout), and so did every AI command
+   // (Strategy Builder walk of 2026-11-29: every action paid ~20 s).
+   try{reply=await host.api('/api/mcp/commands/next',{cache:'no-store'});failures=0;}
    catch(error){
     if(error.status===404||error.status===403){await wait(60000);continue;}  // no AI apps here, or not a window yet
     failures++;await wait(Math.min(30000,1000*2**Math.min(failures,5)));continue;
@@ -19,26 +22,58 @@ export function installAICommands(host){
    // A server that answered at once without waiting is not a Terminal that serves AI apps: try again later.
    if(!reply||reply.waited!==true){await wait(30000);continue;}
    const command=reply.command;if(!command||typeof command.id!=='string')continue;
+   const by=typeof command.by==='string'?command.by.slice(0,80):'';
+   const watch=command.withdrawable===true?watchWithdrawn(host,command.id):null;
    let answer;
-   try{answer={ok:true,result:await host.run(String(command.kind||''),command.args&&typeof command.args==='object'?command.args:{},typeof command.by==='string'?command.by.slice(0,80):'')};}
+   try{answer={ok:true,result:await host.run(String(command.kind||''),command.args&&typeof command.args==='object'?command.args:{},by,{signal:watch?.signal})};}
    catch(error){answer={ok:false,error:String(error?.message||error)};}
-   await host.api('/api/mcp/commands/'+encodeURIComponent(command.id),{method:'POST',body:answer}).catch(()=>{});
+   finally{watch?.stop();}
+   const taken=await host.api('/api/mcp/commands/'+encodeURIComponent(command.id),{method:'POST',body:answer}).then(()=>true,error=>error?.status!==404);
+   // The AI app had stopped waiting: the card closed, or an Allow came just after; either way nothing ran.
+   if(watch&&!taken)host.withdrawn?.(by);
   }
  }
  loop();
 }
 
+// While the person decides, the page asks every 2 s whether the AI app still waits for the answer. One that stopped
+// waiting (its own time limit, or someone stopped it) has withdrawn the request, and the card closes.
+export function watchWithdrawn(host,id,every=2000){
+ const controller=new AbortController();let stopped=false;
+ (async()=>{
+  while(!stopped){
+   await wait(every);if(stopped)return;
+   try{await host.api('/api/mcp/commands/'+encodeURIComponent(id));}
+   catch(error){if(error?.status===404){controller.abort();return;}}
+  }
+ })();
+ return {signal:controller.signal,stop:()=>{stopped=true;}};
+}
+
+// The answer of an Allow card: true (Allow), false (Deny) or null (no answer). It closes on its own after `seconds`,
+// counting down where the person sees it, so the AI app hears the answer before it stops waiting itself (Claude Code
+// waits about a minute); and at once when the AI app stopped waiting (`signal`).
+function decide(card,{seconds,signal,label},resolve){
+ let left=Math.max(1,Math.round(Number(seconds)||45)),done=false;
+ const shown=card.querySelector?.('[data-ai-left]'),show=()=>{if(shown)shown.innerHTML=label('{0} s left',left);};  // label() gives markup (a translated span), not text
+ const finish=answer=>{if(done)return;done=true;clearInterval(timer);signal?.removeEventListener?.('abort',withdrawn);card.remove();resolve(answer);};
+ const withdrawn=()=>finish(null);
+ const timer=setInterval(()=>{left--;show();if(left<=0)finish(null);},1000);
+ show();
+ if(signal?.aborted)queueMicrotask(withdrawn);else signal?.addEventListener?.('abort',withdrawn);
+ return finish;
+}
+
 // "<app> asks to spend up to N more points today": the person's Allow or Deny for more than the AI points budget, in
 // the middle of the window where the person sees it (Alvin, 2026-11-27), as the sign-in and action cards are.
-// It never blocks the page; an unanswered request counts as Deny before the Terminal stops waiting for it.
-export function askToSpend({by,points,what},{label,esc,html}){
+// It never blocks the page; an unanswered request counts as Deny, and the AI app is told nobody answered.
+export function askToSpend({by,points,what,seconds,signal},{label,esc,html}){
  return new Promise(resolve=>{
   const card=document.createElement('div');card.setAttribute('role','alertdialog');card.dataset.aiSpendRequest='';
   card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1001;width:min(24rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35)';
-  card.innerHTML=html`<p><strong>${label('{0} asks to spend up to {1} more points today.',esc(by||'An AI app'),Number(points)||0)}</strong></p><p class="muted">${label('For: {0}',esc(what||''))}</p><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="button subtle" data-spend="deny">${label('Deny')}</button><button type="button" class="button primary" data-spend="allow">${label('Allow')}</button></div>`;
-  let done=false;const finish=allowed=>{if(done)return;done=true;card.remove();resolve(allowed);};
+  card.innerHTML=html`<p><strong>${label('{0} asks to spend up to {1} more points today.',esc(by||'An AI app'),Number(points)||0)}</strong></p><p class="muted">${label('For: {0}',esc(what||''))}</p><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-spend="deny">${label('Deny')}</button><button type="button" class="button primary" data-spend="allow">${label('Allow')}</button></div>`;
+  const finish=decide(card,{seconds,signal,label},resolve);
   card.addEventListener('click',event=>{const button=event.target.closest('[data-spend]');if(button)finish(button.dataset.spend==='allow');});
-  setTimeout(()=>finish(false),110000);
   document.body.append(card);
  });
 }
@@ -72,14 +107,13 @@ export function undoToast({text,onUndo,seconds=60},{label,html}){
 }
 
 // "<app> asks to: <action>" with Allow and Deny, for an action whose owner asks every time (confirm: always).
-export function askToAllow({by,what},{label,esc,html}){
+export function askToAllow({by,what,seconds,signal},{label,esc,html}){
  return new Promise(resolve=>{
   const card=document.createElement('div');card.setAttribute('role','alertdialog');card.dataset.aiActionRequest='';
   card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1001;width:min(24rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35)';
-  card.innerHTML=html`<p><strong>${label('{0} asks to: {1}',esc(by||'An AI app'),esc(what||''))}</strong></p><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="button subtle" data-allow="deny">${label('Deny')}</button><button type="button" class="button primary" data-allow="allow">${label('Allow')}</button></div>`;
-  let done=false;const finish=allowed=>{if(done)return;done=true;card.remove();resolve(allowed);};
+  card.innerHTML=html`<p><strong>${label('{0} asks to: {1}',esc(by||'An AI app'),esc(what||''))}</strong></p><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-allow="deny">${label('Deny')}</button><button type="button" class="button primary" data-allow="allow">${label('Allow')}</button></div>`;
+  const finish=decide(card,{seconds,signal,label},resolve);
   card.addEventListener('click',event=>{const button=event.target.closest('[data-allow]');if(button)finish(button.dataset.allow==='allow');});
-  setTimeout(()=>finish(false),110000);
   document.body.append(card);
  });
 }

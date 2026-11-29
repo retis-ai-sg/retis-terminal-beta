@@ -1,9 +1,12 @@
-"""This computer's local resources as Terminal settings show them: found by Bonjour, usable at once, no pairing."""
+"""This computer's local resources as Terminal settings show them: found by Bonjour, usable at once, no pairing; and
+those another computer's owner shares with this device after it paired (paired_computers.py)."""
 from fastapi import HTTPException, Request
 
 # What a view says when the program on this computer that shows it is not answering. The window reads each in its
 # language (web/failure-messages.js and ui-messages.tsv); change them together.
 NAMED_NOT_ANSWERING = '{0} is not answering on this computer. Start it again in Retis MAS Manager.'
+# A component another computer shares with this device (paired_computers.py).
+PAIRED_NOT_ANSWERING = '{0} on {1} is not answering. Check that {1} is on and on this network.'
 PROGRAM_NOT_ANSWERING = 'The program on this computer that shows this view is not answering. Start it again in Retis MAS Manager.'
 MANAGER_NOT_ANSWERING = ('Retis MAS Manager is not answering on this computer. Try again in a few minutes; '
                          'if it still does not answer, restart the computer.')
@@ -24,6 +27,9 @@ def not_answering(network, publisher):
     name = str(known.get('name') or '').strip()
     if not 1 <= len(name) <= 80 or any(ord(c) < 32 for c in name):
         return PROGRAM_NOT_ANSWERING
+    computer = str(known.get('computer') or '').strip()
+    if computer and 1 <= len(computer) <= 80 and not any(ord(c) < 32 for c in computer):
+        return PAIRED_NOT_ANSWERING.replace('{0}', name, 1).replace('{1}', computer)
     return NAMED_NOT_ANSWERING.replace('{0}', name, 1)
 
 

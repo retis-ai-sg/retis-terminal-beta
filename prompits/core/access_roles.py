@@ -384,6 +384,35 @@ def recorded_owner(plaza, agent_id) -> str:
     return str(owner or '')
 
 
+def decide_card(store, card, agent_id, operation, *, user_id, owner, same_owner_actor=None, honor_open=True):
+    """The decision for one operation of one agent whose card is `card`, by the roles in `store`: None when no permission
+    group covers it (or, with `honor_open`, only open groups no role is attached to yet); 'owner' or 'role' when the call
+    may run; False when the operation is role-only and it may not.
+
+    `owner()` names the agent's owner; it is asked only once a group covers the operation. A call with no user is allowed
+    as the owner's only when `same_owner_actor(owner)` says its calling agent has the same owner. Plaza's `decide` and a
+    local door (the Retis MAS Manager's, for paired devices, with `honor_open=False`) share this order of checks.
+    """
+    needs = requirements(card, operation)
+    if not needs:
+        return None
+    owner = owner()
+    # A need met only by open groups no role is attached to yet asks nothing: those operations stay open to everyone.
+    opened = {group['name'] for group in declaration(card)[0] if group['open']} if honor_open else set()
+    if opened:
+        needs = [need for need in needs if not (need <= opened and not store.attached(agent_id, need, owner))]
+        if not needs:
+            return None
+    user_id = str(user_id or '')
+    if owner and user_id == owner:
+        return OWNER
+    if not user_id:
+        return OWNER if owner and same_owner_actor is not None and same_owner_actor(owner) else False
+    if any(INVALID in need for need in needs):
+        return False
+    return ROLE if all(store.allowed(user_id, agent_id, need, owner) for need in needs) else False
+
+
 def decide(plaza, user_id, agent_id, operation, *, actor=None):
     """None when no permission group of the agent covers the operation, or only open groups no role is attached to
     (Plaza's other rules apply); 'owner' or 'role' when the call may run; False when the operation is role-only and it
@@ -400,24 +429,8 @@ def decide(plaza, user_id, agent_id, operation, *, actor=None):
     if state is None:
         return None
     card = state.agent_cards.get(agent_id) or {}
-    needs = requirements(card, operation)
-    if not needs:
-        return None
-    owner = recorded_owner(plaza, agent_id)
-    # A need met only by open groups no role is attached to yet asks nothing: those operations stay open to everyone.
-    opened = {group['name'] for group in declaration(card)[0] if group['open']}
-    if opened:
-        needs = [need for need in needs if not (need <= opened and not store.attached(agent_id, need, owner))]
-        if not needs:
-            return None
-    user_id = str(user_id or '')
-    if owner and user_id == owner:
-        return OWNER
-    if not user_id:
-        return OWNER if owner and actor and recorded_owner(plaza, actor) == owner else False
-    if any(INVALID in need for need in needs):
-        return False
-    return ROLE if all(store.allowed(user_id, agent_id, need, owner) for need in needs) else False
+    return decide_card(store, card, agent_id, operation, user_id=user_id, owner=lambda: recorded_owner(plaza, agent_id),
+                       same_owner_actor=lambda owner: bool(actor) and recorded_owner(plaza, actor) == owner)
 
 
 def decide_all(plaza, user_id, agent_id, operations, *, actor=None):
@@ -426,6 +439,22 @@ def decide_all(plaza, user_id, agent_id, operations, *, actor=None):
     if any(result is False for result in results):
         return False
     return ROLE if ROLE in results else (OWNER if OWNER in results else None)
+
+
+def site_owner(plaza) -> str:
+    """The account that runs this Plaza (its operator), as Plaza's observability routes name it; '' when none is set."""
+    from .approved_access import approval_owner
+    return str(os.environ.get('PROMPITS_AGENT_TRUST_OWNER_ID') or os.environ.get('PROMPITS_CLIENT_ENROLLMENT_OWNER_ID')
+               or ((getattr(plaza, 'raw_config', {}) or {}).get('plaza_owner_account') or {}).get('user_id')
+               or approval_owner(plaza) or '')
+
+
+def site_admin(plaza, account_id) -> bool:
+    """Whether the account is one of this Plaza's admins now: an active account whose Plaza role is admin."""
+    if not account_id:
+        return False
+    profile = plaza._get_ui_user(account_id, include_preferences_fallback=False, include_credit_ledger=False) or {}
+    return str(profile.get('role') or '').strip().lower() == 'admin' and bool(plaza._ui_user_status_is_active(profile))
 
 
 DENIED = 'Your account is not in a role this agent\'s owner allows for that operation.'
@@ -459,7 +488,6 @@ def install_access_roles(plaza):
                 return profile
             return plaza._require_ui_user(request)
         from fastapi.security import HTTPAuthorizationCredentials
-        from .approved_access import approval_owner
         state = plaza._get_plaza_practice().state
         try:
             actor = state.verify_token(HTTPAuthorizationCredentials(scheme='Bearer', credentials=plaza._extract_bearer_token(request)))
@@ -469,9 +497,7 @@ def install_access_roles(plaza):
         user_id = str((value.get('user') or {}).get('id') or '')
         actor_owner = recorded_owner(plaza, actor['agent_id'])
         # The Plaza operator, named as Plaza's observability routes name it.
-        operator = str(os.environ.get('PROMPITS_AGENT_TRUST_OWNER_ID') or os.environ.get('PROMPITS_CLIENT_ENROLLMENT_OWNER_ID')
-                       or ((getattr(plaza, 'raw_config', {}) or {}).get('plaza_owner_account') or {}).get('user_id')
-                       or approval_owner(plaza) or '')
+        operator = site_owner(plaza)
         # Only an agent the account itself or the Plaza operator runs may manage roles for the account it serves.
         if value.get('audience') != actor['agent_id'] or value.get('authority') or not user_id or not actor_owner \
                 or actor_owner not in (user_id, operator):
@@ -689,7 +715,8 @@ def install_access_roles(plaza):
         value = person(account_id)
         return {'username': value['username'], 'display_name': value['display_name']}
 
-    # Links to and from other Plazas (access_links.py, installed by Plaza) use the same sign-in and names.
-    plaza.access_account, plaza.access_person = account, named
+    # Links to and from other Plazas (access_links.py, installed by Plaza) use the same sign-in and names, and the
+    # resource routes (access_resources.py) the same exact account lookup for View as.
+    plaza.access_account, plaza.access_person, plaza.access_find_account = account, named, find_account
     return store
 

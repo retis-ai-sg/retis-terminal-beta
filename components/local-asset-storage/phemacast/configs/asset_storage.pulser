@@ -4,7 +4,7 @@
   "host": "127.0.0.1",
   "port": 8199,
   "role": "pulser",
-  "description": "Keeps pictures, audio, video, documents, data files and archives for agents, and for users who choose to keep their own files.",
+  "description": "Keeps files (pictures, audio, video, documents, data files, archives), tables, vector sets and graphs for agents, and for users who choose to keep their own, each kind in a store on a prompits pool.",
   "tags": [
     "storage",
     "asset",
@@ -37,7 +37,7 @@
     {
       "party": "System",
       "name": "asset_put",
-      "description": "Keep a file. Send content_base64 (one part, at most part_bytes) to keep it at once, or size and sha256 to start an upload and send its parts with asset_put_part.",
+      "description": "Keep a file, or make an empty table, vector set or graph. For a file send content_base64 (one part, at most part_bytes) to keep it at once, or size and sha256 to start an upload and send its parts with asset_put_part. For a collection send asset_type table (with columns), vectors (with dimensions and metric) or graph. store names the store of the right kind; its kind's default otherwise.",
       "pulse_address": "plaza://pulse/asset_put",
       "tags": [
         "storage",
@@ -55,7 +55,10 @@
               "video",
               "document",
               "data",
-              "archive"
+              "archive",
+              "table",
+              "vectors",
+              "graph"
             ]
           },
           "media_type": {
@@ -123,11 +126,56 @@
           },
           "content_base64": {
             "type": "string"
+          },
+          "store": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "A store id from asset_stores, of the kind this asset goes to."
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "type"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                },
+                "type": {
+                  "enum": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "datetime",
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "dimensions": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4096
+          },
+          "metric": {
+            "enum": [
+              "cosine",
+              "dot",
+              "euclidean"
+            ]
           }
         },
         "required": [
-          "asset_type",
-          "media_type"
+          "asset_type"
         ],
         "additionalProperties": false
       },
@@ -462,7 +510,10 @@
               "video",
               "document",
               "data",
-              "archive"
+              "archive",
+              "table",
+              "vectors",
+              "graph"
             ]
           },
           "tag": {
@@ -481,6 +532,19 @@
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "enum": [
+              "files",
+              "media",
+              "database",
+              "vectors",
+              "graph"
+            ]
+          },
+          "store": {
+            "type": "string",
+            "maxLength": 20
           }
         },
         "required": [
@@ -781,6 +845,625 @@
         }
       },
       "cost_points": 0
+    },
+    {
+      "party": "System",
+      "name": "asset_rows_put",
+      "description": "Write rows into a table you own (a row with an existing id replaces it) and delete rows by id.",
+      "pulse_address": "plaza://pulse/asset_rows_put",
+      "tags": [
+        "storage",
+        "asset"
+      ],
+      "cost": 0,
+      "cost_points": 0,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^a-[0-9a-f]{24}$"
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "description": "Column values, and an optional id (a row with an existing id is replaced)."
+            }
+          },
+          "delete": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "written": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "asset": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "party": "System",
+      "name": "asset_rows_query",
+      "description": "Read a page of a table's rows: filters ({column, op, value}, all must match), order_by, descending, offset, limit.",
+      "pulse_address": "plaza://pulse/asset_rows_query",
+      "tags": [
+        "storage",
+        "asset"
+      ],
+      "cost": 0,
+      "cost_points": 0,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^a-[0-9a-f]{24}$"
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "column"
+              ],
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "op": {
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "lt",
+                    "le",
+                    "gt",
+                    "ge",
+                    "contains"
+                  ]
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "order_by": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "descending": {
+            "type": "boolean"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array"
+          },
+          "rows": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "next_offset": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "asset": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "party": "System",
+      "name": "asset_vectors_put",
+      "description": "Write vectors ({id, vector, metadata}) into a vector set you own and delete vectors by id.",
+      "pulse_address": "plaza://pulse/asset_vectors_put",
+      "tags": [
+        "storage",
+        "asset"
+      ],
+      "cost": 0,
+      "cost_points": 0,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^a-[0-9a-f]{24}$"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "vector"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "vector": {
+                  "type": "array",
+                  "maxItems": 4096,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "metadata": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "delete": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "written": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "asset": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "party": "System",
+      "name": "asset_vectors_search",
+      "description": "Find the vectors nearest a vector, or nearest the vector `like` names; with neither, list the set a page at a time. where matches metadata values.",
+      "pulse_address": "plaza://pulse/asset_vectors_search",
+      "tags": [
+        "storage",
+        "asset"
+      ],
+      "cost": 0,
+      "cost_points": 0,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^a-[0-9a-f]{24}$"
+          },
+          "vector": {
+            "type": "array",
+            "maxItems": 4096,
+            "items": {
+              "type": "number"
+            }
+          },
+          "like": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "where": {
+            "type": "object",
+            "maxProperties": 10
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "next_offset": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "metric": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "party": "System",
+      "name": "asset_graph_put",
+      "description": "Write nodes and edges into a graph you own; delete edges and nodes (with their edges) by id.",
+      "pulse_address": "plaza://pulse/asset_graph_put",
+      "tags": [
+        "storage",
+        "asset"
+      ],
+      "cost": 0,
+      "cost_points": 0,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^a-[0-9a-f]{24}$"
+          },
+          "nodes": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object"
+            }
+          },
+          "delete_nodes": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "delete_edges": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "written": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "asset": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "party": "System",
+      "name": "asset_graph_query",
+      "description": "Query a graph: nodes or edges (by label, a page at a time), the neighbors of a node, or the shortest path between two nodes.",
+      "pulse_address": "plaza://pulse/asset_graph_query",
+      "tags": [
+        "storage",
+        "asset"
+      ],
+      "cost": 0,
+      "cost_points": 0,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^a-[0-9a-f]{24}$"
+          },
+          "query": {
+            "enum": [
+              "nodes",
+              "edges",
+              "neighbors",
+              "path"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "node": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "direction": {
+            "enum": [
+              "out",
+              "in",
+              "both"
+            ]
+          },
+          "max_depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "asset_id",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array"
+          },
+          "edges": {
+            "type": "array"
+          },
+          "path": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "asset": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "party": "System",
+      "name": "asset_stores",
+      "description": "The stores this AssetStorage keeps each kind in (files, media, database, vectors, graph), their state and use; its owner adds, changes and removes them.",
+      "pulse_address": "plaza://pulse/asset_stores",
+      "tags": [
+        "storage",
+        "asset"
+      ],
+      "cost": 0,
+      "cost_points": 0,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "enum": [
+              "list",
+              "add",
+              "change",
+              "remove"
+            ]
+          },
+          "store_id": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "kind": {
+                "enum": [
+                  "files",
+                  "media",
+                  "database",
+                  "vectors",
+                  "graph"
+                ]
+              },
+              "backend": {
+                "enum": [
+                  "filesystem",
+                  "sqlite",
+                  "postgres",
+                  "supabase"
+                ]
+              },
+              "location": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "connection": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "default": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "stores": {
+            "type": "array"
+          },
+          "connections": {
+            "type": "array"
+          },
+          "store": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "party": "System",
+      "name": "asset_console",
+      "description": "The Asset Storage view's calls: an operation, its parameters and a request key.",
+      "pulse_address": "plaza://pulse/asset_console",
+      "tags": [
+        "storage",
+        "asset"
+      ],
+      "cost": 0,
+      "cost_points": 0,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "enum": [
+              "overview",
+              "list",
+              "get",
+              "rows",
+              "vectors",
+              "graph",
+              "update",
+              "delete",
+              "store_add",
+              "store_change",
+              "store_remove"
+            ]
+          },
+          "parameters": {
+            "type": "object"
+          },
+          "request_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "operation",
+          "parameters",
+          "request_key"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "response": {
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "channel_receipt": {
+            "type": "string"
+          }
+        }
+      }
     }
   ]
 }

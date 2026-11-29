@@ -82,7 +82,7 @@ export class CompositionViewChannel{
    if(Object.keys(row).sort().join(',')!=='id,schemaDigest'||!/^[-A-Za-z0-9_]{1,100}$/.test(row.id)||!HASH.test(row.schemaDigest)||this.bindings.has(row.id))throw Error('Invalid declared reference binding.');
    this.bindings.set(row.id,row.schemaDigest);
   }
-  this.pending=new Map();this.tail=Promise.resolve();this.closed=false;this.phemaDigest=null;this.scopeDigest=null;this.mountDigest=null;
+  this.pending=new Map();this.tail=Promise.resolve();this.writing=Promise.resolve();this.closed=false;this.phemaDigest=null;this.scopeDigest=null;this.mountDigest=null;
   this.replyTimeoutMs=Math.min(270000,this.timeoutMs+15000);
  }
  async initialize(){
@@ -125,20 +125,33 @@ export class CompositionViewChannel{
   try{return await next;}finally{if(this.tail===next)this.tail=Promise.resolve();}
  }
  paths(){return new Set([...this.bindings.keys()].map(id=>(this.prefix?this.prefix+'/':'')+id));}
- /** This instance's Phema parameter values, kept by the Terminal, over the page's own defaults. */
- async parameters(){return this.queued(async()=>{const state=await this.read();return {values:withDefaults(state,state.parameterValues)};});}
+ /** This instance's Phema parameter values, kept by the Terminal, over the page's own defaults.
+  * A read does not wait behind the view's calls, which can take a minute or more (a chart's rows, a page's picture),
+  * so a view follows its page's values while one runs. It waits only for this view's own writes still on their way, so
+  * a read after a write sees it. While the view is still bound to its instance it reads at once; after the instance
+  * changed, the read takes its turn so the view rebinds first. */
+ async parameters(){
+  if(this.closed)throw this.stale();
+  await this.writing;
+  const read=async()=>{const state=await this.read();return {values:withDefaults(state,state.parameterValues)};};
+  if((await this.current()).remoteId===this.remoteId)return read();
+  return this.queued(read);
+ }
  /** Set named parameter values (null removes one). The Terminal saves them with its workspace. */
  async setParameters(values){
   if(this.closed)throw this.stale();
   if(!values||typeof values!=='object'||Array.isArray(values)||!Object.keys(values).length||Object.keys(values).length>64||Object.keys(values).some(key=>!NAME.test(key)))throw Error('Send named Phema parameter values.');
   if(encoded(values).length>280000)throw Error('Parameter values exceed the bound.');noSecrets(values);
   if(typeof this.updateParameters!=='function')throw Error('This Terminal cannot save view parameters.');
-  return this.queued(async()=>{
+  const write=this.queued(async()=>{
    const before=await this.read(),expected={...(before.parameterValues||{})};
    for(const [key,value] of Object.entries(values)){if(value===null)delete expected[key];else expected[key]=structuredClone(value);}
    await this.updateParameters(structuredClone(values));
    return {values:withDefaults(before,await this.adopt(expected))};
   });
+  // A read waits for the writes before it (parameters), never for the view's calls.
+  const settled=write.then(()=>{},()=>{});this.writing=Promise.all([this.writing,settled]).then(()=>{});
+  return write;
  }
  /** The other open Phemas this Terminal lists (title, Phema, workspace, link group, the values each shares and the
   * ones it accepts). Only after the viewer allows this Phema to see them in its permission review. */
@@ -355,7 +368,10 @@ export class CompositionViewChannel{
   const inputDigest=await sha256(encoded(message.input));
   const record={input:structuredClone(message.input),dispatched:false,processing:false};this.pending.set(id,record);
   try{
-   const deadline=Date.now()+this.timeoutMs;
+   const deadline=Date.now()+this.timeoutMs,began=Date.now();
+   // The instance is read every 250 ms for a call's first 2 s, then every second: a long call (a chart's rows) read it
+   // four times a second, and those reads made the page's other reads and saves wait their turn.
+   const pause=()=>new Promise(resolve=>setTimeout(resolve,Date.now()-began<2000?250:1000));
    // A lost POST acknowledgement cannot prove that nothing was dispatched.
    // Observe its exact receipt; never send the mutation again.
    record.dispatched=true;
@@ -367,7 +383,7 @@ export class CompositionViewChannel{
    while(Date.now()<deadline){
     let state;
     try{state=await this.read();}
-    catch(error){if(!transient(error))throw error;await new Promise(resolve=>setTimeout(resolve,250));continue;}
+    catch(error){if(!transient(error))throw error;await pause();continue;}
     const result=state.content?.results?.[path];
     if(result?.status==='resolving')record.processing=true;
     if(result?.status==='ready'&&result.value?.channel_receipt===message.input.request_key){this.pending.delete(id);noSecrets(result.value);if(result.value.error)throw Error(result.value.error);return result.value;}
@@ -381,7 +397,7 @@ export class CompositionViewChannel{
       throw Error(failures[result.reason]||result.reason||result.error||'The publisher rejected this operation.');
      }
     }
-    await new Promise(resolve=>setTimeout(resolve,250));
+    await pause();
    }
    throw Error('Delivery is uncertain. Check the owning agent history before another action.');
   }catch(error){error.dispatchOccurred=record.dispatched;throw error;}

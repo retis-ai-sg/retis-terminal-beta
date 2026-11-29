@@ -348,6 +348,8 @@ def main():
     # The desktop app ships no local sources to find, and listening for them would bring up a firewall prompt on Windows.
     # Under the MAS Manager its paired components are found by discovery, so it is on there.
     env['PHEMACAST_LOCAL_DISCOVERY']='0' if terminal_channel()=='public' and os.environ.get('RETIS_MAS_MANAGER')!='1' else '1'
+    # Where local discovery runs, this Terminal may also pair with another computer's Retis MAS Manager on this network.
+    env['PHEMACAST_LAN_MANAGERS']=env['PHEMACAST_LOCAL_DISCOVERY']
     env['ATTAS_LOCAL_ONLY']='1' if local_only else '0'
     if local_only:env.pop('ATTAS_PUBLIC_NETWORK_FILE',None)
     # The one launch setting; agent views live beside the Terminal's state, as in a packaged Terminal. A Terminal

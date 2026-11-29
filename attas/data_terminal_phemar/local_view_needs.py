@@ -63,9 +63,10 @@ def advertises(row, view_id):
 
 
 def choose(directory, view_id):
-    """The local resource on this computer that advertises the view; the first by name when several do."""
+    """The local resource that advertises the view: one on this computer first, then one a paired computer shares; the
+    first by name when several do."""
     rows = [row for row in directory if row.get('localId') and advertises(row, view_id)]
-    return sorted(rows, key=lambda row: (str(row.get('name') or ''), row['id']))[0]['id'] if rows else None
+    return sorted(rows, key=lambda row: (bool(row.get('paired')), str(row.get('name') or ''), row['id']))[0]['id'] if rows else None
 
 
 def mapping(value, directory):

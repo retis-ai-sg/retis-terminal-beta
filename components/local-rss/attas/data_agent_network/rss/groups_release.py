@@ -37,11 +37,20 @@ PARAMETERS = {
 
 # What an AI app may ask this view to do (manifest extension phemacast:ai-actions); view/groups.js runs each with the
 # steps a click takes. Following groups in an open RSS Viewer only adds to the user's own subscriptions in Local RSS
-# (through the panel link the user allowed, ♧). Copy as OPML is not an action.
+# (through the panel link the user allowed, ♧). Ticking and unticking groups and Copy as OPML change only what the panel
+# shows; Find RSS Viewers only reads the open panels the user allowed it to see.
+GROUP_NAMES = {'type': 'array', 'minItems': 1, 'maxItems': 40, 'uniqueItems': True,
+               'items': {'type': 'string', 'minLength': 1, 'maxLength': 80}, 'description': 'Groups, by their names.'}
 GROUPS_ACTIONS = (
     ai_action('describe', 'Describe the feed groups',
-              'Lists the groups the panel shows (name, language, topics, number of feeds), its language, topic and search, the '
-              'groups chosen and the RSS Viewers open in this Terminal. Nothing changes.', 'read', {}),
+              'Lists the groups the panel shows, 20 to a page (each one\'s name, language, topics, description, feeds by name, '
+              'whether it is ticked and whether an RSS Viewer was asked to follow it), its language, topic and search, and '
+              'the RSS Viewers found open in this Terminal. Nothing changes.', 'read',
+              {'page': {'type': 'integer', 'minimum': 1, 'maximum': 10, 'description': 'Which page of groups.'}}),
+    ai_action('read_group', 'Read a feed group',
+              'One group in full, as its card and its feed list show it: its names, language, topics, description and each '
+              'feed\'s name, address and the day it was checked. Nothing changes.', 'read',
+              {'group': {'type': 'string', 'minLength': 1, 'maxLength': 80, 'description': 'A group, by its name.'}}, ['group']),
     ai_action('browse', 'Browse the feed groups',
               'Lists the groups of one language or topic, or those a search finds, as the menus and search box do. The '
               'language and topic stay with this panel.', 'edit',
@@ -57,6 +66,15 @@ GROUPS_ACTIONS = (
                'viewer': {'type': 'string', 'minLength': 1, 'maxLength': 200,
                           'description': 'An open RSS Viewer, by its title as describe lists it; the one chosen otherwise.'}},
               ['groups']),
+    ai_action('choose_groups', 'Tick or untick groups',
+              'Ticks or unticks groups, as their checkboxes do. Ticked groups are the ones Follow in RSS Viewer and Copy as '
+              'OPML take; nothing is followed or removed.', 'view', {'groups': GROUP_NAMES, 'chosen': {'type': 'boolean'}},
+              ['groups', 'chosen']),
+    ai_action('copy_opml', 'Copy groups as OPML',
+              'Shows the ticked groups (or the ones named, which it ticks) as OPML, as Copy as OPML does, and answers with '
+              'the OPML text for any RSS reader.', 'view', {'groups': GROUP_NAMES}),
+    ai_action('find_viewers', 'Find RSS Viewers',
+              'Looks again for the RSS Viewers open in this Terminal, as Find RSS Viewers does, and answers with them.', 'view', {}),
 )
 
 

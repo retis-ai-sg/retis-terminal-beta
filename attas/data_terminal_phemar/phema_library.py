@@ -178,7 +178,9 @@ def listing(store, owner, folder: Path = SEEDS, local=()):
 
 
 async def local_offers(network, token, kept=frozenset(), removed=frozenset()):
-    """The Phemas components on this computer ship now; the Phema itself is read only for ones this account lacks."""
+    """The Phemas components on this computer ship now, then those of components paired computers share (kept under
+    their computer, `local:<computer>:<id>`, so one never hides another); the Phema itself is read only for ones this
+    account lacks."""
     clients = getattr(network, 'local_clients', None) if network is not None else None
     if not clients:
         return []
@@ -188,11 +190,16 @@ async def local_offers(network, token, kept=frozenset(), removed=frozenset()):
             continue
         for item in entry.get('phemas') or []:
             phema_id = item.get('id')
-            if not isinstance(phema_id, str) or phema_id in seen:
+            if not isinstance(phema_id, str):
                 continue
-            seen.add(phema_id)
-            key = 'local:' + phema_id
-            offer = {'key': key, 'name': _text(item.get('name')) or phema_id, 'revision': int(item.get('revision') or 1),
+            key = 'local:' + (entry['paired'] + ':' if entry.get('paired') else '') + phema_id
+            if key in seen:
+                continue
+            seen.add(key)
+            name = _text(item.get('name')) or phema_id
+            if entry.get('paired') and entry.get('computer'):
+                name = f"{name} · {_text(entry['computer'])}"
+            offer = {'key': key, 'name': name, 'revision': int(item.get('revision') or 1),
                      'resource': entry['localId'], 'id': phema_id, 'phema': None}
             identity = record_id(key)
             if identity not in kept and identity not in removed:

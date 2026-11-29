@@ -153,6 +153,16 @@ class BrowserEngine:
         return {entry['id']:name(entry) for entry in entries if isinstance(entry,dict) and entry.get('id') in wanted
                 and entry.get('local') is True and str(entry.get('address','')).startswith('phemacast-local://')}
 
+    async def paired_computers(self,user,phema):
+        """For each program the Phema's links call that another computer shares with this device, that computer's name:
+        the permissions dialog says the inputs go to that computer, not that they stay on this one."""
+        wanted=self.called(phema)
+        if not wanted:return {}
+        try:entries=await self.network.directory(user.get('token',''))
+        except Exception:return {}
+        return {entry['id']:str(entry.get('computer') or '').strip()[:80] for entry in entries if isinstance(entry,dict)
+                and entry.get('id') in wanted and entry.get('local') is True and entry.get('paired')}
+
     async def agent_names(self,user,phema):
         """Plaza's listed name for each agent the Phema's links call; an agent Plaza does not list stays unnamed."""
         wanted=self.called(phema)
@@ -286,7 +296,8 @@ class BrowserEngine:
             newer=component_update(instance.get('_nativeTrustUser') or {})
             result={**result,'panelTitles':panel_titles(instance),
                     'agentNames':{**await self.agent_names(user,instance['phema']),**{k:v for k,v in local.items() if v}},
-                    'localAgents':sorted(local),**({'componentUpdate':newer} if newer else {}),
+                    'localAgents':sorted(local),'pairedComputers':await self.paired_computers(user,instance['phema']),
+                    **({'componentUpdate':newer} if newer else {}),
                     'parameters':{k:v['default'] for k,v in instance['entry']['design']['params'].items() if 'default' in v}}
             # The other-panels choice alone changes nothing the Browser shows: no reload.
             if request.method=='POST' and set(body)!={'panelAccess'}:

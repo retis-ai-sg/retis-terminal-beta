@@ -1,0 +1,559 @@
+"""Paired devices: another device uses a computer's local resources through that computer's Retis MAS Manager.
+
+A computer's local resources listen on 127.0.0.1 and serve only that computer (`service.py`). When its owner turns on
+sharing, the computer's Retis MAS Manager opens one door on the LAN, announced by Bonjour as `_retis-manager._tcp`
+with its id, the computer's name and its certificate's SHA-256 (`pin`). A device pairs with it:
+
+1. The device makes its own Ed25519 key once and keeps it. It pins the certificate it found and asks to pair with its
+   key, name and platform, committing to a random value (`commitment`); the Manager answers with its own random value,
+   and the device reveals its value.
+2. Both screens show the same six-digit code (`pairing_code`) made from both values, both keys and the pin. Each side
+   committed to its value before seeing the other's, so someone else on the network can't choose a code that matches.
+3. The request waits until the owner approves it in the Manager's page, with a role (Viewer, Operator or Admin).
+
+Every request the device sends is signed by its key (`sign_request`): method, path, query, the digest of the exact
+body bytes, a nonce, the time, and the Manager's id and pin, so a signature is good for one request to one Manager,
+once. TLS pins the Manager; the signature pins the device. The Manager decides every call by the device's role and the
+components the owner switched on for it; the components themselves still serve only 127.0.0.1.
+
+This module is the protocol both sides share, the Manager's advert, and the device's side: finding Managers on the
+LAN, pairing, and the rows a Terminal lists for a paired computer's resources.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import time
+from collections import OrderedDict
+
+SERVICE = '_retis-manager._tcp.local.'
+PROTOCOL = 'retis.manager/1'
+HEADER = 'X-Retis-Device'
+REQUEST_SCHEMA = 'retis.device-request/1'
+# A signed request is good for this long either side of the Manager's clock, and its nonce is remembered twice as long.
+SKEW_SECONDS = 60
+DEVICE_ID = re.compile(r'^dev-[0-9a-f]{24}$')
+PIN = re.compile(r'^[0-9a-f]{64}$')
+MANAGER_ID = re.compile(r'^[A-Za-z0-9_-]{8,80}$')
+
+
+# ----- keys -------------------------------------------------------------------------------------------------------
+def new_key():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    return Ed25519PrivateKey.generate()
+
+
+def key_bytes(private_key) -> bytes:
+    """The private key's 32 raw bytes, for the store that keeps it."""
+    from cryptography.hazmat.primitives import serialization
+    return private_key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+
+
+def key_from_bytes(raw: bytes):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    return Ed25519PrivateKey.from_private_bytes(bytes(raw))
+
+
+def public_raw(private_key) -> bytes:
+    from cryptography.hazmat.primitives import serialization
+    return private_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode().rstrip('=')
+
+
+def unb64(text: str, size: int | None = None) -> bytes:
+    if not isinstance(text, str) or len(text) > 200 or not re.fullmatch(r'[A-Za-z0-9_-]*', text):
+        raise ValueError('Not base64url text.')
+    data = base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
+    if size is not None and len(data) != size:
+        raise ValueError(f'Expected {size} bytes.')
+    return data
+
+
+def device_id(public: bytes) -> str:
+    """A device's id: from its public key, so it can't be claimed by another key."""
+    return 'dev-' + hashlib.sha256(b'retis-device/1' + bytes(public)).hexdigest()[:24]
+
+
+# ----- pairing ----------------------------------------------------------------------------------------------------
+def commitment(nonce: bytes) -> str:
+    return hashlib.sha256(b'retis-pair-commit/1' + bytes(nonce)).hexdigest()
+
+
+def pairing_code(*, pin: str, manager_id: str, device_key: bytes, device_nonce: bytes, manager_nonce: bytes) -> str:
+    """The six digits both screens show; they match only when both sides saw the same keys, pin and values."""
+    digest = hashlib.sha256(b'\x00'.join([b'retis-pair-code/1', pin.encode(), manager_id.encode(), bytes(device_key),
+                                          bytes(device_nonce), bytes(manager_nonce)])).digest()
+    return f'{int.from_bytes(digest[:8], "big") % 1_000_000:06d}'
+
+
+# ----- signed requests --------------------------------------------------------------------------------------------
+def binding(method: str, path: str, query: str, body: bytes) -> str:
+    """What one request is: its method, path, query and the digest of the exact bytes of its body."""
+    text = '\n'.join([method.upper(), path, query or '', hashlib.sha256(bytes(body or b'')).hexdigest()])
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _canonical(claims: dict) -> bytes:
+    return json.dumps(claims, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()
+
+
+def sign_request(private_key, *, manager_id: str, pin: str, method: str, path: str, query: str = '', body: bytes = b'',
+                 clock=time.time) -> str:
+    """The header value (`X-Retis-Device`) that signs one request to one Manager."""
+    claims = {'schema': REQUEST_SCHEMA, 'device': device_id(public_raw(private_key)), 'manager': manager_id, 'pin': pin,
+              'binding': binding(method, path, query, body), 'nonce': secrets.token_urlsafe(18), 'ts': int(clock())}
+    signature = private_key.sign(_canonical(claims))
+    return b64(_canonical({'claims': claims, 'key': b64(public_raw(private_key)), 'signature': b64(signature)}))
+
+
+class NonceCache:
+    """Nonces seen in the last 2 x SKEW_SECONDS; a repeat is a replay."""
+
+    def __init__(self, limit=50_000, clock=time.monotonic):
+        self.seen: OrderedDict[str, float] = OrderedDict()
+        self.limit, self.clock = limit, clock
+
+    def fresh(self, nonce: str) -> bool:
+        now = self.clock()
+        while self.seen and (next(iter(self.seen.values())) < now - 2 * SKEW_SECONDS or len(self.seen) > self.limit):
+            self.seen.popitem(last=False)
+        if nonce in self.seen:
+            return False
+        self.seen[nonce] = now
+        return True
+
+
+def read_signed(header: str) -> tuple[dict, bytes, bytes]:
+    """(claims, public key, signature) from a header value, before anything is trusted."""
+    if not isinstance(header, str) or not 10 <= len(header) <= 4000:
+        raise PermissionError('Sign this request with the device key.')
+    try:
+        value = json.loads(unb64_long(header))
+        claims, key, signature = value['claims'], unb64(value['key'], 32), unb64(value['signature'], 64)
+    except (ValueError, KeyError, TypeError) as error:
+        raise PermissionError('The device signature is malformed.') from error
+    if not isinstance(claims, dict) or set(claims) != {'schema', 'device', 'manager', 'pin', 'binding', 'nonce', 'ts'}:
+        raise PermissionError('The device signature is malformed.')
+    return claims, key, signature
+
+
+def unb64_long(text: str) -> bytes:
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', text):
+        raise ValueError('Not base64url text.')
+    return base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
+
+
+def verify_request(header: str, *, manager_id: str, pin: str, method: str, path: str, query: str, body: bytes,
+                   key_for, nonces: NonceCache, clock=time.time) -> dict:
+    """The request's claims once its device signed it for this Manager, now, once. `key_for(device_id, key)` returns the
+    public key the Manager trusts for that device (the stored one; while pairing, the one the request carries), or None.
+    Raises PermissionError otherwise."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    claims, key, signature = read_signed(header)
+    if claims['schema'] != REQUEST_SCHEMA or not isinstance(claims['device'], str) or not DEVICE_ID.match(claims['device']):
+        raise PermissionError('The device signature is malformed.')
+    if claims['device'] != device_id(key):
+        raise PermissionError('The device key does not match its id.')
+    trusted = key_for(claims['device'], key)
+    if trusted is None or not hmac.compare_digest(bytes(trusted), key):
+        raise PermissionError('This device is not paired with this computer.')
+    try:
+        Ed25519PublicKey.from_public_bytes(key).verify(signature, _canonical(claims))
+    except (InvalidSignature, ValueError) as error:
+        raise PermissionError('The device signature does not verify.') from error
+    if claims['manager'] != manager_id or claims['pin'] != pin:
+        raise PermissionError('This request was signed for another computer.')
+    if not isinstance(claims['ts'], int) or abs(clock() - claims['ts']) > SKEW_SECONDS:
+        raise PermissionError("The device's clock is too far from this computer's. Check both clocks.")
+    if claims['binding'] != binding(method, path, query, body):
+        raise PermissionError('The signature does not cover this request.')
+    if not isinstance(claims['nonce'], str) or not 16 <= len(claims['nonce']) <= 64 or not nonces.fresh(claims['nonce']):
+        raise PermissionError('This request was already used.')
+    return claims
+
+
+# ----- the Manager's advert ---------------------------------------------------------------------------------------
+def decode_manager(info) -> dict:
+    """A Manager's Bonjour advert as a row: {id, name, addresses, port, pin}. Raises ValueError for anything else."""
+    properties = {k.decode('utf-8', 'strict'): v.decode('utf-8', 'strict') for k, v in (info.properties or {}).items()
+                  if isinstance(k, bytes) and isinstance(v, bytes)}
+    return manager_row({**properties, 'addresses': info.parsed_addresses()[:16], 'port': info.port})
+
+
+def manager_row(value: dict) -> dict:
+    """A found Manager, checked: from Bonjour, or from the file the iPhone app writes (its own browser)."""
+    import ipaddress
+    if value.get('protocol') != PROTOCOL or not MANAGER_ID.match(str(value.get('id') or '')):
+        raise ValueError('Not a Retis MAS Manager advert.')
+    name = str(value.get('name') or '')
+    if not 1 <= len(name) <= 80 or any(ord(c) < 32 for c in name):
+        raise ValueError('Invalid computer name.')
+    pin = str(value.get('pin') or '').lower()
+    if not PIN.match(pin):
+        raise ValueError('Invalid certificate pin.')
+    port = int(value.get('port') or 0)
+    if not 1024 <= port <= 65535:
+        raise ValueError('Invalid port.')
+    addresses = []
+    for text in list(value.get('addresses') or [])[:16]:
+        try:
+            address = ipaddress.ip_address(str(text).split('%')[0])
+        except ValueError:
+            continue
+        if address.is_private and not address.is_loopback and not address.is_link_local:
+            addresses.append(str(address))
+    if not addresses:
+        raise ValueError('The advert names no private LAN address.')
+    return {'id': value['id'], 'name': name, 'addresses': addresses, 'port': port, 'pin': pin}
+
+
+class ManagerAdvert:
+    """The Manager's Bonjour advert while sharing is on, on this computer's private LAN addresses."""
+
+    def __init__(self, *, manager_id: str, name: str, port: int, pin: str, addresses):
+        self.manager_id, self.name, self.port, self.pin = manager_id, name, int(port), pin
+        self.addresses = list(addresses)
+        self.zc = self.info = None
+
+    async def start(self):
+        from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
+        self.zc = AsyncZeroconf(interfaces=self.addresses)
+        self.info = AsyncServiceInfo(SERVICE, self.manager_id + '.' + SERVICE, parsed_addresses=self.addresses,
+                                     port=self.port, server=self.manager_id + '.local.',
+                                     properties={'id': self.manager_id, 'name': self.name[:80], 'pin': self.pin,
+                                                 'protocol': PROTOCOL})
+        try:
+            await self.zc.async_register_service(self.info)
+        except BaseException:
+            await self.zc.async_close()
+            self.zc = None
+            raise
+
+    async def close(self):
+        zc, self.zc = self.zc, None
+        if zc:
+            try:
+                if self.info:
+                    await zc.async_unregister_service(self.info)
+            except (OSError, RuntimeError):
+                pass
+            try:
+                await zc.async_close()
+            except OSError:
+                pass
+
+
+# ----- the device's side ------------------------------------------------------------------------------------------
+# The iPhone app browses for Managers itself (python-zeroconf needs Apple's multicast entitlement there) and writes
+# what it finds to this file; a Terminal that runs zeroconf browses on its own.
+MANAGERS_FILE = 'PHEMACAST_LAN_MANAGERS_FILE'
+REFRESH_SECONDS = 30
+
+
+class PairedSession:
+    """One paired Manager as this device reaches it: HTTPS pinned to its certificate, every request signed."""
+
+    def __init__(self, key, manager_id: str, pin: str, address: str, port: int):
+        self.key, self.manager_id, self.pin = key, manager_id, pin
+        self.base = f'https://{address}:{int(port)}'
+        self._context = None
+
+    async def context(self):
+        if self._context is None:
+            from .tls import pinned_context
+            self._context = await pinned_context({'url': self.base, 'tlsFingerprintSha256': self.pin})
+        return self._context
+
+    async def client(self, timeout=120):
+        import httpx
+        return httpx.AsyncClient(verify=await self.context(), trust_env=False, follow_redirects=False, timeout=timeout)
+
+    def sign(self, method: str, path: str, body: bytes = b'', query: str = '') -> dict:
+        return {HEADER: sign_request(self.key, manager_id=self.manager_id, pin=self.pin, method=method, path=path,
+                                     query=query, body=body)}
+
+    async def send(self, method: str, path: str, body=None, *, timeout=10) -> dict:
+        content = json.dumps(body, separators=(',', ':')).encode() if body is not None else b''
+        headers = self.sign(method, path, content)
+        if body is not None:
+            headers['content-type'] = 'application/json'
+        async with await self.client(timeout) as client:
+            answer = await client.request(method, self.base + path, content=content or None, headers=headers)
+        try:
+            value = answer.json()
+        except ValueError:
+            value = {}
+        if answer.status_code >= 400:
+            raise PairingError(str((value or {}).get('detail') or 'The computer refused this request.'), answer.status_code)
+        return value
+
+
+class PairingError(RuntimeError):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+class Pairings:
+    """This device's pairings: its key, the computers it asked or paired with (kept by its Terminal through `load` and
+    `save`), the Managers it finds on the LAN, and the resources each paired computer shares with it now (`rows`)."""
+
+    def __init__(self, load, save, *, name='Retis Terminal', platform_name=None, browse=True, managers_file=None,
+                 clock=time.time):
+        import sys
+        self._load, self._save = load, save
+        self.name, self.platform = name[:80], (platform_name or sys.platform)[:80]
+        self.browse, self.managers_file = browse, managers_file
+        self.clock = clock
+        self.browsed: dict[str, dict] = {}
+        self.sessions: dict[str, PairedSession] = {}
+        self.current: list[dict] = []
+        self.online: dict[str, bool] = {}
+        self.task = self.zc = self.browser = None
+
+    # ----- records
+    def state(self) -> dict:
+        state = self._load() or {}
+        state.setdefault('computers', {})
+        return state
+
+    def key(self):
+        state = self.state()
+        if not state.get('key'):
+            state['key'] = b64(key_bytes(new_key()))
+            self._save(state)
+        return key_from_bytes(unb64(state['key'], 32))
+
+    def device(self) -> str:
+        return device_id(public_raw(self.key()))
+
+    # ----- finding Managers
+    def found(self) -> list[dict]:
+        rows = dict(self.browsed)
+        if self.managers_file:
+            try:
+                listed = json.loads(open(self.managers_file, encoding='utf-8').read()).get('managers') or []
+            except (OSError, ValueError, AttributeError):
+                listed = []
+            for item in listed[:32]:
+                try:
+                    row = manager_row({**item, 'protocol': item.get('protocol', PROTOCOL)})
+                except (ValueError, TypeError):
+                    continue
+                rows.setdefault(row['id'], row)
+        return sorted(rows.values(), key=lambda row: row['name'].lower())
+
+    def listing(self) -> dict:
+        """What the Terminal's settings show: Managers found on this network, and the computers asked or paired."""
+        computers = self.state()['computers']
+        found = [{'id': row['id'], 'name': row['name'], 'state': (computers.get(row['id']) or {}).get('state', 'new')}
+                 for row in self.found()]
+        paired = [{'id': c['id'], 'name': c['name'], 'state': c['state'], 'role': c.get('role'), 'code': c.get('code'),
+                   'online': self.online.get(c['id'])} for c in computers.values()]
+        return {'found': found, 'computers': sorted(paired, key=lambda c: c['name'].lower())}
+
+    async def _session(self, computer: dict) -> PairedSession:
+        known = self.sessions.get(computer['id'])
+        if known and known.pin == computer['pin']:
+            return known
+        key, error = self.key(), None
+        for address in computer['addresses']:
+            session = PairedSession(key, computer['id'], computer['pin'], address, computer['port'])
+            try:
+                await session.context()
+            except Exception as problem:  # another address may answer; a wrong certificate fails every one
+                error = problem
+                continue
+            self.sessions[computer['id']] = session
+            return session
+        raise PairingError(f"{computer['name']} isn't answering on this network." if not isinstance(error, ValueError)
+                           else f"{computer['name']} answers with another certificate. Pair with it again.")
+
+    # ----- pairing
+    async def ask(self, manager_id: str) -> dict:
+        """Ask a Manager found on this network to pair; its owner approves it there. Returns the code both screens show."""
+        row = next((row for row in self.found() if row['id'] == manager_id), None)
+        if row is None:
+            raise PairingError('That computer is not on this network now.', 404)
+        key, nonce = self.key(), secrets.token_bytes(32)
+        self.sessions.pop(manager_id, None)
+        session = await self._session(row)
+        answer = await session.send('POST', '/pair', {'name': self.name, 'platform': self.platform,
+                                                      'commitment': commitment(nonce)})
+        state = self.state()
+        computer = {'id': row['id'], 'name': row['name'], 'pin': row['pin'], 'addresses': row['addresses'],
+                    'port': row['port'], 'state': answer.get('state', 'pending'), 'asked': self.clock()}
+        if computer['state'] == 'pending':
+            manager_nonce = unb64(str(answer.get('manager_nonce') or ''), 32)
+            await session.send('POST', '/pair/reveal', {'nonce': b64(nonce)})
+            computer['code'] = pairing_code(pin=row['pin'], manager_id=row['id'], device_key=public_raw(key),
+                                            device_nonce=nonce, manager_nonce=manager_nonce)
+        state['computers'][row['id']] = computer
+        self._save(state)
+        return {'id': row['id'], 'state': computer['state'], 'code': computer.get('code')}
+
+    async def check(self, manager_id: str) -> dict:
+        """Ask the computer whether its owner decided; an approved computer's resources list at the next refresh."""
+        state = self.state()
+        computer = state['computers'].get(manager_id)
+        if computer is None:
+            raise PairingError('This device has not asked that computer to pair.', 404)
+        session = await self._session(computer)
+        answer = await session.send('POST', '/pair/status', {})
+        computer['state'] = answer.get('state') if answer.get('state') in ('pending', 'approved', 'denied', 'revoked') else 'unknown'
+        computer['role'] = answer.get('role')
+        if computer['state'] != 'pending':
+            computer.pop('code', None)
+        self._save(state)
+        return {'id': manager_id, 'state': computer['state'], 'role': computer.get('role')}
+
+    def forget(self, manager_id: str):
+        state = self.state()
+        state['computers'].pop(manager_id, None)
+        self._save(state)
+        self.sessions.pop(manager_id, None)
+        self.current = [row for row in self.current if row.get('paired') != manager_id]
+
+    # ----- what paired computers share
+    def rows(self) -> list[dict]:
+        return list(self.current)
+
+    async def refresh(self) -> list[dict]:
+        """Ask each paired computer what it shares with this device now (and each waiting one whether it decided)."""
+        state = self.state()
+        moved = False
+        for computer in state['computers'].values():
+            seen = next((row for row in self.found() if row['id'] == computer['id'] and row['pin'] == computer['pin']), None)
+            if seen and (seen['addresses'] != computer['addresses'] or seen['port'] != computer['port']):
+                computer.update(addresses=seen['addresses'], port=seen['port'])  # a new address on this network
+                self.sessions.pop(computer['id'], None)
+                moved = True
+        if moved:
+            self._save(state)
+        rows = []
+        for computer in list(state['computers'].values()):
+            try:
+                if computer['state'] == 'pending':
+                    computer = {**computer, **await self.check(computer['id'])}
+                if computer['state'] != 'approved':
+                    continue
+                session = await self._session(computer)
+                shared = await session.send('GET', '/shared')
+            except Exception:
+                self.online[computer['id']] = False
+                continue
+            self.online[computer['id']] = True
+            rows.extend(shared_rows(computer, session, shared))
+        self.current = rows
+        return rows
+
+    async def start(self):
+        if self.browse:
+            try:
+                await self._browse()
+            except (ImportError, OSError):
+                self.zc = self.browser = None
+
+        async def loop():
+            while True:
+                try:
+                    await self.refresh()
+                except Exception:  # tried again at the next round
+                    pass
+                await asyncio.sleep(REFRESH_SECONDS)
+        import asyncio
+        self.task = asyncio.create_task(loop())
+
+    async def _browse(self):
+        import asyncio
+        from zeroconf import ServiceStateChange
+        from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
+        self.zc = AsyncZeroconf()
+
+        async def resolve(name):
+            try:
+                info = await self.zc.async_get_service_info(SERVICE, name, timeout=2000)
+                if info:
+                    row = decode_manager(info)
+                    self.browsed[row['id']] = row
+            except (ValueError, UnicodeError, OSError):
+                pass
+
+        def change(zeroconf, service_type, name, state_change):
+            if state_change == ServiceStateChange.Removed:
+                manager = name.removesuffix('.' + SERVICE)
+                self.browsed.pop(manager, None)
+            elif len(self.browsed) < 64:
+                asyncio.ensure_future(resolve(name))
+        self.browser = AsyncServiceBrowser(self.zc.zeroconf, SERVICE, handlers=[change])
+
+    async def close(self):
+        import asyncio
+        if self.task:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        if self.browser:
+            await self.browser.async_cancel()
+        if self.zc:
+            await self.zc.async_close()
+        self.task = self.browser = self.zc = None
+
+
+def shared_rows(computer: dict, session: PairedSession, shared: dict) -> list[dict]:
+    """The rows a Terminal lists for one paired computer: its Manager's page and each component it shares, each with
+    its usual local id, reached through the Manager's door, its identity still its origin on that computer."""
+    from .discovery import PROTOCOL as LOCAL_PROTOCOL
+    rows = []
+    manager = shared.get('manager') if isinstance(shared.get('manager'), dict) else None
+    items = ([{**manager, 'path': '/manager'}] if manager else []) + [
+        {**item, 'path': '/components/' + str(item.get('component') or '')} for item in shared.get('components') or []
+        if isinstance(item, dict)]
+    for item in items:
+        identity, origin = str(item.get('resourceId') or ''), str(item.get('origin') or '')
+        if not re.fullmatch(r'[a-zA-Z0-9_-]{8,80}', identity) or not re.fullmatch(r'http://127\.0\.0\.1:\d{4,5}', origin):
+            continue
+        name = str(item.get('name') or identity)[:80]
+        rows.append({'id': identity, 'name': name, 'kind': str(item.get('kind') or '')[:48], 'protocol': LOCAL_PROTOCOL,
+                     'url': session.base + item['path'], 'origin': origin, 'session': session,
+                     'computer': computer['name'], 'paired': computer['id']})
+    return rows
+
+
+class PairedDiscovery:
+    """This computer's own local resources (Bonjour) and then those paired computers share with this device. Own rows
+    come first and win an id clash, so a program on this computer is never replaced by another computer's."""
+
+    def __init__(self, own, pairings: Pairings):
+        self.own, self.pairings = own, pairings
+
+    @property
+    def status(self):
+        own = getattr(self.own, 'status', 'stopped')
+        return 'discovering' if own == 'unavailable' and self.pairings.rows() else own
+
+    async def start(self):
+        await self.own.start()
+        await self.pairings.start()
+
+    async def close(self):
+        await self.pairings.close()
+        await self.own.close()
+
+    def resources(self):
+        own = self.own.resources()
+        ids = {row['id'] for row in own}
+        return [*own, *(row for row in self.pairings.rows() if row['id'] not in ids)]
+
+    async def rescan(self):
+        await self.own.rescan()
+        await self.pairings.refresh()
+        return self.resources()

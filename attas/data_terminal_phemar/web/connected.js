@@ -368,7 +368,7 @@ export function settingsHTML(tab='all') {
  };
  // Built only when shown: it asks this Terminal for the window's approved AI apps.
  if(tab==='ai')sections.ai=runtime.user||runtime.plaza.localOnly?aiAppsHTML():uiHTML`<p>Sign in to Plaza to let AI apps control this window.</p>`;
- const local=runtime.plaza.localDiscovery?uiHTML`<section data-local-resources><h3>On this computer</h3><button type="button" data-local-scan>Discover</button><details><summary>How it works</summary><p>Retis components running on this computer are found automatically and work at once: no sign-in or pairing. Nothing on another computer can use them.</p></details><div data-local-list></div><p data-local-status role="status"></p></section>`:'';
+ const local=runtime.plaza.localDiscovery?uiHTML`<section data-local-resources><h3>On this computer</h3><button type="button" data-local-scan>Discover</button><button type="button" data-open-manager>Open Retis MAS Manager</button><details><summary>How it works</summary><p>Retis components running on this computer are found automatically and work at once: no sign-in or pairing. Another device can use them only after you approve it in Retis MAS Manager and share them with it.</p></details><div data-local-list></div><p data-local-status role="status"></p><div data-paired-computers hidden><h3>Other computers</h3><details><summary>How it works</summary><p>Another computer can share its Retis components with this device. Ask it to pair, check that the code matches the one its Retis MAS Manager shows, and its owner approves this device there with a role.</p></details><div data-paired-list></div><p data-paired-status role="status"></p></div></section>`:'';
  const content=tab==='all'?sections.workspace+local+sections.connections+sections.sources+sections.plaza:(tab==='connections'?local:'')+(sections[tab]||'');
  return uiHTML`<section class="connected-settings">${content}<p data-connected-feedback role="status"></p></section>`;
 }
@@ -794,6 +794,9 @@ document.addEventListener('phemacast:viewer-change',event=>{
  const browserId=event.target?.closest?.('[data-browser]')?.dataset?.browser||'';
  const b=latest.find(item=>item.id===browserId);if(!b){console.warn('Viewer setting not kept: the panel is not in a Browser.');return;}
  b.parameterValues={...(b.parameterValues||{}),[parameter]:structuredClone(value)};syncBrowsers(latest,currentWorkspace,rendering);
+ // Drawn again at once with the person's value; the save goes out as before and draws again when it answers. Waiting
+ // for the save left the old address on the page and an empty box for its whole round trip.
+ rendering();
  document.dispatchEvent(new CustomEvent('browser:interaction'));
 });
 // A control (phemacast:control.*) keeps page values as a viewer panel does, and asks for a reference's data as ↻
@@ -812,6 +815,9 @@ function setControlValues(b,values){
  }
  if(!changed)return false;
  b.parameterValues=next;syncBrowsers(latest,currentWorkspace,rendering);
+ // The page's controls show the new value at once (a table row chosen moves the dropdown too); the save goes out as
+ // before and draws again when it answers. Waiting for it kept the controls apart for the save's whole round trip.
+ rendering();
  document.dispatchEvent(new CustomEvent('browser:interaction'));
  return true;
 }

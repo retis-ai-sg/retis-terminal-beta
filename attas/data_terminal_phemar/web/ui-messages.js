@@ -9555,12 +9555,26 @@ export const MESSAGES = {
     "es": "Restablecer colores",
     "fr": "Réinitialiser les couleurs"
   },
-  "Session name": {
-    "zh-Hant": "工作階段名稱",
-    "zh-Hans": "会话名称",
-    "ja": "セッション名",
-    "es": "Nombre de la sesión",
-    "fr": "Nom de la session"
+  "Terminal window name": {
+    "zh-Hant": "終端視窗名稱",
+    "zh-Hans": "终端窗口名称",
+    "ja": "ターミナルウィンドウ名",
+    "es": "Nombre de la ventana de Terminal",
+    "fr": "Nom de la fenêtre du Terminal"
+  },
+  "Terminal window": {
+    "zh-Hant": "終端視窗",
+    "zh-Hans": "终端窗口",
+    "ja": "ターミナルウィンドウ",
+    "es": "Ventana de Terminal",
+    "fr": "Fenêtre du Terminal"
+  },
+  "Terminal window settings": {
+    "zh-Hant": "終端視窗設定",
+    "zh-Hans": "终端窗口设置",
+    "ja": "ターミナルウィンドウの設定",
+    "es": "Ajustes de la ventana de Terminal",
+    "fr": "Réglages de la fenêtre du Terminal"
   },
   "e.g. Morning research": {
     "zh-Hant": "例如：晨間研究",
@@ -9610,6 +9624,55 @@ export const MESSAGES = {
     "ja": "名前のないウィンドウ",
     "es": "Ventana sin nombre",
     "fr": "Fenêtre sans nom"
+  },
+  "No AI app is allowed for this account.": {
+    "zh-Hant": "此帳戶尚未允許任何 AI 應用程式。",
+    "zh-Hans": "此账户尚未允许任何 AI 应用。",
+    "ja": "このアカウントで許可した AI アプリはありません。",
+    "es": "Esta cuenta no ha permitido ninguna app de IA.",
+    "fr": "Ce compte n’a autorisé aucune app d’IA."
+  },
+  "Allowed by another account on this Terminal": {
+    "zh-Hant": "由此終端上的另一個帳戶允許",
+    "zh-Hans": "由此终端上的另一个账户允许",
+    "ja": "このターミナルの別のアカウントが許可",
+    "es": "Permitida por otra cuenta en este Terminal",
+    "fr": "Autorisée par un autre compte sur ce Terminal"
+  },
+  "Allow for this account": {
+    "zh-Hant": "也允許此帳戶",
+    "zh-Hans": "也允许此账户",
+    "ja": "このアカウントでも許可",
+    "es": "Permitir para esta cuenta",
+    "fr": "Autoriser pour ce compte"
+  },
+  "AI apps on this computer, such as Claude Code or Codex, can control this account's Terminal windows once you allow them here.": {
+    "zh-Hant": "這台電腦上的 AI 應用程式（例如 Claude Code 或 Codex）經你在此允許後，即可操作此帳戶的終端視窗。",
+    "zh-Hans": "这台电脑上的 AI 应用（例如 Claude Code 或 Codex）经你在此允许后，即可操作此账户的终端窗口。",
+    "ja": "このコンピューターの AI アプリ（Claude Code や Codex など）は、ここで許可すると、このアカウントのターミナルウィンドウを操作できます。",
+    "es": "Las apps de IA de este ordenador, como Claude Code o Codex, pueden controlar las ventanas de Terminal de esta cuenta cuando las permites aquí.",
+    "fr": "Les apps d’IA de cet ordinateur, comme Claude Code ou Codex, peuvent contrôler les fenêtres du Terminal de ce compte une fois autorisées ici."
+  },
+  "Connect an AI app at {0}. Allowing it in one window allows it for that account's windows.": {
+    "zh-Hant": "在 {0} 連接 AI 應用程式。在一個視窗中允許，即對該帳戶的所有視窗生效。",
+    "zh-Hans": "在 {0} 连接 AI 应用。在一个窗口中允许，即对该账户的所有窗口生效。",
+    "ja": "{0} で AI アプリを接続します。1 つのウィンドウで許可すると、そのアカウントのすべてのウィンドウで有効になります。",
+    "es": "Conecta una app de IA en {0}. Permitirla en una ventana la permite en todas las ventanas de esa cuenta.",
+    "fr": "Connectez une app d’IA à {0}. L’autoriser dans une fenêtre l’autorise dans toutes les fenêtres de ce compte."
+  },
+  "It acts in the window each call names, or else in the last used open window. To keep it in one window, name it in the setting:": {
+    "zh-Hant": "它會在每次呼叫指定的視窗中操作，否則在最近使用的已開啟視窗。若要固定在一個視窗，請在設定中指定：",
+    "zh-Hans": "它会在每次调用指定的窗口中操作，否则在最近使用的已打开窗口。若要固定在一个窗口，请在设置中指定：",
+    "ja": "各呼び出しで指定されたウィンドウ、指定がなければ最後に使った開いているウィンドウで動作します。1 つのウィンドウに固定するには、設定で指定します：",
+    "es": "Actúa en la ventana que indica cada llamada o, si no, en la última ventana abierta que usaste. Para mantenerla en una ventana, indícala en la configuración:",
+    "fr": "Elle agit dans la fenêtre que nomme chaque appel, sinon dans la dernière fenêtre ouverte utilisée. Pour la garder dans une fenêtre, nommez-la dans le réglage :"
+  },
+  "{0} wants to control this account's Terminal windows.": {
+    "zh-Hant": "{0} 想要操作此帳戶的終端視窗。",
+    "zh-Hans": "{0} 想要操作此账户的终端窗口。",
+    "ja": "{0} がこのアカウントのターミナルウィンドウの操作を求めています。",
+    "es": "{0} quiere controlar las ventanas de Terminal de esta cuenta.",
+    "fr": "{0} veut contrôler les fenêtres du Terminal de ce compte."
   },
   "Last used {0}": {
     "zh-Hant": "上次使用 {0}",
@@ -11123,12 +11186,12 @@ export const MESSAGES = {
     "es": "Cómo funciona",
     "fr": "Fonctionnement"
   },
-  "Retis components running on this computer are found automatically and work at once: no sign-in or pairing. Nothing on another computer can use them.": {
-    "zh-Hant": "這台電腦上執行的 Retis 元件會自動被找到並立即可用，無需登入或配對。其他電腦無法使用它們。",
-    "zh-Hans": "这台电脑上运行的 Retis 组件会被自动发现并立即可用，无需登录或配对。其他电脑无法使用它们。",
-    "ja": "このコンピューターで動作している Retis コンポーネントは自動的に見つかり、すぐに使えます。サインインやペアリングは不要です。他のコンピューターからは使用できません。",
-    "es": "Los componentes de Retis que se ejecutan en este equipo se encuentran automáticamente y funcionan al instante, sin iniciar sesión ni emparejar. Ningún otro equipo puede usarlos.",
-    "fr": "Les composants Retis exécutés sur cet ordinateur sont détectés automatiquement et fonctionnent aussitôt, sans connexion ni appairage. Aucun autre ordinateur ne peut les utiliser."
+  "Retis components running on this computer are found automatically and work at once: no sign-in or pairing. Another device can use them only after you approve it in Retis MAS Manager and share them with it.": {
+    "zh-Hant": "這台電腦上執行的 Retis 元件會自動被找到並立即可用，無需登入或配對。其他裝置只有在你於 Retis MAS 管理員核准並分享給它之後才能使用。",
+    "zh-Hans": "这台电脑上运行的 Retis 组件会被自动发现并立即可用，无需登录或配对。其他设备只有在你于 Retis MAS 管理器批准并分享给它之后才能使用。",
+    "ja": "このコンピューターで動作している Retis コンポーネントは自動的に見つかり、すぐに使えます。サインインやペアリングは不要です。他のデバイスは、Retis MAS Manager で承認して共有した後にのみ使用できます。",
+    "es": "Los componentes de Retis que se ejecutan en este equipo se encuentran automáticamente y funcionan al instante, sin iniciar sesión ni emparejar. Otro dispositivo solo puede usarlos después de que lo apruebes en Retis MAS Manager y los compartas con él.",
+    "fr": "Les composants Retis exécutés sur cet ordinateur sont trouvés automatiquement et fonctionnent aussitôt, sans connexion ni appairage. Un autre appareil ne peut les utiliser qu’après votre approbation dans Retis MAS Manager et leur partage avec lui."
   },
   "Bonjour is unavailable on this computer.": {
     "zh-Hant": "這台電腦無法使用 Bonjour。",
@@ -11143,6 +11206,20 @@ export const MESSAGES = {
     "ja": "このコンピューターではまだ何も動作していません。Retis MAS Manager でコンポーネントを起動してください。",
     "es": "Todavía no se ejecuta nada en este equipo. Inicia componentes en Retis MAS Manager.",
     "fr": "Rien ne s’exécute encore sur cet ordinateur. Démarrez des composants dans Retis MAS Manager."
+  },
+  "Open Retis MAS Manager": {
+    "zh-Hant": "開啟 Retis MAS 管理員",
+    "zh-Hans": "打开 Retis MAS 管理器",
+    "ja": "Retis MAS Manager を開く",
+    "es": "Abrir Retis MAS Manager",
+    "fr": "Ouvrir Retis MAS Manager"
+  },
+  "Retis MAS Manager is not running on this computer.": {
+    "zh-Hant": "這台電腦上的 Retis MAS 管理員沒有在執行。",
+    "zh-Hans": "这台电脑上的 Retis MAS 管理器没有在运行。",
+    "ja": "このコンピューターでは Retis MAS Manager が動作していません。",
+    "es": "Retis MAS Manager no se está ejecutando en este equipo.",
+    "fr": "Retis MAS Manager ne s’exécute pas sur cet ordinateur."
   },
   "Your local data source is not responding. Start it again in Retis MAS Manager, or choose another source for this panel.": {
     "zh-Hant": "您的本機資料來源沒有回應。請在 Retis MAS 管理員中重新啟動它，或為此面板選擇其他來源。",
@@ -12369,20 +12446,6 @@ export const MESSAGES = {
     "es": "Las aplicaciones de IA no pueden conectarse a este Terminal.",
     "fr": "Les applications d’IA ne peuvent pas se connecter à ce Terminal."
   },
-  "No AI app is approved for this window.": {
-    "zh-Hant": "這個視窗尚未核准任何 AI 應用程式。",
-    "zh-Hans": "此窗口尚未批准任何 AI 应用。",
-    "ja": "このウィンドウで承認されたAIアプリはありません。",
-    "es": "Ninguna aplicación de IA está aprobada para esta ventana.",
-    "fr": "Aucune application d’IA n’est autorisée pour cette fenêtre."
-  },
-  "AI apps on this computer, such as Claude Code or Codex, can read this window once you allow them here.": {
-    "zh-Hant": "這台電腦上的 AI 應用程式（例如 Claude Code 或 Codex）在您於此允許後，即可讀取這個視窗。",
-    "zh-Hans": "此电脑上的 AI 应用（例如 Claude Code 或 Codex）在您于此允许后，即可读取此窗口。",
-    "ja": "このコンピューター上のAIアプリ（Claude Code や Codex など）は、ここで許可するとこのウィンドウを読み取れます。",
-    "es": "Las aplicaciones de IA de este equipo, como Claude Code o Codex, pueden leer esta ventana cuando usted las permite aquí.",
-    "fr": "Les applications d’IA de cet ordinateur, comme Claude Code ou Codex, peuvent lire cette fenêtre une fois que vous les autorisez ici."
-  },
   "Points AI apps may spend per day": {
     "zh-Hant": "AI 應用程式每天可花費的點數",
     "zh-Hans": "AI 应用每天可花费的点数",
@@ -12396,13 +12459,6 @@ export const MESSAGES = {
     "ja": "0 の場合、AIアプリは無料の操作だけを使えます。",
     "es": "0 significa que las aplicaciones de IA solo pueden usar acciones gratuitas.",
     "fr": "0 signifie que les applications d’IA ne peuvent utiliser que des actions gratuites."
-  },
-  "Connect an AI app at {0}. It asks you to allow it in this window.": {
-    "zh-Hant": "在 {0} 連線 AI 應用程式。它會請您在這個視窗中允許。",
-    "zh-Hans": "在 {0} 连接 AI 应用。它会请您在此窗口中允许。",
-    "ja": "{0} でAIアプリを接続します。このウィンドウで許可を求められます。",
-    "es": "Conecte una aplicación de IA en {0}. Le pedirá que la permita en esta ventana.",
-    "fr": "Connectez une application d’IA à {0}. Elle vous demandera de l’autoriser dans cette fenêtre."
   },
   "Approved AI apps": {
     "zh-Hant": "已核准的 AI 應用程式",
@@ -12424,13 +12480,6 @@ export const MESSAGES = {
     "ja": "承認 · 最終使用",
     "es": "Aprobada · último uso",
     "fr": "Autorisée · dernière utilisation"
-  },
-  "{0} wants to control this window.": {
-    "zh-Hant": "{0} 想要控制這個視窗。",
-    "zh-Hans": "{0} 想要控制此窗口。",
-    "ja": "{0} がこのウィンドウを操作しようとしています。",
-    "es": "{0} quiere controlar esta ventana.",
-    "fr": "{0} veut contrôler cette fenêtre."
   },
   "AI points budget: {0} per day": {
     "zh-Hant": "AI 點數預算：每天 {0} 點",
@@ -12509,6 +12558,20 @@ export const MESSAGES = {
     "es": "{0} pide: {1}",
     "fr": "{0} demande : {1}"
   },
+  "{0} s left": {
+    "zh-Hant": "剩 {0} 秒",
+    "zh-Hans": "剩 {0} 秒",
+    "ja": "残り {0} 秒",
+    "es": "Quedan {0} s",
+    "fr": "Encore {0} s"
+  },
+  "{0} stopped waiting, so nothing was done.": {
+    "zh-Hant": "{0} 已停止等候，所以沒有執行任何動作。",
+    "zh-Hans": "{0} 已停止等待，因此没有执行任何操作。",
+    "ja": "{0} が待つのをやめたため、何も実行されませんでした。",
+    "es": "{0} dejó de esperar, así que no se hizo nada.",
+    "fr": "{0} a cessé d’attendre ; rien n’a été fait."
+  },
   "Ten-minute versions": {
     "zh-Hant": "每 10 分鐘版本",
     "zh-Hans": "每 10 分钟版本",
@@ -12564,5 +12627,117 @@ export const MESSAGES = {
     "ja": "保持：直近 10 分間の毎分の版、直近 24 時間の毎時の版、さらに直近の 10 分ごと {0} 件、日ごと {1} 件、週ごと {2} 件、月ごと {3} 件の版。",
     "es": "Se conservan: una versión por minuto de los últimos 10 minutos, una por hora de las últimas 24 horas y las últimas {0} versiones cada 10 minutos, {1} diarias, {2} semanales y {3} mensuales.",
     "fr": "Conservées : une version par minute des 10 dernières minutes, une par heure des 24 dernières heures, et les {0} dernières versions toutes les 10 minutes, {1} quotidiennes, {2} hebdomadaires et {3} mensuelles."
+  },
+  "Other computers": {
+    "zh-Hant": "其他電腦",
+    "zh-Hans": "其他电脑",
+    "ja": "他のコンピューター",
+    "es": "Otros equipos",
+    "fr": "Autres ordinateurs"
+  },
+  "Another computer can share its Retis components with this device. Ask it to pair, check that the code matches the one its Retis MAS Manager shows, and its owner approves this device there with a role.": {
+    "zh-Hant": "其他電腦可以與這台裝置分享它的 Retis 元件。要求配對後，確認代碼與該電腦的 Retis MAS 管理員顯示的相同，再由其擁有者在那裡以某個角色核准這台裝置。",
+    "zh-Hans": "其他电脑可以与这台设备分享它的 Retis 组件。请求配对后，确认代码与该电脑的 Retis MAS 管理器显示的相同，再由其所有者在那里以某个角色批准这台设备。",
+    "ja": "他のコンピューターは Retis コンポーネントをこのデバイスと共有できます。ペアリングを依頼し、そのコンピューターの Retis MAS Manager に表示されるコードと一致することを確認すると、所有者がそこでロールを指定してこのデバイスを承認します。",
+    "es": "Otro equipo puede compartir sus componentes de Retis con este dispositivo. Pide emparejar, comprueba que el código coincide con el que muestra su Retis MAS Manager y su propietario aprobará este dispositivo allí con un rol.",
+    "fr": "Un autre ordinateur peut partager ses composants Retis avec cet appareil. Demandez l’appairage, vérifiez que le code correspond à celui qu’affiche son Retis MAS Manager, et son propriétaire approuve cet appareil avec un rôle."
+  },
+  "Check": {
+    "zh-Hant": "檢查",
+    "zh-Hans": "检查",
+    "ja": "確認",
+    "es": "Comprobar",
+    "fr": "Vérifier"
+  },
+  "Forget": {
+    "zh-Hant": "移除",
+    "zh-Hans": "移除",
+    "ja": "削除",
+    "es": "Olvidar",
+    "fr": "Oublier"
+  },
+  "Code {0}: check that {1} shows the same code, then approve this device there.": {
+    "zh-Hant": "代碼 {0}：請確認 {1} 顯示相同代碼，然後在那裡核准這台裝置。",
+    "zh-Hans": "代码 {0}：请确认 {1} 显示相同代码，然后在那里批准这台设备。",
+    "ja": "コード {0}：{1} に同じコードが表示されていることを確認し、そこでこのデバイスを承認してください。",
+    "es": "Código {0}: comprueba que {1} muestra el mismo código y aprueba este dispositivo allí.",
+    "fr": "Code {0} : vérifiez que {1} affiche le même code, puis approuvez cet appareil là-bas."
+  },
+  "Waiting for approval": {
+    "zh-Hant": "等待核准",
+    "zh-Hans": "等待批准",
+    "ja": "承認待ち",
+    "es": "Esperando aprobación",
+    "fr": "En attente d’approbation"
+  },
+  "Paired as {0}": {
+    "zh-Hant": "已配對（{0}）",
+    "zh-Hans": "已配对（{0}）",
+    "ja": "ペアリング済み（{0}）",
+    "es": "Emparejado como {0}",
+    "fr": "Appairé comme {0}"
+  },
+  "Not answering": {
+    "zh-Hant": "沒有回應",
+    "zh-Hans": "没有响应",
+    "ja": "応答なし",
+    "es": "No responde",
+    "fr": "Ne répond pas"
+  },
+  "Denied": {
+    "zh-Hant": "已拒絕",
+    "zh-Hans": "已拒绝",
+    "ja": "拒否されました",
+    "es": "Rechazado",
+    "fr": "Refusé"
+  },
+  "No other computer is sharing on this network.": {
+    "zh-Hant": "這個網路上沒有其他電腦在分享。",
+    "zh-Hans": "这个网络上没有其他电脑在分享。",
+    "ja": "このネットワークで共有しているコンピューターはありません。",
+    "es": "Ningún otro equipo comparte en esta red.",
+    "fr": "Aucun autre ordinateur ne partage sur ce réseau."
+  },
+  "Asking {0}… {1} s": {
+    "zh-Hant": "正在詢問 {0}… {1} 秒",
+    "zh-Hans": "正在询问 {0}… {1} 秒",
+    "ja": "{0} に問い合わせ中… {1} 秒",
+    "es": "Preguntando a {0}… {1} s",
+    "fr": "Demande à {0}… {1} s"
+  },
+  "Sends its inputs to {0} on {1}": {
+    "zh-Hant": "將輸入送到 {1} 上的 {0}",
+    "zh-Hans": "将输入发送到 {1} 上的 {0}",
+    "ja": "入力を {1} の {0} に送ります",
+    "es": "Envía sus datos a {0} en {1}",
+    "fr": "Envoie ses entrées à {0} sur {1}"
+  },
+  "Sends its inputs to a program on {0}": {
+    "zh-Hant": "將輸入送到 {0} 上的程式",
+    "zh-Hans": "将输入发送到 {0} 上的程序",
+    "ja": "入力を {0} のプログラムに送ります",
+    "es": "Envía sus datos a un programa en {0}",
+    "fr": "Envoie ses entrées à un programme sur {0}"
+  },
+  "Asks {0} on {1} for data; only the symbols are sent": {
+    "zh-Hant": "向 {1} 上的 {0} 要求資料；只送出代號",
+    "zh-Hans": "向 {1} 上的 {0} 请求数据；只发送代码",
+    "ja": "{1} の {0} にデータを要求します。送るのは銘柄コードだけです",
+    "es": "Pide datos a {0} en {1}; solo se envían los símbolos",
+    "fr": "Demande des données à {0} sur {1} ; seuls les symboles sont envoyés"
+  },
+  "Asks a program on {0} for data; only the symbols are sent": {
+    "zh-Hant": "向 {0} 上的程式要求資料；只送出代號",
+    "zh-Hans": "向 {0} 上的程序请求数据；只发送代码",
+    "ja": "{0} のプログラムにデータを要求します。送るのは銘柄コードだけです",
+    "es": "Pide datos a un programa en {0}; solo se envían los símbolos",
+    "fr": "Demande des données à un programme sur {0} ; seuls les symboles sont envoyés"
+  },
+  "{0} on {1} is not answering. Check that {1} is on and on this network.": {
+    "zh-Hant": "{1} 上的 {0} 沒有回應。請確認 {1} 已開機並在這個網路上。",
+    "zh-Hans": "{1} 上的 {0} 没有响应。请确认 {1} 已开机并在这个网络上。",
+    "ja": "{1} の {0} が応答しません。{1} の電源が入っていてこのネットワークにあるか確認してください。",
+    "es": "{0} en {1} no responde. Comprueba que {1} está encendido y en esta red.",
+    "fr": "{0} sur {1} ne répond pas. Vérifiez que {1} est allumé et sur ce réseau."
   }
 };

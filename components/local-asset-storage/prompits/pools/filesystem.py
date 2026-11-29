@@ -15,7 +15,7 @@ import shutil
 import uuid
 from urllib.parse import quote
 from typing import Dict, Any, List, Optional, Union
-from prompits.core.pool import Pool, PoolCap, check_blob_key
+from prompits.core.pool import Pool, PoolCap, check_blob_key, check_table_name
 from prompits.core.schema import TableSchema
 
 BLOB_DIR = "_blobs"
@@ -161,6 +161,16 @@ class FileSystemPool(Pool):
                 return True
             except FileNotFoundError:
                 return False
+
+    def drop_table(self, table):
+        """Remove the table's folder and its rows; True when it existed."""
+        check_table_name(table)
+        with self.lock:
+            path = self._get_table_path(table)
+            if not os.path.isdir(path):
+                return False
+            shutil.rmtree(path)
+            return True
 
     # Blobs: one file per key under <root>/_blobs, written to a temporary name and renamed into place, readable by
     # this account only.

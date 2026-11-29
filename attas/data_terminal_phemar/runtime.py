@@ -48,7 +48,7 @@ def expired_session(response):
     return isinstance(detail,str) and 'token is expired' in detail.lower()
 
 
-def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, state_dir=None, plaza_url=None, http_client=None, plaza_context=None, allow_plaza_selection=True, web_dir=None):
+def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, state_dir=None, plaza_url=None, http_client=None, plaza_context=None, allow_plaza_selection=True, web_dir=None, mcp_hub=None):
     web = Path(web_dir or WEB).resolve()
     # The kit and the desktop app always name the folder (ATTAS_TERMINAL_STATE); the older setting name still counts.
     state_dir = Path(state_dir or os.environ.get('ATTAS_TERMINAL_STATE') or os.environ.get('ATTAS_B028_STATE') or str(Path.home() / '.local/state/finmas/terminal/state'))
@@ -169,9 +169,22 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     local_owner = 'local-installation:' + agent_id
     local_service = None
     network.local_only = local_only
+    network.pairings = None
     if discover_local or local_only:
         from phemacast.network.client import LocalClients
-        network.local_clients = LocalClients()
+        discovery = None
+        if os.environ.get('PHEMACAST_LAN_MANAGERS') == '1':
+            # Other computers' Retis MAS Manager on this network: this device pairs with them and uses what each owner
+            # shares with it (paired_computers.py). The iPhone app finds them itself and names the file it writes.
+            import platform as _platform
+            from phemacast.network.discovery import Discovery
+            from phemacast.network.paired import PairedDiscovery, Pairings
+            from .paired_computers import pairing_records
+            listed = os.environ.get('PHEMACAST_LAN_MANAGERS_FILE') or None
+            network.pairings = Pairings(*pairing_records(store), name=(_platform.node() or 'Retis Terminal')[:80],
+                                        managers_file=listed, browse=not listed)
+            discovery = PairedDiscovery(Discovery(), network.pairings)
+        network.local_clients = LocalClients(discovery)
     catalog_snapshots = {}
     from attas.data_terminal_phemar.browser.engine import BrowserEngine
     execution_engine = BrowserEngine(store, network)
@@ -424,12 +437,17 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         scheduled_runs = app.state.scheduled_runs = ScheduledRuns(store, engine, principal, terminal_scope)
         # AI apps on this computer that control a window, approved there with one click (mcp_access.py).
         from . import mcp_access
-        # Only the main app: an AI app sends no window header, so it never reaches a Plaza connection's sub-app.
+        # The main app serves /mcp (an AI app sends no window header, so its calls never reach a Plaza connection's
+        # sub-app). Each Plaza connection's sub-app adds its part: its windows allow AI apps and run their tools there.
         if allow_plaza_selection and mcp_access.enabled(kind=kind, public_connection=public_connection,
                                                         discover_local=discover_local, local_only=local_only):
             app.state.mcp_access = mcp_access.install(app, port=port, state_dir=state_dir, store=store, engine=engine,
                                                       network=network, scheduled_runs=scheduled_runs,
                                                       principal=principal, terminal_scope=terminal_scope)
+        elif mcp_hub is not None:
+            mcp_access.install(app, port=port, state_dir=state_dir, store=store, engine=engine, network=network,
+                               scheduled_runs=scheduled_runs, principal=principal, terminal_scope=terminal_scope,
+                               hub=mcp_hub, plaza=plaza_url or '')
     if kind=='data-terminal' and os.environ.get('ATTAS_AGENT_VIEW_CONFIGURATION'):
         from phemacast.agent_view.container import mount_container
         from .local_resources import not_answering
@@ -452,6 +470,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     if network.local_clients:
         from .local_resources import install_local_routes
         install_local_routes(app, network, principal, name, store)
+        if network.pairings is not None:
+            from .paired_computers import install_paired_routes
+            install_paired_routes(app, network, principal)
     if public_connection and kind == 'data-terminal':
         from .terminal_connection import install_connection_routes
         install_connection_routes(app,store,client,registration,terminal_scope,cookie,public_connection,principal, accounts=accounts, registry_path=(plaza_context.get('registry') or str(state_dir.parent/'trusted-plazas.json')) if plaza_context is not None else None)
@@ -704,7 +725,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         consultant_cards, terminal_origins = directory['consultants'], directory['terminalOrigins']
         # A window signed in to another account reports that account's own approval and registration (account_access.py).
         own = (accounts.current(user['id']) if other else None) or registration
-        return {'kind': kind, 'agentId': agent_id, 'name': name, 'version': VERSION, 'channel': CHANNEL, 'product': PRODUCT, 'terminalOrigin': origin if kind=='data-terminal' else os.environ.get('ATTAS_B028_TERMINAL', 'http://127.0.0.1:28400'), 'terminalOrigins':terminal_origins, 'terminalSession':{'singleLogin':kind=='data-terminal','windowScoped':bool(window_context(request)), 'windowId':window_context(request), 'inUse':bool(store.terminal_login(window_scope(terminal_scope,window_context(request)))) if kind=='data-terminal' else False}, 'plaza': {'url': public_connection['publicOrigin'] if public_connection else plaza_url, 'canChangeAddress':kind=='data-terminal' and request.url.hostname in ('127.0.0.1','localhost','::1') and request.url.port==port, 'registered': own.registered, 'state': own.state, 'connectionMode':'local-only' if local_only else 'direct-https' if public_connection else 'configured', 'trusted':not public_connection or (accounts.approved(user['id']) if other else bool(store.installation_owner(terminal_scope))), 'delegatedLogin':bool(public_connection), 'localOnly':local_only, 'localDiscovery':bool(network.local_clients)}, 'user': {k: v for k, v in user.items() if k != 'token'} if user else None, 'permissions': access_for(user), 'consultants': consultant_cards, 'installationLanguage': {'value': installation_language(), 'canChoose': kind=='data-terminal' and request.url.hostname in ('127.0.0.1','localhost','::1') and request.url.port==port}, 'localAccess': local_access.status(request), 'launcherApp': LAUNCHER_APP, 'plazaUnreachable': unreachable}
+        return {'kind': kind, 'agentId': agent_id, 'name': name, 'version': VERSION, 'channel': CHANNEL, 'product': PRODUCT, 'terminalOrigin': origin if kind=='data-terminal' else os.environ.get('ATTAS_B028_TERMINAL', 'http://127.0.0.1:28400'), 'terminalOrigins':terminal_origins, 'terminalSession':{'singleLogin':kind=='data-terminal','windowScoped':bool(window_context(request)), 'windowId':window_context(request), 'inUse':bool(store.terminal_login(window_scope(terminal_scope,window_context(request)))) if kind=='data-terminal' else False}, 'plaza': {'url': public_connection['publicOrigin'] if public_connection else plaza_url, 'canChangeAddress':kind=='data-terminal' and request.url.hostname in ('127.0.0.1','localhost','::1') and request.url.port==port, 'registered': own.registered, 'state': own.state, 'connectionMode':'local-only' if local_only else 'direct-https' if public_connection else 'configured', 'trusted':not public_connection or (accounts.approved(user['id']) if other else bool(store.installation_owner(terminal_scope))), 'delegatedLogin':bool(public_connection), 'localOnly':local_only, 'localDiscovery':bool(network.local_clients), 'pairedComputers':network.pairings is not None}, 'user': {k: v for k, v in user.items() if k != 'token'} if user else None, 'permissions': access_for(user), 'consultants': consultant_cards, 'installationLanguage': {'value': installation_language(), 'canChoose': kind=='data-terminal' and request.url.hostname in ('127.0.0.1','localhost','::1') and request.url.port==port}, 'localAccess': local_access.status(request), 'launcherApp': LAUNCHER_APP, 'plazaUnreachable': unreachable}
 
     @app.post('/api/auth/signin')
     async def signin(request: Request):
@@ -1350,7 +1371,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         from functools import partial
         from .trusted_plazas import TrustedPlazas
         trusted = TrustedPlazas(os.environ['ATTAS_TRUSTED_PLAZAS_FILE']) if os.environ.get('ATTAS_TRUSTED_PLAZAS_FILE') else None
-        plaza_selection = PlazaSelection(app, store, state_dir, agent_id, port, public_connection['publicOrigin'] if public_connection else plaza_url, principal, partial(create_app, web_dir=web), trusted)
+        plaza_selection = PlazaSelection(app, store, state_dir, agent_id, port, public_connection['publicOrigin'] if public_connection else plaza_url, principal, partial(create_app, web_dir=web, mcp_hub=getattr(app.state, 'mcp_hub', None)), trusted)
         app.state.plaza_selection = plaza_selection
         plaza_selection.install()
         app.add_middleware(PlazaSelectionMiddleware, manager=plaza_selection)

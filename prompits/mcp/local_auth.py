@@ -301,6 +301,14 @@ class LocalAuthorization:
                                "created": row["created"], "last_used": row["last_used"]})
         return listed
 
+    def regrant(self, approval_id: str, grant: Mapping[str, Any]) -> bool:
+        """Give an approval that still stands a new grant: the host changes what it covers at the person's own click
+        in its UI. Its tokens keep working, under the new grant. Returns whether it stood."""
+        with self._lock, self._db() as db:
+            changed = db.execute("UPDATE approvals SET grant_json = ? WHERE id = ? AND revoked IS NULL",
+                                 (json.dumps(dict(grant)), approval_id)).rowcount
+        return bool(changed)
+
     def revoke(self, approval_id: str) -> bool:
         """End an approval and every token it issued; returns whether it stood."""
         with self._lock, self._db() as db:

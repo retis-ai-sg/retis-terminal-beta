@@ -5,8 +5,10 @@ A parts list entry may declare `settings`, a list of fields::
     {"id": "servers", "type": "list", "names": {"en": "Other servers"}, "descriptions": {"en": "One per line."},
      "pattern": "^http://127\\\\.0\\\\.0\\\\.1:[0-9]{1,5}/v1$", "max_items": 8, "default": []}
 
-Types: `text` (`pattern`, `max_length`), `list` of texts (`pattern`, `max_length` of each, `max_items`), `boolean`,
-`number` (`minimum`, `maximum`, `integer`) and `choice` (`options`, each `{"value", "names"}`). Fields that share a
+Types: `text` (`pattern`, `max_length`), `secret` (a key or password: like `text`, but write-only), `list` of texts
+(`pattern`, `max_length` of each, `max_items`), `boolean`, `number` (`minimum`, `maximum`, `integer`) and `choice`
+(`options`, each `{"value", "names"}`). A secret is never shown again once kept: a manager page sees only whether one
+is set, saving without it keeps the stored one, and no error repeats what was typed. Fields that share a
 `group` (`{"id", "names"}`) belong to one thing, such as one model server, and show together in one row. A manager
 shows them as ordinary form controls, never as JSON. What the component says about them while it runs (its health
 answer's `details`: each group's state, each list entry's state, values to suggest) shows beside them. The values live beside the component's data, in `component-settings.json` in
@@ -24,7 +26,7 @@ from typing import Any, Iterable, Mapping
 
 SCHEMA = 'prompits.component-settings/1'
 FILE = 'component-settings.json'
-TYPES = ('text', 'list', 'boolean', 'number', 'choice')
+TYPES = ('text', 'secret', 'list', 'boolean', 'number', 'choice')
 MAX_FIELDS = 64
 MAX_TEXT = 500
 MAX_ITEMS = 32
@@ -73,7 +75,7 @@ def parse_fields(component_id: str, raw: Any) -> tuple[dict[str, Any], ...]:
             if not isinstance(group, Mapping) or not isinstance(group.get('id'), str) or not _ID.match(group['id']):
                 raise SettingsError(f'{where}: a group needs its own short lowercase id')
             field['group'] = {'id': group['id'], 'names': _texts(group.get('names'), where)}
-        if kind in ('text', 'list'):
+        if kind in ('text', 'secret', 'list'):
             field['max_length'] = _whole(item.get('max_length', 200), where + ' max_length', 1, MAX_TEXT)
             if item.get('pattern') is not None:
                 try:
@@ -100,7 +102,9 @@ def parse_fields(component_id: str, raw: Any) -> tuple[dict[str, Any], ...]:
                 if not isinstance(option, Mapping) or not isinstance(option.get('value'), str) or not option['value']:
                     raise SettingsError(f'{where}: each option needs a value')
                 field['options'].append({'value': option['value'], 'names': _texts(option.get('names'), where)})
-        empty = {'text': '', 'list': [], 'boolean': False, 'number': field.get('minimum', 0),
+        if kind == 'secret' and item.get('default') not in (None, ''):
+            raise SettingsError(f'{where}: a secret has no default value')
+        empty = {'text': '', 'secret': '', 'list': [], 'boolean': False, 'number': field.get('minimum', 0),
                  'choice': field['options'][0]['value'] if kind == 'choice' else None}[kind]
         field['default'] = value_of(field, item.get('default', empty))
         seen.add(item['id'])
@@ -111,7 +115,7 @@ def parse_fields(component_id: str, raw: Any) -> tuple[dict[str, Any], ...]:
 def value_of(field: Mapping[str, Any], value: Any) -> Any:
     """`value` checked against its field; SettingsError says why it does not fit."""
     where, kind = field['id'], field['type']
-    if kind == 'text':
+    if kind in ('text', 'secret'):
         return _text(field, value, where, allow_empty=True)
     if kind == 'list':
         if not isinstance(value, list) or len(value) > field['max_items']:
@@ -144,18 +148,30 @@ def _text(field: Mapping[str, Any], value: Any, where: str, *, allow_empty: bool
     if not value or len(value) > field['max_length']:
         raise SettingsError(f'{where}: must be 1 to {field["max_length"]} characters')
     if field.get('pattern') and not re.fullmatch(field['pattern'], value):
+        if field['type'] == 'secret':
+            raise SettingsError(f'{where}: that value is not allowed here')  # Never repeat a key.
         raise SettingsError(f'{where}: {value[:80]!r} is not allowed here')
     return value
 
 
-def check_values(fields: Iterable[Mapping[str, Any]], values: Mapping[str, Any]) -> dict[str, Any]:
-    """Every field's value: the one given, checked, or its default. A value for no field is refused."""
+def check_values(fields: Iterable[Mapping[str, Any]], values: Mapping[str, Any],
+                 saved: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Every field's value: the one given, checked, or its default. A secret that is not given keeps its `saved` value
+    (an empty one clears it). A value for no field is refused."""
     fields = list(fields)
     known = {field['id'] for field in fields}
     unknown = sorted(set(values) - known)
     if unknown:
         raise SettingsError('Unknown settings: ' + ', '.join(unknown[:5]))
-    return {field['id']: value_of(field, values[field['id']]) if field['id'] in values else field['default'] for field in fields}
+    saved = saved or {}
+
+    def kept(field):
+        if field['id'] in values:
+            return value_of(field, values[field['id']])
+        if field['type'] == 'secret' and field['id'] in saved:
+            return saved[field['id']]
+        return field['default']
+    return {field['id']: kept(field) for field in fields}
 
 
 def read(state_dir: str | os.PathLike[str], fields: Iterable[Mapping[str, Any]] | None = None) -> dict[str, Any]:
@@ -180,8 +196,10 @@ def read(state_dir: str | os.PathLike[str], fields: Iterable[Mapping[str, Any]] 
 
 
 def write(data_dir: str | os.PathLike[str], fields: Iterable[Mapping[str, Any]], values: Mapping[str, Any]) -> dict[str, Any]:
-    """Check `values` and keep them for the component (owner-only file, replaced at once); return what was kept."""
-    checked = check_values(fields, values)
+    """Check `values` and keep them for the component (owner-only file, replaced at once); return what was kept.
+    A secret not among `values` keeps the one saved before."""
+    fields = list(fields)
+    checked = check_values(fields, values, read(data_dir, fields))
     folder = Path(data_dir)
     folder.mkdir(parents=True, exist_ok=True)
     temporary = folder / (FILE + '.tmp')
@@ -193,7 +211,8 @@ def write(data_dir: str | os.PathLike[str], fields: Iterable[Mapping[str, Any]],
 
 
 def shown(fields: Iterable[Mapping[str, Any]], values: Mapping[str, Any], language: str = 'en') -> list[dict[str, Any]]:
-    """The fields as a manager page draws them, in `language` (else English), each with its current value."""
+    """The fields as a manager page draws them, in `language` (else English), each with its current value; a secret
+    shows only whether one is set (`set`), never its value."""
     def say(texts):
         return texts.get(language) or texts.get('en') or ''
     rows = []
@@ -201,6 +220,8 @@ def shown(fields: Iterable[Mapping[str, Any]], values: Mapping[str, Any], langua
         row = {'id': field['id'], 'type': field['type'], 'name': say(field['names']) or field['id'],
                'description': say(field['descriptions']), 'value': values.get(field['id'], field['default']),
                'default': field['default']}
+        if field['type'] == 'secret':
+            row.update(value='', default='', set=bool(values.get(field['id'])))
         for key in ('max_length', 'max_items', 'minimum', 'maximum', 'integer'):
             if key in field:
                 row[key] = field[key]

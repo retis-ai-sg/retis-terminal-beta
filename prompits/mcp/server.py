@@ -8,7 +8,8 @@ the result: a dict as structured content (and the same JSON as text), anything e
 becomes a tool error that tells the AI app what went wrong, never a traceback.
 
 It decides nothing about who may call: the host's own boundary does (for a local resource, loopback only and no
-browser pages). It keeps no state between calls (stateless streamable HTTP, plain JSON replies), so it answers
+browser pages). A handler that waits on a person can learn when the AI app stops waiting for its answer
+(`hung_up()`). It keeps no state between calls (stateless streamable HTTP, plain JSON replies), so it answers
 2026-07-28 clients and older ones that use the initialize handshake alike. It needs the optional MCP SDK 2.x
 (`prompits/mcp/requirements.txt`); `available()` says whether it is installed, and nothing is imported before a server
 is built.
@@ -16,6 +17,8 @@ is built.
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import json
 import logging
 import re
@@ -82,12 +85,103 @@ def available() -> bool:
     return True
 
 
+# The request being served: an event set once the AI app closes it before its answer has started.
+_HUNG_UP: "contextvars.ContextVar[Optional[asyncio.Event]]" = contextvars.ContextVar("prompits_mcp_hung_up", default=None)
+
+
+def hung_up() -> Optional[asyncio.Event]:
+    """For the tool call being handled: an event set once the AI app stops waiting for the answer (it closed the
+    request: its own time limit ran out, or someone stopped it), or None outside a served request.
+
+    A handler that waits on a person (an Allow in a window, say) can stop then, rather than act on an answer the AI
+    app will never read. The handler is not cancelled, since work already under way may need to finish.
+    """
+    return _HUNG_UP.get()
+
+
+# The request being served: its headers (lower-case names), without credentials.
+_HEADERS: "contextvars.ContextVar[Optional[Dict[str, str]]]" = contextvars.ContextVar("prompits_mcp_headers", default=None)
+_PRIVATE_HEADERS = {"authorization", "cookie", "proxy-authorization"}
+
+
+def request_header(name: str) -> Optional[str]:
+    """For the tool call being handled: a header the AI app sent with it (any case), or None. An AI app's configuration
+    can send a header with every call, such as which of the host's places to act on. Credentials are never offered."""
+    headers = _HEADERS.get()
+    return headers.get(name.lower()) if headers else None
+
+
+class _Hangup:
+    """Watches one request: once its body is read, the next message the server gets is the client's disconnect.
+    That disconnect before the answer starts means the AI app stopped waiting; after it, the request simply ended."""
+
+    def __init__(self, receive, send):
+        self._receive, self._send = receive, send
+        self.gone = asyncio.Event()
+        self._answered = False
+        self._watcher: Optional[asyncio.Future] = None
+
+    async def receive(self):
+        if self._watcher is not None:  # the body is read: whoever asks again waits for the same disconnect
+            return await asyncio.shield(self._watcher)
+        message = await self._receive()
+        if message.get("type") == "http.disconnect":
+            self._closed()
+        elif message.get("type") == "http.request" and not message.get("more_body", False):
+            self._watcher = asyncio.ensure_future(self._wait())
+        return message
+
+    async def _wait(self):
+        message = await self._receive()
+        while message.get("type") != "http.disconnect":
+            message = await self._receive()
+        self._closed()
+        return message
+
+    def _closed(self):
+        if not self._answered:
+            self.gone.set()
+
+    async def send(self, message):
+        if message.get("type") == "http.response.start":
+            self._answered = True
+        await self._send(message)
+
+    def close(self):
+        if self._watcher is not None and not self._watcher.done():
+            self._watcher.cancel()
+
+
+MAX_LINKED_BODY = 1_000_000  # a larger request body is passed on without looking for its id
+
+
+def _request_of(body: bytes) -> Dict[str, Any]:
+    """The JSON-RPC message a request body carries, or {} (a batch, a large body, or not JSON)."""
+    if len(body) > MAX_LINKED_BODY:
+        return {}
+    try:
+        message = json.loads(body)
+    except ValueError:
+        return {}
+    return message if isinstance(message, dict) else {}
+
+
+def _id_key(value: Any) -> Optional[str]:
+    return json.dumps(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else None
+
+
 class _Forward:
     """The MCP route's ASGI app: hands each request to the running lifespan's handler (a class, so Starlette treats it
-    as an ASGI app rather than a request function)."""
+    as an ASGI app rather than a request function), watching whether the AI app stops waiting for the answer.
+
+    An AI app stops waiting in one of two ways: it closes the request (the current protocol), or it sends
+    `notifications/cancelled` for the request's id in a request of its own (handshake-era clients, which keep the
+    first request open). The second is matched by the caller's Authorization header and the request id.
+    """
 
     def __init__(self, live: List[Any]):
         self.live = live
+        self.calls: Dict[tuple, asyncio.Event] = {}  # (caller, request id) → that request's hang-up event
 
     async def __call__(self, scope, receive, send):
         if not self.live:
@@ -95,7 +189,45 @@ class _Forward:
             await send({"type": "http.response.start", "status": 503, "headers": [(b"content-type", b"application/json")]})
             await send({"type": "http.response.body", "body": body})
             return
-        await self.live[-1](scope, receive, send)
+        if scope.get("type") != "http" or scope.get("method") != "POST":
+            await self.live[-1](scope, receive, send)
+            return
+        messages, body = [], b""
+        while True:  # the SDK reads the whole body first anyway; it gets the same messages back
+            message = await receive()
+            messages.append(message)
+            if message.get("type") != "http.request":
+                break
+            body += message.get("body", b"")
+            if not message.get("more_body", False):
+                break
+        caller = dict(scope.get("headers") or []).get(b"authorization", b"")
+        request = _request_of(body)
+        if request.get("method") == "notifications/cancelled":
+            params = request.get("params") if isinstance(request.get("params"), dict) else {}
+            cancelled = self.calls.get((caller, _id_key(params.get("requestId"))))
+            if cancelled is not None:
+                cancelled.set()
+
+        async def replayed():
+            return messages.pop(0) if messages else await receive()
+
+        watch = _Hangup(replayed, send)
+        key = (caller, _id_key(request.get("id"))) if request.get("method") and _id_key(request.get("id")) else None
+        if key is not None:
+            self.calls[key] = watch.gone
+        # The SDK runs the tool in a task it starts from this one, which carries this context along.
+        token = _HUNG_UP.set(watch.gone)
+        sent = _HEADERS.set({k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers") or []
+                             if k.decode("latin-1").lower() not in _PRIVATE_HEADERS})
+        try:
+            await self.live[-1](scope, watch.receive, watch.send)
+        finally:
+            _HEADERS.reset(sent)
+            _HUNG_UP.reset(token)
+            watch.close()
+            if key is not None and self.calls.get(key) is watch.gone:
+                del self.calls[key]
 
 
 def current_access_token():

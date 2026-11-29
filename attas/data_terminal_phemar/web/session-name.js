@@ -1,7 +1,10 @@
-// A Terminal tab's own name. It is saved in this tab's Terminal settings and shown in
-// the title bar and the browser tab, so several Terminal tabs can be told apart.
+// A Terminal window's own name, and what acts on the window as a whole. Each browser tab is one Terminal window, with
+// its own workspaces (工作區), keys, theme and name; the name is saved in the window's settings and shown in the top bar
+// and the browser tab, so several Terminal windows can be told apart. Alvin, 2026-11-27: Terminal windows are opened
+// from the top bar or Settings, never from the workspace dialog, so a window and a workspace are not mixed up.
 import {ui as uiHTML,t,attribute,setUIText} from './i18n.js';
 import {runtime,api} from './connected.js';
+import {reopenTabsButtonHTML} from './reopen-tabs.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // The tab is titled by the product: "Retis Terminal", or the kit's "Data Terminal" in the interface language. A session
 // name goes in front ("Fugle · Retis Terminal"). A fixed "· Research workspace" after it read as the name of the
@@ -13,10 +16,34 @@ const product=()=>{const value=typeof runtime.product==='string'?runtime.product
 
 export function sessionName(){const value=runtime.settings?.preferences?.sessionName;return typeof value==='string'?value.trim():'';}
 
+/** The buttons that act on Terminal windows: a new one, or one closed earlier (reopen-tabs.js). */
+export function windowActionsHTML(){
+ return uiHTML`<a class="button" href="./?new-window" target="_blank" rel="noopener" data-new-terminal>New Terminal window</a>${reopenTabsButtonHTML()}`;
+}
+
+/** The top bar's window name; it opens the window's menu. */
 export function sessionNameTagHTML(){
  const name=sessionName();
- return `<span class="session-name" data-session-name-label ${name?'':'hidden'}>${esc(name)}</span>`;
+ return uiHTML`<span class="window-menu" data-window-menu><button type="button" class="session-name" data-window-menu-toggle aria-haspopup="true" aria-expanded="false" ${attribute('title','Terminal window')}><span data-session-name-label ${name?'':'hidden'}>${esc(name)}</span><span data-session-unnamed ${name?'hidden':''}>Unnamed window</span></button><span class="window-menu-list" data-window-menu-list hidden>${windowActionsHTML()}<button type="button" class="button" data-action="settings">Terminal window settings</button></span></span>`;
 }
+
+function closeWindowMenus(except=null){
+ document.querySelectorAll('[data-window-menu]').forEach(menu=>{
+  if(menu===except)return;
+  const list=menu.querySelector('[data-window-menu-list]');if(list)list.hidden=true;
+  menu.querySelector('[data-window-menu-toggle]')?.setAttribute('aria-expanded','false');
+ });
+}
+document.addEventListener('click',event=>{
+ const toggle=event.target.closest?.('[data-window-menu-toggle]'),menu=toggle?.closest('[data-window-menu]');
+ if(menu){
+  const list=menu.querySelector('[data-window-menu-list]'),open=list.hidden;
+  closeWindowMenus(menu);list.hidden=!open;toggle.setAttribute('aria-expanded',String(open));return;
+ }
+ // A choice in the menu, or a click anywhere else, closes it.
+ closeWindowMenus();
+});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeWindowMenus();});
 
 export function applySessionName(){
  const name=sessionName(),title=document.querySelector('title');
@@ -33,6 +60,7 @@ export function applySessionName(){
   }
  }
  document.querySelectorAll('[data-session-name-label]').forEach(node=>{node.textContent=name;node.hidden=!name;});
+ document.querySelectorAll('[data-session-unnamed]').forEach(node=>{node.hidden=!!name;});
 }
 
 /** [message key, arguments] of a tab's title, or [null] for a product's own name as it is. */
@@ -42,7 +70,7 @@ export function titleMessage(name,app){
 }
 
 export function sessionNameSettingsHTML(){
- return uiHTML`<form class="session-name-setting" data-session-name-form><h3>Session name</h3><div class="session-name-row"><input name="sessionName" maxlength="60" value="${esc(sessionName())}" ${attribute('aria-label','Session name')} ${attribute('placeholder','e.g. Morning research')}><button class="button" type="submit">Save name</button></div><small>Shown in the title bar and the browser tab.</small><p data-session-name-feedback role="status"></p></form>`;
+ return uiHTML`<form class="session-name-setting" data-session-name-form><h3>Terminal window name</h3><div class="session-name-row"><input name="sessionName" maxlength="60" value="${esc(sessionName())}" ${attribute('aria-label','Terminal window name')} ${attribute('placeholder','e.g. Morning research')}><button class="button" type="submit">Save name</button></div><small>Shown in the title bar and the browser tab.</small><p data-session-name-feedback role="status"></p></form>`;
 }
 
 document.addEventListener('submit',async event=>{

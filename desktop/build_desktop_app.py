@@ -789,6 +789,18 @@ def sign_windows(command, *paths):
         run(*[part.replace('{file}', str(path)) for part in command.split()])
 
 
+def launcher_version(version):
+    """RetisMASManager.exe's version attributes, from the app's version (0.1.9-beta: file version 0.1.9.0, and
+    0.1.9-beta as the product version). Its name and publisher are in its own source."""
+    if not re.fullmatch(r'[0-9A-Za-z.+-]{1,40}', version):
+        raise SystemExit(f'Unexpected app version {version!r}.')
+    numbers = '.'.join((re.findall(r'\d+', version.split('-')[0].split('+')[0]) + ['0'] * 4)[:4])
+    return ('using System.Reflection;\n'
+            f'[assembly: AssemblyVersion("{numbers}")]\n'
+            f'[assembly: AssemblyFileVersion("{numbers}")]\n'
+            f'[assembly: AssemblyInformationalVersion("{version}")]\n')
+
+
 def build_windows(kit, out, *, version, cache, sign_command=None):
     stage = out / 'windows' / PRODUCT
     remove(stage.parent)
@@ -806,8 +818,9 @@ def build_windows(kit, out, *, version, cache, sign_command=None):
     windows_icon(stage / 'RetisTerminal.ico')
     source = out / 'windows' / 'shell'
     source.mkdir()
-    for name in ('RetisTerminal.cs', 'RetisTerminal.manifest', 'RetisTerminal.iss'):
+    for name in ('RetisTerminal.cs', 'RetisTerminal.manifest', 'RetisTerminal.iss', 'RetisMASManager.cs'):
         shutil.copyfile(DESKTOP / 'windows' / name, source / name)
+    (source / 'RetisMASManager.version.cs').write_text(launcher_version(version), encoding='utf-8', newline='\n')
     result = {'staging': str(stage), 'installer': None, 'installerMessages': installer_messages(source, cache)}
     csc, iscc = find_csc(), find_iscc()
     if not (csc and iscc):
@@ -817,7 +830,10 @@ def build_windows(kit, out, *, version, cache, sign_command=None):
     run(csc, '/nologo', '/optimize+', '/target:winexe', f'/win32icon:{stage / "RetisTerminal.ico"}',
         f'/win32manifest:{source / "RetisTerminal.manifest"}', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
         '/r:System.Security.dll', '/r:System.Web.Extensions.dll', f'/out:{stage / "RetisTerminal.exe"}', source / 'RetisTerminal.cs')
-    sign_windows(sign_command, stage / 'RetisTerminal.exe', *sorted((stage / 'python').glob('*.exe')))
+    # The MAS Manager's start at login: Windows' startup list names it and its publisher (RetisMASManager.cs).
+    run(csc, '/nologo', '/optimize+', '/target:winexe', f'/win32icon:{stage / "RetisTerminal.ico"}',
+        f'/out:{stage / "RetisMASManager.exe"}', source / 'RetisMASManager.cs', source / 'RetisMASManager.version.cs')
+    sign_windows(sign_command, stage / 'RetisTerminal.exe', stage / 'RetisMASManager.exe', *sorted((stage / 'python').glob('*.exe')))
     defines = [f'/DAppVersion={version}', f'/DSourceDir={stage}', f'/DOutputDir={out}']
     signing = [f'/Sretis={sign_command.replace("{file}", "$f")}', '/DSignTool=retis'] if sign_command else []
     run(iscc, '/Q', *defines, *signing, source / 'RetisTerminal.iss')

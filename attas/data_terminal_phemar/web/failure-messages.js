@@ -22,10 +22,15 @@ export const NOT_ANSWERING='local-not-answering';
 const NAMED_PROGRAM='{0} is not answering on this computer. Start it again in Retis MAS Manager.';
 const NAMED=/^(.{1,80}) is not answering on this computer\. Start it again in Retis MAS Manager\.$/;
 const PROGRAM='The program on this computer that shows this view is not answering. Start it again in Retis MAS Manager.';
+// A program another computer shares with this device (local_resources.PAIRED_NOT_ANSWERING).
+const PAIRED_PROGRAM='{0} on {1} is not answering. Check that {1} is on and on this network.';
+const PAIRED=/^(.{1,80}) on (.{1,80}) is not answering\. Check that \2 is on and on this network\.$/;
 const MANAGER='Retis MAS Manager is not answering on this computer. Try again in a few minutes; if it still does not answer, restart the computer.';
 /** The Terminal's not-answering sentence as a message key and its arguments; any other text reads as the unnamed one. */
 export function notAnswering(message){
  if(message===PROGRAM||message===MANAGER)return {key:message,args:[]};
+ const paired=typeof message==='string'&&PAIRED.exec(message);
+ if(paired)return {key:PAIRED_PROGRAM,args:[paired[1],paired[2]]};
  const named=typeof message==='string'&&NAMED.exec(message);
  return named?{key:NAMED_PROGRAM,args:[named[1]]}:{key:PROGRAM,args:[]};
 }
@@ -53,6 +58,8 @@ export function requestFailure(detail){
   // A program on this computer that shows a view and no longer answers, by its name (local_resources.not_answering).
   const program=typeof detail==='string'&&NAMED.exec(detail);
   if(program)return t('{0} is not answering on this computer. Start it again in Retis MAS Manager.',program[1]);
+  const paired=typeof detail==='string'&&PAIRED.exec(detail);
+  if(paired)return t(PAIRED_PROGRAM,paired[1],paired[2]);
   if(detail===KIT_ACCESS)return t('To sign in, open this Terminal from the address that "python3 terminal.py up" printed, or run "python3 terminal.py open".');
   // Each account approves this Terminal for itself.
   if(detail===NOT_APPROVED||detail===WRONG_ACCOUNT)return t(detail);

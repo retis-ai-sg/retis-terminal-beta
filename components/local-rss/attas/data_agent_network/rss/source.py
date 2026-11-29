@@ -260,6 +260,15 @@ def build_snapshot() -> EndpointSpecSnapshot:
 
 
 class RSSDataSource(AbstractDataSource):
+    # What a paired device may do with Local RSS (phemacast/network/paired.py): reading stories, or changing what this
+    # computer keeps (subscriptions, notes, translations, refreshed stories). Only in the local descriptor.
+    LOCAL_PERMISSION_GROUPS = [
+        {'name': 'Read articles', 'level': 'read', 'description': 'Read feeds, stories, groups, tags and notes.',
+         'operations': ['rss_fetch', *['rss_local:rss_sources', 'rss_local:rss_subscriptions', 'rss_local:rss_articles', 'rss_local:rss_article', 'rss_local:rss_directory', 'rss_local:rss_llms', 'rss_local:rss_stores', 'rss_local:rss_tags', 'rss_local:rss_note']]},
+        {'name': 'Feeds and notes', 'level': 'write',
+         'description': 'Follow, add, change and remove feeds, refresh them, translate stories and save notes.',
+         'operations': ['rss_local:rss_refresh', 'rss_local:rss_follow', 'rss_local:rss_set_group', 'rss_local:rss_add_feed', 'rss_local:rss_update_feed', 'rss_local:rss_remove_feed', 'rss_local:rss_import', 'rss_local:rss_translate', 'rss_local:rss_save_note']},
+    ]
     """Public RSS and Atom feeds. `getter(url, validators)` stands in for feeds.fetch in tests and checks."""
 
     def __init__(self, config=None, *, getter=None, **kwargs):

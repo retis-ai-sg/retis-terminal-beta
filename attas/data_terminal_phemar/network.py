@@ -187,7 +187,9 @@ class Network:
                     if 'quotes' not in row.get('streams', []):source.pop('streaming', None)
                     meta = {**meta, 'data_source':source, 'supported_pulses': [{**p, 'cost': 0} for p in meta.get('supported_pulses', []) if (p.get('pulse_name') or p.get('name')) in row['operations']]}
                 entries.append({'id': id, 'localId': row['id'], 'local': True, 'name': row['name'], 'address': address,
-                                'meta': meta, 'card': {'meta': meta}, 'phemas': row.get('phemas', []), 'availability': 'available'})
+                                'meta': meta, 'card': {'meta': meta}, 'phemas': row.get('phemas', []), 'availability': 'available',
+                                # Shared with this device by a paired computer (its Manager decides each call), not on this one.
+                                **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {})})
         self.cache, self.expiry, self.fetched = (scope, entries), time.monotonic() + 15, time.monotonic()
         return entries
 

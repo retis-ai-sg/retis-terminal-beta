@@ -40,7 +40,9 @@ async def local_copy(network, user, agent, pulse, parameters):
     if not isinstance(source, str) or not source:
         return None
     for entry in await network.directory(user['token']):
-        if entry.get('localId') and source_of(entry).get('source_id') == source and serves(entry, pulse, parameters):
+        # Only a copy on this computer: a paired computer's copy answers as its owner allowed this device, so a panel that
+        # asked Plaza's source is never moved to it unasked.
+        if entry.get('localId') and not entry.get('paired') and source_of(entry).get('source_id') == source and serves(entry, pulse, parameters):
             return entry
     return None
 

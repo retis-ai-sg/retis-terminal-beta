@@ -24,7 +24,7 @@
     "attas/data_agent_network/catalogs/yfinance/snapshots/20261112T17212585739-ce5a1563eafb.json": "ff82a800d2ec0e13398fa6bf52bb321157db9445ed3d5c0ffb8dfc1023fffdfa",
     "attas/data_agent_network/contracts.py": "25e6b680516c71ea03361d53881a34aa8dc24723a61943275ace4b4a614463f8",
     "attas/data_agent_network/lan_endpoint.py": "f39e18d7451f42885167053dd4f7bc05c162e361299af78348f7cfb1dc87d258",
-    "attas/data_agent_network/local_resources.py": "5474670d5835c55268919442f123a03666cbeb5a3c73af1ba4bfee13ae6933b9",
+    "attas/data_agent_network/local_resources.py": "7666d9280582694c3d593fdc14e141e0b773aa59bf80187ae66360030860685f",
     "attas/data_agent_network/provider_runtime/__init__.py": "5d7ef54c5332c6b616000b47a64e8e8ecd80fd60bbeb05bf67bb484537f19c8e",
     "attas/data_agent_network/provider_runtime/deployment.py": "fe87ee7716b971b592c1b1b2a49e63d748842c04832f0a57b7f6bb796dec92b5",
     "attas/data_agent_network/provider_runtime/fugle.py": "31be5efed915fac076f4558ae56bc2badabc66b43df707d3a415450755d0d994",
@@ -88,7 +88,7 @@
     "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
     "prompits/components/health.py": "bfe78a3e89a45c32cb3e723782c274e237b379276e499576b171795f0ee3c761",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
-    "prompits/core/access_roles.py": "36830be740f49a3363ce015f5decd82931f2f10b3ece299cfbd46a64120711c9",
+    "prompits/core/access_roles.py": "797b1793f194938a87a7dcd75b3028ac1642898370ba3a3075eceb02c5441781",
     "prompits/core/agent_config.py": "ab4cd19280b954c2ea2946a7a4e1ef469681d31569f21f5a5c2a595b3d11947e",
     "prompits/core/approved_access.py": "ea837a6fdd5e6cd6ede2bbebfa045602203713cf000f3144f13dc180bc299baa",
     "prompits/core/call_grants.py": "0fc6b2ac7f3fdaa63be8ba61927f9fcf19ccf7818de9a0892225e6cad2b213e5",
@@ -104,7 +104,7 @@
     "prompits/core/observability_routes.py": "4762c601cca7c7e85f79b28a22bc4e61f40ceb61c50d509d7cfdb46e2a3e3f28",
     "prompits/core/pit.py": "ba8c3659fbca8972c1a2fe96622c1a0842237872598585197f1e3d81d7b86b8d",
     "prompits/core/plaza_jobs.py": "4593aee1c7d0303e1c1db7930afe5dbc368e5923e28d894dc88ca3a556adc76f",
-    "prompits/core/pool.py": "89d205287836fa3082fb6f9d78a10a17a975cf4085c3a394fb5055a1982593d2",
+    "prompits/core/pool.py": "b68d640413b3e6338969d6bcb374dd643f5efa0019733aa7bc84ad19e52269c5",
     "prompits/core/practice.py": "f2c78c398a502b17c5618cbc65768ce7814083a0dd0be1d0843e1ccf551fc9c7",
     "prompits/core/process_utils.py": "2f43f9170834747796a23809498c3e0a8dcab88f1e9ec2bd48258bef505947bb",
     "prompits/core/pulse_mapping.py": "5b49f650f6df82d4426cd54f31fdb65a2d78cee3476e0a196b3f75d2f5af5531",
@@ -480,7 +480,7 @@
         "version": "2026-11-18"
       }
     ],
-    "version": "0.1.9-beta"
+    "version": "0.1.10-beta"
   },
-  "version": "0.1.9-beta"
+  "version": "0.1.10-beta"
 }
