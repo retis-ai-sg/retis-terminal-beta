@@ -524,8 +524,15 @@ def shared_rows(computer: dict, session: PairedSession, shared: dict) -> list[di
         name = str(item.get('name') or identity)[:80]
         rows.append({'id': identity, 'name': name, 'kind': str(item.get('kind') or '')[:48], 'protocol': LOCAL_PROTOCOL,
                      'url': session.base + item['path'], 'origin': origin, 'session': session,
-                     'computer': computer['name'], 'paired': computer['id']})
+                     'computer': computer['name'], 'paired': computer['id'],
+                     # Where its owner says the computer is (Retis MAS Manager's location label), when set.
+                     **({'location': where} if (where := _place(manager)) else {})})
     return rows
+
+
+def _place(manager) -> str:
+    text = str((manager or {}).get('location') or '').strip()
+    return '' if len(text) > 40 or any(ord(c) < 32 for c in text) else text
 
 
 class PairedDiscovery:

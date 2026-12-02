@@ -35,6 +35,9 @@ Six kinds of item exist:
   providers a viewer may call with their own key (`providers`). A processor
   that runs on the person's own computer has no Plaza, so this is how it
   learns the site's agents beside the local ones.
+- `terminal-mcp`: one of the host's MCP tools (`tool`, with its `arguments`), run in the window the call comes from,
+  as an AI app the person allowed: the host's own MCP rules apply (Alvin, 2026-12-01: "use mcp interface"). The host
+  decides which tools an agent may use and asks the person to allow each change; the answer's `result` is the tool's.
 
 An item may carry `echo`, an object the host returns unchanged with its answer.
 """
@@ -56,8 +59,11 @@ BLOCK_OPS = ('list', 'get', 'keep', 'remove')
 BLOCK_ID = re.compile(r'p-[0-9a-f]{24}')
 LOCAL_RESOURCES = 'local-resources'
 AGENTS = 'agents'
+TERMINAL_MCP = 'terminal-mcp'
 MAX_PULSES = 8
-KINDS = (MODEL_DATA, MODEL_SOURCES, LLM_GENERATION, LIBRARY_BLOCKS, LOCAL_RESOURCES, AGENTS)
+MAX_TOOL_ARGUMENTS = 32_768
+TOOL = re.compile(r'[a-z][a-z0-9_]{1,63}')
+KINDS = (MODEL_DATA, MODEL_SOURCES, LLM_GENERATION, LIBRARY_BLOCKS, LOCAL_RESOURCES, AGENTS, TERMINAL_MCP)
 MAX_MESSAGES = 16
 MAX_MESSAGE_BYTES = 100_000
 MAX_GENERATION_TOKENS = 4096
@@ -130,6 +136,12 @@ def checked_request(value):
             if (set(item) - {'id', 'kind', 'pulses', 'echo'} or not isinstance(pulses, list) or not 1 <= len(pulses) <= MAX_PULSES
                     or any(not isinstance(p, str) or not NAME.fullmatch(p) for p in pulses) or len(set(pulses)) != len(pulses)):
                 raise ValueError(f"A {item['kind']} item names 1 to {MAX_PULSES} different pulses.")
+        elif item.get('kind') == TERMINAL_MCP:
+            arguments = item.get('arguments', {})
+            if (set(item) - {'id', 'kind', 'tool', 'arguments', 'echo'} or not isinstance(item.get('tool'), str)
+                    or not TOOL.fullmatch(item['tool']) or not isinstance(arguments, dict)
+                    or len(json.dumps(arguments, default=str)) > MAX_TOOL_ARGUMENTS):
+                raise ValueError('A terminal-mcp item names one tool and its arguments, under 32 KB.')
         else:
             raise ValueError('Unknown data request item.')
     return copy.deepcopy(items)

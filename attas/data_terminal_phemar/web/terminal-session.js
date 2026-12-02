@@ -10,10 +10,13 @@ const fresh=()=>crypto.randomUUID().replaceAll('-','');
 // the starter workspace instead of the user's own. So a new tab asks the holder over HANDOVER, and a holder whose
 // Terminal stopped or was replaced by a new process gives the window over; one still served by its Terminal keeps it.
 const LOCK='phemacast-terminal-window:',HANDOVER='phemacast-terminal-handover',HANDOVER_WAIT_MS=1500,LOCK_WAIT_MS=3000;
-let releaseWindow=null,handedOver=false,mayHandOver=async()=>false;
+let releaseWindow=null,handedOver=false,mayHandOver=async()=>false,handOverNext=false;
 const handoverListeners=new Set();
 /** How this tab decides it may give its window to a new tab (connected.js: its Terminal stopped or restarted). */
 export function allowWindowHandover(check){mayHandOver=check;}
+/** The next tab that asks for this window gets it, also while this tab's Terminal runs: the Terminal window's page is
+ * moving into its small Retis Terminal toolbar (app.js). `false` takes that back, when the toolbar didn't open. */
+export function handOverNextRequest(on=true){handOverNext=!!on;}
 /** Called once this tab gave its window to a new tab; it must send nothing more for that window. */
 export function onWindowHandedOver(listener){handoverListeners.add(listener);}
 /** Whether this tab gave its window to a new tab. */
@@ -32,12 +35,15 @@ export function terminalWindow(page=globalThis.location){
 
 async function initializeWindow(){
   if(typeof document==='undefined')return;
-  const companion=/\/(?:app-consultant|producer-browser|strategy-consultant)\.html$/.test(location.pathname)
+  // A Retis Window (phema-window.html, window-bus.js) shows one Phema of a Terminal window that another page holds.
+  const companion=/\/(?:app-consultant|producer-browser|strategy-consultant|phema-window)\.html$/.test(location.pathname)
     ||document.body?.classList.contains('agent-page')||!!document.querySelector('[data-consultant-login]');
   const requested=terminalWindow();
   if(companion){activeWindow=requested;return;}
   let saved;try{saved=sessionStorage.getItem(WINDOW_KEY);}catch{}
   const own=requested||(valid(saved)?saved:''),newWindow=new URLSearchParams(location.search).has('new-window');
+  // The small Retis Terminal toolbar this window's page opened for itself (app.js): it takes the window over.
+  const toolbar=!!requested&&new URLSearchParams(location.search).get('toolbar')==='small';
   activeWindow=own||fresh();
   const terminal=/\/(?:index\.html)?$/.test(location.pathname);
   if(terminal&&navigator.locks){
@@ -56,7 +62,8 @@ async function initializeWindow(){
       // is signed in to that no open tab holds, or whose tab's Terminal stopped or restarted (takeOver).
       // "New Terminal window" and a link to a named window start their own.
       let resumed='';
-      if(!requested&&!newWindow)for(const id of await idleWindows())if(await claim(id)||await takeOver(id)){resumed=id;break;}
+      if(toolbar&&await takeOver(requested))resumed=requested;
+      else if(!requested&&!newWindow)for(const id of await idleWindows())if(await claim(id)||await takeOver(id)){resumed=id;break;}
       activeWindow=resumed||fresh();
       if(!resumed)await claim(activeWindow);
     }
@@ -105,7 +112,8 @@ function listenForHandover(){
   channel.onmessage=async event=>{
     const {type,id}=event.data||{};
     if(type!=='handover'||id!==activeWindow||handedOver||!releaseWindow)return;
-    let give=false;try{give=await mayHandOver();}catch{}
+    let give=handOverNext;if(!give)try{give=await mayHandOver();}catch{}
+    handOverNext=false;
     if(!give||handedOver||!releaseWindow){channel.postMessage({type:'kept',id});return;}
     handedOver=true;const release=releaseWindow;releaseWindow=null;release();
     for(const listener of handoverListeners){try{listener();}catch{}}

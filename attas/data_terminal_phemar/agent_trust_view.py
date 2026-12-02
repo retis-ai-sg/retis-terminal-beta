@@ -24,7 +24,15 @@ async def plaza_get(network, user, path, params=None):
     return response.json()
 
 
-def agent_row(row, registration):
+def own_name(user):
+    """How the signed-in account is shown to itself: its own name or email (never its id); '' when it has neither."""
+    for value in (user.get('display_name'), user.get('name'), user.get('username'), user.get('email')):
+        if isinstance(value, str) and value.strip() and value != user.get('id'):
+            return value.strip()[:80]
+    return ''
+
+
+def agent_row(row, registration, user=None):
     """One trusted agent by name. This Terminal shows by the name its owner gave it, not its registered id, and an
     owner that published no name says so rather than leave a bare account suffix unexplained."""
     from prompits.core.account_labels import UNNAMED  # not account_trust, which would bring Plaza's server into the kit
@@ -35,6 +43,12 @@ def agent_row(row, registration):
     if current:
         given = getattr(registration, 'display_name', None)
         name = (given() if callable(given) else given) or name
+    # The verified (Plaza-signed) owner is this account: it sees its own name, even one it never published.
+    mine = bool(user) and bool(row.get('_plazaOwner')) and str(row['_plazaOwner']) == str(user.get('id'))
+    if mine and own_name(user):
+        return {'name': str(name or 'Agent'), **({'current': True} if current else {}), 'owner': own_name(user),
+                'ownerIsYou': True, 'reason': SCOPES.get(row.get('_plazaScope'), 'plaza-owner'),
+                'online': str(row.get('availability') or '').strip().lower() != 'offline'}
     return {'name': str(name or 'Agent'), **({'current': True} if current else {}), 'owner': owner,
             **({'ownerUnnamed': True} if owner.startswith(UNNAMED) else {}),
             'reason': SCOPES.get(row.get('_plazaScope'), 'plaza-owner'),
@@ -44,8 +58,36 @@ def agent_row(row, registration):
 async def trusted(network, user):
     rows = await network.plaza_trust.entries(user['token'])
     registration = getattr(network, 'registration', None)
-    agents = [agent_row(row, registration)
-              for row in rows if row.get('_plazaTrusted') is True and row.get('_plazaViewer') == user['id']]
+    trusted_rows = [row for row in rows if row.get('_plazaTrusted') is True and row.get('_plazaViewer') == user['id']]
+    agents = [agent_row(row, registration, user) for row in trusted_rows]
+    # What another computer's Retis MAS Manager shares through Plaza (phemacast/network/relay.py): each component
+    # beside its computer's Manager, named for where it runs (LLM@AlvinMini1), with the Manager's owner and trust.
+    from phemacast.network.relay import at_name, link_card
+    through_plaza = set()
+    for row in trusted_rows:
+        link = link_card(row)
+        if link:
+            place = link['location'] or link['computer']
+            shown = agent_row(row, registration, user)
+            shown.pop('current', None)
+            # The Manager itself, named as its components are (Plaza keeps the computer's name, which never changes).
+            for agent in agents:
+                if agent is not shown and agent['name'] == str(row.get('name') or ''):
+                    agent['name'] = at_name('MAS Manager', place)
+            agents.extend({**shown, 'name': at_name(str(item.get('name') or item.get('component') or ''), place)}
+                          for item in link['components'])
+            through_plaza.update(str(item.get('resourceId') or '') for item in link['components'])
+    # What a computer paired with this device shares with it on this network (paired.py): its owner approved this
+    # device there, so these are trusted by pairing, not by Plaza. One reached through Plaza too is listed once.
+    clients = getattr(network, 'local_clients', None)
+    if clients is not None:
+        listed = {agent['name'] for agent in agents}
+        for row in clients.discovery.resources():
+            if row.get('paired') and not row.get('relay') and row.get('computer') and row.get('id') not in through_plaza:
+                name = at_name(str(row.get('name') or ''), row.get('location') or row['computer'])
+                if name not in listed:
+                    listed.add(name)
+                    agents.append({'name': name, 'owner': '', 'reason': 'paired', 'online': True})
     # The site's gateway names Plaza's agent-trust routes /api/client-enrollment for Terminals.
     listed = await plaza_get(network, user, '/api/client-enrollment/accounts')
     accounts = [{'name': str(a.get('name') or ''), 'agentCount': int(a.get('agentCount') or 0)} for a in listed.get('accounts') or []]

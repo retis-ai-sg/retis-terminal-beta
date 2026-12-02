@@ -2928,15 +2928,18 @@ class PlazaState:
         pit_type: str,
         card: Dict[str, Any],
     ):
-        """Handle upsert directory entry async for the Plaza state."""
-        self._submit_background_task(
-            self.upsert_directory_entry,
-            agent_id,
-            agent_name,
-            address,
-            pit_type,
-            card,
-        )
+        """Handle upsert directory entry async for the Plaza state. Written only while the agent is still registered:
+        an agent that deregistered before this background write ran stays gone (2026-12-01: a stopping agent's entry
+        came back this way)."""
+        def write():
+            if self._still_registered(agent_id):
+                self.upsert_directory_entry(agent_id, agent_name, address, pit_type, card)
+        write.__name__ = "upsert_directory_entry"  # the job's label (_submit_background_task)
+        self._submit_background_task(write)
+
+    def _still_registered(self, agent_id: str) -> bool:
+        with self.lock:
+            return agent_id in self.agent_cards
 
     def upsert_pulse_pulser_pairs_async(
         self,
@@ -2946,15 +2949,12 @@ class PlazaState:
         card: Dict[str, Any],
         pulse_pulser_pairs: Optional[List[Dict[str, Any]]] = None,
     ):
-        """Handle upsert pulse pulser pairs async for the Plaza state."""
-        self._submit_background_task(
-            self.upsert_pulse_pulser_pairs,
-            pulser_id,
-            pulser_name,
-            pulser_address,
-            card,
-            pulse_pulser_pairs,
-        )
+        """Handle upsert pulse pulser pairs async for the Plaza state; like the entry, only while still registered."""
+        def write():
+            if self._still_registered(pulser_id):
+                self.upsert_pulse_pulser_pairs(pulser_id, pulser_name, pulser_address, card, pulse_pulser_pairs)
+        write.__name__ = "upsert_pulse_pulser_pairs"
+        self._submit_background_task(write)
 
     def start_self_heartbeat_loop(self, agent_id: str, agent_name: Optional[str] = None):
         """Start the self heartbeat loop."""
@@ -3984,6 +3984,14 @@ class PlazaHeartbeatPractice(PlazaEndpointPractice):
                 if exc.status_code != 404:
                     raise
             self.state.address_proofs.forget(agent_id)
+            # Its tokens stop working: a heartbeat still on its way is refused (401) rather than told to register
+            # again, which brought a stopping agent's entry back (2026-12-01).
+            with self.state.lock:
+                for token in [t for t, data in self.state.tokens.items() if data.get("agent_id") == agent_id]:
+                    data = self.state.tokens.pop(token, None) or {}
+                    name = data.get("agent_name")
+                    if name and self.state.agent_tokens.get(name) == token:
+                        self.state.agent_tokens.pop(name, None)
             return {"status": "ok", "agent_id": agent_id}
 
         app.include_router(router)
@@ -4037,13 +4045,16 @@ class PlazaSearchPractice(PlazaEndpointPractice):
             pulse_name: Optional[str] = None,
             pulse_address: Optional[str] = None,
             party: Optional[str] = None,
+            live_only: Optional[bool] = None,
+            request: Request = None,
             auth: Dict[str, Any] = Depends(self.state.verify_token)
         ):
-            """Route handler for GET /search."""
+            """Route handler for GET /search: the agents the searching agent's account may see, or, with the grant of a
+            call it is serving (X-Call-Grant), that call's account."""
             if self.state.is_starting:
                 raise HTTPException(status_code=503, detail="Starting")
             def read():
-                return JSONResponse(self.state.search_entries(
+                rows = self.state.search_entries(
                     name=name,
                     agent_id=agent_id,
                     type=type,
@@ -4058,7 +4069,20 @@ class PlazaSearchPractice(PlazaEndpointPractice):
                     pulse_address=pulse_address,
                     party=party,
                     use_persisted_fallback=False,
-                ))
+                )
+                if live_only and isinstance(rows, list):
+                    # Only agents heartbeating now: a picker that calls an agent leaves out offline copies, such as a
+                    # stopped agent's entry Plaza still lists (Alvin, 2026-12-01).
+                    from prompits.agents.base import BaseAgent
+                    with self.state.lock:
+                        seen = dict(self.state.last_active)
+                    rows = [row for row in rows if isinstance(row, dict) and BaseAgent._heartbeat_is_active(
+                        seen.get(str(row.get('agent_id') or row.get('id') or '')))]
+                see = getattr(getattr(self.state, 'runtime_agent', None), 'directory_see_for_agent', None)
+                if see is not None and isinstance(rows, list):
+                    grant = request.headers.get('x-call-grant', '') if request is not None else ''
+                    rows = see(rows, str(auth.get('agent_id') or ''), grant)
+                return JSONResponse(rows)
             return await run_in_threadpool(read)
 
         app.include_router(router)

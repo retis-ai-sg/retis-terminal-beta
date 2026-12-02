@@ -168,6 +168,25 @@ class AccountAccess:
                 await self.registration(account).start()
             self.tasks[account] = asyncio.create_task(enrollment.watch())
 
+    async def drop(self, account):
+        """A deleted Plaza account (account_deletion.py): stop its watch and registration here and forget its own
+        request for this Terminal, so nothing of it starts again."""
+        account = str(account)
+        for task in (self.tasks.pop(account, None), self.pending.pop(account, None)):
+            if task and not task.done():
+                task.cancel()
+        registration = self.registrations.pop(account, None)
+        if registration is not None and not isinstance(registration, NotApproved):
+            try:
+                await registration.stop()
+            except Exception:
+                pass
+        self.enrollments.pop(account, None)
+        for kept in (self.locks, self.retry_at, self.refused):
+            kept.pop(account, None)
+        self.store.delete('_installation', 'enrollment', hashlib.sha256(account_scope(self.scope, account).encode()).hexdigest())
+        self.store.delete('_installation', self.INDEX, account_suffix(account))
+
     def watch(self, account):
         if account not in self.tasks or self.tasks[account].done():
             self.tasks[account] = asyncio.create_task(self.enrollment(account).watch())

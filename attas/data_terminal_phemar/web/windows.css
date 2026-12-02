@@ -98,3 +98,69 @@ html,body{height:100%;overflow:hidden}
 .layout-split-dragging iframe{pointer-events:none}
 .phema-editing>.layout-splitter{display:none}
 @container(max-width:400px){.window-canvas .browser-layout>.layout-splitter{display:none}}
+/* A Retis Window (phema-window.html, window-bus.js): one Browser filling a browser window of its own. */
+.app-body.retis-body .main{padding:0}
+.app-body.retis-body .browser-grid.window-canvas{border-radius:0;box-shadow:none}
+.retis-body [data-action="change-layout"],.retis-body [data-action="duplicate"],.retis-body [data-action="maximize"]{display:none}
+/* A Browser shown in its own Retis Window keeps its place on the canvas, with Show window and Back into this window. */
+.browser-window.own-window{display:flex;flex-direction:column}
+.own-window-note{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px;color:var(--muted);font-size:12px;text-align:center;overflow:auto}
+.own-window-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+/* Separate windows: the Retis Terminal toolbar (app.js toolbarMarkup), and below it, when its window has the room,
+   this workspace's windows. */
+.retis-toolbar{gap:8px;overflow:visible}
+.retis-toolbar .toolbar-button{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;font-size:11px;white-space:nowrap;flex:none}
+.retis-toolbar .toolbar-button .icon{width:14px;height:14px}
+.retis-chips{display:flex;gap:4px;min-width:0;flex:1 1 auto;overflow-x:auto;scrollbar-width:thin}
+.retis-chip{display:flex;align-items:center;border:1px solid var(--line);border-radius:6px;flex:none;max-width:230px}
+.retis-chip.is-open{border-color:#776343}
+.retis-chip.is-closed{opacity:.62}
+.retis-chip-main{display:flex;align-items:center;gap:6px;padding:4px 6px;min-width:0;font-size:11px}
+.retis-chip-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.retis-chip-close{width:22px;height:26px;flex:none}
+.arrange-menu{position:relative;flex:none}
+.arrange-panel{position:absolute;top:calc(100% + 4px);right:0;z-index:20;display:flex;flex-direction:column;min-width:190px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 8px 24px #0006}
+.arrange-panel button{text-align:left;padding:7px 10px;font-size:12px;border-radius:4px}
+.arrange-panel button:hover{background:var(--raised)}
+.retis-toolbar .local-status{padding:0 2px}
+.retis-toolbar-body{flex:1;min-height:0;overflow:auto;padding:10px 14px;display:flex;flex-direction:column;gap:6px}
+.retis-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px}
+.retis-list-head h2{font-size:13px;font-weight:500}
+.retis-window-row{display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--line-soft);border-radius:6px}
+.retis-row-name{font-size:12px;font-weight:500;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.retis-row-state{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
+.retis-window-row.is-closed .retis-row-state{color:var(--dim)}
+.retis-empty{color:var(--muted);font-size:12px}
+@media(max-width:980px){.retis-toolbar .toolbar-button>span{display:none}.retis-toolbar .toolbar-button{padding:0 8px}}
+/* A small toolbar window shows its strip only. */
+@media(max-height:140px){.retis-toolbar-body{display:none}}
+/* The Layout setting (Settings → 終端視窗). */
+.layout-setting{border:1px solid var(--line-soft);border-radius:6px;padding:8px 12px 10px;margin:12px 0;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.layout-setting legend{font-size:11px;color:var(--muted);padding:0 4px}
+.layout-setting label{display:flex;align-items:center;gap:6px;font-size:12px}
+.layout-setting .setting-note{flex-basis:100%;font-size:10px;color:var(--dim);margin:0}
+/* The toolbar keeps the saved check only; its note is the check's tooltip. */
+.retis-toolbar .local-status>span{display:none}
+/* A narrow Retis Window keeps room for its Phema's name. */
+.retis-body .browser-instance{display:none}
+.retis-body .layout-fetch-status{max-width:28%}
+.retis-toolbar .brand{margin-right:10px;flex:none}
+/* The layout map (app.js layoutMapHTML): the screens and this workspace's windows; also Workspace history's picture. */
+.retis-map{position:relative;flex:none;max-width:100%;border:1px solid var(--line-soft);border-radius:6px;background:#0c1118;overflow:hidden}
+.retis-map-picture{position:fixed;left:-10000px;top:0;pointer-events:none}
+.retis-map-screen{position:absolute;border:1px solid #3a4654;border-radius:4px;background:#121a24}
+.retis-map-screen>span{position:absolute;left:4px;bottom:2px;font-size:9px;color:var(--dim);white-space:nowrap}
+.retis-map-window{position:absolute;border:1px solid #776343;border-radius:3px;background:#2a2823;overflow:hidden}
+.retis-map-window.is-closed{opacity:.45;border-style:dashed}
+.retis-map-window>span{display:block;padding:2px 4px;font-size:9px;color:#e0c79d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.retis-away{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text);background:#2a2823;border:1px solid #776343;border-radius:6px;padding:6px 10px;margin:0}
+/* A Retis Window shows its Phema: no footer. */
+.retis-body .browser-footer{display:none}
+/* Installed as an app with its title bar hidden (window-controls-overlay): the Retis Window's Phema bar and the
+   toolbar take the title bar's place, next to the system's window buttons, and drag the window. */
+[data-titlebar="overlay"] .retis-body .browser-chrome,[data-titlebar="overlay"] .retis-toolbar{app-region:drag;-webkit-app-region:drag;
+  padding-left:calc(env(titlebar-area-x,0px) + 8px);padding-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 8px);min-height:env(titlebar-area-height,36px)}
+[data-titlebar="overlay"] .retis-body .browser-chrome :is(button,a,select,input,form),[data-titlebar="overlay"] .retis-toolbar :is(button,a,select,input,form,.retis-chips){app-region:no-drag;-webkit-app-region:no-drag}
+/* In the Retis Terminal app (P7) the window's own buttons sit at the top left of the Phema bar and the toolbar; the
+   app moves the window from the bar (retisHost.regions). */
+[data-titlebar="host"] .retis-body .browser-chrome,[data-titlebar="host"] .retis-toolbar{padding-left:80px;min-height:32px;-webkit-user-select:none;user-select:none}

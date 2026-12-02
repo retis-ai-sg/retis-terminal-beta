@@ -84,13 +84,15 @@ PAGE = '''<!doctype html><html><meta name="viewport" content="width=device-width
 <h1>Connect a client</h1><p id="name"></p><p id="account"></p><p id="scope"></p><p id="error" role="alert"></p>
 <div id="login"><p>Sign in to Plaza, then return to this page.</p><a href="/plazas" target="_blank" rel="noopener">Open Plaza sign-in</a><button id="check">Check sign-in</button><div id="providers"></div></div>
 <div id="decision" hidden><button id="allow">Allow this client</button><button id="deny">Deny</button></div>
+<p id="legal"></p>
 <script>
 const code=new URLSearchParams(location.search).get('code'),by=id=>document.getElementById(id);
+function legal(config){const names={privacy:'Privacy policy',terms:'Terms',support:'Support'};for(const [key,label] of Object.entries(names)){const url=(config.legal_links||{})[key];if(!/^https?:[/][/]/.test(url||''))continue;const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=label;by('legal').append(a);}}
 let token='';async function call(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});const v=await r.json();if(!r.ok)throw Error(v.detail||'Request failed');return v;}
 async function check(){try{const info=await call('/api/client-auth/request/'+encodeURIComponent(code));by('name').textContent=info.client_name;by('scope').textContent=info.scope+' · expires in '+(info.session_lifetime_seconds/3600)+' hours';token=JSON.parse(localStorage.getItem('plaza.ui.authSession')||'null')?.access_token||'';if(!token)return;const me=await call('/api/ui_auth/me');by('account').textContent='Account: '+(me.user?.display_name||me.user?.email||me.user?.id||'');by('login').hidden=true;by('decision').hidden=false;by('error').textContent='';}catch(e){by('error').textContent=e.message;}}
 async function decide(approved){by('allow').disabled=by('deny').disabled=true;try{const result=await call('/api/client-auth/approve',{user_code:code,approved});location.href=result.redirect||'prompits-client://complete';}catch(e){by('error').textContent=e.message;by('allow').disabled=by('deny').disabled=false;}}
 by('allow').onclick=()=>decide(true);by('deny').onclick=()=>decide(false);by('check').onclick=check;
-call('/api/ui_auth/config').then(config=>{for(const provider of config.oauth_providers||[]){if(!/^[a-z0-9_-]+$/.test(provider))continue;const a=document.createElement('a');a.textContent='Continue with '+provider;a.href='/api/ui_auth/oauth/'+provider+'/start?next='+encodeURIComponent(location.pathname+location.search);by('providers').append(a);}}).catch(()=>{});
+call('/api/ui_auth/config').then(config=>{legal(config);for(const provider of config.oauth_providers||[]){if(!/^[a-z0-9_-]+$/.test(provider))continue;const a=document.createElement('a');a.textContent='Continue with '+provider;a.href='/api/ui_auth/oauth/'+provider+'/start?next='+encodeURIComponent(location.pathname+location.search);by('providers').append(a);}}).catch(()=>{});
 check();</script></html>'''
 
 
@@ -100,8 +102,10 @@ SIGNIN_PAGE = '''<!doctype html><html lang="en"><meta name="viewport" content="w
 <title>Sign in · Plaza</title><style>body{font:15px system-ui;max-width:420px;margin:32px auto;padding:20px;background:#10171c;color:#e4e9e8}button,a{display:inline-block;padding:9px;margin:5px 5px 5px 0;color:inherit}button{background:#293a40;border:1px solid #59747c;border-radius:6px}#error{color:#efaa9e}[hidden]{display:none!important}</style>
 <h1>Sign in to Plaza</h1><p id="name"></p><p id="status" role="status"></p><p id="error" role="alert"></p>
 <div id="actions" hidden><button id="continue" hidden></button><div id="providers"></div><a id="password">Plaza account sign-in</a></div>
+<p id="legal"></p>
 <script>
 const code=new URLSearchParams(location.search).get('code'),by=id=>document.getElementById(id),key='plaza.client-signin.'+code;
+function legal(config){const names={privacy:'Privacy policy',terms:'Terms',support:'Support'};for(const [key,label] of Object.entries(names)){const url=(config.legal_links||{})[key];if(!/^https?:[/][/]/.test(url||''))continue;const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=label;by('legal').append(a);}}
 let token='',busy=false;
 function session(){try{return JSON.parse(localStorage.getItem('plaza.ui.authSession')||'null')?.access_token||'';}catch{return '';}}
 async function call(path,body){const r=await fetch(path,{method:body?'POST':'GET',cache:'no-store',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});const v=await r.json();if(!r.ok)throw Error(v.detail||'Sign-in failed');return v;}
@@ -117,7 +121,7 @@ async function load(){try{
  if(me){by('continue').textContent='Sign in as '+(me.user?.display_name||me.user?.email||me.user?.id);by('continue').hidden=false;by('continue').onclick=complete;}
  const next='/client-signin?code='+encodeURIComponent(code);
  by('password').href='/plazas?signin=1&next='+encodeURIComponent(next);by('password').onclick=started;
- const config=await call('/api/ui_auth/config');for(const provider of config.oauth_providers||[]){if(!/^[a-z0-9_-]+$/.test(provider))continue;const a=document.createElement('a');a.textContent='Sign in with '+provider;a.href='/api/ui_auth/oauth/'+provider+'/start?next='+encodeURIComponent(next);a.onclick=started;by('providers').append(a);}
+ const config=await call('/api/ui_auth/config');legal(config);for(const provider of config.oauth_providers||[]){if(!/^[a-z0-9_-]+$/.test(provider))continue;const a=document.createElement('a');a.textContent='Sign in with '+provider;a.href='/api/ui_auth/oauth/'+provider+'/start?next='+encodeURIComponent(next);a.onclick=started;by('providers').append(a);}
  by('actions').hidden=false;
 }catch(e){by('error').textContent=e.message;}}
 load();</script></html>'''

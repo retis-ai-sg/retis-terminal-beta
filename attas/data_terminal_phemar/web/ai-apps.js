@@ -24,6 +24,7 @@ function paint(){
    :approvals.length?approvals.map(a=>html`<tr><td><strong>${esc(a.clientName)}</strong></td><td>${time(a.created)} · ${time(a.lastUsed)}</td><td><button type="button" class="text-button" data-revoke-ai-app="${esc(a.id)}">${label('Revoke')}</button></td></tr>`).join('')
    :html`<tr><td colspan="3">${label(loaded?'No AI app is allowed for this account.':'Loading…')}</td></tr>`;
   if(available)body.innerHTML+=elsewhere.map(a=>html`<tr class="ai-app-elsewhere"><td><strong>${esc(a.clientName)}</strong><br><small class="muted">${label('Allowed by another account on this Terminal')}</small></td><td>${time(a.created)} · ${time(a.lastUsed)}</td><td><button type="button" class="text-button" data-add-ai-app-account="${esc(a.id)}">${label('Allow for this account')}</button></td></tr>`).join('');
+  // The note is plain text (a saved note or an error), so it never shows markup.
   container.querySelector('[data-ai-app-warning]').textContent=warning;
  }
 }
@@ -101,7 +102,7 @@ export function installAIApps(deps){
  document.addEventListener('submit',async event=>{
   const form=event.target.closest('[data-ai-app-budget]');if(!form)return;event.preventDefault();
   try{const points=Number(form.elements.points.value);await api('/api/settings',{method:'PUT',body:{aiPointsPerDay:points}});
-   const p=preferences();if(p)p.aiPointsPerDay=points;warning=label('Saved.');}
+   const p=preferences();if(p)p.aiPointsPerDay=points;warning=t('Saved.');}
   catch(error){warning=error.message;}
   paint();
  });

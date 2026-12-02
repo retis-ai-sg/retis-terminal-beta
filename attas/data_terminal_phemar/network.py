@@ -77,6 +77,10 @@ class Network:
         # Per-account registrations (account_access.py); None leaves every call on the installation's own.
         self.accounts = None
         self.local_clients = None
+        # Components other computers' Managers share through Plaza (phemacast/network/relay.py), kept per registration
+        # of the account that found them, so a window uses only what its own account may: {agent id: [rows]}.
+        self.relay_rows = {}
+        self.relay_shared = {}
         # The signed-in account behind each recent token, for calls that must name it (owner-limited delegation).
         self.token_accounts = {}
         self.local_only = False
@@ -176,7 +180,9 @@ class Network:
             for entry in entries:
                 self.public_transport.update_endpoints(entry['address'], entry['id'], entry['meta'].get('network_endpoints', []))
         if self.local_clients:
+            await self.keep_relays(entries, token)
             # Programs on this computer, found by Bonjour: listed for every account and window, free, no pairing.
+            # Then what this account may use of other computers' components through Plaza (keep_relays).
             for row in await self.local_clients.all_described():
                 id = 'local-' + row['id']
                 address = 'phemacast-local://' + row['id']
@@ -189,9 +195,83 @@ class Network:
                 entries.append({'id': id, 'localId': row['id'], 'local': True, 'name': row['name'], 'address': address,
                                 'meta': meta, 'card': {'meta': meta}, 'phemas': row.get('phemas', []), 'availability': 'available',
                                 # Shared with this device by a paired computer (its Manager decides each call), not on this one.
-                                **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {})})
+                                **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {}),
+                                # Reached through Plaza and Pipeline: that computer's Manager and Plaza decide each call.
+                                **({'relay': row['relay'], 'computer': row.get('computer', ''), 'location': row.get('location', '')}
+                                   if row.get('relay') else {})})
         self.cache, self.expiry, self.fetched = (scope, entries), time.monotonic() + 15, time.monotonic()
         return entries
+
+    def relay_key(self):
+        """The registration the current request acts for: its account's own, or the installation's."""
+        try:
+            registration = self.registration
+        except HTTPException:
+            return None  # an account that has not approved this Terminal uses nothing through it
+        return getattr(registration, 'agent_id', None) or None
+
+    def relay_rows_now(self):
+        """The relayed rows of the account the current request acts for (RelayDiscovery)."""
+        key = self.relay_key()
+        return list(self.relay_rows.get(key) or ()) if key else []
+
+    async def keep_relays(self, entries, token):
+        """From this account's Plaza listing: the components other computers' Retis MAS Managers share through Plaza
+        (each link's card), used through Pipeline under Plaza's grant for this account; and for a computer this device
+        paired with that isn't on this network now, what it shares with this device, through the same link with the
+        device's signature (its role decides). A component this Terminal reaches directly always wins."""
+        from phemacast.network import relay
+        from prompits.core.peer_transport import ScopedPeerTransport, pipeline_route
+        key = self.relay_key()
+        if not key:
+            return
+        registration = self.registration
+        account = self.account_of(token) if token else None
+        rows, links = [], {}
+        for entry in entries:
+            link = relay.link_card(entry)
+            if not link or not link['agent'] or not pipeline_route(entry):
+                continue
+            def opener(operation, body, timeout, entry=entry):
+                return ScopedPeerTransport(self.plaza, registration, self.client).pipeline_stream(
+                    entry, [operation], 'POST', relay.RELAY_PATH, json_body=body, token=token, timeout=timeout)
+            # Another account's computer: what it shares is used, but the Phemas its components ship never count as
+            # this account's own (native_trust), as they would for a program this account runs itself.
+            own = bool(account and entry.get('_plazaOwner') and str(entry['_plazaOwner']) == str(account))
+            links[link['manager']] = (link, opener)
+            rows.extend({**row, **({} if own else {'foreign': True})} for row in relay.component_rows(link, opener))
+        rows.extend(await self._paired_through_relays(links))
+        self.relay_rows[key] = rows
+        while len(self.relay_rows) > 32:
+            self.relay_rows.pop(next(iter(self.relay_rows)))
+
+    async def _paired_through_relays(self, links):
+        pairings = getattr(self, 'pairings', None)
+        if pairings is None or not links:
+            return []
+        from phemacast.network import paired, relay
+        rows = []
+        for computer in list(pairings.state()['computers'].values()):
+            found = links.get(computer.get('id'))
+            if not found or computer.get('state') != 'approved' or pairings.online.get(computer['id']) is not False:
+                continue  # not paired, or reached on this network now
+            link, opener = found
+            # The device's signature, as on the LAN; the address is never used, only the Manager's id and certificate.
+            signer = paired.PairedSession(pairings.key(), computer['id'], computer['pin'], '127.0.0.1', 1)
+            reads = sorted({name for item in link['components'] for name in item.get('reads') or ()})
+            session = relay.RelaySession(opener, reads, signer=signer, base=relay.base_url(link['agent']))
+            cached = self.relay_shared.get(computer['id'])
+            if cached and time.monotonic() - cached[0] < 60:
+                shared = cached[1]
+            else:
+                try:
+                    shared = await session.send('GET', '/shared', timeout=15)
+                except Exception:  # not reachable through Plaza either: its rows stay away until the next listing
+                    continue
+                self.relay_shared[computer['id']] = (time.monotonic(), shared)
+            for row in paired.shared_rows(computer, session, shared):
+                rows.append({**row, 'relay': link['agent'], 'location': link['location']})
+        return rows
 
     async def agent(self, id, token=''):
         entries = await self.directory(token)

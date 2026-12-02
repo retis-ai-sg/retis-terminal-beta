@@ -140,13 +140,18 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
     def sso_origin():
         return (connection['publicOrigin'] if connection else auth_origin or os.environ.get('ATTAS_PLAZA_AUTH_ORIGIN') or plaza_url).rstrip('/')
 
-    def signin_page(code):
-        """Plaza's own sign-in page, at the origin this browser reaches it on."""
+    def plaza_page(path):
+        """One of Plaza's own pages, at the origin this browser reaches Plaza on."""
         origin = sso_origin() if connection or auth_origin or os.environ.get('ATTAS_PLAZA_AUTH_ORIGIN') else ''
         host = os.environ.get('ATTAS_PUBLIC_ORIGIN', '').rstrip('/')
         # A public host gateway serves the page; a local one leaves it to Plaza.
         if not origin and host and urlsplit(host).hostname not in ('127.0.0.1', 'localhost', '::1'):origin = host
-        return (origin or plaza_url.rstrip('/')) + '/client-signin?code=' + quote(code)
+        return (origin or plaza_url.rstrip('/')) + path
+    app.state.plaza_page = plaza_page  # account_deletion.py opens Plaza's deletion page the same way
+
+    def signin_page(code):
+        """Plaza's own sign-in page, at the origin this browser reaches it on."""
+        return plaza_page('/client-signin?code=' + quote(code))
 
     @app.post('/api/auth/window-signin/approved')
     async def approved(request: Request):

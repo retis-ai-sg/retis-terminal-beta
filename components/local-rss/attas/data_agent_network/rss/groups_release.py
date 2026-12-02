@@ -76,6 +76,27 @@ GROUPS_ACTIONS = (
     ai_action('find_viewers', 'Find RSS Viewers',
               'Looks again for the RSS Viewers open in this Terminal, as Find RSS Viewers does, and answers with them.', 'view', {}),
 )
+# Each AI action's title in the Terminal's other languages (contracts.AI_TITLE_LANGUAGES), in the words the panel uses
+# (view/groups.js ZH: 訂閱群組, 尋找 RSS 閱讀器, 在 RSS 閱讀器追蹤, 複製為 OPML, 已選取), so the Allow card and the
+# "changed" note read as the panel does.
+AI_TITLES = {
+    'Describe the feed groups': {'zh-Hant': '說明訂閱群組', 'zh-Hans': '说明订阅群组', 'ja': 'フィードグループを説明',
+                                 'es': 'Describir los grupos de feeds', 'fr': 'Décrire les groupes de flux'},
+    'Read a feed group': {'zh-Hant': '讀取訂閱群組', 'zh-Hans': '读取订阅群组', 'ja': 'フィードグループを読む',
+                          'es': 'Leer un grupo de feeds', 'fr': 'Lire un groupe de flux'},
+    'Browse the feed groups': {'zh-Hant': '瀏覽訂閱群組', 'zh-Hans': '浏览订阅群组', 'ja': 'フィードグループを閲覧',
+                               'es': 'Explorar los grupos de feeds', 'fr': 'Parcourir les groupes de flux'},
+    'Follow groups in an RSS Viewer': {'zh-Hant': '在 RSS 閱讀器追蹤群組', 'zh-Hans': '在 RSS 阅读器追踪群组',
+                                       'ja': 'RSS リーダーでグループをフォロー', 'es': 'Seguir grupos en un lector RSS',
+                                       'fr': 'Suivre des groupes dans un lecteur RSS'},
+    'Tick or untick groups': {'zh-Hant': '選取或取消選取群組', 'zh-Hans': '选取或取消选取群组',
+                              'ja': 'グループのチェックを付ける・外す', 'es': 'Marcar o desmarcar grupos',
+                              'fr': 'Cocher ou décocher des groupes'},
+    'Copy groups as OPML': {'zh-Hant': '將群組複製為 OPML', 'zh-Hans': '将群组复制为 OPML', 'ja': 'グループを OPML としてコピー',
+                            'es': 'Copiar grupos como OPML', 'fr': 'Copier les groupes en OPML'},
+    'Find RSS Viewers': {'zh-Hant': '尋找 RSS 閱讀器', 'zh-Hans': '查找 RSS 阅读器', 'ja': 'RSS リーダーを探す',
+                         'es': 'Buscar lectores RSS', 'fr': 'Trouver les lecteurs RSS'},
+}
 
 
 class GroupsViewRelease(ViewRelease):
@@ -91,7 +112,7 @@ VIEW = GroupsViewRelease(view_id=GROUPS_VIEW_ID, sources=PACKAGE / 'view', entry
     styles=(str(PACKAGE / 'view/groups.css'),), prefix=PREFIX, html='<main id="rss-groups"></main>',
     owner='RSSDataSource', bindings=({'id': GROUPS_REFERENCE, 'schemaDigest': digest(GROUPS_FETCH)},),
     implementation=(str(PACKAGE / 'groups_release.py'), str(PACKAGE / 'contracts.py'), str(PACKAGE / 'view/opml.js')),
-    ai_actions=GROUPS_ACTIONS)
+    ai_actions=GROUPS_ACTIONS, ai_titles=AI_TITLES)
 
 
 def phema(publisher, owner='', extensions=None):

@@ -1,6 +1,7 @@
 import {terminalHeaders} from './terminal-session.js';
 import {t,setUIText,currentLocale} from './i18n.js';
 import {activateWindowSession,addNextStep} from './window-signin.js';
+import {showLegalLinks} from './legal-links.js';
 // A window signs in with the Plaza account and password typed here (Alvin, 2026-11-13): the Terminal finishes the
 // sign-in with Plaza and keeps only the window's own session (window_auth.py). Nothing typed here is stored.
 const UNCONFIRMED='Confirm your email before signing in';
@@ -17,7 +18,8 @@ const FIELDS=`<label><span data-label="identifier"></span><input name="identifie
 <label data-register-only hidden><span data-label="displayName"></span><input name="displayName" autocomplete="name" maxlength="120"></label>
 <label data-register-only hidden style="display:flex;align-items:center;gap:6px"><input name="newsletter" type="checkbox" checked><span data-label="newsletter"></span></label>
 <div class="password-signin-actions"><button class="button primary" type="submit" data-password-submit></button><button type="button" class="link-button" data-password-mode></button><button type="button" class="link-button" data-password-reset></button></div>
-<p data-password-status role="status"></p>`;
+<p data-password-status role="status"></p>
+<p class="legal-links" data-legal-links hidden></p>`;
 function mode(form,next){
   const register=next==='register';form.dataset.mode=next;
   const identifier=form.elements.identifier,password=form.elements.password;
@@ -37,6 +39,7 @@ export function passwordForm({account=''}={}){
   const form=document.createElement('form');form.className='password-signin';form.dataset.passwordSignin='';
   form.innerHTML=FIELDS;mode(form,'signin');
   if(account)form.elements.identifier.value=account;
+  showLegalLinks(form.querySelector('[data-legal-links]'));  // the Plaza's privacy policy, terms and support pages
   return form;
 }
 async function windowStatus(){

@@ -217,6 +217,46 @@ VIEWER_ACTIONS = (
     ai_action('refresh', 'Refresh', 'Reads every feed that is on now, as Refresh does. Free.', 'run', {}),
     ai_action('view_snapshot', 'View a saved snapshot', VIEW_SNAPSHOT, 'read', {'snapshot': SNAPSHOT}, ['snapshot'], modes=('snapshot',)),
 )
+# Each AI action's title (the reader's and the older viewer's) in the Terminal's other languages
+# (contracts.AI_TITLE_LANGUAGES), in the words the windows use (view/reader.js and viewer.js ZH: 訂閱, 群組, 文章, 筆記,
+# 更新, 快照, 匯入 OPML, RSS 閱讀器), so the Allow card and the "changed" note read as the window does.
+AI_TITLES = {
+    'Describe the RSS Viewer': {'zh-Hant': '說明 RSS 閱讀器', 'zh-Hans': '说明 RSS 阅读器', 'ja': 'RSS リーダーを説明',
+                                'es': 'Describir el lector RSS', 'fr': 'Décrire le lecteur RSS'},
+    'Show stories or subscriptions': {'zh-Hant': '顯示文章或訂閱', 'zh-Hans': '显示文章或订阅', 'ja': '記事または購読を表示',
+                                      'es': 'Mostrar artículos o suscripciones',
+                                      'fr': 'Afficher les articles ou les abonnements'},
+    'Show stories': {'zh-Hant': '顯示文章', 'zh-Hans': '显示文章', 'ja': '記事を表示', 'es': 'Mostrar artículos',
+                     'fr': 'Afficher les articles'},
+    'Browse the feed group directory': {'zh-Hant': '瀏覽訂閱群組目錄', 'zh-Hans': '浏览订阅群组目录',
+                                        'ja': 'フィードグループのディレクトリを閲覧',
+                                        'es': 'Explorar el directorio de grupos de feeds',
+                                        'fr': 'Parcourir l’annuaire des groupes de flux'},
+    'Subscribe to a feed': {'zh-Hant': '新增訂閱', 'zh-Hans': '添加订阅', 'ja': 'フィードを購読',
+                            'es': 'Suscribirse a un feed', 'fr': 'S’abonner à un flux'},
+    'Follow a feed group': {'zh-Hant': '追蹤訂閱群組', 'zh-Hans': '追踪订阅群组', 'ja': 'フィードグループをフォロー',
+                            'es': 'Seguir un grupo de feeds', 'fr': 'Suivre un groupe de flux'},
+    'Change a group': {'zh-Hant': '變更群組', 'zh-Hans': '更改群组', 'ja': 'グループを変更',
+                       'es': 'Cambiar un grupo', 'fr': 'Modifier un groupe'},
+    'Change a feed': {'zh-Hant': '變更訂閱', 'zh-Hans': '更改订阅', 'ja': 'フィードを変更',
+                      'es': 'Cambiar un feed', 'fr': 'Modifier un flux'},
+    'Import OPML': {'zh-Hant': '匯入 OPML', 'zh-Hans': '导入 OPML', 'ja': 'OPML をインポート',
+                    'es': 'Importar OPML', 'fr': 'Importer un OPML'},
+    'Choose the RSS source': {'zh-Hant': '選擇 RSS 來源', 'zh-Hans': '选择 RSS 来源', 'ja': 'RSS ソースを選択',
+                              'es': 'Elegir la fuente RSS', 'fr': 'Choisir la source RSS'},
+    'Refresh': {'zh-Hant': '更新', 'zh-Hans': '更新', 'ja': '更新', 'es': 'Actualizar', 'fr': 'Actualiser'},
+    'Keep a note on a story': {'zh-Hant': '儲存文章筆記', 'zh-Hans': '保存文章笔记', 'ja': '記事のメモを保存',
+                               'es': 'Guardar una nota de un artículo', 'fr': 'Enregistrer une note sur un article'},
+    'Read the note on a story': {'zh-Hant': '讀取文章筆記', 'zh-Hans': '读取文章笔记', 'ja': '記事のメモを読む',
+                                 'es': 'Leer la nota de un artículo', 'fr': 'Lire la note d’un article'},
+    'Translate a story': {'zh-Hant': '翻譯文章', 'zh-Hans': '翻译文章', 'ja': '記事を翻訳',
+                          'es': 'Traducir un artículo', 'fr': 'Traduire un article'},
+    'Set a text size': {'zh-Hant': '設定文字大小', 'zh-Hans': '设置文字大小', 'ja': '文字サイズを設定',
+                        'es': 'Ajustar el tamaño del texto', 'fr': 'Régler la taille du texte'},
+    'View a saved snapshot': {'zh-Hant': '檢視已儲存的快照', 'zh-Hans': '查看已保存的快照',
+                              'ja': '保存済みのスナップショットを表示', 'es': 'Ver una instantánea guardada',
+                              'fr': 'Voir un instantané enregistré'},
+}
 
 
 class RSSViewRelease(ViewRelease):
@@ -229,7 +269,7 @@ VIEW = RSSViewRelease(view_id=VIEW_ID, sources=PACKAGE / 'view', entry='viewer.j
     styles=(str(PACKAGE / 'view/viewer.css'),), prefix=PREFIX, html='<main id="rss-viewer"></main>',
     owner='RSSDataSource', bindings=({'id': REFERENCE, 'schemaDigest': digest(INPUT)},),
     implementation=(str(PACKAGE / 'release.py'), str(PACKAGE / 'contracts.py'), str(PACKAGE / 'defaults.py'),
-                    str(PACKAGE / 'view/opml.js')), ai_actions=VIEWER_ACTIONS)
+                    str(PACKAGE / 'view/opml.js')), ai_actions=VIEWER_ACTIONS, ai_titles=AI_TITLES)
 
 
 class ReaderRelease(ViewRelease):
@@ -248,7 +288,7 @@ READER = ReaderRelease(view_id=READER_VIEW_ID, sources=PACKAGE / 'view', entry='
     html='<main id="rss-viewer"></main>', owner='RSSDataSource',
     bindings=({'id': LOCAL_REFERENCE, 'schemaDigest': digest(LOCAL_ENVELOPE)},),
     implementation=(str(PACKAGE / 'release.py'), str(PACKAGE / 'contracts.py'), str(PACKAGE / 'view/opml.js')),
-    ai_actions=READER_ACTIONS)
+    ai_actions=READER_ACTIONS, ai_titles=AI_TITLES)
 
 
 def phema(publisher, owner=''):

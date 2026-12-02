@@ -106,6 +106,14 @@ export function undoToast({text,onUndo,seconds=60},{label,html}){
  document.body.append(card);
 }
 
+// An agent view's AI action title in the Terminal's language: the view publishes its titles in each language
+// (phemacast:ui, carried by the server as `titles`); English, or a view that publishes none, keeps the title as sent.
+export function titleIn(what,titles,language){
+ if(!titles||typeof titles!=='object'||!language||language==='en')return what;
+ const found=titles[language]??titles[String(language).split('-')[0]];
+ return typeof found==='string'&&found?found:what;
+}
+
 // "<app> asks to: <action>" with Allow and Deny, for an action whose owner asks every time (confirm: always).
 export function askToAllow({by,what,seconds,signal},{label,esc,html}){
  return new Promise(resolve=>{

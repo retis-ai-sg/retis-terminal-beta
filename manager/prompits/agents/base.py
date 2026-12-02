@@ -4480,7 +4480,7 @@ class BaseAgent(Pit, ABC):
         """Internal helper for reconnect loop."""
         delay = max(float(initial_delay), 0.0)
         while True:
-            if not self.plaza_url:
+            if not self.plaza_url or getattr(self, "_leaving_plaza", False):
                 return
             if delay > 0:
                 time.sleep(delay)
@@ -4500,7 +4500,7 @@ class BaseAgent(Pit, ABC):
         request_timeout: Optional[float] = None,
     ):
         """Register this agent with the Plaza via HTTP."""
-        if not self.plaza_url:
+        if not self.plaza_url or getattr(self, "_leaving_plaza", False):
             return
         with self._register_lock:
             force_register = bool(getattr(self, "_force_plaza_register_once", False))
@@ -4691,13 +4691,29 @@ class BaseAgent(Pit, ABC):
             self.logger.error(f"Failed to send message to {target_url}: {e}")
             return False
 
+    def leave_plaza(self, *, timeout: float = 10.0) -> bool:
+        """Leave Plaza's directory for good, as the agent stops: no more heartbeats, reconnects or registrations, then
+        /deregister. A heartbeat or reconnect still running after the deregister would otherwise register the agent
+        again and bring its entry back. True when Plaza confirmed."""
+        self._leaving_plaza = True
+        token = self.plaza_token
+        if not self.plaza_url or not token:
+            return False
+        try:
+            response = self._plaza_post("/deregister", json={}, headers={"Authorization": "Bearer " + token},
+                                        retries=0, timeout=timeout)
+        except Exception as exc:
+            self.logger.warning(f"Leaving Plaza failed; it retires silent agents later: {exc}")
+            return False
+        return getattr(response, "status_code", 0) == 200
+
     def _heartbeat_loop(self):
         """Send heartbeats to Plaza while authenticated."""
         self.logger.info(f"Starting heartbeat loop...")
         while True:
             try:
                 time.sleep(self.PLAZA_HEARTBEAT_INTERVAL)
-                if not self.plaza_url: break
+                if not self.plaza_url or getattr(self, "_leaving_plaza", False): break
                 
                 headers = self._ensure_token_valid()
                 if not headers:
@@ -4797,7 +4813,13 @@ class BaseAgent(Pit, ABC):
             if role: params['role'] = role
             if practice: params['practice'] = practice
             if tag: params['tag'] = tag
-            
+            # While serving a call, search as that call's account: Plaza lists only the agents it may see
+            # (agent_access.py). Otherwise the agent's own owner's view.
+            from prompits.core.call_grants import CURRENT
+            serving = CURRENT.get()
+            if isinstance(serving, dict) and serving.get('token'):
+                headers = {**headers, 'X-Call-Grant': str(serving['token'])}
+
             logger.debug(f"[{self.name}] Searching Plaza with params: {params}")
             resp = self._plaza_get("/search", params=params, headers=headers)
             if resp.status_code == 200:

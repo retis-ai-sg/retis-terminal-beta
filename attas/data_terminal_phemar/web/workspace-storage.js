@@ -19,6 +19,35 @@ const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 const cleanText = (value, limit) => value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, limit);
 
+// A Browser shown in a Retis Window of its own (window-bus.js): open, and where that window sits on which screen.
+function normalizePlacement(value) {
+  if (!isRecord(value) || value.open !== true) return null;
+  const placement = { open: true };
+  const rect = value.rect;
+  if (isRecord(rect) && ['x', 'y', 'width', 'height'].every((key) => finite(rect[key]))) {
+    placement.rect = {
+      x: clamp(rect.x, -MAX_GEOMETRY, MAX_GEOMETRY),
+      y: clamp(rect.y, -MAX_GEOMETRY, MAX_GEOMETRY),
+      width: clamp(rect.width, 1, MAX_GEOMETRY),
+      height: clamp(rect.height, 1, MAX_GEOMETRY),
+    };
+  }
+  const screen = value.screen;
+  if (isRecord(screen) && ['left', 'top', 'width', 'height'].every((key) => finite(screen[key]))) {
+    placement.screen = {
+      label: typeof screen.label === 'string' ? screen.label.slice(0, 120) : '',
+      left: clamp(screen.left, -MAX_GEOMETRY, MAX_GEOMETRY),
+      top: clamp(screen.top, -MAX_GEOMETRY, MAX_GEOMETRY),
+      width: clamp(screen.width, 1, MAX_GEOMETRY),
+      height: clamp(screen.height, 1, MAX_GEOMETRY),
+      primary: screen.primary === true,
+      ...(finite(screen.scale) ? { scale: clamp(screen.scale, 0.25, 8) } : {}),
+    };
+  }
+  if (value.state === 'maximized') placement.state = 'maximized';
+  return placement;
+}
+
 function normalizeFrame(frame) {
   if (!isRecord(frame) || !['x', 'y', 'width', 'height'].every((key) => finite(frame[key]))) return null;
   return {
@@ -103,6 +132,7 @@ function normalizeWorkspace(workspace, index, usedIds) {
       // Where the person left each split-container border (layout-split.js).
       ...(Object.keys(normalizeSplits(browser.layoutSplits)).length?{layoutSplits:normalizeSplits(browser.layoutSplits)}:{}),
       ...(isRecord(browser.layoutTabs)?{layoutTabs:Object.fromEntries(Object.entries(browser.layoutTabs).filter(([k,v])=>/^[a-zA-Z0-9_/-]{1,256}$/.test(k)&&typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v)).slice(0,64))}:{}),
+      ...(normalizePlacement(browser.placement) ? {placement:normalizePlacement(browser.placement)} : {}),
       frame: normalizeFrame(browser.frame),
       z: finite(browser.z) ? Math.floor(clamp(browser.z, 0, MAX_GEOMETRY)) : browsers.length + 1,
       ...(customLayout ? {customLayout} : browser.customLayout ? {unsupportedLayout:browser.customLayout} : browser.unsupportedLayout ? {unsupportedLayout:browser.unsupportedLayout} : {}),

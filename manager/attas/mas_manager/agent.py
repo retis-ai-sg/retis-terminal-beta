@@ -114,6 +114,8 @@ class MasManager(Pulser):
         # Paired devices (devices.py) and the LAN door they use (door.py), once `__main__.serve` sets them up.
         self.devices: D.Devices | None = None
         self.door = None
+        # This computer on a Plaza (plaza_link.py), once `__main__.serve` sets it up.
+        self.plaza_link = None
 
     # ----- background work
     def run_background(self):
@@ -279,6 +281,21 @@ class MasManager(Pulser):
                     raise ManagerError('That program is not shared with devices.')
                 card, levels = door.describe_now(component)
                 devices.share(component, card, levels, parameters['on'])
+            elif operation.startswith('mas_plaza_'):
+                link = self.plaza_link
+                if link is None:
+                    raise ManagerError('Plaza is not available in this Manager.')
+                try:
+                    if operation == 'mas_plaza_connect':
+                        link.connect(parameters['site'])
+                    elif operation == 'mas_plaza_disconnect':
+                        link.disconnect()
+                    elif operation == 'mas_plaza_location':
+                        link.set_location(parameters['location'])
+                    else:
+                        link.share(parameters['component'], parameters['on'])
+                except (ValueError, RuntimeError) as error:
+                    raise ManagerError(str(error)) from error
             elif operation == 'mas_permission':
                 agent = parameters['agent']
                 if agent != D.MANAGER and (agent in door.never_shared() or agent not in door._installed()):
@@ -302,10 +319,12 @@ class MasManager(Pulser):
                        'level': levels.get(group['name'], 'write'), 'operations': group['operations']}
                       for group in card['meta'].get('permission_groups') or [] if isinstance(group, dict)]
             components.append({'component': cid, 'shared': devices.shared(cid), 'groups': groups,
-                               'attachments': devices.attachments(cid)})
+                               'attachments': devices.attachments(cid),
+                               'on_plaza': bool(self.plaza_link and self.plaza_link.is_shared(cid))})
         manager = {'groups': [{**group, 'level': 'configure'} for group in D.MANAGER_CARD['meta']['permission_groups']],
                    'attachments': devices.attachments(D.MANAGER)}
-        return {**devices.listing(), 'door': door.summary(), 'components': components, 'manager': manager}
+        plaza = self.plaza_link.status() if self.plaza_link else None
+        return {**devices.listing(), 'door': door.summary(), 'components': components, 'manager': manager, 'plaza': plaza}
 
     def dispatch(self, operation: str, parameters: dict):
         component = parameters.get('component')

@@ -115,6 +115,10 @@
 .mm-tabs button[aria-pressed=true]{background:var(--surface,#fff);font-weight:600}
 .mm-share-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .mm-share{display:inline-flex;align-items:center;gap:4px;font-weight:600}
+.mm-plaza{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.mm-plaza input[type=url]{min-width:220px}
+.mm-plaza input[type=text]{width:180px}
+.mm-link{overflow-wrap:anywhere;color:var(--muted,#50697e)}
 .mm-device{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:3px 0}
 .mm .mm-code{font-size:16px;letter-spacing:2px;font-variant-numeric:tabular-nums}
 .mm .mm-note{color:var(--muted,#50697e)}

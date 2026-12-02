@@ -12,7 +12,7 @@ from pathlib import Path
 
 from prompits.core.capabilities import digest
 from phemacast.agent_view import list_detail
-from phemacast.agent_view.contracts import MANIFEST, CONFINED_CAPABILITY, validate_manifest, verify_assets
+from phemacast.agent_view.contracts import MANIFEST, CONFINED_CAPABILITY, ai_action_extensions, validate_manifest, verify_assets
 from phemacast.core.composition_permissions import KEY as PERMISSIONS
 from phemacast.core.layout import GRAMMAR, from_layout
 from .contracts import ENVELOPE, NAME, VIEW_ID
@@ -34,7 +34,7 @@ PARAMETERS = {
 
 # What an AI app may ask this view to do (phemacast:ai-actions). The view's own code runs each one with the steps a click
 # takes (ui/manager.js aiActions): it reads the components' status, their logs and licences, and the Devices and Sharing
-# lists (read only); it runs Check for updates, which only reads the parts list's offers (nothing downloads or installs);
+# lists with Sharing's Plaza section (read only); it runs Check for updates, which only reads the parts list's offers (nothing downloads or installs);
 # and it changes only the component settings named in AI_SETTINGS, of a component that is not running, as the settings
 # form's Save does. Installing, updating, starting,
 # stopping, restarting, rolling back, removing, data downloads and problem reports act on this computer, and accepting a
@@ -44,7 +44,9 @@ PARAMETERS = {
 # location decides where the person's files go (they move there) and its limits are storage ceilings. Nor for Remove's
 # Keep data box and the terms an install or update asks to accept. Nor for the Devices tab: sharing, approving or
 # denying a device, its role, revoking it and which roles may use a component are trust and approval decisions; nor for
-# a key setting (a secret), which only the person types.
+# Sharing's Plaza section: connecting to a site and approving there, disconnecting and Share on Plaza are trust and
+# sharing decisions, and the location label is what the site shows of this computer; nor for a key setting (a secret),
+# which only the person types.
 AI_SETTINGS = {'local-analyst': ('name',)}
 # The settings in AI_SETTINGS, by field id, as the components declare them (scripts/build_components.py).
 SETTING_VALUES = {
@@ -96,12 +98,37 @@ VIEW_ACTIONS = {'version': '1.0.0', 'actions': [
               ['component']),
     ai_action('read_devices', 'Read the devices and sharing',
               'What the Devices and Sharing tabs list: whether paired devices may ask to pair, the requests waiting, the '
-              'paired devices with their roles, and each component shared with what each role may do. Read only: '
-              'deciding about a device or what is shared stays in the window.', 'read', {}),
+              'paired devices with their roles, each component shared with what each role may do, and Sharing\'s Plaza '
+              'section: the site this computer is linked to, its state (connected, waiting for approval or not '
+              'connected), its location label and the components shared on Plaza. Read only: deciding about a device '
+              'or what is shared, and connecting, approving or leaving a site, stay in the window.', 'read', {}),
     # The Components list (phemacast's list-detail kit): find components by words and sort them, or open one, as the
     # list's filter, sort and a click do. They change only what the page shows.
     *list_detail.ai_actions('components', 'components', sorts=('name', 'state', 'version')),
 ]}
+# Each AI action's title in the Terminal's other languages, so the Allow card and the "changed" note read in the person's
+# own: worded as this page words its buttons and tabs (ui/manager.js MESSAGES: 元件, 檢查更新, 記錄, 授權條款, 裝置, 分享)
+# and as the Terminal does (ui-messages.tsv). contracts.ai_action_extensions refuses a title missing a language.
+AI_TITLES = {
+    'Describe the components': {'zh-Hant': '說明各元件', 'zh-Hans': '说明各组件', 'ja': 'コンポーネントを説明',
+                                'es': 'Describir los componentes', 'fr': 'Décrire les composants'},
+    'Change a component setting': {'zh-Hant': '變更元件設定', 'zh-Hans': '变更组件设置', 'ja': 'コンポーネントの設定を変更',
+                                   'es': 'Cambiar la configuración de un componente', 'fr': 'Modifier un paramètre d’un composant'},
+    'Check for updates': {'zh-Hant': '檢查更新', 'zh-Hans': '检查更新', 'ja': '更新を確認', 'es': 'Buscar actualizaciones',
+                          'fr': 'Rechercher des mises à jour'},
+    "Read a component's log": {'zh-Hant': '讀取元件記錄', 'zh-Hans': '读取组件日志', 'ja': 'コンポーネントのログを読み取る',
+                               'es': 'Leer el registro de un componente', 'fr': 'Lire le journal d’un composant'},
+    "Read a component's licences": {'zh-Hant': '讀取元件授權條款', 'zh-Hans': '读取组件许可条款',
+                                    'ja': 'コンポーネントのライセンスを読み取る', 'es': 'Leer las licencias de un componente',
+                                    'fr': 'Lire les licences d’un composant'},
+    'Read the devices and sharing': {'zh-Hant': '讀取裝置與分享', 'zh-Hans': '读取设备与共享', 'ja': 'デバイスと共有を読み取る',
+                                     'es': 'Leer los dispositivos y el uso compartido', 'fr': 'Lire les appareils et le partage'},
+    # The Components list's two (list_detail.ai_actions): its filter box reads 篩選元件.
+    'Find components': {'zh-Hant': '尋找元件', 'zh-Hans': '查找组件', 'ja': 'コンポーネントを探す', 'es': 'Buscar componentes',
+                        'fr': 'Rechercher des composants'},
+    'Open one of the components': {'zh-Hant': '開啟其中一個元件', 'zh-Hans': '打开其中一个组件', 'ja': 'コンポーネントを1つ開く',
+                                   'es': 'Abrir uno de los componentes', 'fr': 'Ouvrir l’un des composants'},
+}
 
 
 def view_files():
@@ -149,7 +176,7 @@ def capture(publisher_id, origin, destination):
         'requirements': [{'id': CONFINED_CAPABILITY['id'], 'version': CONFINED_CAPABILITY['version']}],
         'disclosure': {'codeExecution': True, 'privateData': False, 'localNetwork': True, 'confidentialRequiresEgressGuard': True},
         'extensions': {'phemacast:composition-references': {'version': '1.0.0', 'bindings': bindings()},
-                       'phemacast:ai-actions': deepcopy(VIEW_ACTIONS),
+                       **ai_action_extensions(VIEW_ACTIONS['actions'], AI_TITLES),
                        'attas:mas-manager': {'catalogOwner': 'App Consultant', 'executionOwner': TITLE, 'sourceHashes': hashes}}},
         allow_local=True)
     verify_assets(manifest, files)

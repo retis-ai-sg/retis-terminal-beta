@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 
 from prompits.core.capabilities import digest, negotiate
 from .broker import AgentViewSession
-from .contracts import ai_actions, check, exact, manifest_digest, resolve_contracts, validate_manifest, verify_assets
+from .contracts import ai_action_titles, ai_actions, check, exact, manifest_digest, resolve_contracts, validate_manifest, verify_assets
 
 
 async def result(value):
@@ -114,8 +114,11 @@ class AgentViewHost:
         # The actions this reviewed release offers AI apps. The container checks a call against this record, never
         # against a list the page or the AI app supplies.
         actions=ai_actions(manifest)
+        # Their titles in each language the view publishes (phemacast:ui), so the person is asked in the Terminal's own.
+        titles=ai_action_titles(manifest)
         self.mounts[mount_id]={'actor':context['actor'],'window':context['window'],'session':session,'view':view,
-            'renewal':renewal,'lock':asyncio.Lock(),'hostRelease':plan.get('hostRelease'),'aiActions':actions}
+            'renewal':renewal,'lock':asyncio.Lock(),'hostRelease':plan.get('hostRelease'),'aiActions':actions,
+            'aiActionTitles':titles}
         del self.reviews[identity]
         return {'mountId':mount_id,'manifestDigest':session.digest,'title':plan.get('title',manifest['viewId']),'aiActions':deepcopy(actions),
             'html':manifest['html'],'parameters':review['parameters'],'sourceMode':session.source_mode,

@@ -269,6 +269,17 @@ class AccessRoles:
                 db.execute(f'DELETE FROM {table} WHERE role=?', (role_id,))
             db.execute('DELETE FROM access_roles WHERE id=?', (role_id,))
 
+    def forget_account(self, account):
+        """Remove the roles one account made and its memberships, for its deletion; the number of rows removed."""
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            removed = 0
+            for (role_id,) in db.execute('SELECT id FROM access_roles WHERE owner=?', (account,)).fetchall():
+                for table in ('access_role_members', 'access_attachments'):
+                    removed += db.execute(f'DELETE FROM {table} WHERE role=?', (role_id,)).rowcount
+            removed += db.execute('DELETE FROM access_roles WHERE owner=?', (account,)).rowcount
+            return removed + db.execute('DELETE FROM access_role_members WHERE account=?', (account,)).rowcount
+
     def roles_of(self, owner) -> List[Dict[str, Any]]:
         with self.connect() as db:
             roles = [dict(zip(('id', 'owner', 'name', 'description', 'created', 'updated'), row)) for row in db.execute(
@@ -370,6 +381,24 @@ class AccessRoles:
 
 
 # --- Plaza's decision ----------------------------------------------------------------------------------------------
+def computer_of(card: Dict[str, Any]) -> Dict[str, Any]:
+    """Where an agent runs, as its card says (`meta.computer`: the computer's name and its owner's location label), for
+    lists that group agents by location and computer; and, for an agent that shares a computer's local services, what
+    it shares (`meta.mas_manager.components`: their names). Empty when the card says nothing."""
+    meta = (card or {}).get('meta') if isinstance((card or {}).get('meta'), dict) else {}
+    computer = meta.get('computer') if isinstance(meta.get('computer'), dict) else {}
+    clean = lambda value, limit: '' if any(ord(c) < 32 for c in str(value or '')) else str(value or '').strip()[:limit]
+    out: Dict[str, Any] = {}
+    name = clean(computer.get('name'), 80)
+    if name:
+        out['computer'] = {'name': name, 'location': clean(computer.get('location'), 40)}
+    manager = meta.get('mas_manager') if isinstance(meta.get('mas_manager'), dict) else None
+    if manager is not None:
+        out['shares'] = [{'component': clean(item.get('component'), 63), 'name': clean(item.get('name'), 80)}
+                         for item in (manager.get('components') or [])[:64] if isinstance(item, dict) and item.get('component')]
+    return out
+
+
 def recorded_owner(plaza, agent_id) -> str:
     """The owner Plaza recorded for the agent's authenticated registration; never the card's own claim."""
     from .registered_owners import verified_owner
@@ -618,8 +647,13 @@ def install_access_roles(plaza):
                 declared, _, valid = declaration(card)
                 groups = [{**group, 'roles': attached.get(group['name'], [])} for group in declared]
                 # An unreadable declaration leaves the agent to its owner only; say so rather than show no groups.
+                with state.lock:
+                    seen = state.last_active.get(agent_id)
+                # Plaza is an agent: it reads a heartbeat as every agent does (BaseAgent._heartbeat_is_active), and this
+                # module imports no agent runtime, which programs that ship it (a Terminal) leave out.
                 agents.append({'agent_id': agent_id, 'name': str(card.get('name') or ''), 'groups': groups,
-                               'invalid_declaration': not valid})
+                               'invalid_declaration': not valid, 'online': plaza._heartbeat_is_active(seen),
+                               **computer_of(card)})
             return {'agents': sorted(agents, key=lambda agent: (agent['name'].lower(), agent['agent_id']))}
         return await sync(run)()
 

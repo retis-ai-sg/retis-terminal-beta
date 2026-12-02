@@ -1,0 +1,27 @@
+{
+ "name": "Retis Terminal",
+ "short_name": "Retis Terminal",
+ "description": "Data Terminal: Phemas in windows of their own, with the Retis Terminal toolbar.",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "display_override": [
+  "window-controls-overlay",
+  "standalone"
+ ],
+ "background_color": "#0f2236",
+ "theme_color": "#0f2236",
+ "icons": [
+  {
+   "src": "./app-icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "./app-icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}

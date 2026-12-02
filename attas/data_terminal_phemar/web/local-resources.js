@@ -13,6 +13,9 @@ async function refresh(root,scan=false){
   const value=await api(scan?'/scan':'',scan?{}:undefined);const list=root.querySelector('[data-local-list]');list.replaceChildren();
   if(first){root.dataset.loaded='true';}
   status.replaceChildren();
+  // Only what runs on this device. Another computer's components, paired with this device or reached through Plaza,
+  // are listed with the agents, named for where they run (LLM@AlvinMini1) (Alvin, 2026-12-01).
+  value.resources=value.resources.filter(row=>!row.relay&&!row.paired);
   for(const row of value.resources){
    const state=el('small');state.dataset.localState='running';state.append(row.kind,' · ',el('span','Running',true));
    if(row.computer)state.append(' · ',row.computer);
@@ -72,7 +75,7 @@ async function refreshPaired(root){
 const observer=new MutationObserver(()=>{
  for(const root of document.querySelectorAll('[data-local-resources]:not([data-ready])')){
   root.dataset.ready='true';root.querySelector('[data-local-scan]').addEventListener('click',()=>{refresh(root,true);refreshPaired(root);});refresh(root);refreshPaired(root);
-  // Open Retis MAS Manager (attas-terminal#254): its page opens only while this computer announces one; else a line says so.
+  // Open Retis MAS Manager: its page opens only while this computer announces one; else a line says so.
   const manager=root.querySelector('[data-open-manager]');
   if(manager)manager.addEventListener('click',async()=>{
    const status=root.querySelector('[data-local-status]');manager.disabled=true;setUIText(status,'Loading…');

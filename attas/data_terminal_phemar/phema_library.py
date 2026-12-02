@@ -192,12 +192,14 @@ async def local_offers(network, token, kept=frozenset(), removed=frozenset()):
             phema_id = item.get('id')
             if not isinstance(phema_id, str):
                 continue
-            key = 'local:' + (entry['paired'] + ':' if entry.get('paired') else '') + phema_id
+            # Another computer's component (paired, or shared through Plaza) keeps its Phemas under that computer.
+            elsewhere = entry.get('paired') or entry.get('relay')
+            key = 'local:' + (elsewhere + ':' if elsewhere else '') + phema_id
             if key in seen:
                 continue
             seen.add(key)
             name = _text(item.get('name')) or phema_id
-            if entry.get('paired') and entry.get('computer'):
+            if elsewhere and entry.get('computer'):
                 name = f"{name} · {_text(entry['computer'])}"
             offer = {'key': key, 'name': name, 'revision': int(item.get('revision') or 1),
                      'resource': entry['localId'], 'id': phema_id, 'phema': None}

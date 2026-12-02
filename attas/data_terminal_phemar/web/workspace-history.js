@@ -77,7 +77,7 @@ export function historyPictures({api,area,revision,enabled=()=>true,quiet=QUIET_
   busy=true;
   try{
    const image=await toJpeg(node,{width,height,canvasWidth:Math.round(width*scale),canvasHeight:Math.round(height*scale),pixelRatio:1,skipFonts:true,quality:.6,
-    filter:n=>keep(n),backgroundColor:getComputedStyle(node).backgroundColor||getComputedStyle(document.body).backgroundColor});
+    filter:n=>keep(n),...(node.dataset.pictureStyle?{style:JSON.parse(node.dataset.pictureStyle)}:{}),backgroundColor:getComputedStyle(node).backgroundColor||getComputedStyle(document.body).backgroundColor});
    // Only file it if nothing was saved while the picture was drawn.
    if(revision()===saved)await api('/api/workspace-state/pictures/'+saved,{method:'PUT',body:{image}});
   }catch{}

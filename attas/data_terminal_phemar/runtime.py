@@ -114,6 +114,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                                                          'dataRequests': list(KINDS)}  # what this Terminal answers in a processor's data request
         if identity:
             value['meta']['agent_identity'] = identity
+        # Which computer this Terminal runs on, so lists can group a person's agents by computer (its name only).
+        import platform
+        value['meta']['computer'] = {'name': (platform.node() or 'Computer').removesuffix('.local')[:80]}
         return value
 
     from .ownership import OwnerAwarePlazaClient
@@ -184,7 +187,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             network.pairings = Pairings(*pairing_records(store), name=(_platform.node() or 'Retis Terminal')[:80],
                                         managers_file=listed, browse=not listed)
             discovery = PairedDiscovery(Discovery(), network.pairings)
-        network.local_clients = LocalClients(discovery)
+        # Then what other computers' Managers share through Plaza with the account a request acts for (relay.py).
+        from phemacast.network.discovery import Discovery
+        from phemacast.network.relay import RelayDiscovery
+        network.local_clients = LocalClients(RelayDiscovery(discovery or Discovery(), network.relay_rows_now))
     catalog_snapshots = {}
     from attas.data_terminal_phemar.browser.engine import BrowserEngine
     execution_engine = BrowserEngine(store, network)
@@ -423,6 +429,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             # the window's top bar (X-Plaza-Points in boundary below). The Terminal keeps and prices nothing.
             if type(user.get('credit_points')) is int:
                 request.state.plaza_points = (user['credit_points'], reported_at, not reused)
+            # How many requests to use this account's agents wait (Plaza's agent_access.py), for the Settings notice.
+            if type(body.get('access_requests_waiting')) is int:
+                request.state.access_requests_waiting = body['access_requests_waiting']
             authenticated = {'id': str(id), 'name': user.get('display_name') or user.get('email') or str(id), 'token': token, **({'email': str(user['email'])} if user.get('email') else {}), **({'terminalWindow':window} if window else {})}
             return authenticated
         except httpx.RequestError:
@@ -467,6 +476,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if kind == 'data-terminal': install_session_handoff(app, principal, store, terminal_scope, cookie, COOKIE)
         from .window_auth import install_window_auth
         install_window_auth(app, principal, store, terminal_scope, cookie, client, plaza_url, public_connection, auth_origin=(plaza_context or {}).get('origin'), remembered_login=remembered_login, account_access=accounts)
+        # Settings → Plaza account → Delete account…, and the Plaza's privacy policy, terms and support links.
+        from .account_deletion import install_account_deletion
+        install_account_deletion(app, principal=principal, store=store, client=client, plaza_url=plaza_url,
+                                 terminal_scope=terminal_scope, window_context=window_context, accounts=accounts)
     if network.local_clients:
         from .local_resources import install_local_routes
         install_local_routes(app, network, principal, name, store)
@@ -553,6 +566,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if reported:
             response.headers['X-Plaza-Points'] = str(reported[0])
             response.headers['X-Plaza-Points-At'] = f'{reported[1]:.3f}'
+        waiting = getattr(request.state, 'access_requests_waiting', None)
+        if waiting is not None:
+            response.headers['X-Plaza-Requests'] = str(waiting)
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'same-origin'
         # Delegated sign-in frames are restricted to the configured Plaza.
@@ -764,13 +780,15 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         remembered_login.issue(request,response,str(owner),sid)
         return response
 
-    @app.post('/api/auth/signout')
-    async def signout(request: Request):
+    async def end_sign_in(request, *, deleted_owner=None):
+        """Sign this window (or this Terminal) out. After its Plaza account was deleted (`deleted_owner`, from
+        account_deletion.py), Plaza has already ended the session: nothing is revoked there, and the window does not
+        keep the account's name for its next sign-in."""
         enrollment = getattr(app.state, 'enrollment', None)
         window=window_context(request)
         if enrollment and not window:
             await enrollment.suspend()
-        user = await principal(request, False)
+        user = None if deleted_owner else await principal(request, False)
         sid=session_id(request)
         session=store.read_session(sid)
         scope=window_scope(terminal_scope,window)
@@ -780,9 +798,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             revoked = await client.post(plaza_url+'/api/client-auth/revoke',json={'id':session['client_session_id']},headers={'Authorization':'Bearer '+user['token']})
             revoked.raise_for_status()
         binding=store.terminal_login(scope)
-        owner=user['id'] if user else binding['owner'] if binding and binding['session_id']==sid else None
+        owner=str(deleted_owner) if deleted_owner else user['id'] if user else binding['owner'] if binding and binding['session_id']==sid else None
         if owner:
-            if window and kind=='data-terminal':await engine.close_window(owner,window)
+            # A deleted account's other windows on this Terminal close too: nothing of it stays open.
+            if window and kind=='data-terminal' and not deleted_owner:await engine.close_window(owner,window)
             else:await engine.close_owner(owner)
             store.release_terminal(scope,owner)
         if window and user:
@@ -792,7 +811,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if public_connection and not window:
             await registration.stop()
             registration._token = None
-        response = JSONResponse({'status': 'signed-out'})
+        response = JSONResponse({'status': 'deleted' if deleted_owner else 'signed-out'})
         remembered_login.forget(request,response,signed_out=True)
         if window:
             store.delete('_installation','window-signin',scope)
@@ -801,6 +820,11 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         else:response.delete_cookie(window_cookie(cookie,window))
         if not window and cookie!=COOKIE and request.cookies.get(COOKIE)==sid:response.delete_cookie(COOKIE)
         return response
+    app.state.end_sign_in = end_sign_in
+
+    @app.post('/api/auth/signout')
+    async def signout(request: Request):
+        return await end_sign_in(request)
 
     @app.get('/api/catalog')
     async def catalog(request: Request):
@@ -1056,7 +1080,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     async def settings(request: Request):
         user = await principal(request)
         preferences = {k:v for k,v in window_preferences(store,user).items()
-            if k in {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','aiPointsPerDay','workspaceHistory'}}
+            if k in {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','aiPointsPerDay','workspaceHistory','layoutMode'}}
         from .billing import history
         billing = history(store, user['id'])
         # Settings shows the latest few; the whole history opens on request.
@@ -1079,6 +1103,62 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         except ValueError:
             raise HTTPException(422, 'Send a JSON object.') from None
         return JSONResponse(await save(network, user, value), headers={'Cache-Control': 'private, no-store'})
+
+    # Agents this account may see and use, its agents' See and Use lists and the requests to use an agent (Settings,
+    # Connections): Plaza's answers, passed through with the window's session (agent_access_view.py).
+    @app.get('/api/agent-access/agents')
+    async def agent_access_agents(request: Request):
+        from .agent_access_view import agents
+        user = await principal(request)
+        return JSONResponse(await agents(network, user, show=request.query_params.get('show', 'all'), query=request.query_params.get('q', '')),
+                            headers={'Cache-Control': 'private, no-store'})
+
+    @app.get('/api/agent-access/requests')
+    async def agent_access_requests(request: Request):
+        from .agent_access_view import requests
+        user = await principal(request)
+        return JSONResponse(await requests(network, user), headers={'Cache-Control': 'private, no-store'})
+
+    @app.get('/api/agent-access/lists')
+    async def agent_access_lists(request: Request):
+        from .agent_access_view import lists
+        user = await principal(request)
+        return JSONResponse(await lists(network, user), headers={'Cache-Control': 'private, no-store'})
+
+    async def _agent_access_body(request: Request):
+        try:
+            value = await request.json()
+        except ValueError:
+            raise HTTPException(422, 'Send a JSON object.') from None
+        if not isinstance(value, dict):
+            raise HTTPException(422, 'Send a JSON object.')
+        return value
+
+    @app.put('/api/agent-access/agents/{agent_id}/lists')
+    async def agent_access_set_lists(agent_id: str, request: Request):
+        from .agent_access_view import set_lists
+        user = await principal(request)
+        return JSONResponse(await set_lists(network, user, agent_id, await _agent_access_body(request)),
+                            headers={'Cache-Control': 'private, no-store'})
+
+    @app.post('/api/agent-access/agents/{agent_id}/requests')
+    async def agent_access_ask(agent_id: str, request: Request):
+        from .agent_access_view import ask
+        user = await principal(request)
+        return JSONResponse(await ask(network, user, agent_id, await _agent_access_body(request)), headers={'Cache-Control': 'private, no-store'})
+
+    @app.post('/api/agent-access/requests/{request_id}/decide')
+    async def agent_access_decide(request_id: str, request: Request):
+        from .agent_access_view import decide
+        user = await principal(request)
+        return JSONResponse(await decide(network, user, request_id, await _agent_access_body(request)),
+                            headers={'Cache-Control': 'private, no-store'})
+
+    @app.post('/api/agent-access/requests/{request_id}/withdraw')
+    async def agent_access_withdraw(request_id: str, request: Request):
+        from .agent_access_view import withdraw
+        user = await principal(request)
+        return JSONResponse(await withdraw(network, user, request_id), headers={'Cache-Control': 'private, no-store'})
 
     @app.get('/api/agent-trust/overview')
     async def agent_trust_overview(request: Request):
@@ -1229,7 +1309,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     async def update_settings(request: Request):
         user = await configuration_owner(request)
         body = await request.json()
-        allowed = {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','aiPointsPerDay','workspaceHistory'}
+        allowed = {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','aiPointsPerDay','workspaceHistory','layoutMode'}
         if not isinstance(body, dict) or set(body) - allowed:
             raise HTTPException(422, 'Application settings belong to the owning agent workspace.')
         from .market_appearance import validate_market_appearance, validate_display_timezone
@@ -1253,6 +1333,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if 'phemaWindows' in body:
             from .window_appearance import phema_windows
             body['phemaWindows'] = phema_windows(body['phemaWindows'])
+        if 'layoutMode' in body:
+            # One window, or a Retis Terminal toolbar with each Phema in a window of its own (window-bus.js).
+            from .window_appearance import layout_mode
+            body['layoutMode'] = layout_mode(body['layoutMode'])
         if 'workspaceHistory' in body:
             # How many ten-minute, daily, weekly and monthly versions this window's workspace history keeps.
             from .workspace_history import validate
@@ -1304,6 +1388,8 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if not scheduled_runs:
             raise HTTPException(404, 'Scheduled runs belong to Data Terminal.')
         return await scheduled_runs.account_route([p for p in rest.strip('/').split('/') if p], request, user)
+
+    APP_FILES = {'manifest.json': 'application/manifest+json', 'app-icon-192.png': 'image/png', 'app-icon-512.png': 'image/png'}
 
     @app.get('/')
     async def root():
@@ -1358,6 +1444,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if '/' in filename or '\\' in filename or filename.startswith('.') or filename.endswith('.mjs') or filename.endswith('.test.js'):
             raise HTTPException(404)
         path = web / filename
+        # The Terminal as an installable app (manifest.json, its icons): its windows then open without an address bar.
+        if filename in APP_FILES and path.is_file():
+            return FileResponse(path, media_type=APP_FILES[filename])
         if path.suffix not in ('.html', '.js', '.css') or not path.is_file():
             raise HTTPException(404)
         return FileResponse(path)

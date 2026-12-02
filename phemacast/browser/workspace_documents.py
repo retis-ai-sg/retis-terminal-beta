@@ -39,4 +39,26 @@ def workspace_document(value, validate_entry):
                     any(type(frame.get(k)) not in (float, int) or
                         not math.isfinite(frame[k]) for k in ('x','y','width','height'))):
                 raise ValueError('Browser geometry must be finite.')
+            placement = browser.get('placement')
+            if placement is not None and not valid_placement(placement):
+                raise ValueError('A browser window placement must be open, with finite geometry.')
     return result
+
+
+def valid_placement(value):
+    """A browser shown in a window of its own: open, and optionally where that window sits on which screen."""
+    if not isinstance(value, dict) or value.get('open') is not True:
+        return False
+    try:
+        if len(json.dumps(value, allow_nan=False).encode()) > 2_000:
+            return False
+    except (TypeError, ValueError):
+        return False
+    for key, names in (('rect', ('x', 'y', 'width', 'height')), ('screen', ('left', 'top', 'width', 'height'))):
+        part = value.get(key)
+        if part is None:
+            continue
+        if not isinstance(part, dict) or any(
+                type(part.get(name)) not in (float, int) or not math.isfinite(part[name]) for name in names):
+            return False
+    return value.get('state') in (None, 'normal', 'maximized')

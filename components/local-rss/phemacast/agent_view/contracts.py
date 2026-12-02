@@ -28,6 +28,14 @@ EFFECT_KEYS = {'writesState','externalSend','paidExecution','startsJob','opensSt
 AI_ACTIONS = 'phemacast:ai-actions'
 AI_ACTION_ID = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
 AI_ACTION_EFFECTS = ('read','view','edit','run','schedule','delete','send')
+# The view's own UI catalog (the same `phemacast:ui` format a Phema's names use): English text -> {language: text}. The
+# container picks its language's entry when it shows an AI action's title to the person (the Allow and points cards, the
+# "changed" note), so a Chinese Terminal never asks to allow an English action name. Every AI action title needs an
+# entry in each of the container's other languages; English is the title itself.
+UI = 'phemacast:ui'
+AI_TITLE_LANGUAGES = ('zh-Hant','zh-Hans','ja','es','fr')
+LANGUAGE_TAG = re.compile(r'^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$')
+PLACEHOLDER = re.compile(r'\{\d+\}')
 # Control and bidirectional-override characters; the same set the host refuses in a view's title and status.
 UNSAFE_TEXT = re.compile(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]')
 CREDENTIAL_NAME = re.compile(r'(api.?key|token|secret|password|passwd|credential|cookie|session)', re.I)
@@ -134,6 +142,49 @@ def ai_actions(manifest):
     return deepcopy(declared['actions']) if declared else []
 
 
+def validate_ui_catalog(value):
+    """Check a `phemacast:ui` catalog: {version: 1, defaultLocale, messages: {text: {language: text}}}, the rules the
+    Terminal's own catalog check applies (web/phema-i18n.js validateUIBundle)."""
+    if not isinstance(value,dict) or set(value)!={'version','defaultLocale','messages'} or value['version']!=1:
+        raise ValueError('A UI catalog has exactly a version 1, a default language and its messages.')
+    if not isinstance(value['defaultLocale'],str) or not LANGUAGE_TAG.fullmatch(value['defaultLocale']):
+        raise ValueError('A UI catalog names its default language.')
+    messages=value['messages']
+    if not isinstance(messages,dict) or len(messages)>1000:raise ValueError('A UI catalog has at most 1000 messages.')
+    for key,translations in messages.items():
+        if not isinstance(key,str) or not 1<=len(key)<=2000 or not isinstance(translations,dict) or len(translations)>20:
+            raise ValueError('Invalid UI catalog message.')
+        for language,text in translations.items():
+            if (not isinstance(language,str) or not LANGUAGE_TAG.fullmatch(language) or not isinstance(text,str)
+                    or not 1<=len(text)<=4000 or UNSAFE_TEXT.search(text)
+                    or sorted(PLACEHOLDER.findall(text))!=sorted(PLACEHOLDER.findall(key))):
+                raise ValueError('Invalid UI catalog translation of ' + repr(key[:80]) + '.')
+    return deepcopy(value)
+
+
+def ai_action_extensions(actions, titles):
+    """The manifest extensions for a view's AI actions: the actions (`phemacast:ai-actions`) and the titles in each of
+    the container's languages (`phemacast:ui`). `titles` maps each action's English title to {language: title}; a title
+    missing a language is refused here, when the owner builds its release, so it never reaches a person in English."""
+    actions=[deepcopy(dict(row)) for row in actions]
+    if not actions:return {}
+    missing=[f"{action['title']!r} ({', '.join(language for language in AI_TITLE_LANGUAGES if not (titles.get(action['title']) or {}).get(language))})"
+             for action in actions if any(not (titles.get(action['title']) or {}).get(language) for language in AI_TITLE_LANGUAGES)]
+    if missing:raise ValueError('Translate every AI action title: ' + '; '.join(missing[:10]))
+    used={action['title'] for action in actions}
+    catalog={'version':1,'defaultLocale':'en','messages':{title:{language:titles[title][language] for language in AI_TITLE_LANGUAGES}
+                                                       for title in sorted(used)}}
+    return {AI_ACTIONS:validate_ai_actions({'version':'1.0.0','actions':actions}),UI:validate_ui_catalog(catalog)}
+
+
+def ai_action_titles(manifest):
+    """{action id: {language: title}} for a validated manifest's AI actions, from its `phemacast:ui` catalog; empty for
+    a view that publishes none (an older release: its titles stay in English)."""
+    messages=((manifest.get('extensions') or {}).get(UI) or {}).get('messages') or {}
+    return {action['id']:dict(messages[action['title']]) for action in ai_actions(manifest)
+            if isinstance(messages.get(action['title']),dict)}
+
+
 def validate_manifest(value, *, allow_local=False):
     exact(value,['schema','version','publisher','viewId','release','origin','assets','html',
         'parameterSchema','operations','dependencies','requirements','disclosure'],['extensions'])
@@ -181,6 +232,7 @@ def validate_manifest(value, *, allow_local=False):
     extensions=value.get('extensions',{})
     if not isinstance(extensions,dict) or len(extensions)>64 or any(not re.fullmatch(r'[a-z][a-z0-9.-]+:[A-Za-z0-9._-]+',k) for k in extensions):raise ValueError('Use namespaced extensions.')
     if AI_ACTIONS in extensions:validate_ai_actions(extensions[AI_ACTIONS])
+    if UI in extensions:validate_ui_catalog(extensions[UI])
     if len(canonical(value).encode())>512_000:raise ValueError('Manifest too large.')
     return deepcopy(value)
 

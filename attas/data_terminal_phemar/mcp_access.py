@@ -68,6 +68,76 @@ WITHHELD = "{source}'s terms don't allow sharing its data with AI apps; open it 
 # "any", or nothing, means the last used open window of those accounts.
 WINDOW_HEADER = 'X-Retis-Window'
 TARGET: 'contextvars.ContextVar[Optional[tuple]]' = contextvars.ContextVar('retis_mcp_target', default=None)
+# An agent that uses this Terminal's MCP tools from inside its own run (Alvin, 2026-12-01: "use mcp interface"), such as
+# the Attas Consultant opening a Phema for the person: its name, which the window's cards and toasts show as `by`.
+AGENT_BY: 'contextvars.ContextVar[Optional[str]]' = contextvars.ContextVar('retis_mcp_agent', default=None)
+# The person allows each agent once per account and Plaza, on the same card as an AI app; the Terminal keeps it.
+AGENT_KIND = 'mcp-agent-approval'
+AGENT_REQUEST_SECONDS = 600
+# The tools an agent may use: what it reads, and what it changes, which the person allows in the window each time.
+# Never: closing or restoring windows and workspaces, refreshes or questions that spend points, pictures, schedules,
+# nor what the person's trust decisions rest on (list_computers, phema_permissions, agent_access: who may see and use
+# what, and who asked).
+AGENT_READS = ('status', 'show_window', 'search_phemas', 'describe_phema', 'list_agents', 'list_sources', 'controls')
+AGENT_CHANGES = ('open_phema', 'set_parameters', 'arrange', 'choose_source', 'use_control', 'view_action',
+                 'rename_window', 'settings')
+# The settings an AI app or an agent may read and change (runtime.py PUT /api/settings checks each value). Never the
+# points AI apps may spend, a custom theme's colours, keys, sign-in or trust.
+SETTING_KEYS = ('uiLanguage', 'theme', 'displayTimezone', 'specifiedTimezone', 'displayFormat', 'marketAppearance',
+                'sessionName', 'phemaWindows', 'workspaceHistory')
+
+
+def agent_record_id(part_key, agent_id) -> str:
+    import hashlib
+    return 'g-' + hashlib.sha256(f'{part_key}\n{agent_id}'.encode()).hexdigest()[:24]
+
+
+def agent_changes(tool, arguments) -> bool:
+    """Whether an agent's call changes what the window shows or keeps: a listing (no source, action or values) doesn't."""
+    if tool in AGENT_READS:
+        return False
+    if tool == 'choose_source':
+        return bool(arguments.get('source'))
+    if tool == 'view_action':
+        return bool(arguments.get('action'))
+    if tool == 'settings':
+        return bool(arguments.get('values'))
+    return True
+
+
+def change_words(tool, arguments, language='en') -> str:
+    """What an agent's change does, as the Allow card says it ("<agent> asks to: <this>")."""
+    import json as _json
+    zh = str(language or '').startswith('zh')
+
+    def short(value):
+        return (value if isinstance(value, str) else _json.dumps(value, ensure_ascii=False, default=str))[:80]
+
+    def pairs(values):
+        return ', '.join(f'{k} {short(v)}' for k, v in list((values or {}).items())[:6])
+    a = arguments
+    if tool == 'open_phema':
+        base = ('開啟 ' if zh else 'open ') + short(a.get('phema'))
+        return base + ((('，參數 ' if zh else ' with ') + pairs(a['parameters'])) if a.get('parameters') else '')
+    if tool == 'set_parameters':
+        return (f"更改 {short(a.get('window'))}：" if zh else f"change {short(a.get('window'))}: ") + pairs(a.get('values'))
+    if tool == 'arrange':
+        return (f"排列視窗：{short(a.get('action'))}" if zh else f"arrange windows: {short(a.get('action'))}") + \
+            (f" {short(a.get('window'))}" if a.get('window') else '')
+    if tool == 'choose_source':
+        return (f"讓 {short(a.get('window'))} 使用資料來源 {short(a.get('source'))}" if zh
+                else f"use {short(a.get('source'))} as {short(a.get('window'))}'s data source")
+    if tool == 'use_control':
+        return (f"在 {short(a.get('window'))} {short(a.get('action'))} {short(a.get('control'))}" if zh
+                else f"{short(a.get('action'))} {short(a.get('control'))} in {short(a.get('window'))}")
+    if tool == 'view_action':
+        return (f"在 {short(a.get('window'))} 執行 {short(a.get('action'))}" if zh
+                else f"run {short(a.get('action'))} in {short(a.get('window'))}")
+    if tool == 'rename_window':
+        return (f"把這個視窗命名為 {short(a.get('name'))}" if zh else f"name this window {short(a.get('name'))}")
+    if tool == 'settings':
+        return ('更改設定：' if zh else 'change settings: ') + pairs(a.get('values'))
+    return tool
 
 
 def accounts_of(grant) -> List[Dict[str, Any]]:
@@ -88,6 +158,8 @@ class Hub:
         self.auth = auth
         self.contexts: Dict[str, Any] = {}  # Plaza ('' for the Terminal's own) → that part's tools and windows
         self.decided: Dict[str, tuple] = {}  # an Allow or Deny given in any part, for the AI app's waiting page
+        # Agents waiting for an account's first Allow: request id → {agentId, name, owner, plaza, created}.
+        self.agent_requests: Dict[str, Dict[str, Any]] = {}
         # The part a window is connected to now ('' the Terminal's own; False when that part isn't open; None when this
         # Terminal has no Plaza connections), and a part's Plaza as its windows name it. The main install sets both.
         self.part_of = lambda window: None
@@ -356,6 +428,11 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             if item:
                 listed.append({'id': item['id'], 'clientName': item['client_name'], 'redirect': item['redirect'],
                                'created': item['created']})
+        for request_id, item in list(hub.agent_requests.items()):
+            if time.time() - item['created'] > AGENT_REQUEST_SECONDS:
+                hub.agent_requests.pop(request_id, None)
+            elif item['owner'] == user['id'] and item['plaza'] == key:
+                listed.append({'id': request_id, 'clientName': item['name'], 'redirect': '', 'created': item['created']})
         return {'requests': listed, 'aiPointsPerDay': budget}
 
     @app.post('/api/mcp/requests/{request_id}')
@@ -366,6 +443,16 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         body = await request.json()
         if body.get('decision') not in ('allow', 'deny'):
             raise HTTPException(422, 'Choose allow or deny.')
+        asked = hub.agent_requests.get(request_id)
+        if asked is not None:  # an agent's first use: this account allows it, on this Plaza, until it revokes it
+            if asked['owner'] != user['id'] or asked['plaza'] != key:
+                raise HTTPException(404, 'This request has ended.')
+            hub.agent_requests.pop(request_id, None)
+            if body['decision'] == 'allow':
+                store.put(user['id'], AGENT_KIND, agent_record_id(key, asked['agentId']),
+                          {'agentId': asked['agentId'], 'name': asked['name'], 'plaza': key, 'created': time.time(),
+                           'via': user['terminalWindow']})
+            return {'status': body['decision'] + 'ed'}
         try:
             if body['decision'] == 'allow':
                 # One Allow covers every window of this account (Alvin, 2026-11-27); `via` is where it was given.
@@ -401,6 +488,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         for a in auth.approvals():
             row = {'id': a['id'], 'clientName': a['client_name'], 'created': a['created'], 'lastUsed': a['last_used']}
             (mine if allowed_here(a['grant'], user) else other).append(row)
+        for record in store.list(user['id'], AGENT_KIND):  # agents this account allowed, each with Revoke
+            if (record.get('plaza') or '') == key:
+                mine.append({'id': 'agent:' + record['id'], 'clientName': record.get('name') or 'An agent',
+                             'created': record.get('created'), 'lastUsed': record.get('lastUsed')})
         return {'approvals': mine, 'elsewhere': other}
 
     @app.post('/api/mcp/approvals/{approval_id}/add-account')
@@ -422,6 +513,12 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
     async def revoke(approval_id: str, request: Request):
         """This account no longer allows the AI app; with no account left, the approval and its tokens end."""
         user = await principal(request)
+        if approval_id.startswith('agent:') and _window_user(user):
+            record = approval_id[len('agent:'):]
+            if not any(r['id'] == record and (r.get('plaza') or '') == key for r in store.list(user['id'], AGENT_KIND)):
+                raise HTTPException(404, 'No such approval for this account.')
+            store.delete(user['id'], AGENT_KIND, record)
+            return {'status': 'revoked'}
         grant = auth.grant(approval_id)
         if not grant or not _window_user(user) or not allowed_here(grant, user):
             raise HTTPException(404, 'No such approval for this account.')
@@ -502,7 +599,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             raise ToolFailure('Open this Terminal window to let the AI app change what it shows.')
         token = current_access_token()
         approval = token.subject if token else None
-        by = next((a['client_name'] for a in auth.approvals() if a['id'] == approval), 'An AI app')
+        by = AGENT_BY.get() or next((a['client_name'] for a in auth.approvals() if a['id'] == approval), 'An AI app')
         command = {'id': secrets.token_hex(12), 'kind': kind, 'args': args, 'by': by,
                    **({'withdrawable': True} if person else {})}
         future = asyncio.get_running_loop().create_future()
@@ -751,9 +848,14 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             pulses = [p.get('name') for p in meta.get('supported_pulses') or [] if isinstance(p, dict) and p.get('name')]
             if pulse and pulse not in pulses:
                 continue
-            # A program another computer shares with this device (paired_computers.py) names that computer.
+            # A program another computer shares (paired_computers.py, or through Plaza: network.keep_relays) names that
+            # computer and, when its owner gave one, its location; an agent whose card names its computer does too.
+            where = meta.get('computer') if isinstance(meta.get('computer'), dict) else {}
+            computer = row.get('computer') if row.get('paired') or row.get('relay') else where.get('name')
+            location = row.get('location') if row.get('relay') else where.get('location')
             listed.append({'agentId': row['id'], 'name': row.get('name') or row['id'], 'local': bool(row.get('localId')),
-                           **({'computer': str(row['computer'])[:80]} if row.get('paired') and row.get('computer') else {}),
+                           **({'computer': str(computer)[:80]} if isinstance(computer, str) and computer else {}),
+                           **({'location': str(location)[:40]} if isinstance(location, str) and location else {}),
                            'pulses': pulses[:20]})
         return {'agents': listed[:MAX_ITEMS]}
 
@@ -790,6 +892,82 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                   for row in value.get('phemas') or [] if not wanted or wanted in (row['name'] or row['key']).casefold()]
         return {'phemas': phemas[:MAX_ITEMS], 'roles': [r['name'] or r['id'] for r in value.get('roles') or []][:MAX_ITEMS],
                 'note': 'mode everyone, owner (only its owner) or roles (the roles listed).'}
+
+    async def agent_access(arguments):
+        """The requests and lists Settings → Connections → Agents and requests shows: the requests to use the agents
+        this account manages and its own requests, waiting first, and each agent it manages with its See and Use lists,
+        as Plaza answers them (agent_access_view.py, the dialog's own reads). Read only: asking, approving, denying,
+        withdrawing and setting the lists are the person's (trust); request ids, which only those need, are left out."""
+        user = await caller()
+        from .agent_access_view import lists, requests
+        answers = await asyncio.gather(requests(network, user), lists(network, user), return_exceptions=True)
+        for answer in answers:
+            if isinstance(answer, HTTPException):
+                raise ToolFailure(str(answer.detail))
+            if isinstance(answer, BaseException):
+                raise answer
+        asked, managed = answers
+        if not asked.get('available') and not managed.get('available'):
+            return {'waiting': 0, 'askedOfYou': [], 'askedByYou': [], 'agents': [], 'roles': [],
+                    'note': "This window's Plaza keeps no agent lists or requests yet."}
+        wanted = str(arguments.get('agent') or '').strip().casefold()
+
+        def name(value, agent_id):
+            return str(value or agent_id or '')[:80]
+
+        def when(value):
+            return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+        def request(r, incoming):
+            row = {'agent': name(r.get('agentName'), r.get('agentId')),
+                   'status': 'waiting' if r.get('status') == 'open' else str(r.get('status') or '')}
+            if incoming:
+                who = r.get('requester') or {}
+                row['from'] = {k: str(who.get(f) or '')[:80] for k, f in (('name', 'displayName'), ('username', 'username'))
+                               if who.get(f)}
+                if r.get('role'):
+                    row['role'] = str(r['role'])[:64]
+            if r.get('note'):
+                row['note'] = str(r['note'])[:300]
+            row['askedAt'] = when(r.get('created'))
+            if when(r.get('decided')) is not None:
+                row['decidedAt'] = when(r['decided'])
+            return row
+
+        def listed(rows, incoming):
+            rows = sorted((r for r in rows if isinstance(r, dict)),
+                          key=lambda r: (r.get('status') != 'open', -(when(r.get('created')) or 0)))
+            return [request(r, incoming) for r in rows if not wanted or wanted in name(r.get('agentName'), r.get('agentId')).casefold()]
+
+        def shown(item):
+            roles = [str(r.get('name') or r.get('id') or '')[:64] for r in item.get('roles') or [] if isinstance(r, dict)]
+            return {'mode': item.get('mode') or 'owner', **({'roles': roles[:20]} if roles else {})}
+        incoming, outgoing = listed(asked.get('incoming') or [], True), listed(asked.get('outgoing') or [], False)
+        agents = [{'agent': name(row.get('name'), row.get('agentId')), **({'type': str(row['type'])[:40]} if row.get('type') else {}),
+                   **({'site': True} if row.get('site') else {}),
+                   **{right: shown((row.get('lists') or {}).get(right) or {}) for right in ('see', 'use')}}
+                  for row in managed.get('agents') or [] if isinstance(row, dict)
+                  and (not wanted or wanted in name(row.get('name'), row.get('agentId')).casefold())]
+        note = 'mode everyone, owner (only the owner) or roles (the roles listed); Use is never wider than See.'
+        if max(len(incoming), len(outgoing), len(agents)) > MAX_ITEMS:
+            note += f' Each list shows its first {MAX_ITEMS}; `agent` narrows them.'
+        return {'waiting': sum(1 for r in incoming if r['status'] == 'waiting') if wanted else int(asked.get('waiting') or 0),
+                'askedOfYou': incoming[:MAX_ITEMS], 'askedByYou': outgoing[:MAX_ITEMS], 'agents': agents[:MAX_ITEMS],
+                'roles': [r.get('name') or r.get('id') for r in managed.get('roles') or [] if isinstance(r, dict)][:MAX_ITEMS],
+                'note': note}
+
+    async def settings(arguments):
+        """This window's settings an AI app may see, or a change to them that the window saves as Settings does."""
+        user = await caller()
+        from .window_sessions import preferences
+        current = {k: v for k, v in preferences(store, user).items() if k in SETTING_KEYS}
+        values = arguments.get('values') or {}
+        if not values:
+            return {'settings': current}
+        answer = await on_page(user, 'change_settings', {'values': values})
+        saved = answer.get('settings') if isinstance(answer.get('settings'), dict) else {}
+        return {'settings': {k: v for k, v in saved.items() if k in SETTING_KEYS},
+                **({'reload': 'The window shows the new language and formats once it reloads.'} if answer.get('reload') else {})}
 
     async def rename_window(arguments):
         user = await caller()
@@ -869,7 +1047,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             missing = [k for k in ('window', 'x', 'y', 'width', 'height') if k not in arguments]
             if missing:
                 raise ToolFailure('Place needs window, x, y, width and height (pixels on the window canvas show_window gives).')
-        return _brief_windows(await on_page(user, 'arrange', {k: arguments[k] for k in ('action', 'window', 'workspace', 'x', 'y', 'width', 'height')
+        return _brief_windows(await on_page(user, 'arrange', {k: arguments[k] for k in ('action', 'window', 'workspace', 'x', 'y', 'width', 'height', 'screen')
                                                               if k in arguments}))
 
     async def close_window(arguments):
@@ -931,9 +1109,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         return (f"The person didn't answer in the Terminal window within {ANSWER_SECONDS} seconds, so nothing was "
                 'done. Ask them to watch the window, then call again.')
 
-    async def allowance_for(user, wanted, what):
+    async def allowance_for(user, wanted, what, titles=None):
         """Today's AI points budget and the marks that make every paid step count against it (billing.ai_limit). With
-        `wanted` above what is left today, the person allows the difference in the window first."""
+        `wanted` above what is left today, the person allows the difference in the window first. `titles` names `what`
+        in other languages (an agent view's AI action title), for the page to show in its own."""
         from .window_sessions import preferences
         budget = preferences(store, user).get('aiPointsPerDay', 0)
         budget = budget if type(budget) is int and budget >= 0 else 0
@@ -941,6 +1120,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         allowance = 0
         if isinstance(wanted, int) and wanted > remaining:
             answer = await on_page(user, 'confirm_spend', {'points': wanted - remaining, 'what': what,
+                                                           **({'titles': titles} if titles else {}),
                                                            'seconds': ANSWER_SECONDS}, CONFIRM_SECONDS, person=True)
             if answer.get('allowed') is not True:
                 raise ToolFailure(unanswered() if answer.get('answered') is False else
@@ -1118,14 +1298,19 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             where = '/'.join(str(part) for part in error.absolute_path) or 'input'
             raise ToolFailure(f'{where}: {error.message}'[:300])
         title = str(action.get('title') or action['id'])
+        # The view's own names for it in other languages (phemacast:ui), from the host's verified record: the page shows
+        # the person the one in its language on the Allow and points cards and in the "changed" note.
+        titles = {language: text for language, text in ((mount.get('aiActionTitles') or {}).get(action['id']) or {}).items()
+                  if isinstance(language, str) and isinstance(text, str)}
         ceiling = action.get('maxPoints') if type(action.get('maxPoints')) is int else 0
         wanted = arguments.get('max_points')
         wanted = min(wanted, ceiling) if isinstance(wanted, int) and action.get('effect') in ('edit', 'run') else None
-        budget, marks = await allowance_for(user, wanted, title)
+        budget, marks = await allowance_for(user, wanted, title, titles)
         # One card per call, so the whole call fits in the AI app's wait: an Allow of "<app> asks to spend up to N
         # more points today. For: <action>" already allowed this action by name.
         if action.get('confirm') == 'always' and not marks['_aiAllowance']:
-            answer = await on_page(user, 'confirm_action', {'what': title, 'input': values, 'seconds': ANSWER_SECONDS},
+            answer = await on_page(user, 'confirm_action', {'what': title, **({'titles': titles} if titles else {}),
+                                                           'input': values, 'seconds': ANSWER_SECONDS},
                                    CONFIRM_SECONDS, person=True)
             if answer.get('allowed') is not True:
                 raise ToolFailure(unanswered() if answer.get('answered') is False else 'The person did not allow this action.')
@@ -1137,7 +1322,8 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         try:
             done = await on_page(user, 'view_action', {'window': arguments['window'], 'panel': view.get('panel'),
                                                       'mountId': view.get('mountId'), 'action': action['id'], 'input': values,
-                                                      'effect': action.get('effect'), 'title': title}, VIEW_ACTION_SECONDS)
+                                                      'effect': action.get('effect'), 'title': title,
+                                                      **({'titles': titles} if titles else {})}, VIEW_ACTION_SECONDS)
         except ToolFailure as failure:
             # A paid step refused for the AI budget reaches the view as its source's refusal ("Source access was
             # denied", walk of 2026-11-27): say what the AI app can do about it.
@@ -1329,8 +1515,9 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         ToolSpec('describe_phema', "A library Phema's name, description, parameters and the agents and pulses it calls.",
                  {'type': 'object', 'properties': {'phema': text}, 'required': ['phema'], 'additionalProperties': False},
                  describe_phema, read_only=True),
-        ToolSpec('list_agents', 'Agents Plaza trusts for this account, and programs on this computer or on a paired '
-                 'computer (`computer` names it); with `pulse`, only '
+        ToolSpec('list_agents', 'Agents Plaza trusts for this account, and programs on this computer, on a paired '
+                 'computer or shared through Plaza by another computer (`computer` and `location` name where it runs); '
+                 'with `pulse`, only '
                  'those that offer it.',
                  {'type': 'object', 'properties': {'pulse': text}, 'additionalProperties': False}, list_agents,
                  read_only=True),
@@ -1342,6 +1529,13 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                  'it to names holding that text. Setting them stays the person\'s.',
                  {'type': 'object', 'properties': {'phema': {'type': 'string', 'maxLength': 200}}, 'additionalProperties': False},
                  phema_permissions, read_only=True),
+        ToolSpec('agent_access', "The requests and lists Settings → Connections → Agents and requests shows: requests "
+                 'to use the agents this account manages (`askedOfYou`: who asked, note, status) and its own requests '
+                 '(`askedByYou`), waiting first, and who may see and use each agent it manages (`agents`, its See and Use '
+                 'lists, with roles by name); `agent` narrows them to agent names holding that text. Asking, approving, '
+                 'denying, withdrawing and setting the lists stay the person\'s.',
+                 {'type': 'object', 'properties': {'agent': {'type': 'string', 'maxLength': 200}}, 'additionalProperties': False},
+                 agent_access, read_only=True),
         ToolSpec('list_sources', 'Data sources this window can use: own key or site, and whether a key is saved (never '
                  'the key).', empty, list_sources, read_only=True),
         ToolSpec('list_snapshots', 'Saved snapshots of a Phema that a Browser window can show instead of live content '
@@ -1354,9 +1548,11 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                  '(ranAt), its agent and operation, state and points, and what agents charged on Plaza for it.', empty, points_history,
                  read_only=True),
         # Stage 2: what the window shows. Each runs on the window's open page, as the person's own click would.
-        ToolSpec('show_window', 'What the open window shows now: its workspace, its Browser windows (ids, titles, '
+        ToolSpec('show_window', 'What the open window shows now: its layout (`single`, or `separate` with each Browser '
+                 'window a window of its own, and the screens), its workspace, its Browser windows (ids, titles, '
                  'parameters, which is in front, and each one\'s place: x, y, width and height in pixels on the window '
-                 'canvas, whose size it gives) and its other workspaces. Needs the window open.', empty, show_window,
+                 'canvas, whose size it gives, or for a window of its own whether it is open, its screen and its place '
+                 'inside that screen) and its other workspaces. Needs the window open.', empty, show_window,
                  read_only=True),
         ToolSpec('open_phema', 'Open a Phema from this account\'s library or an agent\'s catalog (its id or name, as '
                  'search_phemas lists it; `library` when several catalogs have one so named) in a new Browser window, '
@@ -1374,9 +1570,13 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         ToolSpec('arrange', 'Arrange the window: `front` or `maximize` a Browser window, `restore` from maximized, '
                  '`tile` every Browser window, `switch` to another workspace, or `place` a Browser window at x, y with '
                  'width and height (pixels on the canvas show_window gives), as moving and resizing it by hand does; the '
-                 'window opens there again next time.',
-                 {'type': 'object', 'properties': {'action': {'enum': ['front', 'maximize', 'restore', 'tile', 'switch', 'place']},
+                 'window opens there again next time. In Separate windows (show_window says `layout`), each Browser '
+                 'window is a window of its own: `place` and `maximize` take a `screen` (its number or name as '
+                 'show_window lists the screens; x and y inside that screen), `tile` takes a `screen` or `all`, and '
+                 '`gather` brings every window onto the toolbar\'s screen.',
+                 {'type': 'object', 'properties': {'action': {'enum': ['front', 'maximize', 'restore', 'tile', 'switch', 'place', 'gather']},
                                                    'window': text, 'workspace': text,
+                                                   'screen': {'type': 'string', 'maxLength': 120},
                                                    **{k: {'type': 'integer', 'minimum': 0, 'maximum': 20000}
                                                       for k in ('x', 'y', 'width', 'height')}},
                   'required': ['action'], 'additionalProperties': False}, arrange),
@@ -1384,6 +1584,13 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                  'name does; an empty name clears it. Needs the window open.',
                  {'type': 'object', 'properties': {'name': {'type': 'string', 'maxLength': 60}}, 'required': ['name'],
                   'additionalProperties': False}, rename_window),
+        ToolSpec('settings', "This Terminal window's settings: without `values` it reads them; with `values` it changes "
+                 'them as Settings does: uiLanguage, theme, displayTimezone, specifiedTimezone, displayFormat, '
+                 'marketAppearance, sessionName (the window name), phemaWindows and workspaceHistory. Never the points '
+                 'AI apps may spend. The theme changes at once; the language and formats when the window reloads.',
+                 {'type': 'object', 'properties': {'values': {'type': 'object', 'additionalProperties': False,
+                                                              'properties': {k: {} for k in SETTING_KEYS}}},
+                  'additionalProperties': False}, settings),
         ToolSpec('close_window', 'Close a Browser window (the person can open it again from the closed-window list).',
                  {'type': 'object', 'properties': {'window': text}, 'required': ['window'], 'additionalProperties': False},
                  close_window, destructive=False),
@@ -1478,6 +1685,61 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                   'required': ['window'], 'additionalProperties': False}, view_action, open_world=True),
     ]
     from types import SimpleNamespace
+    handlers = {spec.name: spec.handler for spec in tools}
+
+    async def agent_tool(user, agent, tool, arguments):
+        """One of these MCP tools for an agent's own run (a data request's terminal-mcp item, data_requests.py), in the
+        window the run comes from, under the MCP rules: the person allows the agent once, on the same card as an AI
+        app, and every change it asks for on an Allow card; reads need no card. Answers {status, result | error}."""
+        agent = agent if isinstance(agent, dict) else {}
+        agent_id = str(agent.get('id') or agent.get('agent_id') or '')
+        name = str(agent.get('name') or ((agent.get('card') or {}).get('name') if isinstance(agent.get('card'), dict) else '')
+                   or 'An agent')[:80]
+        try:
+            if not _window_user(user) or not agent_id:
+                raise ToolFailure('Only an agent working for a signed-in Terminal window may use its tools.')
+            if tool not in AGENT_READS + AGENT_CHANGES:
+                raise ToolFailure(f'{name} may not use the Terminal tool {tool}.')
+            if tool not in handlers:  # a Terminal from before that tool
+                raise ToolFailure(f'This Terminal has no {tool} tool.')
+            record_id = agent_record_id(key, agent_id)
+            try:
+                record = store.get(user['id'], AGENT_KIND, record_id)
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                record = None
+            if record is None:
+                if not any(r['agentId'] == agent_id and r['owner'] == user['id'] and r['plaza'] == key
+                           for r in hub.agent_requests.values()):
+                    hub.agent_requests['agent-r-' + secrets.token_hex(12)] = {
+                        'agentId': agent_id, 'name': name, 'owner': user['id'], 'plaza': key, 'created': time.time()}
+                raise ToolFailure(f'{name} is not allowed to use this Terminal window yet: allow it on the card in the '
+                                  'window, then ask again.')
+            mark, named = TARGET.set((key, user)), AGENT_BY.set(name)
+            try:
+                if agent_changes(tool, arguments):
+                    from .window_sessions import preferences
+                    language = preferences(store, user).get('uiLanguage') or ''
+                    answer = await on_page(user, 'confirm_action', {'what': change_words(tool, arguments, language),
+                                                                    'input': {}, 'seconds': ANSWER_SECONDS}, CONFIRM_SECONDS)
+                    if answer.get('allowed') is not True:
+                        raise ToolFailure(unanswered() if answer.get('answered') is False else 'The person did not allow this.')
+                result = await handlers[tool](dict(arguments))
+            finally:
+                TARGET.reset(mark)
+                AGENT_BY.reset(named)
+            if not isinstance(result, dict):
+                raise ToolFailure('That tool answers with something an agent cannot read.')
+            try:
+                store.put(user['id'], AGENT_KIND, record_id, {**{k: v for k, v in record.items() if k not in ('id', 'revision', 'updatedAt')},
+                                                              'lastUsed': time.time()})
+            except HTTPException:
+                pass  # the record changed meanwhile (revoked, say): the next call finds that
+            return {'status': 'completed', 'result': result}
+        except ToolFailure as failure:
+            return {'status': 'failed', 'error': str(failure)[:500]}
+    network.agent_tools = agent_tool
 
     def tabs(owner):
         from .window_sessions import saved_tabs

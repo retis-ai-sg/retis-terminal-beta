@@ -1,4 +1,4 @@
-"""A Terminal tab's own look: its custom theme colors, its session name and where each Phema's window opens."""
+"""A Terminal tab's own look: its custom theme colors, its session name, where each Phema's window opens and its layout."""
 import re
 
 from fastapi import HTTPException
@@ -41,3 +41,14 @@ def phema_windows(value):
             or len({row['phema'] for row in value}) != len(value)):
         raise HTTPException(422, 'Keep each Phema window\'s place once: its Phema, position, size, whether it is maximized and when.')
     return [{key: row[key] for key in PLACE} for row in value]
+
+
+LAYOUTS = ('single', 'separate')
+
+
+def layout_mode(value):
+    """How this Terminal window draws its Phemas: in one page ('single'), or each in a Retis Window of its own with a
+    Retis Terminal toolbar ('separate')."""
+    if value not in LAYOUTS:
+        raise HTTPException(422, 'Choose One window or Separate windows.')
+    return value

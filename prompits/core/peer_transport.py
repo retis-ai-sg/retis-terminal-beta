@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import time
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 import httpx
@@ -161,6 +162,27 @@ class ScopedPeerTransport:
             async with pipeline_client(endpoint=endpoint,grant=granted['grant'],pass_ticket=granted['pass'],caller_key=key,timeout=timeout) as client:
                 response=await client.post('/use_practice/'+practice,json=payload)
                 response.raise_for_status();return unwrap(response.json())
+
+    @asynccontextmanager
+    async def pipeline_stream(self,agent,operations,method,path,*,json_body=None,token='',timeout=40.0):
+        """One request to an agent that takes no inbound connections, through its Pipeline node, under Plaza's
+        connection grant for exactly `operations` (for a /use_practice/ path, the pulse name its body names). Yields the
+        answer as it streams; the caller reads it inside the block."""
+        if not pipeline_route(agent):raise HTTPException(409,'That agent is not reachable through Pipeline.')
+        if not isinstance(method,str) or method not in ('GET','POST') or not isinstance(path,str) or not path.startswith('/'):
+            raise HTTPException(422,'A Pipeline request needs a method and a path.')
+        if CURRENT.get() is not None:
+            # Answering a call: onward delegation through Pipeline comes later. The agent's own calls use as_self().
+            raise HTTPException(403,'Onward calls through Pipeline are not supported yet; use as_self() for the agent\'s own calls.')
+        from .pipeline_agent import caller_identity
+        from .pipeline_client import pipeline_client
+        key=caller_identity()
+        granted=await self._connection_grant(agent['id'],list(operations),token,key)
+        endpoint={'kind':'pipeline','node':granted['node']['id'],'url':granted['node']['url']}
+        # Not under self.limit: a stream may stay open for long, and the callee limits its callers itself.
+        async with pipeline_client(endpoint=endpoint,grant=granted['grant'],pass_ticket=granted['pass'],caller_key=key,timeout=timeout) as client:
+            async with client.stream(method,path,**({'json':json_body} if json_body is not None else {})) as response:
+                yield response
 
     async def _connection_grant(self,audience,operations,token,key):
         """Plaza's connection grant for these operations on `audience`, reused until 30 s before it expires."""

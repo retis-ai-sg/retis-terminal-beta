@@ -12180,6 +12180,13 @@ export const MESSAGES = {
     "es": "No hay vista previa del diseño.",
     "fr": "Aucun aperçu de la disposition n’est disponible."
   },
+  "Loading the layout… {0} s": {
+    "zh-Hant": "正在載入版面… {0} 秒",
+    "zh-Hans": "正在加载布局… {0} 秒",
+    "ja": "レイアウトを読み込み中… {0} 秒",
+    "es": "Cargando el diseño… {0} s",
+    "fr": "Chargement de la disposition… {0} s"
+  },
   "Layout preview": {
     "zh-Hant": "版面預覽",
     "zh-Hans": "布局预览",
@@ -12739,5 +12746,768 @@ export const MESSAGES = {
     "ja": "{1} の {0} が応答しません。{1} の電源が入っていてこのネットワークにあるか確認してください。",
     "es": "{0} en {1} no responde. Comprueba que {1} está encendido y en esta red.",
     "fr": "{0} sur {1} ne répond pas. Vérifiez que {1} est allumé et sur ce réseau."
+  },
+  "Delete account…": {
+    "zh-Hant": "刪除帳戶…",
+    "zh-Hans": "删除账户…",
+    "ja": "アカウントを削除…",
+    "es": "Eliminar cuenta…",
+    "fr": "Supprimer le compte…"
+  },
+  "Opening the deletion page…": {
+    "zh-Hant": "正在開啟刪除頁面…",
+    "zh-Hans": "正在打开删除页面…",
+    "ja": "削除ページを開いています…",
+    "es": "Abriendo la página de eliminación…",
+    "fr": "Ouverture de la page de suppression…"
+  },
+  "Open the deletion page": {
+    "zh-Hant": "開啟刪除頁面",
+    "zh-Hans": "打开删除页面",
+    "ja": "削除ページを開く",
+    "es": "Abrir la página de eliminación",
+    "fr": "Ouvrir la page de suppression"
+  },
+  "Confirm with your password there. Closing it without deleting changes nothing.": {
+    "zh-Hant": "請在該頁面輸入密碼確認。未刪除就關閉頁面不會有任何變更。",
+    "zh-Hans": "请在该页面输入密码确认。未删除就关闭页面不会有任何更改。",
+    "ja": "そのページでパスワードを入力して確認してください。削除せずに閉じても何も変わりません。",
+    "es": "Confirma allí con tu contraseña. Si la cierras sin eliminar, no cambia nada.",
+    "fr": "Confirmez-y avec votre mot de passe. La fermer sans supprimer ne change rien."
+  },
+  "Your account was deleted. Signing this window out…": {
+    "zh-Hant": "您的帳戶已刪除。正在登出這個視窗…",
+    "zh-Hans": "您的账户已删除。正在退出此窗口…",
+    "ja": "アカウントを削除しました。このウィンドウからログアウトしています…",
+    "es": "Tu cuenta se eliminó. Cerrando la sesión de esta ventana…",
+    "fr": "Votre compte a été supprimé. Déconnexion de cette fenêtre…"
+  },
+  "The deletion page expired. Choose Delete account… to start again.": {
+    "zh-Hant": "刪除頁面已過期。請再按一次「刪除帳戶…」。",
+    "zh-Hans": "删除页面已过期。请再点一次“删除账户…”。",
+    "ja": "削除ページの期限が切れました。もう一度「アカウントを削除…」を選んでください。",
+    "es": "La página de eliminación caducó. Elige Eliminar cuenta… para empezar de nuevo.",
+    "fr": "La page de suppression a expiré. Choisissez Supprimer le compte… pour recommencer."
+  },
+  "Plaza could not open the account deletion page.": {
+    "zh-Hant": "Plaza 無法開啟帳戶刪除頁面。",
+    "zh-Hans": "Plaza 无法打开账户删除页面。",
+    "ja": "Plaza はアカウント削除ページを開けませんでした。",
+    "es": "Plaza no pudo abrir la página de eliminación de la cuenta.",
+    "fr": "Plaza n’a pas pu ouvrir la page de suppression du compte."
+  },
+  "This Plaza does not offer account deletion yet.": {
+    "zh-Hant": "這個 Plaza 尚未提供刪除帳戶功能。",
+    "zh-Hans": "此 Plaza 尚未提供删除账户功能。",
+    "ja": "この Plaza はまだアカウント削除に対応していません。",
+    "es": "Esta Plaza aún no ofrece eliminar cuentas.",
+    "fr": "Cette Plaza ne propose pas encore la suppression de compte."
+  },
+  "Sign in to a Plaza account to delete it.": {
+    "zh-Hant": "請登入要刪除的 Plaza 帳戶。",
+    "zh-Hans": "请登录要删除的 Plaza 账户。",
+    "ja": "削除する Plaza アカウントにログインしてください。",
+    "es": "Inicia sesión en la cuenta de Plaza que quieres eliminar.",
+    "fr": "Connectez-vous au compte Plaza à supprimer."
+  },
+  "Privacy policy": {
+    "zh-Hant": "隱私權政策",
+    "zh-Hans": "隐私政策",
+    "ja": "プライバシーポリシー",
+    "es": "Política de privacidad",
+    "fr": "Politique de confidentialité"
+  },
+  "Terms of use": {
+    "zh-Hant": "使用條款",
+    "zh-Hans": "使用条款",
+    "ja": "利用規約",
+    "es": "Condiciones de uso",
+    "fr": "Conditions d’utilisation"
+  },
+  "Support": {
+    "zh-Hant": "支援",
+    "zh-Hans": "支持",
+    "ja": "サポート",
+    "es": "Soporte",
+    "fr": "Assistance"
+  },
+  "Agents": {
+    "zh-Hant": "代理",
+    "zh-Hans": "代理",
+    "ja": "エージェント",
+    "es": "Agentes",
+    "fr": "Agents"
+  },
+  "Agents and requests": {
+    "zh-Hant": "代理與申請",
+    "zh-Hans": "代理与申请",
+    "ja": "エージェントと申請",
+    "es": "Agentes y solicitudes",
+    "fr": "Agents et demandes"
+  },
+  "Requests": {
+    "zh-Hant": "申請",
+    "zh-Hans": "申请",
+    "ja": "申請",
+    "es": "Solicitudes",
+    "fr": "Demandes"
+  },
+  "Asked of you": {
+    "zh-Hant": "向您提出的申請",
+    "zh-Hans": "向您提出的申请",
+    "ja": "あなたへの申請",
+    "es": "Solicitudes recibidas",
+    "fr": "Demandes reçues"
+  },
+  "Asked by you": {
+    "zh-Hant": "您提出的申請",
+    "zh-Hans": "您提出的申请",
+    "ja": "あなたの申請",
+    "es": "Solicitudes enviadas",
+    "fr": "Demandes envoyées"
+  },
+  "Nobody has asked to use your agents.": {
+    "zh-Hant": "目前沒有人申請使用您的代理。",
+    "zh-Hans": "目前没有人申请使用您的代理。",
+    "ja": "あなたのエージェントの利用申請はありません。",
+    "es": "Nadie ha pedido usar sus agentes.",
+    "fr": "Personne n’a demandé à utiliser vos agents."
+  },
+  "You have not asked to use any agent.": {
+    "zh-Hant": "您尚未申請使用任何代理。",
+    "zh-Hans": "您尚未申请使用任何代理。",
+    "ja": "まだエージェントの利用を申請していません。",
+    "es": "No ha pedido usar ningún agente.",
+    "fr": "Vous n’avez demandé à utiliser aucun agent."
+  },
+  "Who may see and use it": {
+    "zh-Hant": "誰可以查看與使用",
+    "zh-Hans": "谁可以查看与使用",
+    "ja": "閲覧と利用ができる人",
+    "es": "Quién puede verlo y usarlo",
+    "fr": "Qui peut le voir et l’utiliser"
+  },
+  "Use is never wider than See.": {
+    "zh-Hant": "可使用的範圍不會大於可查看的範圍。",
+    "zh-Hans": "可使用的范围不会大于可查看的范围。",
+    "ja": "利用できる範囲は閲覧できる範囲を超えません。",
+    "es": "El uso nunca es más amplio que la visibilidad.",
+    "fr": "L’utilisation n’est jamais plus large que la visibilité."
+  },
+  "You have no roles yet. Make one in the Permission Viewer.": {
+    "zh-Hant": "您還沒有角色，請在權限檢視器中建立。",
+    "zh-Hans": "您还没有角色，请在权限查看器中创建。",
+    "ja": "まだロールがありません。権限ビューアで作成してください。",
+    "es": "Aún no tiene roles. Cree uno en el Visor de permisos.",
+    "fr": "Vous n’avez pas encore de rôle. Créez-en un dans le Visualiseur des permissions."
+  },
+  "Yours.": {
+    "zh-Hant": "這是您的代理。",
+    "zh-Hans": "这是您的代理。",
+    "ja": "あなたのエージェントです。",
+    "es": "Es suyo.",
+    "fr": "C’est le vôtre."
+  },
+  "You may use it.": {
+    "zh-Hant": "您可以使用。",
+    "zh-Hans": "您可以使用。",
+    "ja": "利用できます。",
+    "es": "Puede usarlo.",
+    "fr": "Vous pouvez l’utiliser."
+  },
+  "You asked to use it. Its owner has not answered yet.": {
+    "zh-Hant": "您已申請使用，擁有者尚未回覆。",
+    "zh-Hans": "您已申请使用，所有者尚未回复。",
+    "ja": "利用を申請済みです。所有者はまだ回答していません。",
+    "es": "Pidió usarlo. Su propietario aún no ha respondido.",
+    "fr": "Vous avez demandé à l’utiliser. Son propriétaire n’a pas encore répondu."
+  },
+  "You may see it. Ask its owner to let you use it.": {
+    "zh-Hant": "您可以查看，請向擁有者申請使用。",
+    "zh-Hans": "您可以查看，请向所有者申请使用。",
+    "ja": "閲覧できます。利用するには所有者に申請してください。",
+    "es": "Puede verlo. Pida a su propietario que le deje usarlo.",
+    "fr": "Vous pouvez le voir. Demandez à son propriétaire de vous laisser l’utiliser."
+  },
+  "Note to its owner": {
+    "zh-Hant": "給擁有者的說明",
+    "zh-Hans": "给所有者的说明",
+    "ja": "所有者へのメモ",
+    "es": "Nota para su propietario",
+    "fr": "Note pour son propriétaire"
+  },
+  "Ask to use": {
+    "zh-Hant": "申請使用",
+    "zh-Hans": "申请使用",
+    "ja": "利用を申請",
+    "es": "Pedir usarlo",
+    "fr": "Demander à l’utiliser"
+  },
+  "Type": {
+    "zh-Hant": "類型",
+    "zh-Hans": "类型",
+    "ja": "種類",
+    "es": "Tipo",
+    "fr": "Type"
+  },
+  "Kept by": {
+    "zh-Hant": "提供者",
+    "zh-Hans": "提供者",
+    "ja": "提供元",
+    "es": "Mantenido por",
+    "fr": "Fourni par"
+  },
+  "This Plaza": {
+    "zh-Hant": "此 Plaza",
+    "zh-Hans": "此 Plaza",
+    "ja": "この Plaza",
+    "es": "Este Plaza",
+    "fr": "Ce Plaza"
+  },
+  "About": {
+    "zh-Hant": "說明",
+    "zh-Hans": "说明",
+    "ja": "説明",
+    "es": "Acerca de",
+    "fr": "À propos"
+  },
+  "Add to role": {
+    "zh-Hant": "加入角色",
+    "zh-Hans": "加入角色",
+    "ja": "ロールに追加",
+    "es": "Añadir al rol",
+    "fr": "Ajouter au rôle"
+  },
+  "Withdraw": {
+    "zh-Hant": "撤回",
+    "zh-Hans": "撤回",
+    "ja": "取り下げ",
+    "es": "Retirar",
+    "fr": "Retirer"
+  },
+  "Name or type": {
+    "zh-Hant": "名稱或類型",
+    "zh-Hans": "名称或类型",
+    "ja": "名前または種類",
+    "es": "Nombre o tipo",
+    "fr": "Nom ou type"
+  },
+  "Filter agents": {
+    "zh-Hant": "篩選代理",
+    "zh-Hans": "筛选代理",
+    "ja": "エージェントを絞り込む",
+    "es": "Filtrar agentes",
+    "fr": "Filtrer les agents"
+  },
+  "Name of the new role": {
+    "zh-Hant": "新角色名稱",
+    "zh-Hans": "新角色名称",
+    "ja": "新しいロールの名前",
+    "es": "Nombre del nuevo rol",
+    "fr": "Nom du nouveau rôle"
+  },
+  "Agents I can see": {
+    "zh-Hant": "我可查看的代理",
+    "zh-Hans": "我可查看的代理",
+    "ja": "閲覧できるエージェント",
+    "es": "Agentes que puedo ver",
+    "fr": "Agents que je peux voir"
+  },
+  "My agents": {
+    "zh-Hant": "我的代理",
+    "zh-Hans": "我的代理",
+    "ja": "自分のエージェント",
+    "es": "Mis agentes",
+    "fr": "Mes agents"
+  },
+  "Agents I can use": {
+    "zh-Hant": "我可使用的代理",
+    "zh-Hans": "我可使用的代理",
+    "ja": "利用できるエージェント",
+    "es": "Agentes que puedo usar",
+    "fr": "Agents que je peux utiliser"
+  },
+  "Granted to me": {
+    "zh-Hant": "授權給我的代理",
+    "zh-Hans": "授权给我的代理",
+    "ja": "自分に許可されたエージェント",
+    "es": "Concedidos a mí",
+    "fr": "Accordés à moi"
+  },
+  "Asked for": {
+    "zh-Hant": "已申請",
+    "zh-Hans": "已申请",
+    "ja": "申請済み",
+    "es": "Solicitados",
+    "fr": "Demandés"
+  },
+  "Withdrawn": {
+    "zh-Hant": "已撤回",
+    "zh-Hans": "已撤回",
+    "ja": "取り下げ済み",
+    "es": "Retirada",
+    "fr": "Retirée"
+  },
+  "{0} requests to use your agents are waiting.": {
+    "zh-Hant": "有 {0} 個使用您代理的申請等待回覆。",
+    "zh-Hans": "有 {0} 个使用您代理的申请等待回复。",
+    "ja": "エージェントの利用申請が {0} 件待っています。",
+    "es": "{0} solicitudes para usar sus agentes esperan respuesta.",
+    "fr": "{0} demandes d’utilisation de vos agents attendent une réponse."
+  },
+  "{0} requests to use your agents are waiting. Open Settings, Connections, Agents and requests.": {
+    "zh-Hant": "有 {0} 個使用您代理的申請等待回覆。請開啟「設定」、「連線」、「代理與申請」。",
+    "zh-Hans": "有 {0} 个使用您代理的申请等待回复。请打开“设置”、“连接”、“代理与申请”。",
+    "ja": "エージェントの利用申請が {0} 件待っています。「設定」、「接続」、「エージェントと申請」を開いてください。",
+    "es": "{0} solicitudes para usar sus agentes esperan respuesta. Abra Configuración, Conexiones, Agentes y solicitudes.",
+    "fr": "{0} demandes d’utilisation de vos agents attendent une réponse. Ouvrez Paramètres, Connexions, Agents et demandes."
+  },
+  "Loading… {0} s": {
+    "zh-Hant": "載入中… {0} 秒",
+    "zh-Hans": "加载中… {0} 秒",
+    "ja": "読み込み中… {0} 秒",
+    "es": "Cargando… {0} s",
+    "fr": "Chargement… {0} s"
+  },
+  "Yours": {
+    "zh-Hant": "我的",
+    "zh-Hans": "我的",
+    "ja": "自分のもの",
+    "es": "Suyo",
+    "fr": "À moi"
+  },
+  "Can use": {
+    "zh-Hant": "可使用",
+    "zh-Hans": "可使用",
+    "ja": "利用可",
+    "es": "Puede usarlo",
+    "fr": "Utilisable"
+  },
+  "Can see": {
+    "zh-Hant": "可查看",
+    "zh-Hans": "可查看",
+    "ja": "閲覧可",
+    "es": "Puede verlo",
+    "fr": "Visible"
+  },
+  "Who may see it": {
+    "zh-Hant": "誰可以查看",
+    "zh-Hans": "谁可以查看",
+    "ja": "閲覧できる人",
+    "es": "Quién puede verlo",
+    "fr": "Qui peut le voir"
+  },
+  "Who may use it": {
+    "zh-Hant": "誰可以使用",
+    "zh-Hans": "谁可以使用",
+    "ja": "利用できる人",
+    "es": "Quién puede usarlo",
+    "fr": "Qui peut l’utiliser"
+  },
+  "You may use it through {0}.": {
+    "zh-Hant": "您可透過 {0} 使用。",
+    "zh-Hans": "您可通过 {0} 使用。",
+    "ja": "{0} を通じて利用できます。",
+    "es": "Puede usarlo a través de {0}.",
+    "fr": "Vous pouvez l’utiliser grâce à {0}."
+  },
+  "A new role…": {
+    "zh-Hant": "新角色…",
+    "zh-Hans": "新角色…",
+    "ja": "新しいロール…",
+    "es": "Un rol nuevo…",
+    "fr": "Un nouveau rôle…"
+  },
+  "{0} users": {
+    "zh-Hant": "{0} 使用者",
+    "zh-Hans": "{0} 用户",
+    "ja": "{0} の利用者",
+    "es": "Usuarios de {0}",
+    "fr": "Utilisateurs de {0}"
+  },
+  "No agents match this filter.": {
+    "zh-Hant": "沒有符合篩選條件的代理。",
+    "zh-Hans": "没有符合筛选条件的代理。",
+    "ja": "条件に合うエージェントはありません。",
+    "es": "Ningún agente coincide con este filtro.",
+    "fr": "Aucun agent ne correspond à ce filtre."
+  },
+  "No agents to show.": {
+    "zh-Hant": "沒有可顯示的代理。",
+    "zh-Hans": "没有可显示的代理。",
+    "ja": "表示するエージェントはありません。",
+    "es": "No hay agentes para mostrar.",
+    "fr": "Aucun agent à afficher."
+  },
+  "This Plaza does not keep agent lists yet.": {
+    "zh-Hant": "此 Plaza 尚未提供代理權限清單。",
+    "zh-Hans": "此 Plaza 尚未提供代理权限列表。",
+    "ja": "この Plaza はまだエージェントのリストを持っていません。",
+    "es": "Este Plaza aún no guarda listas de agentes.",
+    "fr": "Ce Plaza ne garde pas encore de listes d’agents."
+  },
+  "Showing the first 200; narrow the filter.": {
+    "zh-Hant": "僅顯示前 200 個，請縮小篩選範圍。",
+    "zh-Hans": "仅显示前 200 个，请缩小筛选范围。",
+    "ja": "最初の 200 件を表示しています。絞り込んでください。",
+    "es": "Se muestran los primeros 200; acote el filtro.",
+    "fr": "Les 200 premiers sont affichés ; affinez le filtre."
+  },
+  "Retis Window": {
+    "zh-Hant": "Retis 視窗",
+    "zh-Hans": "Retis 窗口",
+    "ja": "Retis ウィンドウ",
+    "es": "Ventana Retis",
+    "fr": "Fenêtre Retis"
+  },
+  "{0} — Retis Window": {
+    "zh-Hant": "{0} — Retis 視窗",
+    "zh-Hans": "{0} — Retis 窗口",
+    "ja": "{0} — Retis ウィンドウ",
+    "es": "{0} — Ventana Retis",
+    "fr": "{0} — Fenêtre Retis"
+  },
+  "This Phema is no longer open in its Terminal window.": {
+    "zh-Hant": "這個 Phema 已不在它的終端視窗中開啟。",
+    "zh-Hans": "这个 Phema 已不在其终端窗口中打开。",
+    "ja": "この Phema はターミナルウィンドウで開かれていません。",
+    "es": "Este Phema ya no está abierto en su ventana de Terminal.",
+    "fr": "Ce Phema n’est plus ouvert dans sa fenêtre Terminal."
+  },
+  "Close this window, or open the Phema again from the Terminal.": {
+    "zh-Hant": "請關閉此視窗，或從終端再次開啟這個 Phema。",
+    "zh-Hans": "请关闭此窗口，或从终端再次打开这个 Phema。",
+    "ja": "このウィンドウを閉じるか、ターミナルから Phema をもう一度開いてください。",
+    "es": "Cierra esta ventana o vuelve a abrir el Phema desde el Terminal.",
+    "fr": "Fermez cette fenêtre ou rouvrez le Phema depuis le Terminal."
+  },
+  "Back into the Terminal window": {
+    "zh-Hant": "放回終端視窗",
+    "zh-Hans": "放回终端窗口",
+    "ja": "ターミナルウィンドウに戻す",
+    "es": "Volver a la ventana del Terminal",
+    "fr": "Remettre dans la fenêtre Terminal"
+  },
+  "Open {0} in its own window": {
+    "zh-Hant": "在獨立視窗中開啟 {0}",
+    "zh-Hans": "在独立窗口中打开 {0}",
+    "ja": "{0} を別ウィンドウで開く",
+    "es": "Abrir {0} en su propia ventana",
+    "fr": "Ouvrir {0} dans sa propre fenêtre"
+  },
+  "Open in its own window": {
+    "zh-Hant": "在獨立視窗中開啟",
+    "zh-Hans": "在独立窗口中打开",
+    "ja": "別ウィンドウで開く",
+    "es": "Abrir en su propia ventana",
+    "fr": "Ouvrir dans sa propre fenêtre"
+  },
+  "Show its window": {
+    "zh-Hant": "顯示其視窗",
+    "zh-Hans": "显示其窗口",
+    "ja": "そのウィンドウを表示",
+    "es": "Mostrar su ventana",
+    "fr": "Afficher sa fenêtre"
+  },
+  "Back into this window": {
+    "zh-Hant": "放回此視窗",
+    "zh-Hans": "放回此窗口",
+    "ja": "このウィンドウに戻す",
+    "es": "Volver a esta ventana",
+    "fr": "Remettre dans cette fenêtre"
+  },
+  "Shown in its own Retis Window.": {
+    "zh-Hant": "顯示於獨立的 Retis 視窗。",
+    "zh-Hans": "显示于独立的 Retis 窗口。",
+    "ja": "別の Retis ウィンドウに表示中です。",
+    "es": "Se muestra en su propia ventana Retis.",
+    "fr": "Affiché dans sa propre fenêtre Retis."
+  },
+  "Show window": {
+    "zh-Hant": "顯示視窗",
+    "zh-Hans": "显示窗口",
+    "ja": "ウィンドウを表示",
+    "es": "Mostrar ventana",
+    "fr": "Afficher la fenêtre"
+  },
+  "Your browser blocked the window. Allow pop-ups for {0}, then try again.": {
+    "zh-Hant": "瀏覽器封鎖了這個視窗。請允許 {0} 的彈出式視窗，然後再試一次。",
+    "zh-Hans": "浏览器阻止了此窗口。请允许 {0} 的弹出窗口，然后重试。",
+    "ja": "ブラウザーがウィンドウをブロックしました。{0} のポップアップを許可してから、もう一度お試しください。",
+    "es": "El navegador bloqueó la ventana. Permite las ventanas emergentes de {0} y vuelve a intentarlo.",
+    "fr": "Le navigateur a bloqué la fenêtre. Autorisez les fenêtres pop-up pour {0}, puis réessayez."
+  },
+  "Back in this window: {0}.": {
+    "zh-Hant": "已放回此視窗：{0}。",
+    "zh-Hans": "已放回此窗口：{0}。",
+    "ja": "このウィンドウに戻しました：{0}。",
+    "es": "De vuelta en esta ventana: {0}.",
+    "fr": "De retour dans cette fenêtre : {0}."
+  },
+  "This Phema is already open in another window.": {
+    "zh-Hant": "這個 Phema 已在另一個視窗中開啟。",
+    "zh-Hans": "这个 Phema 已在另一个窗口中打开。",
+    "ja": "この Phema はすでに別のウィンドウで開かれています。",
+    "es": "Este Phema ya está abierto en otra ventana.",
+    "fr": "Ce Phema est déjà ouvert dans une autre fenêtre."
+  },
+  "Not running now.": {
+    "zh-Hant": "目前未執行。",
+    "zh-Hans": "目前未运行。",
+    "ja": "現在実行されていません。",
+    "es": "No se está ejecutando ahora.",
+    "fr": "Ne fonctionne pas en ce moment."
+  },
+  "Elsewhere": {
+    "zh-Hant": "其他地方",
+    "zh-Hans": "其他地方",
+    "ja": "その他の場所",
+    "es": "En otro lugar",
+    "fr": "Ailleurs"
+  },
+  "Where": {
+    "zh-Hant": "位置",
+    "zh-Hans": "位置",
+    "ja": "場所",
+    "es": "Dónde",
+    "fr": "Où"
+  },
+  "Shares": {
+    "zh-Hant": "分享",
+    "zh-Hans": "分享",
+    "ja": "共有",
+    "es": "Comparte",
+    "fr": "Partage"
+  },
+  "Name, type or computer": {
+    "zh-Hant": "名稱、類型或電腦",
+    "zh-Hans": "名称、类型或电脑",
+    "ja": "名前、種類またはコンピューター",
+    "es": "Nombre, tipo o computadora",
+    "fr": "Nom, type ou ordinateur"
+  },
+  "Back to agents": {
+    "zh-Hant": "返回代理列表",
+    "zh-Hans": "返回代理列表",
+    "ja": "エージェント一覧に戻る",
+    "es": "Volver a los agentes",
+    "fr": "Retour aux agents"
+  },
+  "{0} of {1} agents": {
+    "zh-Hant": "{0} / {1} 個代理",
+    "zh-Hans": "{0} / {1} 个代理",
+    "ja": "{0} / {1} 個のエージェント",
+    "es": "{0} de {1} agentes",
+    "fr": "{0} sur {1} agents"
+  },
+  "{0} (you)": {
+    "zh-Hant": "{0}（您）",
+    "zh-Hans": "{0}（您）",
+    "ja": "{0}（あなた）",
+    "es": "{0} (usted)",
+    "fr": "{0} (vous)"
+  },
+  "Resize the {0} column": {
+    "zh-Hant": "調整「{0}」欄寬",
+    "zh-Hans": "调整“{0}”列宽",
+    "ja": "「{0}」列の幅を変更",
+    "es": "Cambiar el ancho de la columna {0}",
+    "fr": "Redimensionner la colonne {0}"
+  },
+  "Paired with this device": {
+    "zh-Hant": "與此裝置配對",
+    "zh-Hans": "与此设备配对",
+    "ja": "このデバイスとペアリング済み",
+    "es": "Emparejado con este dispositivo",
+    "fr": "Associé à cet appareil"
+  },
+  "Retis Terminal": {
+    "zh-Hant": "Retis Terminal",
+    "zh-Hans": "Retis Terminal",
+    "ja": "Retis Terminal",
+    "es": "Retis Terminal",
+    "fr": "Retis Terminal"
+  },
+  "Open {0}": {
+    "zh-Hant": "開啟 {0}",
+    "zh-Hans": "打开 {0}",
+    "ja": "{0} を開く",
+    "es": "Abrir {0}",
+    "fr": "Ouvrir {0}"
+  },
+  "In its own window": {
+    "zh-Hant": "在獨立視窗中",
+    "zh-Hans": "在独立窗口中",
+    "ja": "別ウィンドウで表示中",
+    "es": "En su propia ventana",
+    "fr": "Dans sa propre fenêtre"
+  },
+  "Closed": {
+    "zh-Hant": "已關閉",
+    "zh-Hans": "已关闭",
+    "ja": "閉じています",
+    "es": "Cerrada",
+    "fr": "Fermée"
+  },
+  "Windows in {0}": {
+    "zh-Hant": "{0} 的視窗",
+    "zh-Hans": "{0} 的窗口",
+    "ja": "{0} のウィンドウ",
+    "es": "Ventanas de {0}",
+    "fr": "Fenêtres de {0}"
+  },
+  "Open {0} windows": {
+    "zh-Hant": "開啟 {0} 個視窗",
+    "zh-Hans": "打开 {0} 个窗口",
+    "ja": "{0} 個のウィンドウを開く",
+    "es": "Abrir {0} ventanas",
+    "fr": "Ouvrir {0} fenêtres"
+  },
+  "No Phema is open. New Data Browser opens one in a window of its own.": {
+    "zh-Hant": "尚未開啟任何 Phema。「新增資料瀏覽器」會在獨立視窗中開啟。",
+    "zh-Hans": "尚未打开任何 Phema。“新建数据浏览器”会在独立窗口中打开。",
+    "ja": "Phema は開かれていません。「新しいデータブラウザー」で別ウィンドウに開きます。",
+    "es": "No hay ningún Phema abierto. Nuevo explorador de datos abre uno en su propia ventana.",
+    "fr": "Aucun Phema n’est ouvert. Nouveau navigateur de données en ouvre un dans sa propre fenêtre."
+  },
+  "Arrange": {
+    "zh-Hant": "排列",
+    "zh-Hans": "排列",
+    "ja": "整列",
+    "es": "Organizar",
+    "fr": "Disposer"
+  },
+  "Tile windows": {
+    "zh-Hant": "並排視窗",
+    "zh-Hans": "平铺窗口",
+    "ja": "ウィンドウを並べる",
+    "es": "Mosaico de ventanas",
+    "fr": "Mosaïque des fenêtres"
+  },
+  "One window": {
+    "zh-Hant": "單一視窗",
+    "zh-Hans": "单一窗口",
+    "ja": "1 つのウィンドウ",
+    "es": "Una ventana",
+    "fr": "Une fenêtre"
+  },
+  "Make the toolbar small": {
+    "zh-Hant": "縮小工具列",
+    "zh-Hans": "缩小工具栏",
+    "ja": "ツールバーを小さくする",
+    "es": "Reducir la barra de herramientas",
+    "fr": "Réduire la barre d’outils"
+  },
+  "Separate windows": {
+    "zh-Hant": "獨立視窗",
+    "zh-Hans": "独立窗口",
+    "ja": "別々のウィンドウ",
+    "es": "Ventanas separadas",
+    "fr": "Fenêtres séparées"
+  },
+  "Separate windows: a small Retis Terminal toolbar, and each Phema in a window of its own.": {
+    "zh-Hant": "獨立視窗：一條小型的 Retis Terminal 工具列，每個 Phema 各自在獨立視窗中。",
+    "zh-Hans": "独立窗口：一条小型 Retis Terminal 工具栏，每个 Phema 各自在独立窗口中。",
+    "ja": "別々のウィンドウ：小さな Retis Terminal ツールバーと、Phema ごとの別ウィンドウ。",
+    "es": "Ventanas separadas: una pequeña barra de Retis Terminal y cada Phema en su propia ventana.",
+    "fr": "Fenêtres séparées : une petite barre Retis Terminal, et chaque Phema dans sa propre fenêtre."
+  },
+  "Choose a Phema for this window.": {
+    "zh-Hant": "為此視窗選擇一個 Phema。",
+    "zh-Hans": "为此窗口选择一个 Phema。",
+    "ja": "このウィンドウの Phema を選んでください。",
+    "es": "Elige un Phema para esta ventana.",
+    "fr": "Choisissez un Phema pour cette fenêtre."
+  },
+  "Close a browser before opening another.": {
+    "zh-Hant": "請先關閉一個瀏覽器再開啟新的。",
+    "zh-Hans": "请先关闭一个浏览器再打开新的。",
+    "ja": "別のブラウザーを開く前に 1 つ閉じてください。",
+    "es": "Cierra un explorador antes de abrir otro.",
+    "fr": "Fermez un navigateur avant d’en ouvrir un autre."
+  },
+  "Your browser blocked {0} windows. Allow pop-ups for {1}, then open them from the toolbar.": {
+    "zh-Hant": "瀏覽器封鎖了 {0} 個視窗。請允許 {1} 的彈出式視窗，再從工具列開啟。",
+    "zh-Hans": "浏览器阻止了 {0} 个窗口。请允许 {1} 的弹出窗口，再从工具栏打开。",
+    "ja": "ブラウザーが {0} 個のウィンドウをブロックしました。{1} のポップアップを許可してから、ツールバーで開いてください。",
+    "es": "El navegador bloqueó {0} ventanas. Permite las ventanas emergentes de {1} y ábrelas desde la barra.",
+    "fr": "Le navigateur a bloqué {0} fenêtres. Autorisez les fenêtres pop-up pour {1}, puis ouvrez-les depuis la barre."
+  },
+  "The browser blocked the new window. Ask the person to allow pop-ups for {0}, then try again.": {
+    "zh-Hant": "瀏覽器封鎖了新視窗。請使用者允許 {0} 的彈出式視窗後再試一次。",
+    "zh-Hans": "浏览器阻止了新窗口。请用户允许 {0} 的弹出窗口后重试。",
+    "ja": "ブラウザーが新しいウィンドウをブロックしました。{0} のポップアップを許可するよう依頼してから、もう一度お試しください。",
+    "es": "El navegador bloqueó la nueva ventana. Pide a la persona que permita las ventanas emergentes de {0} y vuelve a intentarlo.",
+    "fr": "Le navigateur a bloqué la nouvelle fenêtre. Demandez à la personne d’autoriser les fenêtres pop-up pour {0}, puis réessayez."
+  },
+  "Retis Terminal {0}": {
+    "zh-Hant": "Retis Terminal {0}",
+    "zh-Hans": "Retis Terminal {0}",
+    "ja": "Retis Terminal {0}",
+    "es": "Retis Terminal {0}",
+    "fr": "Retis Terminal {0}"
+  },
+  "Tile on this screen": {
+    "zh-Hant": "在此螢幕並排",
+    "zh-Hans": "在此屏幕平铺",
+    "ja": "この画面で並べる",
+    "es": "Mosaico en esta pantalla",
+    "fr": "Mosaïque sur cet écran"
+  },
+  "Tile on every screen": {
+    "zh-Hant": "在每個螢幕並排",
+    "zh-Hans": "在每个屏幕平铺",
+    "ja": "すべての画面で並べる",
+    "es": "Mosaico en todas las pantallas",
+    "fr": "Mosaïque sur tous les écrans"
+  },
+  "Gather here": {
+    "zh-Hant": "集中到這裡",
+    "zh-Hans": "集中到这里",
+    "ja": "ここに集める",
+    "es": "Reunir aquí",
+    "fr": "Rassembler ici"
+  },
+  "Use all screens…": {
+    "zh-Hant": "使用所有螢幕…",
+    "zh-Hans": "使用所有屏幕…",
+    "ja": "すべての画面を使う…",
+    "es": "Usar todas las pantallas…",
+    "fr": "Utiliser tous les écrans…"
+  },
+  "Recently closed": {
+    "zh-Hant": "最近關閉",
+    "zh-Hans": "最近关闭",
+    "ja": "最近閉じたもの",
+    "es": "Cerradas recientemente",
+    "fr": "Fermées récemment"
+  },
+  "Restore {0} windows": {
+    "zh-Hant": "還原 {0} 個視窗",
+    "zh-Hans": "恢复 {0} 个窗口",
+    "ja": "{0} 個のウィンドウを復元",
+    "es": "Restaurar {0} ventanas",
+    "fr": "Restaurer {0} fenêtres"
+  },
+  "{0} windows from {1} are here.": {
+    "zh-Hant": "來自 {1} 的 {0} 個視窗目前在這裡。",
+    "zh-Hans": "来自 {1} 的 {0} 个窗口目前在这里。",
+    "ja": "{1} の {0} 個のウィンドウがここにあります。",
+    "es": "Aquí están {0} ventanas de {1}.",
+    "fr": "{0} fenêtres de {1} sont ici."
+  },
+  "Put back": {
+    "zh-Hant": "放回原處",
+    "zh-Hans": "放回原处",
+    "ja": "元に戻す",
+    "es": "Devolver",
+    "fr": "Remettre en place"
+  },
+  "another screen": {
+    "zh-Hant": "另一個螢幕",
+    "zh-Hans": "另一个屏幕",
+    "ja": "別の画面",
+    "es": "otra pantalla",
+    "fr": "un autre écran"
   }
 };

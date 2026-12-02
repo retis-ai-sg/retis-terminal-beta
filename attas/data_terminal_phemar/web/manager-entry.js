@@ -1,4 +1,4 @@
-// 終端設定 → 連線 → 在這台電腦上 → 開啟 Retis MAS 管理員 (attas-terminal#254, Alvin: "Yes, add it"): the Retis MAS Manager
+// 終端設定 → 連線 → 在這台電腦上 → 開啟 Retis MAS 管理員 (Alvin: "Yes, add it"): the Retis MAS Manager
 // this computer announces opens its own page, as New Data Browser opens it, from this Terminal's library: the page the
 // running Manager ships (`local:`), else the copy this Terminal bundles (seed_phemas/mas-manager.json). Nothing here
 // knows what the Manager does; it is found by the kind it announces.

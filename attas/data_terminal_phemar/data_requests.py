@@ -15,7 +15,7 @@ import httpx
 from fastapi import HTTPException
 
 from phemacast.core.data_requests import (AGENTS, LIBRARY_BLOCKS, LLM_GENERATION, LOCAL_RESOURCES, MAX_ROUNDS, MODEL_DATA, SUPPLIED,
-                                           answer, bounded, checked_request, is_request)
+                                           TERMINAL_MCP, answer, bounded, checked_request, is_request)
 
 LOG = logging.getLogger(__name__)
 
@@ -240,7 +240,17 @@ async def answer_items(network, store, user, request, agent=None):
                 if item['kind'] == LOCAL_RESOURCES:
                     return item['id'], answer(item, status='completed', resources=await local_resources(network, user, item['pulses']))
                 if item['kind'] == AGENTS:
-                    return item['id'], answer(item, status='completed', agents=await agents(network, store, user, item['pulses']))
+                    # `terminalTools`: this Terminal runs its MCP tools for an agent's run (terminal-mcp items), so an
+                    # agent offers them only where they work.
+                    return item['id'], answer(item, status='completed', agents=await agents(network, store, user, item['pulses']),
+                                              **({'terminalTools': True} if getattr(network, 'agent_tools', None) else {}))
+                if item['kind'] == TERMINAL_MCP:
+                    # One of this Terminal's MCP tools for the agent's own run, under the MCP rules (mcp_access.py
+                    # agent_tool): the person allows the agent once and each change it asks for.
+                    runner = getattr(network, 'agent_tools', None)
+                    if runner is None:
+                        return item['id'], answer(item, status='failed', error='This Terminal offers agents no tools.')
+                    return item['id'], answer(item, **await runner(user, agent or {}, item['tool'], item.get('arguments') or {}))
                 return item['id'], answer(item, status='completed', sources=await source_list(network, store, user, item['models']))
             except (HTTPException, httpx.HTTPError, ValueError, KeyError) as error:
                 LOG.warning('Data request item %s (%s) failed: %s', item['id'], item['kind'], reason(error)[:200])

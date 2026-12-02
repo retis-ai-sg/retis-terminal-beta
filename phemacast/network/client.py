@@ -101,12 +101,20 @@ class LocalClients:
         value = await self.request(row['url'], '/local/v2/resource', method='GET', row=row)
         if not isinstance(value, dict) or value.get('id') != id or value.get('protocol') != PROTOCOL:
             raise HTTPException(409, 'A different program answers at this local resource\'s address.')
-        described = {'id': id, 'name': value.get('name') or row['name'], 'kind': value.get('kind') or row['kind'],
+        name = value.get('name') or row['name']
+        if (row.get('relay') or row.get('paired')) and row.get('computer'):
+            from .relay import at_name
+            # Another computer's component, named for where it runs: its owner's location label, else the computer.
+            name = at_name(name, row.get('location') or row['computer'])
+        described = {'id': id, 'name': name, 'kind': value.get('kind') or row['kind'],
                      'url': row['url'], 'operations': list(value.get('operations') or []),
                      'streams': list(value.get('streams') or []), 'resource': value.get('resource') or {},
                      'phemas': [p for p in value.get('phemas') or [] if isinstance(p, dict)],
                      # A paired computer's resource: which computer shares it (`paired`, its Manager's id) and its name.
-                     **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {})}
+                     **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {}),
+                     # Another computer's resource reached through Plaza (relay.py): its Manager's link agent and place.
+                     **({'relay': row['relay'], 'computer': row.get('computer', ''), 'location': row.get('location', '')}
+                        if row.get('relay') else {})}
         self.described[id] = (time.monotonic(), described)
         while len(self.described) > 256:self.described.pop(next(iter(self.described)))
         return described

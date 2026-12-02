@@ -148,12 +148,41 @@ VIEW_ACTIONS = (
               'Runs a rule once, as Run now does, and answers with what it did. Each analyst call costs that analyst\'s '
               'points (usually 2).', 'run', {'rule': RULE_NUMBER}, ['rule'], RUN_POINTS),
 )
+# Each AI action's title in the Terminal's other languages (contracts.AI_TITLE_LANGUAGES), in the words the window
+# itself uses (view/analyst.js ZH: 具名清單, 規則, 紀錄, 檔案庫, 更新, 檢查, 立即執行), so the Allow card and the
+# "changed" note read as the window does.
+AI_TITLES = {
+    'Describe the rules': {'zh-Hant': '說明規則', 'zh-Hans': '说明规则', 'ja': 'ルールを説明',
+                           'es': 'Describir las reglas', 'fr': 'Décrire les règles'},
+    'Show a record': {'zh-Hant': '顯示紀錄', 'zh-Hans': '显示记录', 'ja': '記録を表示',
+                      'es': 'Mostrar un registro', 'fr': 'Afficher un enregistrement'},
+    'List records': {'zh-Hant': '列出紀錄', 'zh-Hans': '列出记录', 'ja': '記録を一覧表示',
+                     'es': 'Listar registros', 'fr': 'Lister les enregistrements'},
+    'Refresh': {'zh-Hant': '更新', 'zh-Hans': '更新', 'ja': '更新', 'es': 'Actualizar', 'fr': 'Actualiser'},
+    'Choose the AssetStorage': {'zh-Hant': '選擇檔案庫', 'zh-Hans': '选择档案库', 'ja': 'AssetStorage を選択',
+                                'es': 'Elegir el AssetStorage', 'fr': 'Choisir l’AssetStorage'},
+    'Add a named list': {'zh-Hant': '新增具名清單', 'zh-Hans': '添加具名清单', 'ja': '名前付きリストを追加',
+                         'es': 'Añadir una lista con nombre', 'fr': 'Ajouter une liste nommée'},
+    'Change a named list': {'zh-Hant': '變更具名清單', 'zh-Hans': '更改具名清单', 'ja': '名前付きリストを変更',
+                            'es': 'Cambiar una lista con nombre', 'fr': 'Modifier une liste nommée'},
+    'Read a named list': {'zh-Hant': '讀取具名清單', 'zh-Hans': '读取具名清单', 'ja': '名前付きリストを読む',
+                          'es': 'Leer una lista con nombre', 'fr': 'Lire une liste nommée'},
+    'Check a named list': {'zh-Hant': '檢查具名清單', 'zh-Hans': '检查具名清单', 'ja': '名前付きリストを確認',
+                           'es': 'Comprobar una lista con nombre', 'fr': 'Vérifier une liste nommée'},
+    'Add a rule': {'zh-Hant': '新增規則', 'zh-Hans': '添加规则', 'ja': 'ルールを追加',
+                   'es': 'Añadir una regla', 'fr': 'Ajouter une règle'},
+    'Change a rule': {'zh-Hant': '變更規則', 'zh-Hans': '更改规则', 'ja': 'ルールを変更',
+                      'es': 'Cambiar una regla', 'fr': 'Modifier une règle'},
+    'Run a rule now': {'zh-Hant': '立即執行規則', 'zh-Hans': '立即执行规则', 'ja': 'ルールを今すぐ実行',
+                       'es': 'Ejecutar una regla ahora', 'fr': 'Exécuter une règle maintenant'},
+}
 
 
 VIEW = AnalystViewRelease(view_id=VIEW_ID, sources=PACKAGE / 'view', entry='analyst.js', styles=(str(PACKAGE / 'view/analyst.css'),),
                           prefix=PREFIX, html='<main id="local-analyst"></main>', owner='LocalAnalyst',
                           bindings=({'id': REFERENCE, 'schemaDigest': digest(ENVELOPE)},),
-                          implementation=(str(PACKAGE / 'release.py'), str(PACKAGE / 'contracts.py')), ai_actions=VIEW_ACTIONS)
+                          implementation=(str(PACKAGE / 'release.py'), str(PACKAGE / 'contracts.py')), ai_actions=VIEW_ACTIONS,
+                          ai_titles=AI_TITLES)
 
 
 def phema(publisher, owner=''):

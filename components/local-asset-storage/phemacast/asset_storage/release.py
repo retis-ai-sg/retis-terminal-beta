@@ -133,6 +133,48 @@ AI_ACTIONS = (
                 'default': {'type': 'boolean'}}, ['kind', 'kept_in']),
      'confirm': 'always'},
 )
+# Each AI action's title in the Terminal's other languages, worded as the view's own buttons and tabs
+# (view/asset-storage.js: a store is 儲存空間, a table's row 列, Make default 設為預設), so the Allow card and the
+# "changed" note read in the person's language.
+AI_TITLES = {
+    'Describe the Asset Storage': {'zh-Hant': '描述資產儲存', 'zh-Hans': '描述资产存储', 'ja': 'アセットストレージを説明',
+                                   'es': 'Describir el almacenamiento de recursos', 'fr': 'Décrire le stockage de ressources'},
+    'Refresh the Asset Storage': {'zh-Hant': '重新整理資產儲存', 'zh-Hans': '刷新资产存储', 'ja': 'アセットストレージを更新',
+                                  'es': 'Actualizar el almacenamiento de recursos', 'fr': 'Actualiser le stockage de ressources'},
+    'Show one kind of asset': {'zh-Hant': '只顯示一種類型的資產', 'zh-Hans': '只显示一种类型的资产', 'ja': '1種類のアセットだけ表示',
+                               'es': 'Mostrar un tipo de recurso', 'fr': 'Afficher un type de ressource'},
+    'Read an asset': {'zh-Hant': '讀取資產', 'zh-Hans': '读取资产', 'ja': 'アセットを読み取る',
+                      'es': 'Leer un recurso', 'fr': 'Lire une ressource'},
+    'Read table rows': {'zh-Hant': '讀取資料表的列', 'zh-Hans': '读取数据表的行', 'ja': 'テーブルの行を読み取る',
+                        'es': 'Leer filas de una tabla', 'fr': 'Lire les lignes d’une table'},
+    'Read a vector set': {'zh-Hant': '讀取向量集', 'zh-Hans': '读取向量集', 'ja': 'ベクトルセットを読み取る',
+                          'es': 'Leer un conjunto de vectores', 'fr': 'Lire un ensemble de vecteurs'},
+    'Find similar vectors': {'zh-Hant': '尋找相似向量', 'zh-Hans': '查找相似向量', 'ja': '類似ベクトルを探す',
+                             'es': 'Buscar vectores similares', 'fr': 'Rechercher des vecteurs similaires'},
+    'Read a graph': {'zh-Hant': '讀取圖', 'zh-Hans': '读取图', 'ja': 'グラフを読み取る',
+                     'es': 'Leer un grafo', 'fr': 'Lire un graphe'},
+    "Read a node's neighbors": {'zh-Hant': '讀取節點的相鄰節點', 'zh-Hans': '读取节点的相邻节点', 'ja': 'ノードの隣接ノードを読み取る',
+                                'es': 'Leer los vecinos de un nodo', 'fr': 'Lire les voisins d’un nœud'},
+    'Find a path in a graph': {'zh-Hant': '在圖中尋找路徑', 'zh-Hans': '在图中查找路径', 'ja': 'グラフ内の経路を探す',
+                               'es': 'Buscar una ruta en un grafo', 'fr': 'Trouver un chemin dans un graphe'},
+    'Open a tab': {'zh-Hant': '開啟分頁', 'zh-Hans': '打开标签页', 'ja': 'タブを開く',
+                   'es': 'Abrir una pestaña', 'fr': 'Ouvrir un onglet'},
+    'Make a store the default': {'zh-Hant': '將儲存空間設為預設', 'zh-Hans': '将存储空间设为默认', 'ja': '保存先を既定にする',
+                                 'es': 'Hacer predeterminado un espacio de almacenamiento',
+                                 'fr': 'Définir un espace de stockage par défaut'},
+    'Add a store': {'zh-Hant': '新增儲存空間', 'zh-Hans': '添加存储空间', 'ja': '保存先を追加',
+                    'es': 'Añadir un espacio de almacenamiento', 'fr': 'Ajouter un espace de stockage'},
+    # The list-detail kit's find and open actions (list_detail.ai_actions), titled from each list's name.
+    'Find assets': {'zh-Hant': '尋找資產', 'zh-Hans': '查找资产', 'ja': 'アセットを探す',
+                    'es': 'Buscar recursos', 'fr': 'Rechercher des ressources'},
+    'Open one of the assets': {'zh-Hant': '開啟一個資產', 'zh-Hans': '打开一个资产', 'ja': 'アセットを1つ開く',
+                               'es': 'Abrir uno de los recursos', 'fr': 'Ouvrir l’une des ressources'},
+    'Find stores': {'zh-Hant': '尋找儲存空間', 'zh-Hans': '查找存储空间', 'ja': '保存先を探す',
+                    'es': 'Buscar espacios de almacenamiento', 'fr': 'Rechercher des espaces de stockage'},
+    'Open one of the stores': {'zh-Hant': '開啟一個儲存空間', 'zh-Hans': '打开一个存储空间', 'ja': '保存先を1つ開く',
+                               'es': 'Abrir uno de los espacios de almacenamiento',
+                               'fr': 'Ouvrir l’un des espaces de stockage'},
+}
 
 
 class PlainRelease(ViewRelease):
@@ -150,7 +192,7 @@ def release(prefix: str = LOCAL_PREFIX) -> PlainRelease:
                         html='<main id="asset-storage"></main>', owner='AssetStorage',
                         bindings=({'id': REFERENCE, 'schemaDigest': digest(ENVELOPE)},),
                         implementation=(str(PACKAGE / 'release.py'), str(PACKAGE / 'contracts.py')),
-                        ai_actions=AI_ACTIONS)
+                        ai_actions=AI_ACTIONS, ai_titles=AI_TITLES)
 
 
 def phema(publisher: str, view: Optional[PlainRelease] = None, owner: str = '') -> Dict[str, Any]:

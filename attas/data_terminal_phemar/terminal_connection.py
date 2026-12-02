@@ -212,6 +212,17 @@ class TerminalEnrollment:
                 return {**self.public(saved), 'status': 'signed-in'}
             return self.public(saved)
 
+    async def forget_requester(self, account):
+        """The account that asked for this Terminal's access was deleted (account_deletion.py), and Plaza removed its
+        request: start over with the same proof, as a withdrawn request does, so the panel no longer offers to sign in
+        as that account and the next account asks for access anew. Returns whether the request was that account's."""
+        async with self.lock:
+            saved = self.saved()
+            if not saved or str((saved.get('state') or {}).get('requester') or '') != str(account):
+                return False
+            self.save({'verifier': saved['verifier']})
+            return True
+
     async def suspend(self):
         async with self.lock:
             saved = self.saved()

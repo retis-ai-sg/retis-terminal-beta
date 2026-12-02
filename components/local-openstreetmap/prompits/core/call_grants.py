@@ -162,6 +162,12 @@ class CallGrants:
         except sqlite3.Error:
             pass
 
+    def forget_account(self, account):
+        """Remove one account's connection history, for its deletion. Its grants themselves last minutes and go with
+        their sessions. The number of rows removed."""
+        with self.connect() as db:
+            return db.execute('DELETE FROM call_grant_history WHERE account=?', (account,)).rowcount
+
     def issue(self, *, actor, audience, user=None, request_hash, delegates=(), ttl=300, parent=None, operation='', actor_name='', authority=None, basis=None):
         if not actor or not audience or len(request_hash) != 64 or not 1 <= ttl <= 300:
             raise ValueError('Invalid call scope.')
@@ -331,6 +337,11 @@ def install_plaza_call_grants(plaza):
             # its owner attached may call it, nobody else, whatever the other rules say.
             role=await run_in_threadpool(lambda:access_decision(plaza,(user or {}).get('id'),data.get('audience'),data.get('operation',''),actor=actor['agent_id']))
             if role is False:raise HTTPException(403,ACCESS_DENIED)
+            # And the agent's Use list (agent_access.py): only its owner's agents unless the owner let others; a
+            # role that already admits this operation (above) is the owner's leave too.
+            may_use=getattr(plaza,'may_use_agent',None)
+            if not role and may_use is not None and not await run_in_threadpool(may_use,data.get('audience'),(user or {}).get('id'),actor['agent_id']):
+                raise HTTPException(403,plaza.agent_use_denied)
             # Plaza decides who may call whom: the same owner, an agent the Plaza owner approved,
             # or any registered agent calling a practice its provider published (paid or public).
             basis=await run_in_threadpool(call_basis,plaza,actor_card,audience_card,user)

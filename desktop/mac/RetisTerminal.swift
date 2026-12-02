@@ -1,11 +1,16 @@
-// Retis Terminal for macOS: a menu-bar app that starts the Terminal and opens it in the default browser.
+// Retis Terminal for macOS: a menu-bar app that starts the Terminal and shows it in windows of its own.
 //
 // The Terminal itself is Python (Contents/Resources/kit) run with the bundled Python (Contents/Resources/python).
 // This shell only: keeps the vault key in the Keychain, asks packaging/desktop/retis_desktop.py to start, stop,
 // report and check for updates, and opens the address it prints. The address carries this launch's
-// local-access secret, so it goes straight to the browser and is never shown.
+// local-access secret, so it goes straight to the Terminal's window (or the browser) and is never shown.
+//
+// Floating layout P7 (plan B, Alvin 2026-12-01): the Terminal page shows in a window of this app, and in Separate
+// windows each Phema's Retis Window is a native window of its own, with no address bar or caption, on any screen.
+// The pages stay the Terminal's own; this app only gives them windows, and a small retisHost to place them.
 import Cocoa
 import Security
+import WebKit
 
 private let product = "Retis Terminal"
 private let checkEvery: TimeInterval = 6 * 3600  // the controller checks the feed at most once a day
@@ -41,6 +46,21 @@ private enum Words {
     static let later = t("稍後", "稍后", "Later")
     static let download = t("下載", "下载", "Download")
     static let ok = t("好", "好", "OK")
+    static let openInBrowser = t("在瀏覽器開啟", "在浏览器打开", "Open in Browser")
+    static let hide = t("隱藏 Retis Terminal", "隐藏 Retis Terminal", "Hide Retis Terminal")
+    static let quitApp = t("結束 Retis Terminal", "退出 Retis Terminal", "Quit Retis Terminal")
+    static let edit = t("編輯", "编辑", "Edit")
+    static let undo = t("還原", "撤销", "Undo")
+    static let redo = t("重做", "重做", "Redo")
+    static let cut = t("剪下", "剪切", "Cut")
+    static let copy = t("拷貝", "拷贝", "Copy")
+    static let paste = t("貼上", "粘贴", "Paste")
+    static let selectAll = t("全選", "全选", "Select All")
+    static let window = t("視窗", "窗口", "Window")
+    static let minimize = t("縮到最小", "最小化", "Minimize")
+    static let zoom = t("縮放", "缩放", "Zoom")
+    static let closeWindow = t("關閉視窗", "关闭窗口", "Close Window")
+    static let cancel = t("取消", "取消", "Cancel")
 }
 
 /// The key that encrypts saved API keys and sessions in the Terminal's vault; kept in this Mac's Keychain only.
@@ -140,6 +160,603 @@ private struct Controller {
     }
 }
 
+
+// MARK: - The Terminal in windows of this app (floating layout P7)
+
+/// A screen as the page's retisHost gives it: points from the top left of the main screen, named as Chrome's
+/// Window Management API names them, so the page treats both alike.
+private func screenRecord(_ screen: NSScreen) -> [String: Any] {
+    let top = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+    let f = screen.frame, v = screen.visibleFrame
+    return ["label": screen.localizedName, "left": f.minX, "top": top - f.maxY, "width": f.width, "height": f.height,
+            "availLeft": v.minX, "availTop": top - v.maxY, "availWidth": v.width, "availHeight": v.height,
+            "isPrimary": screen == NSScreen.screens.first, "devicePixelRatio": screen.backingScaleFactor]
+}
+
+/// A window frame in the page's coordinates (top left of the main screen, y down), and back.
+private func pageRect(_ rect: NSRect) -> [String: Any] {
+    let top = NSScreen.screens.first?.frame.maxY ?? rect.maxY
+    return ["x": rect.minX, "y": top - rect.maxY, "width": rect.width, "height": rect.height]
+}
+private func cocoaRect(x: Double, y: Double, width: Double, height: Double) -> NSRect {
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    return NSRect(x: x, y: Double(top) - y - height, width: width, height: height)
+}
+
+/// The page's own bar moves its window: the page says where the bar is and where the controls on it are (CSS
+/// pixels from the top left of the page), and a press there drags the window instead of reaching the page.
+private final class HostWebView: WKWebView {
+    override func mouseDown(with event: NSEvent) {
+        if let window = window as? HostWindow, window.drags(at: pagePoint(event.locationInWindow)) {
+            if event.clickCount == 2 { window.titleBarDoubleClicked() } else { window.performDrag(with: event) }
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    func pagePoint(_ point: NSPoint) -> NSPoint {
+        let p = convert(point, from: nil), scale = max(0.1, pageZoom * magnification)
+        return NSPoint(x: p.x / scale, y: (isFlipped ? p.y : bounds.height - p.y) / scale)
+    }
+}
+
+private final class HostWindow: NSWindow {
+    enum Role: String { case terminal, retis, page }
+    let role: Role
+    let web: HostWebView
+    var dragRects: [NSRect] = [], noDragRects: [NSRect] = []
+    /// The Terminal window's toolbar state in Separate windows: off, on (floating, small), grown (a dialog is open).
+    var toolbarMode = "off"
+    var beforeGrow: NSRect?
+    var titleWatch: NSKeyValueObservation?
+
+    init(role: Role, web: HostWebView, frame: NSRect) {
+        self.role = role
+        self.web = web
+        super.init(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        tabbingMode = .disallowed
+        contentView = web
+        if role == .retis { setTitleBarHidden(true) }
+        minSize = role == .terminal ? NSSize(width: 420, height: 48) : NSSize(width: 320, height: 200)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// The Retis Window and the toolbar draw their own bar where the caption was; the window's buttons stay.
+    func setTitleBarHidden(_ hidden: Bool) {
+        if hidden { styleMask.insert(.fullSizeContentView) } else { styleMask.remove(.fullSizeContentView) }
+        titlebarAppearsTransparent = hidden
+        titleVisibility = hidden ? .hidden : .visible
+    }
+
+    func drags(at point: NSPoint) -> Bool {
+        dragRects.contains { $0.contains(point) } && !noDragRects.contains { $0.contains(point) }
+    }
+
+    /// Double-clicking the bar does what the Mac's setting says a title bar's double-click does.
+    func titleBarDoubleClicked() {
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": performMiniaturize(nil)
+        case "None": break
+        default: performZoom(nil)
+        }
+    }
+}
+
+/// Forwards the page's messages without the content controller keeping the windows alive.
+private final class WeakMessages: NSObject, WKScriptMessageHandler {
+    weak var target: TerminalWindows?
+    init(_ target: TerminalWindows) { self.target = target }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.received(message)
+    }
+}
+
+/// The Terminal's windows in this app: the Terminal page's window (the Retis Terminal toolbar in Separate windows)
+/// and the windows its pages open: each Phema's Retis Window, and the Terminal's other pages.
+final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate, WKDownloadDelegate {
+    private var terminal: HostWindow?
+    private var others: [HostWindow] = []
+    private var origin: URL?
+    private let content = WKUserContentController()
+    private var downloads: [ObjectIdentifier: URL] = [:]
+    /// Developer runs only: each host event as a JSON line (RETIS_HOST_TRACE).
+    private let trace: FileHandle?
+    /// Called when the first window opens and after the last one closes.
+    var shown: (Bool) -> Void = { _ in }
+
+    override init() {
+        let path = ProcessInfo.processInfo.environment["RETIS_HOST_TRACE"] ?? ""
+        if !path.isEmpty {
+            FileManager.default.createFile(atPath: path, contents: nil)
+            trace = FileHandle(forWritingAtPath: path)
+        } else {
+            trace = nil
+        }
+        super.init()
+        content.add(WeakMessages(self), name: "retisHost")
+        installScript()
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    private var all: [HostWindow] { (terminal.map { [$0] } ?? []) + others }
+
+    /// Show the Terminal at this address: its window comes forward when it is open, else opens and loads it.
+    func open(_ address: URL) {
+        if let terminal, terminal.isVisible || terminal.isMiniaturized {
+            NSApp.activate(ignoringOtherApps: true)
+            terminal.deminiaturize(nil)
+            terminal.makeKeyAndOrderFront(nil)
+            return
+        }
+        var parts = URLComponents(url: address, resolvingAgainstBaseURL: false)
+        parts?.path = ""; parts?.query = nil; parts?.fragment = nil
+        origin = parts?.url
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.userContentController = content
+        // The Terminal page opens its Phemas' windows itself, also when it restores them at start.
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.applicationNameForUserAgent = "RetisTerminal"
+        let window = makeWindow(.terminal, configuration: configuration, frame: savedFrame("RetisTerminalFrame") ?? defaultTerminalFrame())
+        terminal = window
+        window.web.load(URLRequest(url: address))
+        show(window)
+        record(["event": "opened", "role": "terminal"])
+    }
+
+    /// The Terminal's windows close; the Terminal page reopens its Phemas' windows next time (decision 3).
+    func closeAll() {
+        for window in all { window.close() }
+    }
+
+    private func makeWindow(_ role: HostWindow.Role, configuration: WKWebViewConfiguration, frame: NSRect) -> HostWindow {
+        let web = HostWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: configuration)
+        web.uiDelegate = self
+        web.navigationDelegate = self
+        web.allowsBackForwardNavigationGestures = false
+        if #available(macOS 13.3, *) { web.isInspectable = trace != nil }
+        let window = HostWindow(role: role, web: web, frame: frame)
+        window.title = product
+        window.delegate = self
+        window.titleWatch = web.observe(\.title, options: [.new]) { [weak window] view, _ in
+            let title = view.title ?? ""
+            window?.title = title.isEmpty ? product : title
+        }
+        return window
+    }
+
+    private func show(_ window: HostWindow) {
+        let first = all.filter { $0.isVisible }.isEmpty
+        if first { shown(true) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: retisHost
+
+    /// The page's retisHost: the screens and this window's place, and messages to place it, bring it forward, make the
+    /// Terminal window the toolbar, and say where its bar is. Only the Terminal's own pages get it, in their main frame.
+    private func installScript() {
+        content.removeAllUserScripts()
+        let screens = json(NSScreen.screens.map(screenRecord))
+        let errors = trace == nil ? "" : """
+            addEventListener('error', e => post({type: 'error', message: String(e.message || e)}));
+            addEventListener('unhandledrejection', e => post({type: 'error', message: String(e.reason && e.reason.message || e.reason)}));
+            """
+        let source = """
+            (() => {
+              if (window.retisHost) return;
+              const post = message => { try { window.webkit.messageHandlers.retisHost.postMessage(message); } catch (e) {} };
+              const copy = value => value == null ? null : JSON.parse(JSON.stringify(value));
+              const listeners = new Set();
+              let screens = \(screens), screen = null, frame = null;
+              const host = Object.freeze({
+                kind: 'mac', version: 1,
+                get screens() { return copy(screens) || []; },
+                get screen() { return copy(screen); },
+                get frame() { return copy(frame); },
+                place(rect) { post({type: 'place', rect: copy(rect)}); },
+                raise() { post({type: 'raise'}); },
+                toolbar(mode) { post({type: 'toolbar', mode: String(mode)}); },
+                regions(value) { post({type: 'regions', drag: copy(value && value.drag) || [], noDrag: copy(value && value.noDrag) || []}); },
+                on(listener) { if (typeof listener === 'function') listeners.add(listener); return () => listeners.delete(listener); },
+              });
+              Object.defineProperty(window, 'retisHost', {value: host});
+              Object.defineProperty(window, '__retisHostEvent', {value: event => {
+                if (!event || typeof event !== 'object') return;
+                if (event.screens) screens = event.screens;
+                if (event.screen) screen = event.screen;
+                if (event.frame) frame = event.frame;
+                for (const listener of [...listeners]) { try { listener(copy(event)); } catch (e) { setTimeout(() => { throw e; }); } }
+              }});
+              \(errors)
+              post({type: 'hello'});
+            })();
+            """
+        content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    private func json(_ value: Any) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: value) else { return "null" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func send(_ window: HostWindow, _ event: [String: Any]) {
+        window.web.evaluateJavaScript("window.__retisHostEvent && window.__retisHostEvent(\(json(event)))", completionHandler: nil)
+    }
+
+    private func place(of window: HostWindow) -> [String: Any] {
+        ["type": "frame", "frame": pageRect(window.frame),
+         "screen": screenRecord(window.screen ?? NSScreen.main ?? NSScreen.screens[0])]
+    }
+
+    @objc private func screensChanged() {
+        installScript()
+        let screens = NSScreen.screens.map(screenRecord)
+        for window in all {
+            send(window, ["type": "screens", "screens": screens])
+            send(window, place(of: window))
+        }
+        record(["event": "screens", "count": screens.count])
+    }
+
+    private func isTerminal(_ url: URL?) -> Bool {
+        guard let url, let origin else { return false }
+        return url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
+    }
+
+    private func isTerminal(_ origin: WKSecurityOrigin) -> Bool {
+        guard let mine = self.origin else { return false }
+        return origin.protocol == mine.scheme && origin.host == mine.host && origin.port == (mine.port ?? 0)
+    }
+
+    fileprivate func received(_ message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, isTerminal(message.frameInfo.securityOrigin),
+              let window = all.first(where: { $0.web === message.webView }),
+              let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        switch type {
+        case "hello":
+            var event = place(of: window)
+            event["type"] = "hello"
+            event["screens"] = NSScreen.screens.map(screenRecord)
+            send(window, event)
+        case "place":
+            guard let rect = body["rect"] as? [String: Any], let frame = frame(from: rect) else { return }
+            window.setFrame(frame, display: true)
+            record(["event": "placed", "role": window.role.rawValue, "frame": pageRect(window.frame)])
+        case "raise":
+            NSApp.activate(ignoringOtherApps: true)
+            window.deminiaturize(nil)
+            window.makeKeyAndOrderFront(nil)
+            record(["event": "raised", "role": window.role.rawValue])
+        case "toolbar":
+            guard window.role == .terminal, let mode = body["mode"] as? String, ["off", "on", "grown"].contains(mode) else { return }
+            setToolbar(window, mode)
+        case "regions":
+            window.dragRects = rects(body["drag"])
+            window.noDragRects = rects(body["noDrag"])
+            if trace != nil { recordHits(window) }
+        case "error":
+            record(["event": "pageError", "role": window.role.rawValue, "message": String(describing: body["message"] ?? "")])
+        default:
+            break
+        }
+    }
+
+    /// A place the page asked for, kept to a sensible size and on a screen there is.
+    private func frame(from rect: [String: Any]) -> NSRect? {
+        let values = ["x", "y", "width", "height"].compactMap { (rect[$0] as? NSNumber)?.doubleValue }
+        guard values.count == 4, values.allSatisfy({ $0.isFinite }) else { return nil }
+        let width = min(max(values[2], 240), 20000), height = min(max(values[3], 48), 20000)
+        return onScreen(cocoaRect(x: values[0], y: values[1], width: width, height: height))
+    }
+
+    private func rects(_ value: Any?) -> [NSRect] {
+        guard let list = value as? [[NSNumber]] else { return [] }
+        return list.prefix(400).compactMap { item in
+            guard item.count == 4 else { return nil }
+            let v = item.map { $0.doubleValue }
+            guard v.allSatisfy({ $0.isFinite }) else { return nil }
+            return NSRect(x: v[0], y: v[1], width: max(0, v[2]), height: max(0, v[3]))
+        }
+    }
+
+    /// Developer runs: what a press on the bar and on a control in it reaches.
+    private func recordHits(_ window: HostWindow) {
+        guard let bar = window.dragRects.first, let frameView = window.contentView?.superview else { return }
+        func reaches(_ point: NSPoint) -> String {
+            let scale = max(0.1, window.web.pageZoom * window.web.magnification)
+            let local = NSPoint(x: point.x * scale, y: window.web.isFlipped ? point.y * scale : window.web.bounds.height - point.y * scale)
+            let hit = frameView.hitTest(frameView.convert(window.web.convert(local, to: nil), from: nil))
+            let view = hit.map { $0 === window.web || $0.isDescendant(of: window.web) ? "page" : String(describing: type(of: $0)) } ?? "none"
+            return "\(view)\(window.drags(at: point) ? "+drag" : "")"
+        }
+        // Past the window's own buttons: the page's bar, or macOS's title area, which moves the window too.
+        var empty = NSPoint(x: bar.maxX - 4, y: bar.minY + min(10, bar.height / 2))
+        var x = bar.minX + 100
+        while x < bar.maxX { let p = NSPoint(x: x, y: empty.y); if window.drags(at: p) { empty = p; break }; x += 8 }
+        var event: [String: Any] = ["event": "regions", "role": window.role.rawValue, "drag": window.dragRects.count,
+                                    "noDrag": window.noDragRects.count, "bar": reaches(empty)]
+        if let control = window.noDragRects.first { event["control"] = reaches(NSPoint(x: control.midX, y: control.midY)) }
+        record(event)
+    }
+
+    // MARK: The toolbar
+
+    /// Separate windows: the Terminal window becomes the small Retis Terminal toolbar, above other windows, with no
+    /// caption; it grows while a dialog is open in it. One window: it is the Terminal window again, where it was.
+    private func setToolbar(_ window: HostWindow, _ mode: String) {
+        let was = window.toolbarMode
+        guard mode != was else { return }
+        if was == "off" {
+            saveFrame(window.frame, "RetisTerminalFrame")
+            window.setTitleBarHidden(true)
+            window.level = .floating
+            window.collectionBehavior.insert(.fullScreenAuxiliary)
+            window.setFrame(savedFrame("RetisToolbarFrame") ?? defaultToolbarFrame(on: window.screen), display: true)
+        }
+        if mode == "grown" {
+            window.beforeGrow = window.frame
+            let visible = (window.screen ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+            let height = min(760, visible.height - 20)
+            var grown = window.frame
+            grown.origin.y = window.frame.maxY - height
+            grown.size.height = height
+            window.setFrame(onScreen(grown), display: true)
+        } else if was == "grown", let before = window.beforeGrow {
+            window.setFrame(before, display: true)
+            window.beforeGrow = nil
+        }
+        if mode == "off" {
+            if was == "grown", let before = window.beforeGrow { window.setFrame(before, display: true) }
+            window.beforeGrow = nil
+            saveFrame(window.frame, "RetisToolbarFrame")
+            window.level = .normal
+            window.collectionBehavior.remove(.fullScreenAuxiliary)
+            window.setTitleBarHidden(false)
+            window.dragRects = []; window.noDragRects = []
+            window.setFrame(savedFrame("RetisTerminalFrame") ?? defaultTerminalFrame(), display: true)
+        }
+        window.toolbarMode = mode
+        record(["event": "toolbar", "mode": mode, "frame": pageRect(window.frame)])
+    }
+
+    private func defaultTerminalFrame() -> NSRect {
+        let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let width = min(1280, visible.width - 80), height = min(860, visible.height - 80)
+        return NSRect(x: visible.midX - width / 2, y: visible.midY - height / 2, width: width, height: height)
+    }
+
+    private func defaultToolbarFrame(on screen: NSScreen?) -> NSRect {
+        let visible = (screen ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let width = min(1180, visible.width - 40)
+        return NSRect(x: visible.minX + 20, y: visible.maxY - 60, width: width, height: 60)
+    }
+
+    private func savedFrame(_ key: String) -> NSRect? {
+        guard let text = UserDefaults.standard.string(forKey: key) else { return nil }
+        let rect = NSRectFromString(text)
+        return rect.width >= 200 && rect.height >= 40 ? onScreen(rect) : nil
+    }
+
+    private func saveFrame(_ rect: NSRect, _ key: String) {
+        UserDefaults.standard.set(NSStringFromRect(rect), forKey: key)
+    }
+
+    /// A frame kept on a screen there is: one off every screen moves onto the main screen.
+    private func onScreen(_ rect: NSRect) -> NSRect {
+        if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(rect.insetBy(dx: 40, dy: 20)) }) { return rect }
+        let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let width = min(rect.width, visible.width), height = min(rect.height, visible.height)
+        return NSRect(x: visible.midX - width / 2, y: visible.midY - height / 2, width: width, height: height)
+    }
+
+    // MARK: Windows the pages open
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let url = action.request.url
+        let blank = url == nil || url?.absoluteString == "" || url?.absoluteString == "about:blank"
+        guard blank || isTerminal(url) else {
+            if let url, ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
+            return nil
+        }
+        let role: HostWindow.Role = url?.path.hasSuffix("/phema-window.html") == true ? .retis : .page
+        let width = windowFeatures.width?.doubleValue ?? 900, height = windowFeatures.height?.doubleValue ?? 640
+        var frame: NSRect
+        if let x = windowFeatures.x?.doubleValue, let y = windowFeatures.y?.doubleValue {
+            frame = cocoaRect(x: x, y: y, width: width, height: height)
+        } else {
+            let from = webView.window?.frame ?? defaultTerminalFrame()
+            frame = NSRect(x: from.minX + 40, y: from.maxY - 40 - height, width: width, height: height)
+        }
+        let window = makeWindow(role, configuration: configuration, frame: onScreen(frame))
+        others.append(window)
+        show(window)
+        record(["event": "opened", "role": role.rawValue, "path": url?.path ?? "", "frame": pageRect(window.frame)])
+        return window.web
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        all.first(where: { $0.web === webView })?.close()
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if action.shouldPerformDownload { decisionHandler(.download); return }
+        guard action.targetFrame?.isMainFrame == true, let url = action.request.url else { decisionHandler(.allow); return }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if isTerminal(url) || ["about", "blob", "data"].contains(scheme) { decisionHandler(.allow); return }
+        // Anything else is another site: it opens in the browser, never in the Terminal's window.
+        if ["http", "https", "mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+        decisionHandler(!response.canShowMIMEType || disposition.lowercased().hasPrefix("attachment") ? .download : .allow)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
+    }
+
+    // MARK: Downloads, files and the page's alerts
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        var name = (suggestedFilename as NSString).lastPathComponent.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty || name.hasPrefix(".") { name = "download" + name }
+        let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        var target = folder.appendingPathComponent(name), n = 1
+        while FileManager.default.fileExists(atPath: target.path) {
+            n += 1
+            target = folder.appendingPathComponent(ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)")
+        }
+        downloads[ObjectIdentifier(download)] = target
+        completionHandler(target)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        if let target = downloads.removeValue(forKey: ObjectIdentifier(download)) {
+            NSWorkspace.shared.activateFileViewerSelecting([target])
+        }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        downloads.removeValue(forKey: ObjectIdentifier(download))
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseFiles = true
+        if let window = webView.window {
+            panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+        } else {
+            completionHandler(panel.runModal() == .OK ? panel.urls : nil)
+        }
+    }
+
+    private func ask(_ webView: WKWebView, _ text: String, buttons: [String], field: NSTextField? = nil,
+                     done: @escaping (NSApplication.ModalResponse) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = webView.title?.isEmpty == false ? webView.title! : product
+        alert.informativeText = text
+        for button in buttons { alert.addButton(withTitle: button) }
+        alert.accessoryView = field
+        if let window = webView.window { alert.beginSheetModal(for: window, completionHandler: done) } else { done(alert.runModal()) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping () -> Void) {
+        ask(webView, message, buttons: [Words.ok]) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping (Bool) -> Void) {
+        ask(webView, message, buttons: [Words.ok, Words.cancel]) { completionHandler($0 == .alertFirstButtonReturn) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = defaultText ?? ""
+        ask(webView, prompt, buttons: [Words.ok, Words.cancel], field: field) {
+            completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil)
+        }
+    }
+
+    // MARK: Window events
+
+    private func host(_ notification: Notification) -> HostWindow? { notification.object as? HostWindow }
+
+    func windowDidMove(_ notification: Notification) { moved(notification) }
+    func windowDidResize(_ notification: Notification) { moved(notification) }
+    func windowDidChangeScreen(_ notification: Notification) { moved(notification) }
+
+    private func moved(_ notification: Notification) {
+        guard let window = host(notification) else { return }
+        send(window, place(of: window))
+        if window.role == .terminal && window.toolbarMode == "on" { saveFrame(window.frame, "RetisToolbarFrame") }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = host(notification) else { return }
+        window.titleWatch = nil
+        record(["event": "closed", "role": window.role.rawValue])
+        if window === terminal {
+            saveFrame(window.toolbarMode == "grown" ? (window.beforeGrow ?? window.frame) : window.frame,
+                      window.toolbarMode == "off" ? "RetisTerminalFrame" : "RetisToolbarFrame")
+            terminal = nil
+            // Closing the Terminal window closes its Phemas' windows; it opens them again next time (decision 3).
+            for other in others { other.close() }
+        } else {
+            others.removeAll { $0 === window }
+        }
+        window.web.stopLoading()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.all.isEmpty else { return }
+            self.shown(false)
+        }
+    }
+
+    private func record(_ event: [String: Any]) {
+        guard let trace else { return }
+        var line = event
+        line["at"] = Date().timeIntervalSince1970
+        trace.write(Data((json(line) + "\n").utf8))
+    }
+}
+
+/// A developer's run of this app against a Terminal that is already running on this Mac (`--terminal-url <address>`
+/// or RETIS_TERMINAL_URL): the app starts and stops nothing and reads no key; it only shows that Terminal.
+private enum DevTerminal {
+    static let address: URL? = {
+        let arguments = CommandLine.arguments
+        var text = ProcessInfo.processInfo.environment["RETIS_TERMINAL_URL"] ?? ""
+        if let index = arguments.firstIndex(of: "--terminal-url"), index + 1 < arguments.count { text = arguments[index + 1] }
+        guard let url = URL(string: text), url.scheme == "http", ["127.0.0.1", "localhost"].contains(url.host ?? "") else { return nil }
+        return url
+    }()
+}
+
+/// The menus while the Terminal has a window here: the app's, Edit (copy and paste reach the page through it) and Window.
+private func terminalMenu() -> NSMenu {
+    let bar = NSMenu()
+    func submenu(_ title: String, _ items: [(String, Selector?, String)]) -> NSMenu {
+        let menu = NSMenu(title: title)
+        for (name, action, key) in items {
+            if name.isEmpty { menu.addItem(.separator()); continue }
+            menu.addItem(withTitle: name, action: action, keyEquivalent: key)
+        }
+        let item = NSMenuItem()
+        item.submenu = menu
+        bar.addItem(item)
+        return menu
+    }
+    _ = submenu(product, [(Words.hide, #selector(NSApplication.hide(_:)), "h"), ("", nil, ""),
+                          (Words.quitApp, #selector(NSApplication.terminate(_:)), "q")])
+    _ = submenu(Words.edit, [(Words.undo, Selector(("undo:")), "z"), (Words.redo, Selector(("redo:")), "Z"), ("", nil, ""),
+                             (Words.cut, #selector(NSText.cut(_:)), "x"), (Words.copy, #selector(NSText.copy(_:)), "c"),
+                             (Words.paste, #selector(NSText.paste(_:)), "v"), (Words.selectAll, #selector(NSText.selectAll(_:)), "a")])
+    let windows = submenu(Words.window, [(Words.minimize, #selector(NSWindow.performMiniaturize(_:)), "m"),
+                                         (Words.zoom, #selector(NSWindow.performZoom(_:)), ""), ("", nil, ""),
+                                         (Words.closeWindow, #selector(NSWindow.performClose(_:)), "w")])
+    NSApp.windowsMenu = windows
+    return bar
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller = Controller()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -152,6 +769,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var phase = Phase.idle
     private var openWhenStarted = false
     private var timer: Timer?
+    /// The Terminal's windows in this app (P7); the browser stays one menu item away.
+    private let windows = TerminalWindows()
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "RetisTerminalVersion") as? String ?? ""
@@ -167,12 +786,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(updateLine)
         menu.addItem(.separator())
         menu.addItem(withTitle: Words.open, action: #selector(openTerminal), keyEquivalent: "o").target = self
+        menu.addItem(withTitle: Words.openInBrowser, action: #selector(openInBrowser), keyEquivalent: "").target = self
         // A launcher, plus a check for a new Retis Terminal now rather than at the daily check. Everything else
         // (problem reports, components and their updates) is a Phema in the Terminal.
         menu.addItem(withTitle: Words.update, action: #selector(checkUpdateNow), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: Words.quit, action: #selector(quit), keyEquivalent: "q").target = self
         item.menu = menu
+        // With a window of the Terminal open the app has a Dock icon and menus (Edit: copy and paste); without, only
+        // its menu-bar item.
+        windows.shown = { visible in
+            NSApp.setActivationPolicy(visible ? .regular : .accessory)
+            if visible { NSApp.mainMenu = terminalMenu() }
+        }
+        if let address = DevTerminal.address {
+            statusLine.title = "\(product) — \(address.host ?? ""):\(address.port ?? 0)"
+            windows.open(address)
+            return
+        }
         do {
             controller.vaultKey = try VaultKey.load()
         } catch {
@@ -251,7 +882,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let address = result["open"] as? String, let url = URL(string: address) {
                 self.phase = .running
                 self.statusLine.title = "\(product) \(self.version) — \(Words.running)"
-                if open { NSWorkspace.shared.open(url) }
+                if open { self.windows.open(url) }
             } else {
                 self.phase = .idle
                 self.statusLine.title = "\(product) \(self.version) — \(Words.failed)"
@@ -268,15 +899,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openTerminal() {
+        if let address = DevTerminal.address { windows.open(address); return }
         guard phase == .running else { start(openAfter: true); return }
         controller.run(["address"]) { [weak self] result in
             guard let self, self.phase == .running else { return }
             if let address = result["open"] as? String, let url = URL(string: address) {
-                NSWorkspace.shared.open(url)
+                self.windows.open(url)
             } else {
                 self.phase = .idle
                 self.start(openAfter: true)  // It stopped since; start it again.
             }
+        }
+    }
+
+    /// The Terminal in the default browser instead, as before P7.
+    @objc private func openInBrowser() {
+        if let address = DevTerminal.address { NSWorkspace.shared.open(address); return }
+        guard phase == .running else { start(openAfter: true); return }
+        controller.run(["address"]) { [weak self] result in
+            guard self?.phase == .running, let address = result["open"] as? String, let url = URL(string: address) else { return }
+            NSWorkspace.shared.open(url)
         }
     }
 

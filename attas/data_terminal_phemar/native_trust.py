@@ -123,9 +123,13 @@ async def component_pages(network,phema,agents):
     target,newer=behaviour(phema),None
     names={row['id']:row.get('name') for row in clients.discovery.resources()}
     # A paired computer's component keeps its Phemas under that computer (phema_library.local_offers).
-    paired={row['id']:row['paired'] for row in clients.discovery.resources() if row.get('paired')}
+    rows=clients.discovery.resources()
+    paired={row['id']:row.get('paired') or row['relay'] for row in rows if row.get('paired') or row.get('relay')}
+    # Another account's component, shared through Plaza (network.keep_relays): its Phemas are never the viewer's own.
+    foreign={row['id'] for row in rows if row.get('foreign')}
     for agent in sorted(agents):
         local_id=agent.removeprefix('local-')
+        if local_id in foreign:continue
         try:described=await clients.describe(local_id)
         except Exception:continue
         for item in described.get('phemas') or []:

@@ -6,7 +6,8 @@ import {displayDateTime,displayTimezone} from './time-display.js';
 import {csvCell} from './transactions-model.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-const REASONS={own:'Your own agent','plaza-owner':'Approved by the Plaza owner','trusted-account':'From an account you trust'};
+const REASONS={own:'Your own agent','plaza-owner':'Approved by the Plaza owner','trusted-account':'From an account you trust',
+ paired:'Paired with this device'};
 const BASES={registered_owner:'Your own agent',same_owner:'Same owner',owner_approved_agent:'Approved by the Plaza owner',
  viewer_trusted_account:'From an account you trust',published_practice:'Published practice'};
 const OUTCOMES={used:'Used',issued:'Not used',revoked:'Revoked'};
@@ -17,17 +18,44 @@ export function agentTrustHTML(){
  return uiHTML`<section class="agent-trust" data-agent-trust><h3>Trusted agents</h3><p data-agent-trust-status role="status">Loading…</p></section>`;
 }
 
+// The trusted agents table filters by any column, sorts by any column's header and resizes a column by dragging its
+// header's edge, or with Left and Right on it (Alvin, 2026-12-01). The choices last while this page is open.
+const COLUMNS=[['name','Agent'],['owner','Owner'],['reason','Trusted because'],['status','Status']];
+// Plaza's order (the reason, then the name) until a header is chosen.
+const tableView={sort:null,descending:false,filter:'',widths:null};
+let shownOverview={agents:[]};
+function cellText(a,key){
+ if(key==='reason')return t(REASONS[a.reason]||REASONS['plaza-owner']);
+ if(key==='status')return t(a.online?'Online':'Offline');
+ if(key==='owner')return a.ownerIsYou?t('{0} (you)',a.owner||''):String(a.owner||'');
+ return String(a.name||'');
+}
+export function shownAgents(agents,view=tableView){
+ const needle=String(view.filter||'').trim().toLowerCase();
+ const rows=needle?agents.filter(a=>COLUMNS.some(([key])=>cellText(a,key).toLowerCase().includes(needle))):agents.slice();
+ if(!view.sort)return rows;
+ const order=view.descending?-1:1;
+ return rows.sort((x,y)=>cellText(x,view.sort).localeCompare(cellText(y,view.sort),undefined,{numeric:true,sensitivity:'base'})*order);
+}
+function agentRowsHTML(agents){
+ return agents.map(a=>`<tr><td class="wrap">${esc(a.name)}${a.current?uiHTML`<small class="current-terminal">(this Terminal)</small>`:''}</td><td${a.ownerUnnamed?' class="owner-unnamed" '+attribute('title','This account hasn’t published a name on Plaza.'):''}>${a.ownerIsYou?label('{0} (you)',a.owner||''):esc(a.owner)||'—'}</td><td class="nowrap">${label(REASONS[a.reason]||REASONS['plaza-owner'])}</td><td class="nowrap">${label(a.online?'Online':'Offline')}</td></tr>`).join('');
+}
+function sortState(key){return tableView.sort===key?(tableView.descending?'descending':'ascending'):'none';}
 export function trustedHTML(overview){
- const agents=overview.agents||[],accounts=overview.accounts||[];
- const rows=agents.map(a=>`<tr><td>${esc(a.name)}${a.current?uiHTML`<small class="current-terminal">(this Terminal)</small>`:''}</td><td${a.ownerUnnamed?' class="owner-unnamed" '+attribute('title','This account hasn’t published a name on Plaza.'):''}>${esc(a.owner)||'—'}</td><td class="nowrap">${label(REASONS[a.reason]||REASONS['plaza-owner'])}</td><td class="nowrap">${label(a.online?'Online':'Offline')}</td></tr>`).join('');
+ shownOverview=overview;
+ const agents=overview.agents||[],accounts=overview.accounts||[],shown=shownAgents(agents);
+ const cols=COLUMNS.map(([key])=>`<col data-agent-trust-col="${key}"${tableView.widths?.[key]?` style="width:${tableView.widths[key]}px"`:''}>`).join('');
+ const heads=COLUMNS.map(([key,text])=>`<th aria-sort="${sortState(key)}"><button type="button" class="agent-trust-sort" data-agent-trust-sort="${key}">${label(text)}</button><span class="agent-trust-resize" role="separator" aria-orientation="vertical" tabindex="0" data-agent-trust-resize="${key}" ${attribute('aria-label','Resize the {0} column',t(text))}></span></th>`).join('');
+ const table=`<div class="agent-trust-tools"><input type="search" data-agent-trust-filter value="${esc(tableView.filter)}" ${attribute('placeholder','Filter agents')} ${attribute('aria-label','Filter agents')}><small data-agent-trust-count>${label('{0} of {1} agents',shown.length,agents.length)}</small></div>`
+  +`<div class="agent-trust-scroll"><table class="agent-trust-table${tableView.widths?' resized':''}"${tableView.widths?` style="width:${tableWidth()}px"`:''} data-agent-trust-table><colgroup>${cols}</colgroup><thead><tr>${heads}</tr></thead><tbody data-agent-trust-rows>${agentRowsHTML(shown)}</tbody></table></div>`;
  const trusted=accounts.map(a=>uiHTML`<li>${esc(a.name)} · ${label('{0} agents',a.agentCount)}</li>`).join('');
- return uiHTML`<h3>Trusted agents</h3>${agents.length?uiHTML`<div class="agent-trust-scroll"><table class="agent-trust-table"><thead><tr><th>Agent</th><th>Owner</th><th>Trusted because</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`:uiHTML`<p>Plaza trusts no agents for this account yet.</p>`}
+ return uiHTML`<h3>Trusted agents</h3>${agents.length?table:uiHTML`<p>Plaza trusts no agents for this account yet.</p>`}
   <h4>Accounts you trust</h4>${accounts.length?`<ul class="agent-trust-accounts">${trusted}</ul>`:uiHTML`<p>You trust no other accounts.</p>`}
   <p><a href="${esc(overview.trustPage)}" target="_blank" rel="noopener">${label('Manage trusted accounts on Plaza')}</a></p>`;
 }
 
 export function connectionRowsHTML(rows){
- return uiHTML`<div class="agent-trust-scroll"><table class="agent-trust-table"><thead><tr><th>Date / time</th><th>Agent</th><th>Operation</th><th>Allowed because</th><th>Outcome</th></tr></thead><tbody>${rows.map(row=>`<tr><td class="nowrap">${esc(displayDateTime(row.issuedAt))}</td><td>${esc(row.agent)}${row.onward?uiHTML` <small>(onward)</small>`:''}</td><td>${esc(row.operation||'—')}</td><td class="nowrap">${label(BASES[row.basis]||'—')}</td><td class="nowrap">${label(OUTCOMES[row.outcome]||OUTCOMES.issued)}</td></tr>`).join('')}</tbody></table></div>`;
+ return uiHTML`<div class="agent-trust-scroll"><table class="agent-trust-table"><thead><tr><th>Date / time</th><th>Agent</th><th>Operation</th><th>Allowed because</th><th>Outcome</th></tr></thead><tbody>${rows.map(row=>`<tr><td class="nowrap">${esc(displayDateTime(row.issuedAt))}</td><td class="wrap">${esc(row.agent)}${row.onward?uiHTML` <small>(onward)</small>`:''}</td><td>${esc(row.operation||'—')}</td><td class="nowrap">${label(BASES[row.basis]||'—')}</td><td class="nowrap">${label(OUTCOMES[row.outcome]||OUTCOMES.issued)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 export function filterConnections(rows,{query='',outcome='',from='',to=''}={}){
@@ -94,9 +122,61 @@ export function openConnectionHistory(request=api){
  return dialog;
 }
 
+function redrawAgents(){
+ const agents=shownOverview.agents||[],shown=shownAgents(agents);
+ document.querySelectorAll('[data-agent-trust-table]').forEach(table=>{
+  table.querySelector('[data-agent-trust-rows]').innerHTML=agentRowsHTML(shown);
+  table.querySelectorAll('[data-agent-trust-sort]').forEach(button=>button.closest('th').setAttribute('aria-sort',sortState(button.dataset.agentTrustSort)));
+  const count=table.closest('[data-agent-trust]')?.querySelector('[data-agent-trust-count]');
+  if(count)count.innerHTML=label('{0} of {1} agents',shown.length,agents.length);
+ });
+}
+/** Fixed column widths from what each column shows now, so dragging one edge moves that column only. */
+function fixWidths(table){
+ if(!tableView.widths){
+  tableView.widths={};
+  table.querySelectorAll('thead th').forEach((th,index)=>{tableView.widths[COLUMNS[index][0]]=Math.round(th.getBoundingClientRect().width);});
+ }
+ table.classList.add('resized');
+ table.querySelectorAll('[data-agent-trust-col]').forEach(col=>{col.style.width=tableView.widths[col.dataset.agentTrustCol]+'px';});
+}
+const tableWidth=()=>Object.values(tableView.widths||{}).reduce((sum,width)=>sum+width,0);
+function resize(table,key,width){
+ fixWidths(table);
+ tableView.widths[key]=Math.max(60,Math.min(800,Math.round(width)));
+ table.querySelector(`[data-agent-trust-col="${key}"]`).style.width=tableView.widths[key]+'px';
+ // A fixed layout needs the table's own width: the columns' sum, so one column grows without squeezing the others.
+ table.style.width=tableWidth()+'px';
+}
 export function installAgentTrust(deps){
  api=deps.api;
  document.addEventListener('click',event=>{
   if(event.target.closest('[data-agent-trust-action="history"]'))openConnectionHistory();
+  const sort=event.target.closest('[data-agent-trust-sort]');
+  if(sort){
+   const key=sort.dataset.agentTrustSort;
+   tableView.descending=tableView.sort===key?!tableView.descending:false;tableView.sort=key;redrawAgents();
+  }
+ });
+ document.addEventListener('input',event=>{
+  const filter=event.target.closest?.('[data-agent-trust-filter]');
+  if(filter){tableView.filter=filter.value;redrawAgents();}
+ });
+ document.addEventListener('pointerdown',event=>{
+  const handle=event.target.closest?.('[data-agent-trust-resize]');if(!handle)return;
+  event.preventDefault();
+  const table=handle.closest('table'),key=handle.dataset.agentTrustResize,th=handle.closest('th');
+  const startX=event.clientX,startWidth=th.getBoundingClientRect().width;
+  handle.setPointerCapture?.(event.pointerId);
+  const move=e=>resize(table,key,startWidth+e.clientX-startX);
+  const stop=()=>{handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',stop);handle.removeEventListener('pointercancel',stop);};
+  handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',stop);handle.addEventListener('pointercancel',stop);
+ });
+ document.addEventListener('keydown',event=>{
+  const handle=event.target.closest?.('[data-agent-trust-resize]');
+  if(!handle||(event.key!=='ArrowLeft'&&event.key!=='ArrowRight'))return;
+  event.preventDefault();
+  const th=handle.closest('th');
+  resize(handle.closest('table'),handle.dataset.agentTrustResize,th.getBoundingClientRect().width+(event.key==='ArrowRight'?16:-16));
  });
 }

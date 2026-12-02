@@ -174,6 +174,12 @@ class ResolutionStore:
 
     def connect(self): return sqlite3.connect(self.path, timeout=15)
 
+    def forget_owner(self, owner):
+        """Remove every kept result and cached answer of one account; the number of rows removed."""
+        with self.connect() as db:
+            return (db.execute('DELETE FROM composition_cache WHERE owner=?', (owner,)).rowcount
+                    + db.execute('DELETE FROM composition_snapshots WHERE owner=?', (owner,)).rowcount)
+
     def cached(self, owner, key):
         with self.connect() as db: row = db.execute('SELECT value FROM composition_cache WHERE owner=? AND key=?', (owner, key)).fetchone()
         return json.loads(row[0]) if row else None

@@ -52,6 +52,29 @@ MAX_WAITING = 16
 DESCRIBE_EVERY = 60
 WATCH_SECONDS = 30
 NEVER_SHARED = frozenset({'terminal'})
+# Limits for Plaza callers are kept per account under this prefix; device ids start with `dev-`.
+PLAZA_PREFIX = 'plaza:'
+RELAY_EXTENSION = 'retis.mas_manager.relay'
+
+
+def plaza_level(card: dict, levels: dict, names) -> str | None:
+    """The level a Plaza caller needs for these names of one call: 'read' when a read group covers each of them, 'write'
+    when a write group must, None when only control or configuration groups cover one (or none does)."""
+    from prompits.core.access_roles import requirements
+    need = 'read'
+    for name in names:
+        needs = requirements(card, name)
+        if not needs:
+            return None
+        for groups in needs:
+            kinds = {levels.get(group) for group in groups}
+            if 'read' in kinds:
+                continue
+            if 'write' in kinds:
+                need = 'write'
+                continue
+            return None
+    return need
 CERTIFICATE, KEY = 'door-certificate.pem', 'door-key.pem'
 
 
@@ -237,6 +260,9 @@ class Door:
             return response
 
         async def boundary(request: Request, next):
+            relay = (request.scope.get('extensions') or {}).get(RELAY_EXTENSION)
+            if relay is not None:
+                return await relayed(request, next, relay)
             if not self.devices.sharing:
                 return JSONResponse({'detail': 'This computer is not sharing with devices now.'}, 403)
             if request.headers.get('origin') or request.headers.get('host') not in self._hosts():
@@ -270,8 +296,52 @@ class Door:
                 if self.devices.role_of(device) is None:
                     return JSONResponse({'detail': 'This device is not paired with this computer.'}, 401)
                 self.devices.seen(device)
-            request.state.device, request.state.body = device, body
+            request.state.device, request.state.body, request.state.limit = device, body, device
+            request.state.plaza = None
             request.state.key = paired.read_signed(request.headers[paired.HEADER])[1]
+            response = await next(request)
+            response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+            return response
+
+        async def relayed(request: Request, next, relay):
+            """A request the Manager's Plaza link relayed from Pipeline (plaza_link.py): it came with Plaza's verified
+            grant, not over this network, so the LAN checks don't apply. A paired device's signed request gets that
+            device's role (sharing on, as on the LAN); any other is the granted account's, under Plaza's decision."""
+            body = await request.body()
+            if len(body) > MAX_BODY:
+                return JSONResponse({'detail': 'Request too large.'}, 413)
+            header = request.headers.get(paired.HEADER, '')
+            request.state.plaza = None
+            if header:
+                if not self.devices.sharing:
+                    return JSONResponse({'detail': 'This computer is not sharing with devices now.'}, 403)
+                try:
+                    claims = paired.verify_request(
+                        header, manager_id=self.devices.manager_id, pin=self.pin, method=request.method,
+                        path=request.url.path, query=request.url.query, body=body,
+                        key_for=lambda device, key: self.devices.key_for(device, key), nonces=self.nonces,
+                        clock=self.clock)
+                except PermissionError as error:
+                    return JSONResponse({'detail': str(error)}, 401)
+                device = key = claims['device']
+                if self.devices.role_of(device) is None:
+                    return JSONResponse({'detail': 'This device is not paired with this computer.'}, 401)
+                self.devices.seen(device)
+                request.state.key = paired.read_signed(header)[1]
+            else:
+                if request.url.path.startswith('/manager/'):
+                    return JSONResponse({'detail': 'Only a paired device opens the Manager page through Plaza.'}, 403)
+                grant = relay.get('claims') or {}
+                device = None
+                key = PLAZA_PREFIX + str((grant.get('user') or {}).get('id') or grant.get('callerId') or '')
+                request.state.plaza = grant
+            if key not in self.limits and len(self.limits) >= 1000:
+                for stale in [k for k in self.limits if not k.startswith(PLAZA_PREFIX) and self.devices.role_of(k) is None][:500]:
+                    self.limits.pop(stale, None)
+            limits = self.limits.setdefault(key, Limits())
+            if not limits.count():
+                return JSONResponse({'detail': 'Too many requests; wait a minute.'}, 429)
+            request.state.device, request.state.limit, request.state.body = device, key, body
             response = await next(request)
             response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
             return response
@@ -290,6 +360,8 @@ class Door:
 
         @app.post('/pair')
         async def pair(request: Request):
+            if getattr(request.state, 'plaza', None) is not None:
+                raise HTTPException(403, 'Pairing happens on this computer\'s network only.')
             value = json_body(request)
             try:
                 answer = self.devices.request(request.state.key, value.get('name'), value.get('platform'), value.get('commitment'))
@@ -299,6 +371,8 @@ class Door:
 
         @app.post('/pair/reveal')
         async def reveal(request: Request):
+            if getattr(request.state, 'plaza', None) is not None:
+                raise HTTPException(403, 'Pairing happens on this computer\'s network only.')
             value = json_body(request)
             try:
                 return self.devices.reveal(request.state.device, paired.unb64(str(value.get('nonce') or ''), 32), self.pin)
@@ -307,10 +381,14 @@ class Door:
 
         @app.post('/pair/status')
         async def status(request: Request):
+            if getattr(request.state, 'plaza', None) is not None:
+                raise HTTPException(403, 'Pairing happens on this computer\'s network only.')
             return self.devices.status(request.state.device)
 
         @app.get('/shared')
         async def shared(request: Request):
+            if request.state.device is None and not request.url.path.startswith('/pair'):
+                raise HTTPException(403, 'Plaza callers find what this computer shares on its Plaza card.')
             """What this device may use here: the Manager's page and each component switched on for its role."""
             device = request.state.device
             rows = []
@@ -326,7 +404,10 @@ class Door:
             manager = self.agent.resource
             return {'manager': {'resourceId': manager.config['resourceId'], 'name': manager.config['name'],
                                 'kind': manager.config.get('kind', 'manager'), 'origin': manager.endpoint['url'],
-                                'computer': platform.node()[:80] or 'Computer'},
+                                'computer': platform.node()[:80] or 'Computer',
+                                # The owner's location label for this computer (Plaza section), when set.
+                                **({'location': place} if (place := (getattr(self.agent, 'plaza_link', None) and
+                                                                     self.agent.plaza_link.state.get('location'))) else {})},
                     'components': rows, 'role': self.devices.role_of(device)}
 
         # The Manager's own page: its descriptor, Phema and view files as this computer serves them; its one pulse runs
@@ -342,7 +423,7 @@ class Door:
             value = json_body(request)
             if value.get('operation') != 'mas_manager_dispatch' or not isinstance(value.get('parameters'), dict):
                 raise HTTPException(403, 'Devices may use only the Manager page here.')
-            async with self._slot(self.limits[request.state.device]):
+            async with self._slot(self.limits[request.state.limit]):
                 return await run_in_threadpool(self.agent.device_dispatch, request.state.device, value['parameters'], self)
 
         @app.get('/components/{component}/local/v2/{rest:path}')
@@ -355,7 +436,7 @@ class Door:
                 name = D.VIEWS
             else:
                 raise HTTPException(404, 'Not found.')
-            port, card = await self._allowed(request.state.device, component, [name])
+            port, card = await self._allowed(request, component, [name])
             return await self._forward(port, 'GET', '/local/v2/' + rest, b'')
 
         @app.post('/components/{component}/local/v2/call')
@@ -366,8 +447,8 @@ class Door:
                 raise HTTPException(422, 'Provide an operation and parameter object.')
             if operation == 'fetch':
                 raise HTTPException(403, 'Call the operation by its own name.')
-            port, _ = await self._allowed(request.state.device, component, None, operation=operation, parameters=parameters)
-            async with self._slot(self.limits[request.state.device]):
+            port, _ = await self._allowed(request, component, None, operation=operation, parameters=parameters)
+            async with self._slot(self.limits[request.state.limit]):
                 return await self._forward(port, 'POST', '/local/v2/call', request.state.body)
 
         @app.post('/components/{component}/local/v2/stream')
@@ -376,8 +457,8 @@ class Door:
             operation, parameters = value.get('operation'), value.get('parameters')
             if not isinstance(operation, str) or not isinstance(parameters, dict):
                 raise HTTPException(422, 'Invalid stream request.')
-            port, _ = await self._allowed(request.state.device, component, None, operation=operation, parameters=parameters)
-            return await self._stream(request.state.device, port, request.state.body)
+            port, _ = await self._allowed(request, component, None, operation=operation, parameters=parameters)
+            return await self._stream(request.state.limit, port, request.state.body)
 
     def never_shared(self) -> set[str]:
         """Programs this computer keeps for itself: the owner's Terminal and anything the host app bundles."""
@@ -405,7 +486,11 @@ class Door:
         return sorted(component for component, record in (self.agent.manager.state.read().get('components') or {}).items()
                       if component not in NEVER_SHARED and not (record or {}).get('bundled'))
 
-    async def _allowed(self, device, component, names, *, operation=None, parameters=None) -> tuple[int, dict]:
+    async def _allowed(self, request, component, names, *, operation=None, parameters=None) -> tuple[int, dict]:
+        grant = getattr(request.state, 'plaza', None)
+        if grant is not None:
+            return await self._plaza_allowed(grant, component, names, operation=operation, parameters=parameters)
+        device = request.state.device
         if not self.devices.visible(device, component):
             raise HTTPException(403, 'That component is not shared with this device.')
         port, descriptor = await self.describe(component)
@@ -415,6 +500,40 @@ class Door:
         if not self.devices.allows(device, component, card, names):
             raise HTTPException(403, "This device's role doesn't allow that here.")
         return port, card
+
+    async def _plaza_allowed(self, grant, component, names, *, operation=None, parameters=None) -> tuple[int, dict]:
+        """Plaza's decision for an account (the grant: who may use this component, at which level) and this Manager's:
+        the owner switched the component on for Plaza, and the call needs no more than the granted level. Control and
+        configuration never come through Plaza."""
+        from phemacast.network.relay import parse_operation
+        link = getattr(self.agent, 'plaza_link', None)
+        if link is None or not link.is_shared(component) or component in self.never_shared():
+            raise HTTPException(403, 'That component is not shared on Plaza.')
+        granted, level = parse_operation(grant.get('operation'))
+        if granted != component:
+            raise HTTPException(403, 'The grant is for another component.')
+        port, descriptor = await self.describe(component)
+        card, levels = D.component_card(descriptor)
+        if names is None:
+            names = D.call_names(card, operation, parameters)
+        need = plaza_level(card, levels, names)
+        if need is None:
+            raise HTTPException(403, 'That is not shared on Plaza.')
+        if need == 'write' and level != 'write':
+            raise HTTPException(403, "Plaza's grant allows reading this component only.")
+        return port, card
+
+    def close_plaza_streams(self):
+        """A component switched off for Plaza: what Plaza callers have open closes (they ask again, and are refused)."""
+        if self.loop is None:
+            return
+
+        def close():
+            for key, events in self.closers.items():
+                if str(key or '').startswith(PLAZA_PREFIX):
+                    for event in events:
+                        event.set()
+        self.loop.call_soon_threadsafe(close)
 
     @staticmethod
     def _slot(limits: Limits):

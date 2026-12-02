@@ -539,6 +539,15 @@ class ObservationStore:
             row = db.execute('SELECT payload FROM connections WHERE owner=? AND source=?', (owner, source)).fetchone()
             return json.loads(row[0]) if row else {}
 
+    def forget_owner(self, owner):
+        """Remove everything kept for one account, for its deletion: its diagnostics requests, saved Plazas and their
+        connections, devices, preferences and monitoring grants. The number of rows removed."""
+        removed = 0
+        with self.connect() as db:
+            for table in ('diagnostics', 'connections', 'monitoring_sources', 'devices', 'preferences', 'monitoring_grants'):
+                removed += db.execute(f'DELETE FROM {table} WHERE owner=?', (owner,)).rowcount
+        return removed
+
     def disconnect(self, owner, source):
         with self.connect() as db:
             db.execute('DELETE FROM connections WHERE owner=? AND source=?', (owner, source))

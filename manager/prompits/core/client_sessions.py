@@ -226,6 +226,16 @@ class ClientSessions:
         with self.connect() as db:
             return [dict(row) for row in db.execute('SELECT id,label,created,expires FROM client_sessions WHERE owner=? AND expires>?', (owner, self.clock()))]
 
+    def forget_account(self, owner):
+        """End every session and pending sign-in of one account, for its deletion; the number of rows removed."""
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            ids = [row['id'] for row in db.execute('SELECT id FROM client_sessions WHERE owner=?', (owner,))]
+            for session_id in ids:
+                db.execute('DELETE FROM previous_access WHERE session=?', (session_id,))
+            removed = db.execute('DELETE FROM client_sessions WHERE owner=?', (owner,)).rowcount
+            return removed + db.execute('DELETE FROM device_grants WHERE owner=?', (owner,)).rowcount
+
     def revoke(self, owner, session_id):
         with self.connect() as db:
             if db.execute('DELETE FROM client_sessions WHERE owner=? AND id=?', (owner, session_id)).rowcount:

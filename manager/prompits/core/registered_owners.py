@@ -40,6 +40,13 @@ class RegisteredOwners:
         with self.connect() as db:
             return [row[0] for row in db.execute('SELECT agent FROM registered_agent_owners WHERE owner=?', (owner,))]
 
+    def forget_owner(self, owner):
+        """Drop one account's ownership records, for its deletion, so none of its agents comes back as its own."""
+        with self.connect() as db:
+            agents = [row[0] for row in db.execute('SELECT agent FROM registered_agent_owners WHERE owner=?', (owner,))]
+            db.execute('DELETE FROM registered_agent_owners WHERE owner=?', (owner,))
+        return agents
+
     def bind(self, agent, credential, authenticated_owner=None):
         """A credential retains its verified owner; ownership changes need a separate flow."""
         with self.connect() as db:

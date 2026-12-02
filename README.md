@@ -28,6 +28,8 @@ Retis Terminal 是在您自己電腦上執行的投資研究工具。安裝後�
 | [本機 yfinance](docs/zh-TW/local-yfinance.md) | [Local yfinance](docs/en/local-yfinance.md) |
 | [本機 OpenStreetMap](docs/zh-TW/local-openstreetmap.md) | [Local OpenStreetMap](docs/en/local-openstreetmap.md) |
 | [策略監看入門](docs/zh-TW/strategy-monitor.md) | [Strategy Monitor basics](docs/en/strategy-monitor.md) |
+| [策略建構器教學](docs/zh-TW/strategy-builder.md) | [Strategy Builder tutorial](docs/en/strategy-builder.md) |
+| [透過 MCP 連接 AI 應用程式](docs/zh-TW/mcp.md) | [Connect AI apps with MCP](docs/en/mcp.md) |
 | [點數說明](docs/zh-TW/points.md) | [Points](docs/en/points.md) |
 | [常見問題](docs/zh-TW/faq.md) | [FAQ](docs/en/faq.md) |
 | [已知限制](docs/zh-TW/known-limits.md) | [Known limits](docs/en/known-limits.md) |

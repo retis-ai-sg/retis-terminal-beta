@@ -364,6 +364,17 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
     permissionSlot.replaceChildren(toggle,panel);
    });
    detail.append(shot);paint(item);
+   // A Phema or block kept in this Terminal lists no layout: its own copy gives it, read once when it is chosen, as
+   // Open does (attas-terminal#262: 「目前無法提供版面預覽。」 for a kept block). The wait shows its seconds.
+   if(item.saved&&!item.preview?.panels?.length&&!item.outlineRead){
+    item.outlineRead=true;const started=Date.now(),waiting=el('div');
+    const count=()=>waiting.replaceChildren(label('p','Loading the layout… {0} s','ps-shot-note',item,[Math.round((Date.now()-started)/1000)]));
+    count();shot.replaceChildren(waiting);const tick=setInterval(()=>{if(!waiting.isConnected)return clearInterval(tick);count();},1000);
+    request('/api/kept-phemas/'+encodeURIComponent(item.saved.id)).then(kept=>{
+     item.preview=layoutOutline(kept?.phema);  // the layout only: Open finds its picture by the copy's id, as before
+    // Only the picture area is drawn again: the rest of the pane stays as the person may already be using it (Open).
+    }).catch(()=>{}).finally(()=>{clearInterval(tick);if(!closed&&selection===item)paint(item);});
+   }
    const previewButton=label('button','View Content');previewButton.type='button';
    const inspected=el('div','','ps-inspection');inspected.hidden=true;
    const table=el('table');attribute(table,'aria-label','Layout structure');
