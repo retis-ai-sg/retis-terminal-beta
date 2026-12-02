@@ -702,6 +702,8 @@ class BaseAgent(Pit, ABC):
         self._configured_permission_groups = normalize_permission_groups(
             self._consume_runtime_setting("permission_groups"))
         self.refresh_permission_groups()
+        # An agent registered without an account keeps its own roles and lists in Plaza (prompits/practices/self_access.py).
+        self._self_access_config = self._consume_runtime_setting("self_access")
         raw_practice_permissions = self._consume_runtime_setting("practice_permissions")
         if raw_practice_permissions is None:
             for alias in ("practice_access", "plaza_user_permissions", "user_practice_permissions"):
@@ -797,6 +799,9 @@ class BaseAgent(Pit, ABC):
             self._prune_legacy_practices()
             self.add_practice_endpoint(self._mailbox_practice_metadata())
             self._register_pool_operation_practices()
+            if self._self_access_config:
+                from prompits.practices.self_access import SelfAccessPractice
+                self.add_practice(SelfAccessPractice(self._self_access_config))
         finally:
             self._end_practice_persistence_batch()
         self._record_agent_version_snapshot()
@@ -4575,6 +4580,9 @@ class BaseAgent(Pit, ABC):
                     self._mark_plaza_connection_alive()
                     self.logger.info(f"Successfully registered with Plaza at {self.plaza_url}. Token expires in {data.get('expires_in', 3600)}s")
                     self._start_plaza_heartbeat_thread()
+                    for practice in getattr(self, "practices", []):
+                        if getattr(practice, "id", "") == "self-access":
+                            practice.apply_later()  # this agent's own roles and lists, when it has no owner
                 elif self._is_plaza_starting_response(response):
                     self.logger.info(f"Plaza at {self.plaza_url} is still starting. Deferring reconnect.")
                     if start_reconnect_on_failure:

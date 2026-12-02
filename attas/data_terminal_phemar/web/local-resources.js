@@ -1,7 +1,16 @@
 import {terminalHeaders} from './terminal-session.js';
-import {setUIText} from './i18n.js';
+import {setUIAttribute,setUIText,ui as uiHTML,attribute} from './i18n.js';
 import {announced} from './manager-entry.js';
 // Programs on this computer (Retis MAS Manager and the components it runs): found by Bonjour, used at once, no pairing.
+
+// Settings, Connections: This device, then Local computers (Alvin, 2026-12-02: "Change 這台電腦 to 這台設備 … 其他電腦
+// should be 本地電腦, add an info icon to each to describe what it is and how to connect"). Open Retis MAS Manager
+// shows only while this device announces one ("if MAS Manager is not available, don't show it").
+const INFO_ICON='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg>';
+const info=key=>`<button type="button" class="connected-info" data-local-info="${key}" aria-expanded="false" ${attribute('aria-label','What it is and how to connect')}>${INFO_ICON}</button>`;
+export function localResourcesHTML(){
+ return uiHTML`<section data-local-resources><div class="connected-heading"><h3>This device</h3>${info('device')}</div><div class="connected-guide" data-local-guide="device" hidden><p>Retis components running on this device are found automatically and work at once: no sign-in or pairing.</p><ol><li>On a computer, install and start them in Retis MAS Manager.</li><li>If one doesn't appear within a few seconds, choose Discover.</li><li>Another device can use them only after you approve it in Retis MAS Manager and share them with it.</li></ol></div><div class="connected-actions"><button type="button" data-local-scan>Discover</button><button type="button" data-open-manager hidden>Open Retis MAS Manager</button></div><div data-local-list></div><p data-local-status role="status"></p><div data-paired-computers hidden><div class="connected-heading"><h3>Local computers</h3>${info('computers')}</div><div class="connected-guide" data-local-guide="computers" hidden><p>Computers on this network whose Retis MAS Manager shares its components with this device. Their components join your agents, named for where they run.</p><ol><li>On that computer, keep Retis MAS Manager running.</li><li>Here, choose Pair beside that computer and give this device a name.</li><li>Check that the code matches the one its Retis MAS Manager shows.</li><li>Its owner approves this device there, gives it a role and switches on the components it may use.</li></ol><p>Away from this network, it is reached through Plaza instead, when its Retis MAS Manager is linked to your Plaza.</p></div><div data-paired-list></div><p data-paired-status role="status"></p></div></section>`;
+}
 const REFRESH_MS=15000;
 const el=(tag,text,translate=false)=>{const node=document.createElement(tag);if(text!==undefined){if(translate)setUIText(node,text);else node.textContent=text;}return node;};
 async function api(path,body){const response=await fetch('/api/local-resources'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:terminalHeaders({'Content-Type':'application/json'}),body:body===undefined?undefined:JSON.stringify(body)});const value=await response.json().catch(()=>({}));if(!response.ok)throw Error(value.detail||'Local resource unavailable.');return value;}
@@ -16,17 +25,21 @@ async function refresh(root,scan=false){
   // Only what runs on this device. Another computer's components, paired with this device or reached through Plaza,
   // are listed with the agents, named for where they run (LLM@AlvinMini1) (Alvin, 2026-12-01).
   value.resources=value.resources.filter(row=>!row.relay&&!row.paired);
+  const manager=root.querySelector('[data-open-manager]');if(manager)manager.hidden=!announced(value.resources);
   for(const row of value.resources){
    const state=el('small');state.dataset.localState='running';state.append(row.kind,' · ',el('span','Running',true));
    if(row.computer)state.append(' · ',row.computer);
    const line=el('div');line.className='setting-row';const label=el('span');label.append(el('strong',row.name),state);line.append(label);list.append(line);
   }
   if(!value.resources.length)setUIText(status,value.status==='unavailable'?'Bonjour is unavailable on this computer.':'Nothing runs on this computer yet. Start components in Retis MAS Manager.');
- }catch(error){root.dataset.loaded='true';setUIText(status,error.message);}
+ }catch(error){root.dataset.loaded='true';setUIText(status,error.message);const manager=root.querySelector('[data-open-manager]');if(manager)manager.hidden=true;}
 }
+const CONNECTIONS={lan:'Connected on this network',plaza:'Connected through Plaza',offline:'Offline',checking:'Checking…'};
+// A Terminal from before the connection was listed says only whether the computer answered on this network.
+const connectionOf=computer=>CONNECTIONS[computer.connection]?computer.connection:computer.online===true?'lan':computer.online===false?'offline':'checking';
 // Other computers this device paired with (paired_computers.py): found on this network, asked to pair, approved there.
-async function paired(path='',method='GET'){
- const response=await fetch('/api/paired-computers'+path,{method,credentials:'same-origin',headers:terminalHeaders({'Content-Type':'application/json'}),body:method==='POST'?'{}':undefined});
+async function paired(path='',method='GET',body={}){
+ const response=await fetch('/api/paired-computers'+path,{method,credentials:'same-origin',headers:terminalHeaders({'Content-Type':'application/json'}),body:method==='POST'?JSON.stringify(body):undefined});
  const value=await response.json().catch(()=>({}));
  if(!response.ok)throw Object.assign(Error(value.detail||'Unavailable.'),{status:response.status});
  return value;
@@ -37,37 +50,62 @@ async function asking(status,name,work){
  tick();const counter=setInterval(tick,1000);
  try{return await work();}finally{clearInterval(counter);}
 }
+// What a system calls a device without a name of its own (iOS gives every app "localhost"): never this device's name.
+const PLACEHOLDER_NAMES=new Set(['localhost','localhost.localdomain','unknown']);
+/** Pairing starts by naming this device (Alvin, 2026-12-02): the computer's owner sees the name, and without one there
+ * is no pairing. The row's buttons give way to the name field and Pair until the person pairs or cancels. */
+function nameThenPair(slot,saved,pair){
+ const before=[...slot.childNodes];
+ const form=el('form');form.className='paired-name';
+ const field=el('label');const input=el('input');
+ input.type='text';input.required=true;input.maxLength=80;input.autocomplete='off';input.spellcheck=false;input.value=saved||'';
+ setUIAttribute(input,'placeholder','For example, Office iPad');
+ field.append(el('span',"This device's name",true),input);
+ const go=el('button','Pair',true);go.type='submit';
+ const cancel=el('button','Cancel',true);cancel.type='button';cancel.onclick=()=>slot.replaceChildren(...before);
+ const named=()=>{const text=input.value.trim().replace(/\s+/g,' ');return text&&!PLACEHOLDER_NAMES.has(text.toLowerCase())?text:'';};
+ const update=()=>{go.disabled=!named();};
+ input.addEventListener('input',update);update();
+ form.onsubmit=event=>{event.preventDefault();const name=named();if(name)pair(name);else input.focus();};
+ form.append(field,go,cancel);slot.replaceChildren(form);input.focus();
+}
 async function refreshPaired(root){
  const box=root.querySelector('[data-paired-computers]');if(!box)return;
  const list=box.querySelector('[data-paired-list]'),status=box.querySelector('[data-paired-status]');
  let value;
  try{value=await paired();}catch(error){box.hidden=error.status===404;if(!box.hidden)setUIText(status,error.message);return;}
  box.hidden=false;
- const act=async(computer,path,method)=>{
-  try{await asking(status,computer.name,()=>paired(path,method));status.replaceChildren();}
+ const act=async(computer,path,method,body)=>{
+  try{await asking(status,computer.name,()=>paired(path,method,body));status.replaceChildren();}
   catch(error){setUIText(status,error.message);}
   await refreshPaired(root);await refresh(root);
  };
  const rows=[],byId=new Map((value.computers||[]).map(computer=>[computer.id,computer]));
  for(const computer of value.computers||[]){
   const line=el('div');line.className='setting-row';const label=el('span'),state=el('small');
-  if(computer.state==='approved')state.append(el('span',computer.online===false?'Not answering':'Paired as {0}',true));
+  if(computer.state==='approved'){
+   // How this device reaches it now: on this network, through Plaza, or not at all (Alvin, 2026-12-02).
+   const how=connectionOf(computer),dot=el('span'),role=el('span');
+   dot.className='paired-dot';dot.dataset.connection=how;dot.setAttribute('aria-hidden','true');
+   setUIText(role,'Paired as {0}',computer.role||'');
+   state.dataset.connection=how;state.append(dot,el('span',CONNECTIONS[how],true),' · ',role);
+  }
   else if(computer.state==='pending')state.append(el('span','Waiting for approval',true));
   else state.append(el('span',computer.state==='denied'?'Denied':computer.state==='revoked'?'Revoked':computer.state,true));
-  if(computer.state==='approved'&&computer.online!==false)setUIText(state.lastChild,'Paired as {0}',computer.role||'');
   label.append(el('strong',computer.name),state);
   if(computer.code){const code=el('small');setUIText(code,'Code {0}: check that {1} shows the same code, then approve this device there.',computer.code.slice(0,3)+' '+computer.code.slice(3),computer.name);label.append(code);}
   const buttons=el('span');
   if(computer.state==='pending'){const check=el('button','Check',true);check.type='button';check.onclick=()=>act(computer,'/'+computer.id+'/check','POST');buttons.append(check);}
-  if(['denied','revoked'].includes(computer.state)){const again=el('button','Pair',true);again.type='button';again.onclick=()=>act(computer,'/'+computer.id+'/ask','POST');buttons.append(again);}
+  if(['denied','revoked'].includes(computer.state)){const again=el('button','Pair',true);again.type='button';again.onclick=()=>nameThenPair(buttons,value.name,name=>act(computer,'/'+computer.id+'/ask','POST',{name}));buttons.append(again);}
   const forget=el('button','Forget',true);forget.type='button';forget.onclick=()=>act(computer,'/'+computer.id,'DELETE');buttons.append(forget);
   line.append(label,buttons);rows.push(line);
  }
  for(const found of value.found||[]){
   if(byId.has(found.id))continue;
   const line=el('div');line.className='setting-row';const label=el('span');label.append(el('strong',found.name));
-  const pair=el('button','Pair',true);pair.type='button';pair.onclick=()=>act(found,'/'+found.id+'/ask','POST');
-  line.append(label,pair);rows.push(line);
+  const slot=el('span'),pair=el('button','Pair',true);pair.type='button';
+  pair.onclick=()=>nameThenPair(slot,value.name,name=>act(found,'/'+found.id+'/ask','POST',{name}));slot.append(pair);
+  line.append(label,slot);rows.push(line);
  }
  list.replaceChildren(...rows);
  if(!rows.length)setUIText(status,'No other computer is sharing on this network.');else if(status.dataset.uiKey==='No other computer is sharing on this network.')status.replaceChildren();
@@ -75,7 +113,13 @@ async function refreshPaired(root){
 const observer=new MutationObserver(()=>{
  for(const root of document.querySelectorAll('[data-local-resources]:not([data-ready])')){
   root.dataset.ready='true';root.querySelector('[data-local-scan]').addEventListener('click',()=>{refresh(root,true);refreshPaired(root);});refresh(root);refreshPaired(root);
-  // Open Retis MAS Manager: its page opens only while this computer announces one; else a line says so.
+  // Each heading's info icon shows what the section is and how to connect, and hides it again.
+  root.addEventListener('click',event=>{
+   const button=event.target.closest('[data-local-info]');if(!button)return;
+   const guide=root.querySelector(`[data-local-guide="${button.dataset.localInfo}"]`);if(!guide)return;
+   guide.hidden=!guide.hidden;button.setAttribute('aria-expanded',String(!guide.hidden));
+  });
+  // Open Retis MAS Manager: shown only while this device announces one; its page opens only then, else a line says so.
   const manager=root.querySelector('[data-open-manager]');
   if(manager)manager.addEventListener('click',async()=>{
    const status=root.querySelector('[data-local-status]');manager.disabled=true;setUIText(status,'Loading…');
@@ -87,7 +131,8 @@ const observer=new MutationObserver(()=>{
    finally{manager.disabled=false;}
   });
   // Keep the list current while the settings stay open.
-  const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return;}if(!document.hidden){refresh(root);refreshPaired(root);}},REFRESH_MS);
+  // While the person types this device's name to pair, the list waits: a redraw would take the field away.
+  const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return;}if(!document.hidden){refresh(root);if(!root.querySelector('form.paired-name'))refreshPaired(root);}},REFRESH_MS);
  }
 });
 observer.observe(document.documentElement,{subtree:true,childList:true});

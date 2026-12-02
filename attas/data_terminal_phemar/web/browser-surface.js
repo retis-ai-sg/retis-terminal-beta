@@ -25,7 +25,7 @@ function render(b){
  const status=root.querySelector('.layout-fetch-status'),value=layoutFetchStatus(browserState(b),b.design.dataRequirements);if(status){updateStatus(status,value);}
 }
 if(!runtime.user){root.innerHTML=uiHTML`<section class="browser-launch"><h1>Data Browser</h1>${settingsHTML()}</section>`;}
-else if(!id){const result=await api('/api/instances');root.innerHTML=uiHTML`<section class="browser-launch"><h1>Data Browser</h1><p>Open a layout in <a href="${esc(runtime.terminalOrigin)}">Data Terminal</a>, or view an existing Browser instance.</p>${result.instances.map(i=>uiHTML`<p><a href="?instance=${esc(i.id)}">${esc(i.entry.name)} · ${esc(i.command)}</a></p>`).join('')}</section>`;}
+else if(!id){const result=await api('/api/instances');root.innerHTML=uiHTML`<section class="browser-launch"><h1>Data Browser</h1><p>Open a layout in <a href="${esc(runtime.terminalOrigin)}">Retis Terminal</a>, or view an existing Browser instance.</p>${result.instances.map(i=>uiHTML`<p><a href="?instance=${esc(i.id)}">${esc(i.entry.name)} · ${esc(i.command)}</a></p>`).join('')}</section>`;}
 else {try{
  const remote=await api('/api/instances/'+encodeURIComponent(id));entry=remote.entry;
  const saved={customLayout:entry,design:entry.design,command:remote.command,fieldBindings:remote.fieldBindings,refreshOverrides:remote.refreshOverrides};

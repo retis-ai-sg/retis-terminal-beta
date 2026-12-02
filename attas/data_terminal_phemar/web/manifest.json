@@ -1,7 +1,7 @@
 {
  "name": "Retis Terminal",
  "short_name": "Retis Terminal",
- "description": "Data Terminal: Phemas in windows of their own, with the Retis Terminal toolbar.",
+ "description": "Retis Terminal: Phemas in windows of their own, with its toolbar.",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",

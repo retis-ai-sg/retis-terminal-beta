@@ -92,6 +92,48 @@ def agent_record_id(part_key, agent_id) -> str:
     return 'g-' + hashlib.sha256(f'{part_key}\n{agent_id}'.encode()).hexdigest()[:24]
 
 
+# An AI app's `ask` sends the question to the Persona's AI provider (App Review 5.1.2(i); Alvin, 2026-12-02: "3 MCP ask
+# consent"). Every ask carries this account's consents (phemacast/core/ai_consent.py). A Persona whose card names an
+# outside company (ai_consent.CARD_META) is asked about before any call; one whose card doesn't say refuses a question
+# without consent for its provider and sends nothing. Either way the person allows that provider once, on the same
+# Allow card as the app's other requests, and the Terminal keeps the answer here, one record for each account on each
+# Plaza, never in the browser or an agent. A model on the person's own computer needs none.
+CONSENT_KIND = 'mcp-ai-consent'
+
+
+def consent_record_id(part_key) -> str:
+    import hashlib
+    return 'c-' + hashlib.sha256(f'{part_key}\nai-consent'.encode()).hexdigest()[:24]
+
+
+def kept_consents(record) -> list:
+    """The well-formed consents of a kept record (ai_consent.RECORD), at most ai_consent.MAX_RECORDS."""
+    from phemacast.core import ai_consent
+    rows = record.get('consents') if isinstance(record, dict) else None
+    return [{k: row[k] for k in ('provider', 'version', 'at') if k in row} for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, dict) and isinstance(row.get('provider'), str)
+            and re.fullmatch(ai_consent.PROVIDER_PATTERN, row['provider'])
+            and type(row.get('version')) is int and 1 <= row['version'] <= 1000
+            and ('at' not in row or (isinstance(row['at'], str) and len(row['at']) <= 40))][:ai_consent.MAX_RECORDS]
+
+
+def consent_words(provider, persona):
+    """What the Allow card asks ("<app> asks to: ..."), in English, and its `titles` in the Terminal's other languages."""
+    words = {
+        'en': 'send its questions for {1}, with the conversation before them, to {0}, an outside AI provider. Nothing is '
+              'sent until you allow it; this account is asked once.',
+        'zh-Hant': '把要問 {1} 的問題與先前的對話傳給外部 AI 服務商 {0}。您允許前不會傳送任何內容；這個帳戶只會詢問一次。',
+        'zh-Hans': '把要问 {1} 的问题与之前的对话发送给外部 AI 服务商 {0}。您允许前不会发送任何内容；此账户只会询问一次。',
+        'ja': '{1} への質問とそれまでの会話を、外部の AI プロバイダー {0} に送信します。許可するまで何も送信されません。'
+              'このアカウントで確認するのは一度だけです。',
+        'es': 'enviar sus preguntas para {1}, con la conversación anterior, a {0}, un proveedor de IA externo. No se envía '
+              'nada hasta que lo permitas; se pregunta una sola vez para esta cuenta.',
+        'fr': 'envoyer ses questions pour {1}, avec la conversation qui les précède, à {0}, un fournisseur d’IA externe. '
+              'Rien n’est envoyé tant que vous ne l’avez pas permis ; la question n’est posée qu’une fois pour ce compte.'}
+    filled = {language: text.replace('{0}', provider).replace('{1}', persona) for language, text in words.items()}
+    return filled.pop('en'), filled
+
+
 def agent_changes(tool, arguments) -> bool:
     """Whether an agent's call changes what the window shows or keeps: a listing (no source, action or values) doesn't."""
     if tool in AGENT_READS:
@@ -860,15 +902,18 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         return {'agents': listed[:MAX_ITEMS]}
 
     async def list_computers(arguments):
-        """The other computers this device paired with, as Settings → 連線 → 其他電腦 lists them: each one's name, pairing
-        state, the role its owner gave this device and whether it answers now, and the Managers found on this network.
+        """The other computers this device paired with, as Settings → 連線 → 本地電腦 lists them: each one's name, pairing
+        state, the role its owner gave this device, whether it answers on this network now (`online`) and how this
+        device reaches it (`connection`: lan, plaza, offline or checking), and the Managers found on this network.
         Read only: pairing, checking and forgetting are the person's (trust), and the codes they compare are left out."""
         await caller()
         pairings = getattr(network, 'pairings', None)
         if pairings is None:
             return {'computers': [], 'found': [], 'note': 'This Terminal pairs with no other computers.'}
+        from .paired_computers import connection
         listing = pairings.listing()
-        return {'computers': [{k: c[k] for k in ('name', 'state', 'role', 'online') if c.get(k) is not None}
+        return {'computers': [{k: v for k, v in {**c, 'connection': connection(network, c)}.items()
+                               if k in ('name', 'state', 'role', 'online', 'connection') and v is not None}
                               for c in listing.get('computers') or [] if isinstance(c, dict)][:MAX_ITEMS],
                 'found': [{k: f[k] for k in ('name', 'state') if f.get(k) is not None}
                           for f in listing.get('found') or [] if isinstance(f, dict)][:MAX_ITEMS]}
@@ -1184,22 +1229,73 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             raise ToolFailure('No Persona here answers questions by that id or name. '
                               + ('Personas: ' + ', '.join(names[:20]) + '.' if names else 'Plaza lists none for this account.'))
         name = str(agent.get('name') or agent['id'])
+        # Every ask carries this account's AI consents (CONSENT_KIND above).
+        from phemacast.core import ai_consent
+        record_id = consent_record_id(key)
+        try:
+            consents = kept_consents(store.get(user['id'], CONSENT_KIND, record_id))
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            consents = []
+
+        async def allow(provider):
+            """The person allows `provider` for this account on the window's Allow card; the consents with it, kept."""
+            company = ai_consent.provider_name(provider)[:80]
+            if not page_open(page_key(user)):
+                raise ToolFailure(f'{name} answers through {company}, an outside AI provider. Open this Terminal window '
+                                  'so the person can allow sending questions there, then ask again.')
+            what, titles = consent_words(company, name)
+            decided = await on_page(user, 'confirm_action', {'what': what, 'titles': titles, 'input': {},
+                                                             'seconds': ANSWER_SECONDS}, CONFIRM_SECONDS, person=True)
+            if decided.get('allowed') is not True:
+                raise ToolFailure(unanswered() if decided.get('answered') is False else
+                                  f'The person did not allow sending questions to {company}, so nothing was sent.')
+            granted = ai_consent.grant(consents, provider)
+            store.put(user['id'], CONSENT_KIND, record_id, {'consents': granted})
+            return granted
+
+        # A Persona's card names the outside company that writes its answers (ai_consent.CARD_META, read only as a
+        # provider id): without consent for it the person is asked first, before any paid call or points card.
+        named = ai_consent.card_provider(agent.get('meta'))
+        if named and not ai_consent.granted(consents, named):
+            consents = await allow(named)
         budget, marks = await allowance_for(user, arguments.get('max_points'), name)
         parameters = {'question': arguments['question']}
-        for key in ('language', 'history'):
-            if arguments.get(key):
-                parameters[key] = arguments[key]
-        try:
-            answer = await network.execute(agent, ASK, parameters, {**user, **marks}, store)
-        except HTTPException as exc:
-            raise ToolFailure(str(exc.detail))
-        answer = answer if isinstance(answer, dict) else {'result': answer}
-        billing = answer.pop('_billing', None) or {}
-        body = answer['result'] if 'answer' not in answer and isinstance(answer.get('result'), dict) else answer
+        for part in ('language', 'history'):
+            if arguments.get(part):
+                parameters[part] = arguments[part]
+        spent = []
+
+        async def asked(consents):
+            try:
+                answer = await network.execute(agent, ASK, {**parameters, ai_consent.PARAMETER: consents},
+                                               {**user, **marks}, store)
+            except HTTPException as exc:
+                raise ToolFailure(str(exc.detail))
+            answer = answer if isinstance(answer, dict) else {'result': answer}
+            billing = answer.pop('_billing', None) or {}
+            if isinstance(billing.get('points'), (int, float)):
+                spent.append(billing['points'])
+            return answer['result'] if 'answer' not in answer and isinstance(answer.get('result'), dict) else answer
+
+        body = await asked(consents)
+        wanted = body.get('consent') if 'answer' not in body and isinstance(body.get('consent'), dict) else None
+        if wanted is not None:
+            # A Persona whose card doesn't say (or says otherwise) refused and sent nothing to its provider: the person
+            # allows that provider once for this account, and the question is asked again with the consent. This first
+            # call is paid as the Persona prices it.
+            provider, version = ai_consent.company(wanted.get('provider')), wanted.get('version', ai_consent.VERSION)
+            if (not re.fullmatch(ai_consent.PROVIDER_PATTERN, provider) or type(version) is not int
+                    or version > ai_consent.VERSION or ai_consent.granted(consents, provider)):
+                raise ToolFailure(name + ' asks for an AI consent this Terminal cannot give, so nothing was sent.')
+            consents = await allow(provider)
+            body = await asked(consents)
         reply = {'persona': name, **{k: body[k] for k in ('answer', 'language', 'used', 'llm', 'seconds') if k in body}}
         if 'answer' not in reply:
             raise ToolFailure(name + ' gave no answer; ask again in a moment.')
-        reply.update(points=billing.get('points'), aiPointsPerDay=budget, aiPointsSpentToday=ai_spent_today(user['id']))
+        reply.update(points=sum(spent) if spent else None, aiPointsPerDay=budget,
+                     aiPointsSpentToday=ai_spent_today(user['id']))
         return reply
 
     async def choose_source(arguments):
@@ -1522,8 +1618,9 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                  {'type': 'object', 'properties': {'pulse': text}, 'additionalProperties': False}, list_agents,
                  read_only=True),
         ToolSpec('list_computers', "The other computers this device paired with (Settings → 連線): each one's name, "
-                 'pairing state, the role its owner gave this device and whether it answers now, and the Managers found '
-                 'on this network. Pairing, checking and forgetting stay the person\'s.', empty, list_computers, read_only=True),
+                 'pairing state, the role its owner gave this device, whether it answers now and how this device reaches '
+                 'it (on this network, through Plaza, or offline), and the Managers found on this network. Pairing, '
+                 'checking and forgetting stay the person\'s.', empty, list_computers, read_only=True),
         ToolSpec('phema_permissions', "Who may see, open and change each Phema this account owns (and, for a site admin, "
                  "those it manages): Plaza's lists, as the New Data Browser's Permissions button shows them; `phema` narrows "
                  'it to names holding that text. Setting them stays the person\'s.',
@@ -1618,7 +1715,8 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         ToolSpec('ask', "Ask a Persona a question (`persona` by name or id, as list_agents with pulse persona_ask lists "
                  'them); it answers from what it holds. Paid answers count against the points AI apps may spend per '
                  'day; with `max_points` above what is left today, the person is asked in the window to allow the '
-                 'difference.',
+                 'difference. A Persona whose model belongs to an outside AI provider answers only once the person has '
+                 'allowed that provider in the window, once for their account; nothing is sent to it before.',
                  {'type': 'object', 'properties': {
                      'persona': text, 'question': {'type': 'string', 'minLength': 1, 'maxLength': 2000},
                      'language': {'enum': list(ASK_LANGUAGES)},

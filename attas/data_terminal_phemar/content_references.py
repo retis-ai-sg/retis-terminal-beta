@@ -60,52 +60,55 @@ async def resolve_reference(network, store, user, ref, inputs):
             raise HTTPException(409, (chosen.get('name') or 'The chosen source') + ' does not serve this panel’s data. Choose another data source.')
         agent, inputs = chosen, {**inputs, 'target_model': model}
         provenance = {**provenance, 'agentId': agent['id']}
-    from .source_keys import route as own_key_route
-    # A user's key never leaves this Terminal: own-key data requests go to the
-    # vendor directly, and the source agent receives no request at all.
-    own = own_key_route(store, user, agent) if kind == 'pulse' and target['pulse'] == 'data_fetch' else None
-    from . import local_sources
-    # The user's own paired copy of this source answers in its place, at no cost; a copy that is down is reported, never bypassed.
-    # A source the viewer chose is the one asked: only the automatic choice moves to their paired copy.
-    local = None if own or kind != 'pulse' or choice else await local_sources.local_copy(network, user, agent, target['pulse'], inputs)
-    if own:
-        from .direct_vendor import resolve_own_key
-        result = await resolve_own_key(network, agent, user, inputs, own)
-        if result.get('status') != 'completed':
-            raise HTTPException(502, result.get('error') or 'The vendor did not provide the requested data.')
-    elif local:
-        result = await local_sources.call(network, user, local, target['pulse'], inputs)
-        provenance = {**provenance, 'agentId': local['id'], 'connection': 'local'}
-    elif agent.get('localId'):
-        # A program on this computer that only computes asks for its data the same way an agent on Plaza does: this
-        # Terminal supplies it and calls the program again. Its own calls are free; the paid steps it asks for are one
-        # payment outcome, as below.
-        from .data_requests import run as supply_data
-        from . import run_escrow
-
-        async def again(params):
-            return await local_sources.call(network, user, agent, target['pulse'], params)
-
-        async def work():
-            return await supply_data(network, store, user, agent, target['pulse'], inputs, await again(inputs), call=again)
-        drawn = []
-        result = await run_escrow.run(user, work, drawn)
-        provenance = {**provenance, 'connection': 'local', **({'drawnFrom': drawn} if drawn else {})}
+    from . import service_routes
+    pulse = target['pulse']
+    # A user's key never leaves this Terminal: own-key data requests go to the vendor directly, and the source agent
+    # receives no request at all. A data panel left on automatic asks the same source in place order (this device,
+    # other computers, own key, Plaza); a source the viewer chose, and any other operation, is asked first, and the
+    # same source elsewhere only when it fails (service_routes).
+    if kind == 'pulse':
+        routes = await service_routes.source_routes(network, store, user, agent, pulse, inputs,
+                                                    named=bool(choice) or pulse != 'data_fetch')
     else:
-        # A processor never fetches data: this Terminal supplies what it asks for, then calls it again. The whole run
-        # is one payment outcome: its paid steps are captured only when it returns a result, else all refunded.
-        from .data_requests import run as supply_data
-        from . import run_escrow
+        routes = [service_routes.named_route(store, user, agent, pulse)]
+    from . import local_sources
+    from .data_requests import run as supply_data
+    from . import run_escrow
 
-        async def work():
-            first = await network.execute(agent, target['pulse'], inputs, user, store)
-            return await supply_data(network, store, user, agent, target['pulse'], inputs, first)
+    async def run(item):
+        entry = item['entry']
+        await network.require_trusted(entry, user['token'])
+        if item['connection'] == 'own':
+            from .direct_vendor import resolve_own_key
+            result = await resolve_own_key(network, entry, user, inputs, item['own'])
+            if result.get('status') != 'completed':
+                raise HTTPException(502, result.get('error') or 'The vendor did not provide the requested data.')
+            return result, {'agentId': entry['id']}
+        if entry.get('localId'):
+            # A program on this computer or another one: its own calls are free. One that only computes asks for its
+            # data the same way an agent on Plaza does: this Terminal supplies it and calls the program again; the paid
+            # steps it asks for are one payment outcome, as below.
+            async def again(params):
+                return await local_sources.call(network, user, entry, pulse, params)
+
+            async def work():
+                return await supply_data(network, store, user, entry, pulse, inputs, await again(inputs), call=again)
+            extra = {'agentId': entry['id'], 'connection': 'local'}
+        else:
+            # A processor never fetches data: this Terminal supplies what it asks for, then calls it again. The whole
+            # run is one payment outcome: its paid steps are captured only when it returns a result, else all refunded.
+            async def work():
+                first = await network.execute(entry, pulse, inputs, user, store)
+                return await supply_data(network, store, user, entry, pulse, inputs, first)
+            extra = {'agentId': entry['id']}
         drawn = []
         result = await run_escrow.run(user, work, drawn)
-        if drawn:  # the sources it drew from, so a reader can honour their terms (data_requests via run_escrow)
-            provenance = {**provenance, 'drawnFrom': drawn}
-    if not isinstance(result, dict) or result.get('status') in {'failed','error','unavailable','auth_required','credential_required'}:
-        raise HTTPException(502, 'Registered source did not provide the requested content.')
+        if not isinstance(result, dict) or result.get('status') in {'failed','error','unavailable','auth_required','credential_required'}:
+            raise HTTPException(502, 'Registered source did not provide the requested content.')
+        # The sources it drew from, so a reader can honour their terms (data_requests via run_escrow).
+        return result, {**extra, **({'drawnFrom': drawn} if drawn else {})}
+    result, answered = await service_routes.answer(routes, run)
+    provenance = {**provenance, **answered}
     value = result.get('data', result.get('result', result.get('output', result)))
     if kind=='channel' and isinstance(value,dict) and isinstance(value.get('items'),list):
         value={**value,'items':[{**item,'publishedAt':item.get('publishedAt') or item.get('published_at'),'updatedAt':item.get('updatedAt') or item.get('updated_at')} for item in value['items'] if isinstance(item,dict)]}

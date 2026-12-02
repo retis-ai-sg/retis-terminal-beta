@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 import threading
 
+from phemacast.core import ai_consent
 from phemacast.core.data_requests import AGENTS, MAX_ITEMS, MODEL_DATA, REQUEST, SUPPLIED
 
 from .contracts import LOCAL_ENVELOPE, LOCAL_OPERATIONS, LOCAL_PULSE, checked
@@ -292,6 +293,11 @@ class Local:
         kept = None if params.get('fresh') else self.library.translation(feed, item, language, part)
         if kept:
             return {**base, **kept, 'kept': True}
+        llm = params['llm']
+        if ai_consent.needed(llm['source'], llm['provider'], params.get(ai_consent.PARAMETER)):
+            # The story goes to the site's model or the viewer's own key only once the viewer agreed to that provider
+            # (App Review 5.1.2(i)): the reader asks, then asks again. Nothing sent. A model on this computer needs none.
+            return ai_consent.required(llm['provider'], **base)
         if 'translate' not in supplied:
             messages = story.translation_messages(article, language, part, parts)
             return self.request([story.llm_item('translate', params['llm'], messages)], receipt)

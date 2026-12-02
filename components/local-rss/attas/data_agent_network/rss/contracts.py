@@ -4,6 +4,8 @@ import re
 from copy import deepcopy
 from jsonschema import Draft202012Validator
 
+from phemacast.core import ai_consent
+
 PULSE = 'rss_fetch'
 REFERENCE = 'rss-content'
 VIEW_ID = 'rss-viewer'
@@ -146,8 +148,11 @@ LOCAL_OPERATIONS = {
     # One story (story.py): the LLMs this viewer can use and a translation with the one picked, the AssetStorages it
     # can use and its own note on the story in the one picked.
     'rss_llms': record({}),
+    # `ai_consent`: the outside AI providers the viewer agreed to send stories to (phemacast/core/ai_consent.py), kept
+    # by their Terminal; a story goes to the site's model or the viewer's own key only with consent for its provider.
     'rss_translate': record({'feed': URL, 'id': ITEM_ID, 'language': {'enum': list(LANGUAGES)}, 'llm': LLM_CHOICE,
-                             'part': {'type': 'integer', 'minimum': 0, 'maximum': 11}, 'fresh': {'type': 'boolean'}},
+                             'part': {'type': 'integer', 'minimum': 0, 'maximum': 11}, 'fresh': {'type': 'boolean'},
+                             ai_consent.PARAMETER: ai_consent.schema()},
                             ['feed', 'id', 'language', 'llm']),
     'rss_stores': record({}),
     # The tags analysts gave these stories (Local Analyst keeps them), by the stories' addresses.

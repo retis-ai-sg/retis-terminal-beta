@@ -2,7 +2,7 @@ import './agent-view-renderer.js';
 import {submitOperationForm,mountOperationRecovery,formInputs} from './neutral-operation-form.js';
 import {reloadBrowserPhema as reloadPhemaOnly} from './browser-reload.js';
 import {openPhemaPermissions} from './phema-permissions.js';
-import './local-resources.js';
+import {localResourcesHTML} from './local-resources.js';
 import {chatForm,selectTarget,parseArguments,targetKey} from './pulse-chat.js';
 import {normalizeContentOverrides} from './content-policies.js';
 import {requestFailure,NOT_APPROVED,NOT_ANSWERING} from './failure-messages.js';
@@ -375,7 +375,7 @@ export function settingsHTML(tab='all') {
  };
  // Built only when shown: it asks this Terminal for the window's approved AI apps.
  if(tab==='ai')sections.ai=runtime.user||runtime.plaza.localOnly?aiAppsHTML():uiHTML`<p>Sign in to Plaza to let AI apps control this window.</p>`;
- const local=runtime.plaza.localDiscovery?uiHTML`<section data-local-resources><h3>On this computer</h3><button type="button" data-local-scan>Discover</button><button type="button" data-open-manager>Open Retis MAS Manager</button><details><summary>How it works</summary><p>Retis components running on this computer are found automatically and work at once: no sign-in or pairing. Another device can use them only after you approve it in Retis MAS Manager and share them with it.</p></details><div data-local-list></div><p data-local-status role="status"></p><div data-paired-computers hidden><h3>Other computers</h3><details><summary>How it works</summary><p>Another computer can share its Retis components with this device. Ask it to pair, check that the code matches the one its Retis MAS Manager shows, and its owner approves this device there with a role.</p></details><div data-paired-list></div><p data-paired-status role="status"></p></div></section>`:'';
+ const local=runtime.plaza.localDiscovery?localResourcesHTML():'';
  const content=tab==='all'?sections.workspace+local+sections.connections+sections.sources+sections.plaza:(tab==='connections'?local:'')+(sections[tab]||'');
  return uiHTML`<section class="connected-settings">${content}<p data-connected-feedback role="status"></p></section>`;
 }
@@ -408,6 +408,13 @@ document.addEventListener('catalog:updated',()=>rendering());
 // Opening the account menu shows the points the top bar shows, read again when they are a minute old.
 document.addEventListener('toggle',event=>{if(event.target.matches?.('details.plaza-status[open]'))pointsAgain();},true);
 window.addEventListener('pagehide',()=>{for(const node of nodes.values()){node.events?.close();if(node.remoteId&&!node.viewOnly)fetch('/api/instances/'+node.remoteId,{method:'DELETE',credentials:'same-origin',keepalive:true,headers:terminalHeaders()}).catch(()=>{});}});
+/** A Browser whose Phema moves to a window of its own (floating layout): this page stops following its instance
+ * without stopping it, and gives the instance's id to hand over; null when it has none yet. */
+export function releaseBrowser(id){
+ const entry=nodes.get(id);if(!entry)return null;
+ entry.cancelled=true;entry.events?.close();nodes.delete(id);
+ return entry.remoteId||null;
+}
 export function syncBrowsers(browsers,workspaceId,onUpdate) {
  latest=browsers;currentWorkspace=workspaceId;rendering=onUpdate;
  // A page value a Browser publishes to its link group goes out as it changes (link-groups.js).
@@ -440,7 +447,10 @@ export function syncBrowsers(browsers,workspaceId,onUpdate) {
   entry={signature,designSignature:JSON.stringify(design),range:b.range,state:{status:'loading',results:{}},sentValues:JSON.stringify(b.parameterValues||{}),inflight:0};nodes.set(b.id,entry);
   if(!b.customLayout){nodes.delete(b.id);continue;}
   const layout=b.customLayout;
-  entry.ready=released.then(()=>api('/api/instances',{method:'POST',body:{workspaceId,layoutTabs:b.layoutTabs,parameterValues:b.parameterValues,instrumentOverrides:b.instrumentOverrides,sourceMode:b.sourceMode||'parameters',snapshotId:b.contentSnapshotId,uiLanguage:b.uiLanguage||null,fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),range:b.range,command:b.command,messages:normalizeMessages(b.messages),entry:{...layout,design}}})).then(async remote=>{
+  // Handed over by the page that showed this Phema before (floating layout): follow that instance when it is still
+  // there, so moving a Phema between windows doesn't stop one instance and start another.
+  const adopt=typeof b.adoptRemote==='string'&&b.adoptRemote?b.adoptRemote:null;delete b.adoptRemote;
+  entry.ready=released.then(()=>adopt?api('/api/instances/'+encodeURIComponent(adopt)).then(found=>found?.id===adopt?found:null,()=>null):null).then(found=>found||api('/api/instances',{method:'POST',body:{workspaceId,layoutTabs:b.layoutTabs,parameterValues:b.parameterValues,instrumentOverrides:b.instrumentOverrides,sourceMode:b.sourceMode||'parameters',snapshotId:b.contentSnapshotId,uiLanguage:b.uiLanguage||null,fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),range:b.range,command:b.command,messages:normalizeMessages(b.messages),entry:{...layout,design}}})).then(async remote=>{
     if(entry.cancelled){await api('/api/instances/'+remote.id,{method:'DELETE'});return;}
     entry.remoteId=remote.id;entry.state=remote;loadPanelSources(b,entry);if((b.uiLanguage||null)!==(remote.uiLanguage||null))await api('/api/instances/'+remote.id,{method:'PUT',body:{uiLanguage:b.uiLanguage||null}});if(entry.range!==b.range)syncBrowsers(latest,currentWorkspace,rendering);
     entry.events=watchBrowserInstance(api,'/api/instances/'+remote.id,state=>{entry.state=state;retryUnconfirmedTrust(b,state);noticeFailedRefresh(b.id,entry,state);

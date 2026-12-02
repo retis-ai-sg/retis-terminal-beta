@@ -9597,12 +9597,12 @@ export const MESSAGES = {
     "es": "Se muestra en la barra de título y en la pestaña del navegador.",
     "fr": "Affiché dans la barre de titre et l’onglet du navigateur."
   },
-  "{0} · Data Terminal": {
-    "zh-Hant": "{0} · 資料終端",
-    "zh-Hans": "{0} · 数据终端",
-    "ja": "{0} · データターミナル",
-    "es": "{0} · Terminal de datos",
-    "fr": "{0} · Terminal de données"
+  "{0} · Retis Terminal": {
+    "zh-Hant": "{0} · Retis Terminal",
+    "zh-Hans": "{0} · Retis Terminal",
+    "ja": "{0} · Retis Terminal",
+    "es": "{0} · Retis Terminal",
+    "fr": "{0} · Retis Terminal"
   },
   "Reopen Terminal window": {
     "zh-Hant": "重新開啟終端視窗",
@@ -11186,13 +11186,6 @@ export const MESSAGES = {
     "es": "Cómo funciona",
     "fr": "Fonctionnement"
   },
-  "Retis components running on this computer are found automatically and work at once: no sign-in or pairing. Another device can use them only after you approve it in Retis MAS Manager and share them with it.": {
-    "zh-Hant": "這台電腦上執行的 Retis 元件會自動被找到並立即可用，無需登入或配對。其他裝置只有在你於 Retis MAS 管理員核准並分享給它之後才能使用。",
-    "zh-Hans": "这台电脑上运行的 Retis 组件会被自动发现并立即可用，无需登录或配对。其他设备只有在你于 Retis MAS 管理器批准并分享给它之后才能使用。",
-    "ja": "このコンピューターで動作している Retis コンポーネントは自動的に見つかり、すぐに使えます。サインインやペアリングは不要です。他のデバイスは、Retis MAS Manager で承認して共有した後にのみ使用できます。",
-    "es": "Los componentes de Retis que se ejecutan en este equipo se encuentran automáticamente y funcionan al instante, sin iniciar sesión ni emparejar. Otro dispositivo solo puede usarlos después de que lo apruebes en Retis MAS Manager y los compartas con él.",
-    "fr": "Les composants Retis exécutés sur cet ordinateur sont trouvés automatiquement et fonctionnent aussitôt, sans connexion ni appairage. Un autre appareil ne peut les utiliser qu’après votre approbation dans Retis MAS Manager et leur partage avec lui."
-  },
   "Bonjour is unavailable on this computer.": {
     "zh-Hant": "這台電腦無法使用 Bonjour。",
     "zh-Hans": "这台电脑无法使用 Bonjour。",
@@ -11458,6 +11451,20 @@ export const MESSAGES = {
     "ja": "Phema を開いています…",
     "es": "Abriendo Phema…",
     "fr": "Ouverture du Phema…"
+  },
+  "This view isn't available on this site.": {
+    "zh-Hant": "此網站未提供這個視圖。",
+    "zh-Hans": "此网站未提供这个视图。",
+    "ja": "このビューはこのサイトでは利用できません。",
+    "es": "Esta vista no está disponible en este sitio.",
+    "fr": "Cette vue n’est pas disponible sur ce site."
+  },
+  "Open this page from the Terminal window.": {
+    "zh-Hant": "請從終端視窗開啟這個頁面。",
+    "zh-Hans": "请从终端窗口打开这个页面。",
+    "ja": "このページはターミナルウィンドウから開いてください。",
+    "es": "Abre esta página desde la ventana de Terminal.",
+    "fr": "Ouvrez cette page depuis la fenêtre du Terminal."
   },
   "Phemas": {
     "zh-Hant": "Phema",
@@ -12642,13 +12649,6 @@ export const MESSAGES = {
     "es": "Otros equipos",
     "fr": "Autres ordinateurs"
   },
-  "Another computer can share its Retis components with this device. Ask it to pair, check that the code matches the one its Retis MAS Manager shows, and its owner approves this device there with a role.": {
-    "zh-Hant": "其他電腦可以與這台裝置分享它的 Retis 元件。要求配對後，確認代碼與該電腦的 Retis MAS 管理員顯示的相同，再由其擁有者在那裡以某個角色核准這台裝置。",
-    "zh-Hans": "其他电脑可以与这台设备分享它的 Retis 组件。请求配对后，确认代码与该电脑的 Retis MAS 管理器显示的相同，再由其所有者在那里以某个角色批准这台设备。",
-    "ja": "他のコンピューターは Retis コンポーネントをこのデバイスと共有できます。ペアリングを依頼し、そのコンピューターの Retis MAS Manager に表示されるコードと一致することを確認すると、所有者がそこでロールを指定してこのデバイスを承認します。",
-    "es": "Otro equipo puede compartir sus componentes de Retis con este dispositivo. Pide emparejar, comprueba que el código coincide con el que muestra su Retis MAS Manager y su propietario aprobará este dispositivo allí con un rol.",
-    "fr": "Un autre ordinateur peut partager ses composants Retis avec cet appareil. Demandez l’appairage, vérifiez que le code correspond à celui qu’affiche son Retis MAS Manager, et son propriétaire approuve cet appareil avec un rôle."
-  },
   "Check": {
     "zh-Hant": "檢查",
     "zh-Hans": "检查",
@@ -12711,6 +12711,27 @@ export const MESSAGES = {
     "ja": "{0} に問い合わせ中… {1} 秒",
     "es": "Preguntando a {0}… {1} s",
     "fr": "Demande à {0}… {1} s"
+  },
+  "This device's name": {
+    "zh-Hant": "這台裝置的名稱",
+    "zh-Hans": "这台设备的名称",
+    "ja": "このデバイスの名前",
+    "es": "Nombre de este dispositivo",
+    "fr": "Nom de cet appareil"
+  },
+  "For example, Office iPad": {
+    "zh-Hant": "例如：辦公室 iPad",
+    "zh-Hans": "例如：办公室 iPad",
+    "ja": "例：オフィスの iPad",
+    "es": "Por ejemplo, iPad de la oficina",
+    "fr": "Par exemple, iPad du bureau"
+  },
+  "Name this device before pairing.": {
+    "zh-Hant": "配對前請先為這台裝置命名。",
+    "zh-Hans": "配对前请先为这台设备命名。",
+    "ja": "ペアリングする前にこのデバイスに名前を付けてください。",
+    "es": "Ponle nombre a este dispositivo antes de emparejarlo.",
+    "fr": "Nommez cet appareil avant de l’appairer."
   },
   "Sends its inputs to {0} on {1}": {
     "zh-Hant": "將輸入送到 {1} 上的 {0}",
@@ -13509,5 +13530,152 @@ export const MESSAGES = {
     "ja": "別の画面",
     "es": "otra pantalla",
     "fr": "un autre écran"
+  },
+  "This device": {
+    "zh-Hant": "這台設備",
+    "zh-Hans": "这台设备",
+    "ja": "このデバイス",
+    "es": "Este dispositivo",
+    "fr": "Cet appareil"
+  },
+  "Local computers": {
+    "zh-Hant": "本地電腦",
+    "zh-Hans": "本地电脑",
+    "ja": "ローカルのコンピューター",
+    "es": "Equipos locales",
+    "fr": "Ordinateurs locaux"
+  },
+  "What it is and how to connect": {
+    "zh-Hant": "這是什麼、如何連線",
+    "zh-Hans": "这是什么、如何连接",
+    "ja": "概要と接続方法",
+    "es": "Qué es y cómo conectarse",
+    "fr": "Ce que c’est et comment se connecter"
+  },
+  "Retis components running on this device are found automatically and work at once: no sign-in or pairing.": {
+    "zh-Hant": "在這台設備上執行的 Retis 元件會自動被找到並立即可用，無需登入或配對。",
+    "zh-Hans": "在这台设备上运行的 Retis 组件会被自动发现并立即可用，无需登录或配对。",
+    "ja": "このデバイスで動作している Retis コンポーネントは自動的に見つかり、すぐに使えます。サインインやペアリングは不要です。",
+    "es": "Los componentes de Retis que se ejecutan en este dispositivo se encuentran automáticamente y funcionan al instante, sin iniciar sesión ni emparejar.",
+    "fr": "Les composants Retis exécutés sur cet appareil sont trouvés automatiquement et fonctionnent aussitôt, sans connexion ni appairage."
+  },
+  "On a computer, install and start them in Retis MAS Manager.": {
+    "zh-Hant": "在電腦上，於 Retis MAS 管理員安裝並啟動它們。",
+    "zh-Hans": "在电脑上，于 Retis MAS 管理器安装并启动它们。",
+    "ja": "コンピューターでは、Retis MAS Manager でインストールして起動します。",
+    "es": "En un equipo, instálalos e inícialos en Retis MAS Manager.",
+    "fr": "Sur un ordinateur, installez-les et démarrez-les dans Retis MAS Manager."
+  },
+  "If one doesn't appear within a few seconds, choose Discover.": {
+    "zh-Hant": "若幾秒內沒有出現，請按「探索」。",
+    "zh-Hans": "若几秒内没有出现，请点“发现”。",
+    "ja": "数秒たっても表示されない場合は「探索」を選びます。",
+    "es": "Si alguno no aparece en unos segundos, elige Descubrir.",
+    "fr": "Si l’un d’eux n’apparaît pas en quelques secondes, choisissez Découvrir."
+  },
+  "Another device can use them only after you approve it in Retis MAS Manager and share them with it.": {
+    "zh-Hant": "其他裝置只有在你於 Retis MAS 管理員核准並分享給它之後才能使用。",
+    "zh-Hans": "其他设备只有在你于 Retis MAS 管理器批准并分享给它之后才能使用。",
+    "ja": "他のデバイスは、Retis MAS Manager で承認して共有した後にのみ使用できます。",
+    "es": "Otro dispositivo solo puede usarlos después de que lo apruebes en Retis MAS Manager y los compartas con él.",
+    "fr": "Un autre appareil ne peut les utiliser qu’après votre approbation dans Retis MAS Manager et leur partage avec lui."
+  },
+  "Computers on this network whose Retis MAS Manager shares its components with this device. Their components join your agents, named for where they run.": {
+    "zh-Hant": "同一網路上、其 Retis MAS 管理員與這台設備分享元件的電腦。它們的元件會加入你的代理，並以執行位置命名。",
+    "zh-Hans": "同一网络上、其 Retis MAS 管理器与这台设备分享组件的电脑。它们的组件会加入你的代理，并以运行位置命名。",
+    "ja": "このネットワーク上で、Retis MAS Manager がこのデバイスとコンポーネントを共有しているコンピューターです。そのコンポーネントは動作場所の名前付きでエージェントに加わります。",
+    "es": "Equipos de esta red cuyo Retis MAS Manager comparte sus componentes con este dispositivo. Sus componentes se suman a tus agentes, con el nombre del lugar donde se ejecutan.",
+    "fr": "Ordinateurs de ce réseau dont le Retis MAS Manager partage ses composants avec cet appareil. Leurs composants rejoignent vos agents, nommés d’après l’endroit où ils tournent."
+  },
+  "On that computer, keep Retis MAS Manager running.": {
+    "zh-Hant": "在那台電腦上，保持 Retis MAS 管理員執行。",
+    "zh-Hans": "在那台电脑上，保持 Retis MAS 管理器运行。",
+    "ja": "そのコンピューターで Retis MAS Manager を起動したままにします。",
+    "es": "En ese equipo, mantén Retis MAS Manager en ejecución.",
+    "fr": "Sur cet ordinateur, laissez Retis MAS Manager en marche."
+  },
+  "Here, choose Pair beside that computer and give this device a name.": {
+    "zh-Hant": "在這裡，按該電腦旁的「配對」，並為這台設備命名。",
+    "zh-Hans": "在这里，点该电脑旁的“配对”，并为这台设备命名。",
+    "ja": "ここで、そのコンピューターの横の「ペアリング」を選び、このデバイスに名前を付けます。",
+    "es": "Aquí, elige Vincular junto a ese equipo y ponle nombre a este dispositivo.",
+    "fr": "Ici, choisissez Associer à côté de cet ordinateur et donnez un nom à cet appareil."
+  },
+  "Check that the code matches the one its Retis MAS Manager shows.": {
+    "zh-Hant": "確認代碼與該電腦的 Retis MAS 管理員顯示的相同。",
+    "zh-Hans": "确认代码与该电脑的 Retis MAS 管理器显示的相同。",
+    "ja": "コードがそのコンピューターの Retis MAS Manager に表示されたものと一致することを確認します。",
+    "es": "Comprueba que el código coincide con el que muestra su Retis MAS Manager.",
+    "fr": "Vérifiez que le code correspond à celui qu’affiche son Retis MAS Manager."
+  },
+  "Its owner approves this device there, gives it a role and switches on the components it may use.": {
+    "zh-Hant": "其擁有者在那裡核准這台設備、指定角色，並開啟它可使用的元件。",
+    "zh-Hans": "其所有者在那里批准这台设备、指定角色，并开启它可使用的组件。",
+    "ja": "所有者がそこでこのデバイスを承認し、ロールを与え、使えるコンポーネントをオンにします。",
+    "es": "Su propietario aprueba allí este dispositivo, le asigna un rol y activa los componentes que puede usar.",
+    "fr": "Son propriétaire approuve cet appareil sur place, lui attribue un rôle et active les composants qu’il peut utiliser."
+  },
+  "Find an agent": {
+    "zh-Hant": "尋找代理",
+    "zh-Hans": "查找代理",
+    "ja": "エージェントを探す",
+    "es": "Buscar un agente",
+    "fr": "Trouver un agent"
+  },
+  "Its owner decides who may see and use it.": {
+    "zh-Hant": "由擁有者決定誰可以查看與使用。",
+    "zh-Hans": "由所有者决定谁可以查看与使用。",
+    "ja": "誰が表示・使用できるかは所有者が決めます。",
+    "es": "Su propietario decide quién puede verlo y usarlo.",
+    "fr": "Son propriétaire décide qui peut le voir et l’utiliser."
+  },
+  "Connected on this network": {
+    "zh-Hant": "已連線（區域網路）",
+    "zh-Hans": "已连接（局域网）",
+    "ja": "接続済み（このネットワーク）",
+    "es": "Conectado en esta red",
+    "fr": "Connecté sur ce réseau"
+  },
+  "Connected through Plaza": {
+    "zh-Hant": "經由 Plaza 連線",
+    "zh-Hans": "经由 Plaza 连接",
+    "ja": "Plaza 経由で接続",
+    "es": "Conectado a través de Plaza",
+    "fr": "Connecté via Plaza"
+  },
+  "Checking…": {
+    "zh-Hant": "檢查中…",
+    "zh-Hans": "检查中…",
+    "ja": "確認中…",
+    "es": "Comprobando…",
+    "fr": "Vérification…"
+  },
+  "Away from this network, it is reached through Plaza instead, when its Retis MAS Manager is linked to your Plaza.": {
+    "zh-Hant": "離開這個網路時，若它的 Retis MAS 管理員已連結到你的 Plaza，會改經由 Plaza 連線。",
+    "zh-Hans": "离开这个网络时，若它的 Retis MAS 管理器已链接到你的 Plaza，会改经由 Plaza 连接。",
+    "ja": "このネットワークを離れると、Retis MAS Manager があなたの Plaza にリンクされていれば、Plaza 経由で接続します。",
+    "es": "Fuera de esta red, se accede a través de Plaza, si su Retis MAS Manager está vinculado a tu Plaza.",
+    "fr": "Hors de ce réseau, il est joint via Plaza, si son Retis MAS Manager est lié à votre Plaza."
+  },
+  "Windows": {
+    "zh-Hant": "視窗",
+    "zh-Hans": "窗口",
+    "ja": "ウィンドウ",
+    "es": "Ventanas",
+    "fr": "Fenêtres"
+  },
+  "{0} of {1} windows open": {
+    "zh-Hant": "{1} 個視窗中有 {0} 個開啟",
+    "zh-Hans": "{1} 个窗口中有 {0} 个打开",
+    "ja": "{1} 個中 {0} 個のウィンドウが開いています",
+    "es": "{0} de {1} ventanas abiertas",
+    "fr": "{0} fenêtres ouvertes sur {1}"
+  },
+  "This window is the Retis Terminal toolbar. Click here to make it a strip again.": {
+    "zh-Hant": "這個視窗是 Retis Terminal 工具列。點這裡讓它變回一條工具列。",
+    "zh-Hans": "这个窗口是 Retis Terminal 工具栏。点这里让它变回一条工具栏。",
+    "ja": "このウィンドウは Retis Terminal のツールバーです。ここをクリックすると細いバーに戻ります。",
+    "es": "Esta ventana es la barra de Retis Terminal. Haz clic aquí para volver a hacerla una barra.",
+    "fr": "Cette fenêtre est la barre d’outils de Retis Terminal. Cliquez ici pour la réduire en barre."
   }
 };

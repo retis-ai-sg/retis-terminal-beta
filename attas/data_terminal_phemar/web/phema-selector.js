@@ -145,6 +145,23 @@ function readListCache(cache){
 
 export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOpen,previews=null,trustOwner=null,storages:discover=null,preference=null,cache=null}){
  let active;
+ // Open one item a library's catalog listed (searchLibraries), as the dialog's Open does with its parameters: the owner
+ // resolves it, and the window opens it where `onOpen` puts a new window.
+ async function openListed(item,storages,options){
+  const storage=(await librariesOf(storages)).find(row=>row.id===item.storage);
+  if(!storage)throw Error('That library is not available now; search again.');
+  const setup=await ownerLibrary({phema:await storage.selector(),request,toEntry,workspaceId:workspaceId()});
+  try{
+   const listed=await setup.session.read(setup.picker.catalogReference,{query:item.name});
+   const entry=(listed?.items||[]).find(row=>row?.key===item.key);
+   if(!entry)throw Error('That Phema is no longer in its library; search again.');
+   const value=await setup.session.read(setup.picker.openReference,{key:entry.key,revision:entry.revision,source_mode:'parameters',parameters:{}});
+   if(!value?.phema||value.resolved!==true||value.source_mode!=='parameters')throw Error('The owner did not return a resolved Phema.');
+   toEntry(value.phema);
+   await onOpen({phema:value.phema,sourceMode:'parameters',target:'new',selectionKey:entry.key,...options});
+   return {name:item.name,library:item.library};
+  }finally{setup.session.close().catch(()=>{});}
+ }
  return {
  /** For an AI app (mcp_access.py search_phemas, open_phema): the Phemas each agent library lists for `query`, by
   * name and library name as the dialog shows them, without the dialog. A library that can't be asked is left out and
@@ -182,19 +199,18 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   const matches=found.filter(item=>item.name.trim().toLowerCase()===wanted&&(!inLibrary||item.library.trim().toLowerCase()===inLibrary));
   if(!matches.length)return null;
   if(matches.length>1)throw Error('Several libraries have a Phema named '+name+': '+matches.map(item=>item.library).join(', ')+'. Name the library.');
-  const item=matches[0],storage=(await librariesOf(storages)).find(row=>row.id===item.storage);
-  if(!storage)throw Error('That library is not available now; search again.');
-  const setup=await ownerLibrary({phema:await storage.selector(),request,toEntry,workspaceId:workspaceId()});
-  try{
-   const listed=await setup.session.read(setup.picker.catalogReference,{query:item.name});
-   const entry=(listed?.items||[]).find(row=>row?.key===item.key);
-   if(!entry)throw Error('That Phema is no longer in its library; search again.');
-   const value=await setup.session.read(setup.picker.openReference,{key:entry.key,revision:entry.revision,source_mode:'parameters',parameters:{}});
-   if(!value?.phema||value.resolved!==true||value.source_mode!=='parameters')throw Error('The owner did not return a resolved Phema.');
-   toEntry(value.phema);
-   await onOpen({phema:value.phema,sourceMode:'parameters',target:'new',selectionKey:entry.key,...options});
-   return {name:item.name,library:item.library};
-  }finally{setup.session.close().catch(()=>{});}
+  return openListed(matches[0],storages,options);
+ },
+ /** Open the Phema a link names by its catalog key without its prefix (open-link.js: https://retis.ai/v/<key>):
+  * `library:<key>` first, then `template:<key>`, among what the agent libraries offer this account now, opened as
+  * openFromLibrary opens one. The key goes to the owner as its own catalog listed it. Null when none offers it.
+  * `prefixes` narrows the catalogs tried, in order: a view's openPhema names the one its page is listed under. */
+ async openByKey({key,prefixes=['library:','template:'],storages=discover,options={}}){
+  const wanted=String(key||'');
+  if(!wanted)return null;
+  const {found}=await this.searchLibraries({query:'',storages});
+  const item=prefixes.map(prefix=>found.find(row=>row.key===prefix+wanted)).find(Boolean);
+  return item?openListed(item,storages,options):null;
  },
  /** Phemas kept in this Terminal, when no agent library can be asked. Opens only when there are some. */
  async openSaved(options={}){
@@ -365,7 +381,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
    });
    detail.append(shot);paint(item);
    // A Phema or block kept in this Terminal lists no layout: its own copy gives it, read once when it is chosen, as
-   // Open does (attas-terminal#262: 「目前無法提供版面預覽。」 for a kept block). The wait shows its seconds.
+   // Open does, so a kept block never shows 「目前無法提供版面預覽。」. The wait shows its seconds.
    if(item.saved&&!item.preview?.panels?.length&&!item.outlineRead){
     item.outlineRead=true;const started=Date.now(),waiting=el('div');
     const count=()=>waiting.replaceChildren(label('p','Loading the layout… {0} s','ps-shot-note',item,[Math.round((Date.now()-started)/1000)]));

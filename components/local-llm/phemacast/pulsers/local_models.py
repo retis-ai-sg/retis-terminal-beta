@@ -241,14 +241,17 @@ class LocalModels:
 
     def status(self) -> Dict[str, Any]:
         """For the component health check: ready when some server has a model; `needs` data when servers run with
-        none; a short line naming what was found, in English (`reason`) and in each of LANGUAGES (`reasons`)."""
+        none, and a server when none runs or none it may use answers (Retis MAS Manager then says so rather than
+        Starting, then Unhealthy); a short line naming what was found, in English (`reason`) and in each of LANGUAGES
+        (`reasons`)."""
         servers = self.servers()
         ready = [s for s in servers if s['models']]
         empty = [] if ready else [s for s in servers if s['state'] == 'empty']
         keyed = [] if ready or empty else [s for s in servers if s['state'] == 'key']
         failed = [] if ready or empty or keyed else [s for s in servers if s['state'] == 'error']
         reasons = {language: _said(language, ready, empty, keyed, failed) for language in LANGUAGES}
-        return {'ready': bool(ready), 'needs': ['data'] if empty else [], 'reason': reasons['en'], 'reasons': reasons}
+        needs = ['data'] if empty else [] if ready else ['server']
+        return {'ready': bool(ready), 'needs': needs, 'reason': reasons['en'], 'reasons': reasons}
 
 
 MODELS = 'llm_models'

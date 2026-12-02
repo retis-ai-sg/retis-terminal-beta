@@ -18,12 +18,12 @@
 .mm button.ld-col{background:transparent;border:0;border-radius:0;padding:1px 0}
 .mm .ld-detail>h3{margin:2px 0 4px}
 .mm .ld-detail>p{margin:2px 0 4px}
-/* Each item's state as a dot before its name in the list: a component's, a device's (waiting or paired) and a shared
- * component's. */
+/* Each item's state as a dot before its name in the list: a component's, a device's (waiting, paired, or grey when not
+ * seen for a while) and a shared component's. */
 .mm .ld-row .ld-cell:first-child .ld-text::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--muted,#50697e)}
 .mm .ld-row:is([data-state=running],[data-state=paired],[data-state=shared]) .ld-cell:first-child .ld-text::before{background:var(--good,#1e8449)}
 .mm .ld-row[data-state=unhealthy] .ld-cell:first-child .ld-text::before{background:var(--bad,#c0392b)}
-.mm .ld-row:is([data-state=installing],[data-state=starting],[data-state=restarting],[data-state=changing],[data-state=waiting],[data-state=needs_data]) .ld-cell:first-child .ld-text::before{background:var(--wait,#b7791f)}
+.mm .ld-row:is([data-state=installing],[data-state=starting],[data-state=restarting],[data-state=changing],[data-state=waiting],[data-state=needs_data],[data-state=needs_server]) .ld-cell:first-child .ld-text::before{background:var(--wait,#b7791f)}
 .mm .ld-row[data-state=manager] .ld-cell:first-child .ld-text::before{background:var(--accent,#9a6a1f)}
 .mm [hidden]{display:none!important}
 .mm button,.mm input{font:inherit;color:inherit}
@@ -69,7 +69,7 @@
 .mm-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--muted,#50697e)}
 .mm-dot[data-state=running]{background:var(--good,#1e8449)}
 .mm-dot[data-state=unhealthy]{background:var(--bad,#c0392b)}
-.mm-dot[data-state=installing],.mm-dot[data-state=starting],.mm-dot[data-state=restarting],.mm-dot[data-state=changing],.mm-dot[data-state=waiting],.mm-dot[data-state=needs_data],.mm-dot[data-state=not_paired]{background:var(--wait,#b7791f)}
+.mm-dot[data-state=installing],.mm-dot[data-state=starting],.mm-dot[data-state=restarting],.mm-dot[data-state=changing],.mm-dot[data-state=waiting],.mm-dot[data-state=needs_data],.mm-dot[data-state=needs_server],.mm-dot[data-state=not_paired]{background:var(--wait,#b7791f)}
 /* A log or the licences, under the chosen component's buttons; the detail pane scrolls, a long line scrolls sideways. */
 .mm .mm-logs{border-top:1px solid var(--line,#c7d3dc);padding-top:4px}
 .mm-logs .mm-note{margin:0 0 4px;font-size:12px;color:var(--muted,#50697e)}
@@ -107,17 +107,23 @@
 .mm .mm-groups tr[data-state=ready] .mm-group-state{color:var(--good,#2e7d32)}
 .mm .mm-groups tr[data-state=empty] .mm-group-state,.mm .mm-groups tr[data-state=key] .mm-group-state{color:var(--warn,#b26a00)}
 .mm .mm-entries{margin:2px 0 0;padding-left:16px;font-size:11px;color:var(--muted,#50697e)}
-/* Components, Devices and Sharing: the owner's three views of this page. */
-.mm-tabs{display:inline-flex;gap:0}
-.mm-tabs button{border-radius:0}
-.mm-tabs button:first-child{border-radius:4px 0 0 4px}
-.mm-tabs button:last-child{border-radius:0 4px 4px 0;margin-left:-1px}
-.mm-tabs button[aria-pressed=true]{background:var(--surface,#fff);font-weight:600}
+/* Components, Local devices and Share through Plaza: the owner's three views of this page. */
+.mm-tabs{display:inline-flex;gap:2px;align-items:center}
+.mm-tabs .mm-tab{border-radius:4px}
+.mm-tabs .mm-tab[aria-pressed=true]{background:var(--surface,#fff);font-weight:600}
+/* Each tab's ⓘ, how a device connects to what it offers: a small icon beside the tab, not a second tab. */
+.mm .mm-tabs .mm-tab-info{width:20px;margin-right:6px;border-color:transparent;background:none;color:var(--muted,#50697e)}
+.mm .mm-guide{margin:0;padding-left:20px;display:grid;gap:6px;font-size:13px;line-height:1.5}
 .mm-share-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .mm-share{display:inline-flex;align-items:center;gap:4px;font-weight:600}
 .mm-plaza{display:flex;flex-direction:column;gap:4px;margin-top:6px}
-.mm-plaza input[type=url]{min-width:220px}
-.mm-plaza input[type=text]{width:180px}
+.mm-plaza input[type=text]{width:220px;max-width:100%}
+.mm-plaza-list{display:flex;flex-direction:column;gap:4px}
+.mm-plaza-choice{display:flex;flex-direction:column;gap:2px;min-width:0}
+.mm-plaza-choice .mm-share{display:flex;gap:6px;align-items:center;min-width:0}
+.mm-plaza-choice>.mm-share-row{padding-left:22px}
+.mm-plaza-site{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mm-tag{flex:none;padding:0 6px;border:1px solid var(--line,#c9d4de);border-radius:8px;color:var(--muted,#50697e)}
 .mm-link{overflow-wrap:anywhere;color:var(--muted,#50697e)}
 .mm-device{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:3px 0}
 .mm .mm-code{font-size:16px;letter-spacing:2px;font-variant-numeric:tabular-nums}

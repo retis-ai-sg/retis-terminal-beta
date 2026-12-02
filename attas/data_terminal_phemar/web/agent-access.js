@@ -5,7 +5,6 @@ import {ui as uiHTML,label,setUIText,t,attribute} from './i18n.js';
 import {displayDateTime} from './time-display.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-const SHOWS={all:'Agents I can see',mine:'My agents',use:'Agents I can use',granted:'Granted to me',requested:'Asked for'};
 const MODES={everyone:'Everyone',owner:'Only me',roles:'Chosen roles'};
 const STATUS={open:'Waiting',approved:'Approved',denied:'Denied',withdrawn:'Withdrawn'};
 let api=null,waiting=0,told=0,notify=null;
@@ -36,11 +35,6 @@ export function rowStatus(row){
  const status=row.mine?t('Yours'):row.requested?t('Asked for'):row.can_use?t('Can use'):t('Can see');
  // An agent that isn't running now says so, so two of the same name can be told apart (Alvin, 2026-12-01).
  return row.online===false?t('Offline')+' · '+status:status;
-}
-
-export function filterAgents(rows,query){
- const needle=String(query||'').trim().toLowerCase();
- return needle?rows.filter(row=>[row.name,row.type,row.computer?.name,row.computer?.location].join(' ').toLowerCase().includes(needle)):rows;
 }
 
 // Where an agent runs (Alvin, 2026-12-01: "also group by location or computers"): this Plaza's own agents first, then
@@ -78,9 +72,6 @@ function listsEditorHTML(item,roles){
  return uiHTML`<form class="agent-access-lists" data-access-lists="${esc(item.agentId)}"><h4>Who may see and use it</h4>${right('see',t('Who may see it'))}${right('use',t('Who may use it'))}<small>Use is never wider than See.</small><div><button type="submit" class="button">Save</button><span role="status" data-access-saved></span></div></form>`;
 }
 
-// A phone shows one pane at a time (connected.css): the list, or the chosen agent's detail with Back to the list.
-const narrow=()=>typeof matchMedia==='function'&&matchMedia('(max-width:720px)').matches;
-
 function detailHTML(row,managed,roles,place){
  if(!row)return '';
  const state=row.mine?uiHTML`<p>Yours.</p>`:row.can_use?(row.granted_by?.length?uiHTML`<p>${label('You may use it through {0}.',row.granted_by.join(', '))}</p>`:uiHTML`<p>You may use it.</p>`)
@@ -88,7 +79,7 @@ function detailHTML(row,managed,roles,place){
  const ask=!row.mine&&!row.can_use&&!row.requested?uiHTML`<form class="agent-access-ask" data-access-ask="${esc(row.agent_id)}"><label>Note to its owner<textarea name="note" maxlength="300" rows="3"></textarea></label><button type="submit" class="button">Ask to use</button><span role="status" data-access-asked></span></form>`:'';
  const lists=row.manages&&managed?listsEditorHTML(managed,roles):'';
  const offline=row.online===false?uiHTML`<p class="agent-access-offline">Not running now.</p>`:'';
- return uiHTML`<button type="button" class="button agent-access-back" data-access-back>‹ ${esc(t('Back to agents'))}</button><h3>${esc(row.name||t('Agent'))}</h3>${offline}<dl class="agent-access-fields"><dt>Type</dt><dd>${esc(row.type||'—')}</dd>${row.site?uiHTML`<dt>Kept by</dt><dd>This Plaza</dd>`:''}${place&&!row.site?uiHTML`<dt>Where</dt><dd>${esc(place.label)}</dd>`:''}${row.shares?.length?uiHTML`<dt>Shares</dt><dd>${esc(row.shares.map(item=>item.name||item.component).join(', '))}</dd>`:''}${row.description?uiHTML`<dt>About</dt><dd>${esc(row.description)}</dd>`:''}</dl>${state}${ask}${lists}`;
+ return uiHTML`<h3>${esc(row.name||t('Agent'))}</h3>${offline}<dl class="agent-access-fields"><dt>Type</dt><dd>${esc(row.type||'—')}</dd>${row.site?uiHTML`<dt>Kept by</dt><dd>This Plaza</dd>`:''}${place&&!row.site?uiHTML`<dt>Where</dt><dd>${esc(place.label)}</dd>`:''}${row.shares?.length?uiHTML`<dt>Shares</dt><dd>${esc(row.shares.map(item=>item.name||item.component).join(', '))}</dd>`:''}${row.description?uiHTML`<dt>About</dt><dd>${esc(row.description)}</dd>`:''}</dl>${state}${ask}${lists}`;
 }
 
 function requestHTML(item,roles,incoming){
@@ -101,13 +92,37 @@ function requestHTML(item,roles,incoming){
  return `<li class="agent-access-request"><h4>${esc(item.agentName||t('Agent'))}</h4>${who}${note}${when}${actions}</li>`;
 }
 
-export function openAgentAccess(request=api,{tab='agents'}={}){
+// The See and Use lists of an agent this account manages: Mode shows the roles only for Chosen roles, and Save sends
+// them to Plaza and draws the detail again from its answer.
+function listsValue(form){
+ return Object.fromEntries([...form.querySelectorAll('[data-access-right]')].map(set=>[set.dataset.accessRight,{mode:set.querySelector('select').value,roles:[...set.querySelectorAll('input:checked')].map(i=>i.value)}]));
+}
+function watchModes(dialog){
+ dialog.addEventListener('change',event=>{
+  const mode=event.target.closest('[data-access-right] select[name="mode"]');
+  if(mode)mode.closest('[data-access-right]').querySelector('.agent-access-roles').hidden=mode.value!=='roles';
+ });
+}
+async function saveLists(dialog,form,send,redraw){
+ const status=form.querySelector('[data-access-saved]'),stop=waitIn(status);
+ try{
+  await send('/api/agent-access/agents/'+encodeURIComponent(form.dataset.accessLists)+'/lists','PUT',listsValue(form));stop();await redraw();
+  // The detail is drawn again from Plaza's answer; say it was saved in the new one.
+  const saved=dialog.querySelector('[data-access-lists] [data-access-saved]');if(saved)saved.innerHTML=label('Saved.');
+ }catch(error){stop();status.textContent=error.message;}
+}
+
+// Agents and requests (Alvin, 2026-12-02: "The second tab of trust is redundant, don't list all the trusted agent again,
+// only show requests and requested"). The agents this account trusts are listed once, in Trusted agents, where a row
+// opens its detail and its See and Use lists. Here: the requests to use your agents, your own requests, and Find an
+// agent, which lists agents only once a name is typed, to ask to use one you can see but not use.
+export function openAgentAccess(request=api){
  const dialog=document.createElement('dialog');dialog.className='points-history agent-access-dialog';
- dialog.innerHTML=uiHTML`<header class="points-history-header"><div><h2>Agents and requests</h2><small data-access-count></small></div><button type="button" data-access-close aria-label="Close">×</button></header><nav class="agent-access-tabs" role="tablist"><button type="button" role="tab" data-access-tab="agents">Agents</button><button type="button" role="tab" data-access-tab="requests">Requests</button></nav><section class="agent-access-split" data-access-pane="agents"><div class="agent-access-list"><form class="agent-access-filters" data-access-filters><input type="search" name="q" ${attribute('placeholder','Name, type or computer')} ${attribute('aria-label','Filter agents')}><select name="show" ${attribute('aria-label','Show')}>${Object.entries(SHOWS).map(([key,text])=>`<option value="${key}">${esc(t(text))}</option>`).join('')}</select></form><ul class="agent-access-rows" role="listbox" tabindex="0" data-access-rows></ul><p role="status" data-access-status></p></div><div class="agent-access-bar" role="separator" aria-orientation="vertical" tabindex="0"></div><div class="agent-access-detail" data-access-detail></div></section><section class="agent-access-requests" data-access-pane="requests" hidden><div data-access-requests></div></section>`;
+ dialog.innerHTML=uiHTML`<header class="points-history-header"><div><h2>Agents and requests</h2></div><button type="button" data-access-close aria-label="Close">×</button></header><div class="agent-access-body"><section class="agent-access-find"><h3>Find an agent</h3><form class="agent-access-filters" data-access-filters><input type="search" name="q" ${attribute('placeholder','Name, type or computer')} ${attribute('aria-label','Find an agent')}></form><p role="status" data-access-status></p><ul class="agent-access-rows" role="listbox" tabindex="0" data-access-rows></ul><div class="agent-access-detail" data-access-detail></div></section><section class="agent-access-requests"><div data-access-requests></div></section></div>`;
  document.body.append(dialog);dialog.showModal();
  const $=selector=>dialog.querySelector(selector);
  const form=$('[data-access-filters]'),rowsNode=$('[data-access-rows]'),statusNode=$('[data-access-status]'),detail=$('[data-access-detail]');
- let rows=[],chosen=null,managed=null,roles=[],shown=[];
+ let rows=[],chosen=null,managed=null,roles=[],shown=[],asked=0,timer=null;
  const send=(path,method,body)=>request(path,{method,body});
  async function loadManaged(){
   if(managed)return;
@@ -115,26 +130,26 @@ export function openAgentAccess(request=api,{tab='agents'}={}){
   catch{managed={};roles=[];}
  }
  function draw(){
-  const grouped=groupAgents(filterAgents(rows,form.q.value));
+  const grouped=groupAgents(rows);
   shown=grouped.map(item=>item.row);
   rowsNode.innerHTML=listHTML(grouped,chosen);
-  setUIText($('[data-access-count]'),'{0} agents',shown.length);
-  if(!shown.length)statusNode.innerHTML=rows.length?label('No agents match this filter.'):label('No agents to show.');
   const row=rows.find(r=>r.agent_id===chosen);
   detail.innerHTML=row?detailHTML(row,managed?.[row.agent_id],roles,grouped.find(item=>item.row===row)?.place||placeOf(row)):'';
-  dialog.querySelector('.agent-access-split').classList.toggle('without-detail',!row);
  }
- async function loadAgents(){
-  const stop=waitIn(statusNode);rowsNode.innerHTML='';
+ async function find(){
+  const query=form.q.value.trim(),mine=++asked;
+  if(!query){rows=[];chosen=null;statusNode.innerHTML='';draw();return;}
+  const stop=waitIn(statusNode);
   try{
-   const value=await request('/api/agent-access/agents?show='+encodeURIComponent(form.show.value));
-   stop();statusNode.innerHTML=value.available===false?label('This Plaza does not keep agent lists yet.'):value.more?label('Showing the first 200; narrow the filter.'):'';
-   rows=value.agents||[];
+   const value=await request('/api/agent-access/agents?show=all&q='+encodeURIComponent(query));
+   if(mine!==asked)return;
+   stop();rows=value.agents||[];
    if(rows.some(r=>r.manages))await loadManaged();
-   // On a phone nothing is chosen at first, so the list shows; elsewhere the first agent's detail opens beside it.
-   if(!rows.some(r=>r.agent_id===chosen))chosen=narrow()?null:rows[0]?.agent_id||null;
+   if(!rows.some(r=>r.agent_id===chosen))chosen=null;
+   statusNode.innerHTML=value.available===false?label('This Plaza does not keep agent lists yet.'):!rows.length?label('No agents match this filter.'):value.more?label('Showing the first 200; narrow the filter.'):'';
    draw();
-  }catch(error){stop();statusNode.textContent=error.message;}
+  }catch(error){if(mine===asked){stop();statusNode.textContent=error.message;}}
+  finally{stop();}
  }
  async function loadRequests(){
   const node=$('[data-access-requests]'),stop=waitIn(node);
@@ -146,65 +161,36 @@ export function openAgentAccess(request=api,{tab='agents'}={}){
    node.innerHTML=uiHTML`<h3>Asked of you</h3>${incoming.length?`<ul class="agent-access-request-list">${incoming.map(item=>requestHTML(item,roles,true)).join('')}</ul>`:uiHTML`<p>Nobody has asked to use your agents.</p>`}<h3>Asked by you</h3>${outgoing.length?`<ul class="agent-access-request-list">${outgoing.map(item=>requestHTML(item,roles,false)).join('')}</ul>`:uiHTML`<p>You have not asked to use any agent.</p>`}`;
   }catch(error){stop();node.textContent=error.message;}
  }
- function showTab(name){
-  dialog.querySelectorAll('[data-access-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.accessTab===name)));
-  dialog.querySelectorAll('[data-access-pane]').forEach(p=>{p.hidden=p.dataset.accessPane!==name;});
-  if(name==='requests')loadRequests();
- }
- function choose(id){chosen=id;draw();rowsNode.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});}
- dialog.addEventListener('close',()=>dialog.remove(),{once:true});
- form.addEventListener('submit',event=>event.preventDefault());
- form.q.addEventListener('input',draw);
- form.show.addEventListener('change',loadAgents);
+ // A second tap on the chosen agent closes its detail.
+ function choose(id){chosen=chosen===id?null:id;draw();rowsNode.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});}
+ dialog.addEventListener('close',()=>{clearTimeout(timer);dialog.remove();},{once:true});
+ form.addEventListener('submit',event=>{event.preventDefault();clearTimeout(timer);find();});
+ form.q.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(find,300);});
  rowsNode.addEventListener('keydown',event=>{
   if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
   event.preventDefault();
   const at=shown.findIndex(r=>r.agent_id===chosen),next=shown[Math.max(0,Math.min(shown.length-1,at+(event.key==='ArrowDown'?1:-1)))];
-  if(next)choose(next.agent_id);
+  if(next&&next.agent_id!==chosen)choose(next.agent_id);
  });
- // The bar between the list and the detail moves with the pointer, and with Left and Right.
- const split=$('.agent-access-split'),bar=$('.agent-access-bar');
- const place=px=>split.style.setProperty('--agent-access-list',Math.max(200,Math.min(split.clientWidth-260,px))+'px');
- bar.addEventListener('pointerdown',event=>{
-  bar.setPointerCapture(event.pointerId);const left=split.getBoundingClientRect().left;
-  const move=e=>place(e.clientX-left);
-  bar.addEventListener('pointermove',move);bar.addEventListener('pointerup',()=>bar.removeEventListener('pointermove',move),{once:true});
- });
- bar.addEventListener('keydown',event=>{
-  if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
-  event.preventDefault();place($('.agent-access-list').getBoundingClientRect().width+(event.key==='ArrowRight'?24:-24));
- });
+ watchModes(dialog);
  dialog.addEventListener('change',event=>{
-  const mode=event.target.closest('[data-access-right] select[name="mode"]');
-  if(mode)mode.closest('[data-access-right]').querySelector('.agent-access-roles').hidden=mode.value!=='roles';
   const role=event.target.closest('[data-access-decide] select[name="role"]');
   if(role)role.form.newRole.hidden=role.value!=='';
  });
  dialog.addEventListener('click',async event=>{
   if(event.target.closest('[data-access-close]'))dialog.close();
-  const tabButton=event.target.closest('[data-access-tab]');if(tabButton)showTab(tabButton.dataset.accessTab);
   const item=event.target.closest('[data-access-agent]');if(item)choose(item.dataset.accessAgent);
-  if(event.target.closest('[data-access-back]')){const was=chosen;chosen=null;draw();rowsNode.querySelector(`[data-access-agent="${CSS.escape(was||'')}"]`)?.scrollIntoView({block:'nearest'});}
   const withdraw=event.target.closest('[data-access-withdraw]');
   if(withdraw){withdraw.disabled=true;try{await send('/api/agent-access/requests/'+encodeURIComponent(withdraw.dataset.accessWithdraw)+'/withdraw','POST',{});loadRequests();}catch(error){withdraw.disabled=false;withdraw.after(document.createTextNode(' '+error.message));}}
  });
  dialog.addEventListener('submit',async event=>{
-  const target=event.target;event.preventDefault();
+  const target=event.target;if(target===form)return;event.preventDefault();
   if(target.matches('[data-access-ask]')){
    const status=target.querySelector('[data-access-asked]'),stop=waitIn(status);
-   try{await send('/api/agent-access/agents/'+encodeURIComponent(target.dataset.accessAsk)+'/requests','POST',{note:target.note.value});stop();const row=rows.find(r=>r.agent_id===target.dataset.accessAsk);if(row)row.requested=true;draw();}
+   try{await send('/api/agent-access/agents/'+encodeURIComponent(target.dataset.accessAsk)+'/requests','POST',{note:target.note.value});stop();const row=rows.find(r=>r.agent_id===target.dataset.accessAsk);if(row)row.requested=true;draw();loadRequests();}
    catch(error){stop();status.textContent=error.message;}
   }
-  if(target.matches('[data-access-lists]')){
-   const status=target.querySelector('[data-access-saved]'),stop=waitIn(status);
-   const value=Object.fromEntries([...target.querySelectorAll('[data-access-right]')].map(set=>[set.dataset.accessRight,{mode:set.querySelector('select').value,roles:[...set.querySelectorAll('input:checked')].map(i=>i.value)}]));
-   try{
-    await send('/api/agent-access/agents/'+encodeURIComponent(target.dataset.accessLists)+'/lists','PUT',value);stop();managed=null;await loadManaged();draw();
-    // The detail is drawn again from Plaza's answer; say it was saved in the new one.
-    const saved=dialog.querySelector('[data-access-lists] [data-access-saved]');if(saved)saved.innerHTML=label('Saved.');
-   }
-   catch(error){stop();status.textContent=error.message;}
-  }
+  if(target.matches('[data-access-lists]'))await saveLists(dialog,target,send,async()=>{managed=null;await loadManaged();draw();});
   if(target.matches('[data-access-decide]')){
    const status=target.querySelector('[data-access-decided]'),stop=waitIn(status),approve=event.submitter?.value==='1';
    const body=approve?(target.role.value?{approve:true,roleId:target.role.value}:{approve:true,newRole:target.newRole.value}):{approve:false};
@@ -212,14 +198,43 @@ export function openAgentAccess(request=api,{tab='agents'}={}){
    catch(error){stop();status.textContent=error.message;}
   }
  });
- showTab(tab);
- loadAgents();
+ loadRequests();
+ return dialog;
+}
+
+// A trusted agent's detail, opened from a row of Trusted agents (Alvin, 2026-12-02, "Into the trusted list"): what the
+// list knows of it and, for an agent this account manages, who may see and use it. `fields` arrive translated. A
+// component another computer shares, or one paired with this device, has no Plaza lists: it has no `agentId`.
+export function openAgentDetail({name,agentId,mine,fields=[]},request=api){
+ const dialog=document.createElement('dialog');dialog.className='points-history agent-access-dialog agent-detail-dialog';
+ const rows=fields.map(([key,value])=>uiHTML`<dt>${label(key)}</dt><dd>${esc(value||'—')}</dd>`).join('');
+ dialog.innerHTML=uiHTML`<header class="points-history-header"><div><h2>${esc(name||t('Agent'))}</h2></div><button type="button" data-access-close aria-label="Close">×</button></header><div class="agent-access-detail"><dl class="agent-access-fields">${rows}</dl><div data-access-detail-lists></div></div>`;
+ document.body.append(dialog);dialog.showModal();
+ const node=dialog.querySelector('[data-access-detail-lists]'),send=(path,method,body)=>request(path,{method,body});
+ async function draw(){
+  if(!agentId){node.replaceChildren();return;}
+  const stop=waitIn(node);
+  try{
+   const value=await request('/api/agent-access/lists');stop();
+   const item=(value.agents||[]).find(a=>a.agentId===agentId);
+   node.innerHTML=item?listsEditorHTML(item,value.roles||[]):value.available===false?label('This Plaza does not keep agent lists yet.')
+    :mine?'':uiHTML`<p>Its owner decides who may see and use it.</p>`;
+  }catch(error){stop();node.textContent=error.message;}
+ }
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ dialog.addEventListener('click',event=>{if(event.target.closest('[data-access-close]'))dialog.close();});
+ watchModes(dialog);
+ dialog.addEventListener('submit',async event=>{
+  const target=event.target.closest('[data-access-lists]');if(!target)return;event.preventDefault();
+  await saveLists(dialog,target,send,draw);
+ });
+ draw();
  return dialog;
 }
 
 export function installAgentAccess(deps){
  api=deps.api;notify=deps.notice||null;
  document.addEventListener('click',event=>{
-  if(event.target.closest('[data-agent-access-action="open"]'))openAgentAccess(api,{tab:waiting>0?'requests':'agents'});
+  if(event.target.closest('[data-agent-access-action="open"]'))openAgentAccess(api);
  });
 }

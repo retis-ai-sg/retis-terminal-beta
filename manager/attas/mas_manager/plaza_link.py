@@ -21,18 +21,28 @@ and runs that request through the door's own app (`door.py`), marked as relayed:
 never come through Plaza) and forwards it to the component on 127.0.0.1 as it does for a paired device. A request a
 paired device signed (`X-Retis-Device`, carried in the relay) gets that device's role instead, as on the LAN.
 
-The link keeps its Plaza identity (agent id and key) and the owner's choices in `plaza-link.json` in the Manager's
-state (mode 600), and the site's proof beside it, so a restarted Manager reconnects with no approval.
+**Several Plazas** (Alvin, 2026-12-02: "can it linked to multiple plazas? if yes, use checkboxes"). The Manager keeps
+one link a site (`PlazaLinks`), each approved at its own site and registered there as its own agent. The owner's
+location label and the components switched on for Plaza are one choice for every site (`plaza-links.json`). The page
+lists the Plazas the viewer's Terminal is connected to and the ones this computer is linked to, each with a checkbox:
+checking one links it, unchecking leaves that site and forgets its approval there.
+
+Each link keeps its Plaza identity (agent id and key) in `sites/<key>/plaza-link.json` (mode 600), and the site's proof
+beside it, so a restarted Manager reconnects to every site with no approval. A Manager that kept one link in the old
+layout (`plaza-link.json` beside `plaza-links.json`) moves it into `sites/` at its first start.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import platform
 import re
+import shutil
 import socket
+import ssl
 import threading
 import time
 from pathlib import Path
@@ -45,6 +55,9 @@ from .door import RELAY_EXTENSION
 LOG = logging.getLogger(__name__)
 STATE_FILE = 'plaza-link.json'
 ACCESS_FILE = 'plaza-access.json'
+LINKS_FILE = 'plaza-links.json'
+SITES = 'sites'
+MAX_SITES = 10
 REFRESH_SECONDS = 60
 MAX_RELAY = 1_100_000
 INNER_PATH = re.compile(r'^(/(components/[a-z0-9][a-z0-9-]{0,62}|manager)/local/v2/[A-Za-z0-9._/-]{1,400}|/shared)$')
@@ -58,19 +71,55 @@ def groups_for(component: str) -> list[dict]:
 
 
 def computer_name() -> str:
+    """The computer's own host name, used until its owner names it."""
     return (platform.node() or socket.gethostname() or 'Computer').removesuffix('.local')[:80] or 'Computer'
 
 
+def link_card_names(computer: str) -> tuple[str, str]:
+    """The link agent's name and description on a site, for this computer's name."""
+    return (f'MAS Manager@{computer}',
+            f'Retis MAS Manager on {computer}: the local services its owner shares from this computer.')
+
+
 def site_url(value: str) -> str:
-    """A site's origin: HTTPS, or HTTP only for this computer's own development sites."""
+    """A site's origin: HTTPS, or HTTP only for this computer's own development sites. A name typed without its
+    scheme (tw-001-example.retis.ai) is taken as HTTPS."""
     text = str(value or '').strip().rstrip('/')
+    if text and '://' not in text:
+        text = 'https://' + text
     parts = urlsplit(text)
     host = (parts.hostname or '').lower()
     local = host in ('127.0.0.1', 'localhost') or host.endswith('.localhost')
     if (parts.scheme not in ('https', 'http') or (parts.scheme == 'http' and not local) or not host
             or parts.username or parts.password or parts.query or parts.fragment or parts.path not in ('', '/')):
         raise ValueError('Give the site\'s address, such as https://<site>.')
-    return f'{parts.scheme}://{parts.netloc}'
+    return f'{parts.scheme}://{parts.netloc.lower()}'
+
+
+def site_key(site: str) -> str:
+    return hashlib.sha256(site.encode()).hexdigest()[:16]
+
+
+def plain_error(error: BaseException, site: str) -> str:
+    """Why connecting to `site` failed, in words the owner can act on (the page translates these)."""
+    host = urlsplit(site).hostname or site
+    seen = error
+    while seen is not None:
+        if isinstance(seen, socket.gaierror):
+            return f"Can't find {host}. Check the site's address."
+        if isinstance(seen, ssl.SSLError):
+            return f"{host}'s certificate couldn't be checked."
+        if isinstance(seen, (ConnectionRefusedError, TimeoutError)) or type(seen).__name__ in ('ConnectError', 'ConnectTimeout'):
+            found = seen
+            while found is not None and not isinstance(found, socket.gaierror):
+                found = found.__cause__ or found.__context__
+            if found is None:
+                return f"{host} didn't answer. Check the address, or try again later."
+        seen = seen.__cause__ or seen.__context__
+    text = str(error)
+    if 'nodename nor servname' in text or 'Name or service not known' in text or 'getaddrinfo failed' in text:
+        return f"Can't find {host}. Check the site's address."
+    return text[:300]
 
 
 def label(value, what='location') -> str:
@@ -90,10 +139,11 @@ def _write_private(path: Path, value: dict) -> None:
 
 
 class LinkState:
-    """The owner's choices and the link's Plaza identity, in the Manager's state folder."""
+    """A link's site and Plaza identity (`plaza-link.json` in its site folder), or the owner's choices for every site
+    (`plaza-links.json`)."""
 
-    def __init__(self, folder):
-        self.path = Path(folder) / STATE_FILE
+    def __init__(self, folder, name=STATE_FILE):
+        self.path = Path(folder) / name
         self.lock = threading.RLock()
         try:
             value = json.loads(self.path.read_text())
@@ -136,12 +186,11 @@ def make_link_agent(link, access, *, port: int, card_meta):
         def compose_permission_groups(self):
             return [*super().compose_permission_groups(), *link.permission_groups()]
 
-    computer = link.computer()
-    # Named for where it runs, as its components are in a Terminal (MAS Manager@AlvinMini1, LLM@AlvinMini1).
-    name = f'MAS Manager@{computer}'
+    # Named for where it runs, as its components are in a Terminal (MAS Manager@MacMini, LLM@MacMini): the name its
+    # owner gave this computer, else its host name.
+    name, description = link_card_names(link.computer())
     card = {'name': name, 'role': 'manager', 'address': f'http://127.0.0.1:{port}', 'accepts_inbound_from_plaza': False,
-            'description': f'Retis MAS Manager on {computer}: the local services its owner shares from this computer.',
-            'meta': {}}
+            'description': description, 'meta': {}}
     owner_key = getattr(access, 'owner_key', '')
     if owner_key:
         card['plaza_owner_key'] = owner_key
@@ -224,8 +273,12 @@ async def _deny(send, status: int, detail: str):
 
 
 class PlazaLink:
-    def __init__(self, agent, door, folder, *, heartbeat: Optional[float] = None, clock=time.time):
+    """This computer on one site. `common` (the PlazaLinks it belongs to) holds the location and the components
+    switched on for Plaza; a link on its own keeps them itself."""
+
+    def __init__(self, agent, door, folder, *, common=None, heartbeat: Optional[float] = None, clock=time.time):
         self.agent, self.door = agent, door
+        self.common = common
         self.heartbeat = heartbeat  # tests: a faster heartbeat, so Plaza's Pipeline offer comes at once
         self.folder = Path(folder)
         self.state = LinkState(self.folder)
@@ -243,20 +296,28 @@ class PlazaLink:
 
     # ----- what the owner's page shows
     def computer(self) -> str:
-        return computer_name()
+        """This computer's name: the one its owner gave it (one for every site), else its host name."""
+        if self.common is not None:
+            return self.common.computer()
+        return self.state.get('location') or computer_name()
 
     def shared(self) -> list[str]:
+        if self.common is not None:
+            return self.common.shared()
         return [component for component in self.state.get('shared') or [] if COMPONENT.match(str(component))]
 
     def is_shared(self, component: str) -> bool:
         return component in self.shared()
+
+    def location(self) -> str:
+        return self.common.location() if self.common is not None else self.state.get('location') or ''
 
     def status(self) -> dict:
         waiting = dict(getattr(self.access, 'waiting', None) or {}) if self.access is not None else {}
         agent = self.link_agent
         identity = self.state.get('identity') or {}
         return {'state': 'waiting' if waiting and self.phase == 'connecting' else self.phase,
-                'site': self.state.get('site') or '', 'location': self.state.get('location') or '',
+                'site': self.state.get('site') or '', 'location': self.location(),
                 'computer': self.computer(), 'waiting': waiting, 'error': self.error,
                 'registered': bool(agent and agent.plaza_token), 'agent': identity.get('agent_id', '') if agent else '',
                 'pipeline': bool(agent and getattr(getattr(agent, '_pipeline_helper', None), 'endpoint', None)),
@@ -270,7 +331,7 @@ class PlazaLink:
         return groups
 
     def card_meta(self) -> dict:
-        return {'computer': {'name': self.computer(), 'location': self.state.get('location') or ''},
+        return {'computer': {'name': self.computer(), 'location': self.location()},
                 'mas_manager': {'id': getattr(self.door.devices, 'manager_id', ''), 'relay': PULSE,
                                 'components': [dict(item) for item in self.components_cache]}}
 
@@ -297,10 +358,15 @@ class PlazaLink:
     async def refresh_card(self, *, force=False) -> bool:
         """Describe the shared components again; register again when the card changed. True when it did."""
         self.components_cache = await self.describe_shared()
+        agent = self.link_agent
+        name, description = link_card_names(self.computer())
+        if agent is not None and agent.agent_card.get('name') != name:
+            # The owner renamed this computer: the same agent registers again under its new name.
+            agent.name, agent.agent_card['name'], agent.agent_card['description'] = name, name, description
+            force = True
         mark = json.dumps([self.card_meta(), self.permission_groups()], sort_keys=True)
         if mark == self.published and not force:
             return False
-        agent = self.link_agent
         if agent is None:
             self.published = mark  # the link's first registration takes this card
             return True
@@ -335,10 +401,16 @@ class PlazaLink:
                           state_file=self.folder / ACCESS_FILE, title='Retis MAS Manager')
 
     def connect(self, site: str, *, access=None) -> dict:
-        """From the owner's page (a worker thread): connect to `site`, asking for approval there if needed."""
+        """From the owner's page (a worker thread): connect to `site`, asking for approval there if needed. A link that
+        failed or was left may connect to another address: it holds nothing at the old one (its proof is forgotten)."""
         site = site_url(site)
-        if self.state.get('site') and self.state.get('site') != site and self.phase != 'off':
-            raise ValueError('Disconnect from the current site first.')
+        if self.state.get('site') and self.state.get('site') != site:
+            if self.phase not in ('off', 'error'):
+                raise ValueError('Disconnect from the current site first.')
+            self.state.update(identity=None, installation=None)
+            for kept in (self.folder / ACCESS_FILE, *self.folder.glob('*-signin.json')):
+                kept.unlink(missing_ok=True)
+            self.access = None
         self.state.update(site=site)
         self._call(lambda: self._begin(access))
         return self.status()
@@ -407,7 +479,7 @@ class PlazaLink:
             raise
         except Exception as error:
             LOG.warning('Connecting this computer to Plaza failed: %s', error)
-            self.error = str(error)[:300]
+            self.error = plain_error(error, self.state.get('site') or '')
             self.phase = 'error'
         finally:
             await self._stop_agent()
@@ -441,8 +513,11 @@ class PlazaLink:
         await self._stop_agent()
         if forget and self.access is not None and hasattr(self.access, 'forget'):
             import httpx
-            async with httpx.AsyncClient(timeout=15) as client:
-                await self.access.forget(client)
+            try:
+                async with httpx.AsyncClient(timeout=15) as client:
+                    await self.access.forget(client)
+            except Exception as error:  # an unreachable site: this computer forgets it anyway; the owner can revoke it there
+                LOG.warning('Leaving the site failed: %s', error)
         self.access = None
         self.phase, self.error, self.published = 'off', '', ''
         if forget:
@@ -462,7 +537,7 @@ class PlazaLink:
 
     # ----- the owner's choices
     def set_location(self, value) -> dict:
-        self.state.update(location=label(value))
+        self.state.update(location=label(value, 'name'))
         self._refresh_soon()
         return self.status()
 
@@ -515,3 +590,153 @@ class PlazaLink:
             if granted != component:
                 raise PermissionError('The grant is for another component.')
         return {'method': method, 'path': path, 'body': text, 'device': device}
+
+
+class PlazaLinks:
+    """Every site this computer is linked to (one PlazaLink a site), with the owner's choices for them all: the location
+    label and the components switched on for Plaza (`plaza-links.json`). The door and the Manager's page use this."""
+
+    def __init__(self, agent, door, folder, *, heartbeat: Optional[float] = None, clock=time.time):
+        self.agent, self.door = agent, door
+        self.folder = Path(folder)
+        self.heartbeat, self.clock = heartbeat, clock
+        self.loop: Optional[asyncio.AbstractEventLoop] = None
+        self.lock = threading.RLock()
+        self._move_single_link()
+        self.state = LinkState(self.folder, LINKS_FILE)
+        self.links: dict[str, PlazaLink] = {}
+        for site in self.state.get('sites') or []:
+            try:
+                site = site_url(site)
+            except ValueError:
+                continue
+            if (self.folder / SITES / site_key(site) / STATE_FILE).exists() and site not in self.links:
+                self.links[site] = self._link(site)
+
+    def _move_single_link(self):
+        """The layout before several sites: one link's files right in the folder. They move into `sites/<key>/`."""
+        single = self.folder / STATE_FILE
+        if (self.folder / LINKS_FILE).exists() or not single.exists():
+            return
+        try:
+            old = json.loads(single.read_text())
+        except (OSError, ValueError):
+            old = {}
+        old = old if isinstance(old, dict) else {}
+        common = {key: old[key] for key in ('location', 'shared') if key in old}
+        try:
+            site = site_url(old.get('site')) if old.get('site') else ''
+        except ValueError:
+            site = ''
+        if site:
+            target = self.folder / SITES / site_key(site)
+            target.mkdir(parents=True, exist_ok=True, mode=0o700)
+            for item in list(self.folder.iterdir()):
+                if item.is_file() and item.name not in (LINKS_FILE, STATE_FILE):
+                    item.replace(target / item.name)
+            _write_private(target / STATE_FILE, {key: old[key] for key in ('site', 'identity', 'installation', 'plaza') if key in old})
+            common['sites'] = [site]
+        _write_private(self.folder / LINKS_FILE, {'shared': [], **common})
+        single.unlink(missing_ok=True)
+
+    def _link(self, site: str) -> PlazaLink:
+        link = PlazaLink(self.agent, self.door, self.folder / SITES / site_key(site), common=self,
+                         heartbeat=self.heartbeat, clock=self.clock)
+        link.loop = self.loop
+        return link
+
+    # ----- the owner's choices, for every site
+    def computer(self) -> str:
+        """This computer's name on every site, to paired devices and in Bonjour: the owner's, else its host name."""
+        return self.location() or computer_name()
+
+    def location(self) -> str:
+        return self.state.get('location') or ''
+
+    def shared(self) -> list[str]:
+        return [component for component in self.state.get('shared') or [] if COMPONENT.match(str(component))]
+
+    def is_shared(self, component: str) -> bool:
+        return component in self.shared()
+
+    def status(self) -> dict:
+        with self.lock:
+            links = list(self.links.values())
+        return {'location': self.location(), 'computer': self.computer(), 'shared': self.shared(),
+                'links': [{key: value for key, value in link.status().items() if key not in ('location', 'computer', 'shared')}
+                          for link in links]}
+
+    def set_location(self, value) -> dict:
+        """Name this computer (empty: its host name again). Each site, the page and Bonjour take the new name."""
+        self.state.update(location=label(value, 'name'))
+        self._refresh_all()
+        announce = getattr(self.door, 'announce_again', None)
+        loop = getattr(self, 'loop', None)
+        if announce is not None and loop is not None and loop.is_running():
+            asyncio.run_coroutine_threadsafe(announce(), loop)
+        return self.status()
+
+    def share(self, component: str, on: bool) -> dict:
+        if not COMPONENT.match(str(component or '')):
+            raise ValueError('That component can\'t be shared on Plaza.')
+        if component in self.door.never_shared() or component not in self.door._installed():
+            raise ValueError('That program is not shared on Plaza.')
+        shared = [item for item in self.shared() if item != component] + ([component] if on else [])
+        self.state.update(shared=sorted(shared))
+        if not on:
+            self.door.close_plaza_streams()
+        self._refresh_all()
+        return self.status()
+
+    def _refresh_all(self):
+        with self.lock:
+            links = list(self.links.values())
+        for link in links:
+            link._refresh_soon()
+
+    # ----- linking and leaving, a site at a time
+    def connect(self, site: str, *, access=None) -> dict:
+        """Link this computer to `site` too (the owner approves it there), or try again where a link failed."""
+        site = site_url(site)
+        with self.lock:
+            link = self.links.get(site)
+            if link is None:
+                if len(self.links) >= MAX_SITES:
+                    raise ValueError(f'This computer links to at most {MAX_SITES} Plazas.')
+                link = self.links[site] = self._link(site)
+                self.state.update(sites=list(self.links))
+        if link.phase in ('off', 'error'):
+            link.connect(site, access=access)
+        return self.status()
+
+    def disconnect(self, site: Optional[str] = None) -> dict:
+        """Leave `site` and forget its approval there (with one site linked, that one)."""
+        with self.lock:
+            if site is None:
+                if len(self.links) != 1:
+                    raise ValueError('Choose the Plaza to leave.')
+                site = next(iter(self.links))
+            site = site_url(site)
+            link = self.links.get(site)
+            if link is None:
+                raise ValueError('This computer is not linked to that Plaza.')
+        if link.loop is not None and link.loop.is_running():
+            link.disconnect()
+        with self.lock:
+            self.links.pop(site, None)
+            self.state.update(sites=list(self.links))
+        shutil.rmtree(link.folder, ignore_errors=True)
+        return self.status()
+
+    async def start(self):
+        self.loop = asyncio.get_running_loop()
+        with self.lock:
+            links = list(self.links.values())
+        for link in links:
+            await link.start()
+
+    async def close(self):
+        with self.lock:
+            links = list(self.links.values())
+        for link in links:
+            await link.close()

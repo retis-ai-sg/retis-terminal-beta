@@ -1,12 +1,9 @@
-"""A layout panel's source request goes to the user's own copy of that source when one runs on this computer.
+"""A source request answered by a program on this computer, or one another computer shares with it.
 
-The Terminal matches only what sources publish about themselves: the source id
-and the exact model version. It knows nothing about any vendor. A copy that
-runs on this computer is used at once, with no pairing, and costs nothing. A
-copy that stops answering mid-request is reported as such; once it no longer
-runs, requests use Plaza's source again. Choosing a source for the panel
-overrides this. A processor's data request (data_requests.py) uses exactly the
-source its user chose, which may be the local copy itself.
+The Terminal matches only what sources publish about themselves: the source id and the exact model version (`serves`).
+It knows nothing about any vendor. Which copy is asked, and which next when one fails, is service_routes' order: this
+device, other computers, the user's own key, then Plaza. A copy that stops answering is reported as such
+(`LocalSourceUnreachable`) when no other place answers either.
 """
 from fastapi import HTTPException
 from phemacast.network.client import UNREACHABLE
@@ -30,21 +27,6 @@ def serves(entry, pulse, parameters):
     if model is None:
         return True
     return any(isinstance(row, dict) and row.get('modelRef') == model for row in source_of(entry).get('modelSupport') or [])
-
-
-async def local_copy(network, user, agent, pulse, parameters):
-    """The local agent on this computer publishing the same source as `agent`, or None for the agent path."""
-    if pulse != 'data_fetch' or agent.get('localId') or not getattr(network, 'local_clients', None):
-        return None
-    source = source_of(agent).get('source_id')
-    if not isinstance(source, str) or not source:
-        return None
-    for entry in await network.directory(user['token']):
-        # Only a copy on this computer: a paired computer's copy answers as its owner allowed this device, so a panel that
-        # asked Plaza's source is never moved to it unasked.
-        if entry.get('localId') and not entry.get('paired') and source_of(entry).get('source_id') == source and serves(entry, pulse, parameters):
-            return entry
-    return None
 
 
 async def call(network, user, entry, pulse, parameters):

@@ -33,6 +33,15 @@ ROLES = ('Viewer', 'Operator', 'Admin')
 MANAGER = 'manager'
 PENDING_LIMIT = 20
 PENDING_SECONDS = 86400
+# When a device was last seen is written to disk at most once a minute a device (a request comes every few seconds while
+# its Terminal is open), so it survives the Manager's restarts. How it came (this network, or Pipeline through Plaza) is
+# written at once when it changes.
+SEEN_SAVE_SECONDS = 60
+# What a device may tell about itself when it asks to pair, beside its name and platform: its model ("iPhone 15 Pro"),
+# its system ("iOS 18.1") and its Retis Terminal version. Each is optional, and one that isn't a short line is left out.
+DETAILS = ('model', 'system', 'app_version')
+# How a paired device's requests reach this computer.
+VIA = ('network', 'pipeline')
 # Pseudo-operations: the descriptor, a shipped Phema, a view file, and data a call supplies for the component to keep.
 RESOURCE, PHEMAS, VIEWS, SUPPLIED = 'local/v2/resource', 'local/v2/phemas', 'local/v2/views', 'supplied_data'
 DEFAULT_READS = ('data_spec', 'data_availability', 'data_fetch', 'schema_query')
@@ -123,6 +132,7 @@ class Devices:
         self.path = self.folder / 'devices.json'
         self.roles_store = AccessRoles(self.folder / 'access-roles.sqlite')
         self.listeners: list[Callable[[str | None], None]] = []
+        self.saved_seen: dict[str, float] = {}
         self.data = self._read()
         self.role_ids = self._ensure_roles()
 
@@ -190,20 +200,23 @@ class Devices:
         return self.sharing
 
     # ----- pairing (the door)
-    def request(self, key: bytes, name: str, platform: str, commitment: str) -> dict:
+    def request(self, key: bytes, name: str, platform: str, commitment: str, details: dict | None = None) -> dict:
         """A device asks to pair: kept until the owner decides (at most PENDING_LIMIT waiting, each for a day)."""
         device = paired.device_id(key)
-        name, platform = _label(name, 'device name'), _label(platform or 'unknown', 'platform')
+        platform = _label(platform or 'unknown', 'platform')
+        told = _details(details)
         if not isinstance(commitment, str) or len(commitment) != 64 or any(c not in '0123456789abcdef' for c in commitment):
             raise DeviceError('The pairing request needs a commitment.')
         with self.lock:
             self._expire()
             if device in self.data['devices']:
+                self._renamed_by_device(self.data['devices'][device], name)
                 return {'device': device, 'state': 'approved'}
+            name = _device_name(name)
             if device not in self.data['requests'] and len(self.data['requests']) >= PENDING_LIMIT:
                 raise DeviceError('Too many devices are waiting for approval on this computer. Try again later.')
             manager_nonce = secrets.token_bytes(32)
-            self.data['requests'][device] = {'key': paired.b64(key), 'name': name, 'platform': platform,
+            self.data['requests'][device] = {'key': paired.b64(key), 'name': name, 'platform': platform, **told,
                                              'commitment': commitment, 'manager_nonce': paired.b64(manager_nonce),
                                              'created': self.clock()}
             self.data['denied'].pop(device, None)
@@ -257,20 +270,33 @@ class Devices:
             entry = self.data['devices'].get(device)
             return entry['role'] if entry else None
 
-    def seen(self, device: str):
+    def seen(self, device: str, via: str = 'network', address: str | None = None):
+        """A paired device's request came, through this network (from `address`) or through Pipeline."""
         with self.lock:
             entry = self.data['devices'].get(device)
-            if entry is not None:
-                entry['last_seen'] = self.clock()
+            if entry is None:
+                return
+            now, via = self.clock(), via if via in VIA else 'network'
+            address = address if via == 'network' and isinstance(address, str) and 0 < len(address) <= 64 else None
+            moved = entry.get('last_via') != via or (address is not None and entry.get('last_address') != address)
+            entry['last_seen'], entry['last_via'] = now, via
+            if address is not None:
+                entry['last_address'] = address
+            if moved or now - self.saved_seen.get(device, float('-inf')) >= SEEN_SAVE_SECONDS:
+                self.saved_seen[device] = now
+                self._write()
 
     # ----- the owner's decisions (the Manager's page on this computer)
     def listing(self) -> dict:
         with self.lock:
             self._expire()
             waiting = [{'device': device, 'name': r['name'], 'platform': r['platform'], 'created': r['created'],
-                        'code': r.get('code')} for device, r in self.data['requests'].items()]
+                        'code': r.get('code'), **_details(r)} for device, r in self.data['requests'].items()]
             devices = [{'device': device, 'name': d['name'], 'platform': d['platform'], 'role': d['role'],
-                        'approved': d['approved'], 'last_seen': d.get('last_seen')} for device, d in self.data['devices'].items()]
+                        'approved': d['approved'], 'last_seen': d.get('last_seen'), **_details(d),
+                        **{key: d[key] for key in ('last_via', 'last_address') if d.get(key)},
+                        **({'reported_name': d['reported_name']} if d.get('reported_name', d['name']) != d['name'] else {})}
+                       for device, d in self.data['devices'].items()]
         return {'sharing': self.sharing, 'roles': list(ROLES), 'requests': sorted(waiting, key=lambda r: r['created']),
                 'devices': sorted(devices, key=lambda d: d['name'].lower())}
 
@@ -285,7 +311,7 @@ class Devices:
                 raise DeviceError('This device has not finished asking yet; its code shows once it has.')
             del self.data['requests'][device]
             self.data['devices'][device] = {'key': request['key'], 'name': request['name'], 'platform': request['platform'],
-                                            'role': role, 'approved': self.clock()}
+                                            **_details(request), 'role': role, 'approved': self.clock()}
             self._set_member(device, role)
             self._write()
         self._event('device_approved', device=device, name=request['name'], role=role)
@@ -313,6 +339,34 @@ class Devices:
             self._write()
         self._event('device_role_changed', device=device, role=role)
         self._changed(device)
+        return self.status(device)
+
+    def _renamed_by_device(self, entry: dict, name):
+        """A paired device that asks again gives its name again: it becomes the device's own name, unless the owner
+        named the device here, whose name stays and keeps the device's beside it. A missing name changes nothing."""
+        try:
+            given = _device_name(name)
+        except DeviceError:
+            return
+        if 'reported_name' in entry:
+            if entry['reported_name'] != given:
+                entry['reported_name'] = given
+                self._write()
+        elif entry['name'] != given:
+            entry['name'] = given
+            self._write()
+
+    def rename(self, device: str, name: str) -> dict:
+        """The owner names a paired device; the name it gave when it paired stays beside it."""
+        name = _label(name, 'device name')
+        with self.lock:
+            entry = self.data['devices'].get(device)
+            if entry is None:
+                raise DeviceError('That device is not paired with this computer.')
+            entry.setdefault('reported_name', entry['name'])
+            entry['name'] = name
+            self._write()
+        self._event('device_renamed', device=device, name=name)
         return self.status(device)
 
     def revoke(self, device: str) -> dict:
@@ -415,6 +469,27 @@ class Devices:
         """A component shows to a device when the owner attached the device's role to any of its groups."""
         role = self.role_of(device)
         return bool(self.sharing and role and any(role in roles for roles in self.attachments(component).values()))
+
+
+def _details(value) -> dict:
+    """The DETAILS a device told (or a record keeps), each a short line; anything else is left out."""
+    value, found = value if isinstance(value, dict) else {}, {}
+    for key in DETAILS:
+        try:
+            if isinstance(value.get(key), str):
+                found[key] = _label(value[key], key)
+        except DeviceError:
+            pass
+    return found
+
+
+def _device_name(value) -> str:
+    """The name the person gave the device when it asked to pair (Alvin, 2026-12-02: entered at pairing, else no
+    pairing); a system's placeholder such as "localhost" is no name."""
+    text = ' '.join(str(value or '').split())
+    if not text or text.casefold() in paired.PLACEHOLDER_NAMES:
+        raise DeviceError(paired.NAME_NEEDED + " Update Retis Terminal on it if it doesn't ask for one.")
+    return _label(text, 'device name')
 
 
 def _label(value, what: str) -> str:

@@ -27,14 +27,14 @@ export function interfaceMountAcceptance(review){
  return {reviewDigest:review.reviewDigest,...Object.fromEntries(keys.map(key=>[key,choices[key]]))};
 }
 export class AgentViewNode {
- constructor(root,{request,context,compositionChannel=null,confirm=confirmationDialog,onStatus=()=>{},onMode=()=>{},onPresentation=()=>{},hostRelease=null,runtimeDigest=null,startTimeoutMs}){
+ constructor(root,{request,context,compositionChannel=null,confirm=confirmationDialog,onStatus=()=>{},onMode=()=>{},onPresentation=()=>{},openPhema=null,hostRelease=null,runtimeDigest=null,startTimeoutMs}){
   if(typeof request!=='function')throw Error('A verified host request adapter is required');
   if(hostRelease!==null&&!HASH.test(hostRelease))throw Error('Pin an approved generic host release');
   if(hostRelease!==null&&!HASH.test(runtimeDigest))throw Error('Pin the generic host runtime digest');
   this.hostRelease=hostRelease;this.runtimeDigest=runtimeDigest;
   this.request=request;this.context=context;this.createCompositionChannel=compositionChannel;this.epoch=0;
   this.busy=createOwnerBusy(root,{locale:()=>this.context?.locale||'en'});
-  this.view=new AgentView(root,{context,confirm,onStatus,onMode,onPresentation,startTimeoutMs,transport:(type,value,mountId)=>{
+  this.view=new AgentView(root,{context,confirm,onStatus,onMode,onPresentation,openPhema,startTimeoutMs,transport:(type,value,mountId)=>{
    if(!/^[A-Za-z0-9_-]{1,200}$/.test(mountId)||!['propose','confirm','mode-propose','mode-confirm','set-mode','invoke','status','close'].includes(type))throw Error('Undeclared host view target');
    return request('/api/agent-views/mounts/'+mountId+'/'+type,value);
   }});

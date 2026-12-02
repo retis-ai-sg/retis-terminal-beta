@@ -1636,6 +1636,11 @@ DATA_ADVICE_INPUT_SCHEMA: Dict[str, Any] = {
             "enum": ["auto", "comparison", "recommendation"],
             "description": "Optional response intent override. Auto detects comparison-only wording.",
         },
+        # The outside AI providers the person agreed to send the question to, as phemacast/core/ai_consent.py records
+        # them (the consultant reads only well-formed, current ones). Without consent for its model's provider, the
+        # answer comes from the matched evidence and nothing is sent. Named here without importing it, so the data
+        # sources that ship these contracts don't ship the consent module too.
+        "ai_consent": {"type": "array", "maxItems": 8, "items": {"type": "object"}},
     },
     "required": ["query"],
     "additionalProperties": False,

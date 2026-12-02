@@ -44,8 +44,8 @@ PARAMETERS = {
 # location decides where the person's files go (they move there) and its limits are storage ceilings. Nor for Remove's
 # Keep data box and the terms an install or update asks to accept. Nor for the Devices tab: sharing, approving or
 # denying a device, its role, revoking it and which roles may use a component are trust and approval decisions; nor for
-# Sharing's Plaza section: connecting to a site and approving there, disconnecting and Share on Plaza are trust and
-# sharing decisions, and the location label is what the site shows of this computer; nor for a key setting (a secret),
+# Sharing's Plaza section: linking to a site and approving there, leaving it and Share on Plaza are trust and sharing
+# decisions, and the computer's name is what sites and devices show of this computer; nor for a key setting (a secret),
 # which only the person types.
 AI_SETTINGS = {'local-analyst': ('name',)}
 # The settings in AI_SETTINGS, by field id, as the components declare them (scripts/build_components.py).
@@ -97,11 +97,11 @@ VIEW_ACTIONS = {'version': '1.0.0', 'actions': [
                           'description': 'Where the part starts; an answer gives next_offset while more is left.'}},
               ['component']),
     ai_action('read_devices', 'Read the devices and sharing',
-              'What the Devices and Sharing tabs list: whether paired devices may ask to pair, the requests waiting, the '
-              'paired devices with their roles, each component shared with what each role may do, and Sharing\'s Plaza '
-              'section: the site this computer is linked to, its state (connected, waiting for approval or not '
-              'connected), its location label and the components shared on Plaza. Read only: deciding about a device '
-              'or what is shared, and connecting, approving or leaving a site, stay in the window.', 'read', {}),
+              'What the Devices and Sharing tabs list: whether devices may ask to pair, the requests waiting, the paired '
+              'devices (role, when paired and last seen, how they came, model and system if told), each component '
+              'shared with what each role may do, and Sharing\'s Plaza section: this computer\'s name, each Plaza and '
+              'its state, and the components on Plaza. Read only: deciding about a device or what is shared, and '
+              'linking, approving or leaving a site, stay in the window.', 'read', {}),
     # The Components list (phemacast's list-detail kit): find components by words and sort them, or open one, as the
     # list's filter, sort and a click do. They change only what the page shows.
     *list_detail.ai_actions('components', 'components', sorts=('name', 'state', 'version')),

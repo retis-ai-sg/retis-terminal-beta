@@ -5,8 +5,8 @@ sharing, the computer's Retis MAS Manager opens one door on the LAN, announced b
 with its id, the computer's name and its certificate's SHA-256 (`pin`). A device pairs with it:
 
 1. The device makes its own Ed25519 key once and keeps it. It pins the certificate it found and asks to pair with its
-   key, name and platform, committing to a random value (`commitment`); the Manager answers with its own random value,
-   and the device reveals its value.
+   key, name and platform, and its model, system and app version where it knows them (`device_details`), committing to
+   a random value (`commitment`); the Manager answers with its own random value, and the device reveals its value.
 2. Both screens show the same six-digit code (`pairing_code`) made from both values, both keys and the pin. Each side
    committed to its value before seeing the other's, so someone else on the network can't choose a code that matches.
 3. The request waits until the owner approves it in the Manager's page, with a role (Viewer, Operator or Admin).
@@ -257,6 +257,8 @@ class ManagerAdvert:
 # what it finds to this file; a Terminal that runs zeroconf browses on its own.
 MANAGERS_FILE = 'PHEMACAST_LAN_MANAGERS_FILE'
 REFRESH_SECONDS = 30
+# How long a call waits to connect to a paired computer on this network before it gives up on that route.
+CONNECT_SECONDS = 5
 
 
 class PairedSession:
@@ -275,7 +277,13 @@ class PairedSession:
 
     async def client(self, timeout=120):
         import httpx
-        return httpx.AsyncClient(verify=await self.context(), trust_env=False, follow_redirects=False, timeout=timeout)
+        try:
+            context = await self.context()
+        except OSError as problem:  # not on this network now (asyncio's timeout is an OSError): nothing was sent
+            raise httpx.ConnectError(f'{self.base} is not answering on this network.') from problem
+        # A computer that left this network is given up on quickly, so its call can go through Plaza instead.
+        return httpx.AsyncClient(verify=context, trust_env=False, follow_redirects=False,
+                                 timeout=httpx.Timeout(timeout, connect=min(timeout, CONNECT_SECONDS)))
 
     def sign(self, method: str, path: str, body: bytes = b'', query: str = '') -> dict:
         return {HEADER: sign_request(self.key, manager_id=self.manager_id, pin=self.pin, method=method, path=path,
@@ -303,15 +311,113 @@ class PairingError(RuntimeError):
         self.status = status
 
 
+# What a system calls a device that has no name of its own (iOS gives every app "localhost"): never a device's name.
+PLACEHOLDER_NAMES = frozenset({'localhost', 'localhost.localdomain', 'unknown'})
+NAME_NEEDED = 'Name this device before pairing.'
+
+
+def device_name(value) -> str:
+    """The name the person gives this device when it pairs; the computer's owner sees it. Without one there is no
+    pairing (Alvin, 2026-12-02): 1 to 80 characters, no control characters, never a system's placeholder."""
+    text = ' '.join(str(value or '').split())
+    if (not 1 <= len(text) <= 80 or any(ord(c) < 32 or 0x200b <= ord(c) <= 0x206f for c in text)
+            or text.casefold() in PLACEHOLDER_NAMES):
+        raise PairingError(NAME_NEEDED, 422)
+    return text
+
+
+# What a device tells a computer's Manager about itself when it asks to pair, beside its name and platform: its model,
+# its system and its app's version. Each is one short line the Manager keeps (at most 80 characters, no control or
+# invisible formatting characters), never an address or an identifier.
+DETAILS = ('model', 'system', 'app_version')
+DETAIL_LIMIT = 80
+
+
+def detail_line(value) -> str | None:
+    """`value` as one line the Manager keeps, or None when it is no text or nothing is left."""
+    if not isinstance(value, str):
+        return None
+    text = ''.join(' ' if ord(c) < 32 or 0x7f <= ord(c) <= 0x9f or 0x200b <= ord(c) <= 0x206f else c for c in value)
+    return ' '.join(text.split())[:DETAIL_LIMIT].strip() or None
+
+
+def this_system() -> str | None:
+    """This device's system and its version as Python's platform module tells them ("macOS 15.1", "Windows 11
+    (10.0.26100)", "Ubuntu 24.04.1 LTS", "iOS 18.1"); None when it tells nothing."""
+    import platform
+    import sys
+    try:
+        if sys.platform == 'ios' and hasattr(platform, 'ios_ver'):
+            info = platform.ios_ver()
+            return ' '.join(part for part in (info.system, info.release) if part) or None
+        if sys.platform == 'darwin':
+            return ' '.join(part for part in ('macOS', platform.mac_ver()[0]) if part)
+        if sys.platform == 'win32':
+            release, version = platform.win32_ver()[:2]
+            return ' '.join(part for part in ('Windows', release, f'({version})' if version else '') if part)
+        if sys.platform.startswith('linux'):
+            try:
+                pretty = platform.freedesktop_os_release().get('PRETTY_NAME')
+            except OSError:
+                pretty = None
+            return pretty or ' '.join(part for part in ('Linux', platform.release()) if part)
+        return ' '.join(part for part in (platform.system(), platform.release()) if part) or None
+    except Exception:  # a platform that answers oddly tells nothing
+        return None
+
+
+def this_model() -> str | None:
+    """This device's model where Python reads it cheaply: a Mac's model ("Mac14,2"), the firmware's product name on
+    Windows and Linux, an iPhone's or iPad's model; None anywhere else or when it can't be read."""
+    import platform
+    import sys
+    try:
+        if sys.platform == 'ios' and hasattr(platform, 'ios_ver'):
+            return platform.ios_ver().model or None
+        if sys.platform == 'darwin':
+            import subprocess
+            found = subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.model'], capture_output=True, text=True, timeout=2)
+            return found.stdout.strip() or None if found.returncode == 0 else None
+        if sys.platform == 'win32':
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DESCRIPTION\System\BIOS') as key:
+                return str(winreg.QueryValueEx(key, 'SystemProductName')[0]).strip() or None
+        if sys.platform.startswith('linux'):
+            for path in ('/sys/devices/virtual/dmi/id/product_name', '/sys/firmware/devicetree/base/model'):
+                try:
+                    with open(path, encoding='utf-8', errors='replace') as stream:
+                        text = stream.read(200).replace('\x00', ' ').strip()
+                except OSError:
+                    continue
+                if text:
+                    return text
+    except Exception:  # no model is better than no pairing
+        return None
+    return None
+
+
+def device_details(*, model=None, system=None, app_version=None) -> dict:
+    """What this device tells a Manager about itself when it asks to pair (DETAILS). The values given win: a host that
+    knows them (the iPhone app) gives its device's model and system, and a Terminal its version. Without them, the
+    model and system this device reports. Each is one line of at most 80 characters; one with nothing in it is left out."""
+    told = {'model': detail_line(model) or detail_line(this_model()),
+            'system': detail_line(system) or detail_line(this_system()),
+            'app_version': detail_line(app_version)}
+    return {key: value for key, value in told.items() if value}
+
+
 class Pairings:
     """This device's pairings: its key, the computers it asked or paired with (kept by its Terminal through `load` and
-    `save`), the Managers it finds on the LAN, and the resources each paired computer shares with it now (`rows`)."""
+    `save`), the Managers it finds on the LAN, and the resources each paired computer shares with it now (`rows`).
 
-    def __init__(self, load, save, *, name='Retis Terminal', platform_name=None, browse=True, managers_file=None,
-                 clock=time.time):
+    `details` is what this device tells about itself when it asks to pair (`device_details`' model, system and
+    app_version), or a function that answers it then; without it, the model and system this device reports."""
+
+    def __init__(self, load, save, *, platform_name=None, details=None, browse=True, managers_file=None, clock=time.time):
         import sys
         self._load, self._save = load, save
-        self.name, self.platform = name[:80], (platform_name or sys.platform)[:80]
+        self.platform = (platform_name or sys.platform)[:80]
+        self.details = details
         self.browse, self.managers_file = browse, managers_file
         self.clock = clock
         self.browsed: dict[str, dict] = {}
@@ -353,13 +459,16 @@ class Pairings:
         return sorted(rows.values(), key=lambda row: row['name'].lower())
 
     def listing(self) -> dict:
-        """What the Terminal's settings show: Managers found on this network, and the computers asked or paired."""
-        computers = self.state()['computers']
+        """What the Terminal's settings show: Managers found on this network, the computers asked or paired, and the
+        name this device gave when it last paired (offered again when it pairs next)."""
+        state = self.state()
+        computers = state['computers']
         found = [{'id': row['id'], 'name': row['name'], 'state': (computers.get(row['id']) or {}).get('state', 'new')}
                  for row in self.found()]
         paired = [{'id': c['id'], 'name': c['name'], 'state': c['state'], 'role': c.get('role'), 'code': c.get('code'),
                    'online': self.online.get(c['id'])} for c in computers.values()]
-        return {'found': found, 'computers': sorted(paired, key=lambda c: c['name'].lower())}
+        return {'found': found, 'computers': sorted(paired, key=lambda c: c['name'].lower()),
+                'name': str(state.get('name') or '')}
 
     async def _session(self, computer: dict) -> PairedSession:
         known = self.sessions.get(computer['id'])
@@ -379,17 +488,20 @@ class Pairings:
                            else f"{computer['name']} answers with another certificate. Pair with it again.")
 
     # ----- pairing
-    async def ask(self, manager_id: str) -> dict:
-        """Ask a Manager found on this network to pair; its owner approves it there. Returns the code both screens show."""
+    async def ask(self, manager_id: str, name) -> dict:
+        """Ask a Manager found on this network to pair, under the name the person gave this device; its owner approves
+        it there. Returns the code both screens show."""
+        name = device_name(name)
         row = next((row for row in self.found() if row['id'] == manager_id), None)
         if row is None:
             raise PairingError('That computer is not on this network now.', 404)
         key, nonce = self.key(), secrets.token_bytes(32)
         self.sessions.pop(manager_id, None)
         session = await self._session(row)
-        answer = await session.send('POST', '/pair', {'name': self.name, 'platform': self.platform,
-                                                      'commitment': commitment(nonce)})
+        answer = await session.send('POST', '/pair', {'name': name, 'platform': self.platform,
+                                                      'commitment': commitment(nonce), **self.told()})
         state = self.state()
+        state['name'] = name
         computer = {'id': row['id'], 'name': row['name'], 'pin': row['pin'], 'addresses': row['addresses'],
                     'port': row['port'], 'state': answer.get('state', 'pending'), 'asked': self.clock()}
         if computer['state'] == 'pending':
@@ -400,6 +512,15 @@ class Pairings:
         state['computers'][row['id']] = computer
         self._save(state)
         return {'id': row['id'], 'state': computer['state'], 'code': computer.get('code')}
+
+    def told(self) -> dict:
+        """The model, system and app version this device sends when it asks to pair; none when they can't be read."""
+        try:
+            given = self.details() if callable(self.details) else self.details
+            given = given if isinstance(given, dict) else {}
+            return device_details(**{key: given.get(key) for key in DETAILS})
+        except Exception:  # a pairing goes ahead without them
+            return {}
 
     async def check(self, manager_id: str) -> dict:
         """Ask the computer whether its owner decided; an approved computer's resources list at the next refresh."""
@@ -559,6 +680,10 @@ class PairedDiscovery:
         own = self.own.resources()
         ids = {row['id'] for row in own}
         return [*own, *(row for row in self.pairings.rows() if row['id'] not in ids)]
+
+    def routes(self, id):
+        """Every row for one resource, in the order to try them: on this computer, then from a paired computer."""
+        return [*(row for row in self.own.resources() if row['id'] == id), *(row for row in self.pairings.rows() if row['id'] == id)]
 
     async def rescan(self):
         await self.own.rescan()

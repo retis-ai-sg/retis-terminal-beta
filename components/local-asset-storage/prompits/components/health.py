@@ -7,7 +7,9 @@ A component serves `GET <health_path>` (default `/health`) on 127.0.0.1 at its p
      "reason": "downloading data", "needs": ["data"]}
 
 `needs` lists what the user still has to provide before the component is ready, using short codes the
-manager understands: `data` (a download the component offers). Other codes are shown as reasons.
+manager understands: `data` (a download the component offers) and `server` (another program the component works
+through, which the user runs on this computer and which isn't running or answering; `reason` names it). Other codes
+are shown as reasons. A component that needs something is not unhealthy: the manager says what it needs.
 
 `reasons` (optional) gives the reason in other languages, `{language: text}` (such as `{"zh-Hant": "..."}`), the way a
 parts list names a component: the manager shows the one in the viewer's language, else `reason`.

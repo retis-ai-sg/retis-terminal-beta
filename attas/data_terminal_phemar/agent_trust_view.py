@@ -45,14 +45,31 @@ def agent_row(row, registration, user=None):
         name = (given() if callable(given) else given) or name
     # The verified (Plaza-signed) owner is this account: it sees its own name, even one it never published.
     mine = bool(user) and bool(row.get('_plazaOwner')) and str(row['_plazaOwner']) == str(user.get('id'))
+    # The agent's Plaza id, never shown: a row opens the agent's detail and its See and Use lists by it.
+    agent = {'agentId': str(row['id'])} if isinstance(row.get('id'), str) and row['id'] else {}
     if mine and own_name(user):
-        return {'name': str(name or 'Agent'), **({'current': True} if current else {}), 'owner': own_name(user),
+        return {'name': str(name or 'Agent'), **agent, **({'current': True} if current else {}), 'owner': own_name(user),
                 'ownerIsYou': True, 'reason': SCOPES.get(row.get('_plazaScope'), 'plaza-owner'),
                 'online': str(row.get('availability') or '').strip().lower() != 'offline'}
-    return {'name': str(name or 'Agent'), **({'current': True} if current else {}), 'owner': owner,
+    return {'name': str(name or 'Agent'), **agent, **({'current': True} if current else {}), 'owner': owner,
             **({'ownerUnnamed': True} if owner.startswith(UNNAMED) else {}),
             'reason': SCOPES.get(row.get('_plazaScope'), 'plaza-owner'),
             'online': str(row.get('availability') or '').strip().lower() != 'offline'}
+
+
+async def link_entries(network, token):
+    """Each listed MAS Manager link by its agent id, from the full listing this Terminal's pickers read
+    (Network.directory, kept 15 seconds). Plaza's trust listing is its compact one, which keeps no card meta, so it
+    never names what a Manager shares. A listing that can't be read now leaves the agents list as it was."""
+    from phemacast.network.relay import link_card
+    directory = getattr(network, 'directory', None)
+    if directory is None:
+        return {}
+    try:
+        entries = await directory(token)
+    except Exception:
+        return {}
+    return {str(entry['id']): entry for entry in entries if entry.get('id') and link_card(entry)}
 
 
 async def trusted(network, user):
@@ -63,23 +80,29 @@ async def trusted(network, user):
     # What another computer's Retis MAS Manager shares through Plaza (phemacast/network/relay.py): each component
     # beside its computer's Manager, named for where it runs (LLM@AlvinMini1), with the Manager's owner and trust.
     from phemacast.network.relay import at_name, link_card
+    full = await link_entries(network, user['token'])
+    # A program this Terminal reaches directly on this computer is listed there, never again through Plaza.
+    clients = getattr(network, 'local_clients', None)
+    direct = {str(row.get('id')) for row in clients.discovery.resources()
+              if not row.get('paired') and not row.get('relay')} if clients is not None else set()
     through_plaza = set()
     for row in trusted_rows:
-        link = link_card(row)
+        link = link_card(row) or link_card(full.get(str(row.get('id'))) or {})
         if link:
             place = link['location'] or link['computer']
             shown = agent_row(row, registration, user)
             shown.pop('current', None)
+            # A component the Manager shares has no Plaza lists of its own: its detail has none.
+            shown.pop('agentId', None)
             # The Manager itself, named as its components are (Plaza keeps the computer's name, which never changes).
             for agent in agents:
                 if agent is not shown and agent['name'] == str(row.get('name') or ''):
                     agent['name'] = at_name('MAS Manager', place)
             agents.extend({**shown, 'name': at_name(str(item.get('name') or item.get('component') or ''), place)}
-                          for item in link['components'])
+                          for item in link['components'] if str(item.get('resourceId') or '') not in direct)
             through_plaza.update(str(item.get('resourceId') or '') for item in link['components'])
     # What a computer paired with this device shares with it on this network (paired.py): its owner approved this
     # device there, so these are trusted by pairing, not by Plaza. One reached through Plaza too is listed once.
-    clients = getattr(network, 'local_clients', None)
     if clients is not None:
         listed = {agent['name'] for agent in agents}
         for row in clients.discovery.resources():

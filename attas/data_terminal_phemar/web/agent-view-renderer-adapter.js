@@ -5,13 +5,15 @@ import {agentViewPresentation} from './agent-view-presentation.js';
 const mounted=new Map();
 /** The agent views mounted inside `container`: their root, reference and host handle. */
 export function mountedAgentViews(container){return [...mounted].filter(([root])=>root.isConnected&&container.contains(root)).map(([root,entry])=>({root,...entry}));}
-export function installAgentViewRenderer({register,request,presentation,compositionContext}){
+// `openPhema(key)` opens the catalog page an open view asks for (bridge.openPhema) and answers whether it opened one.
+export function installAgentViewRenderer({register,request,presentation,compositionContext,openPhema}){
  register({id:'phemacast:agent-view',version:'1.0.0',render:()=>'<section data-agent-view-host style="height:100%;min-height:0"></section>',mount(root,reference,context){
   let closed=false,dispose=null;const caption=agentViewPresentation(root);
   const status=document.createElement('p');status.setAttribute('role','status');const locale=presentation(root,context).locale;status.textContent=({'zh-Hant':'載入中…','zh-TW':'載入中…','zh-Hans':'加载中…','zh-CN':'加载中…',ja:'読み込み中…'}[locale]||'Loading…');root.querySelector('[data-agent-view-host]').append(status);
   loadApprovedHost(request).then(({reference:host,module})=>{
    if(closed||!root.isConnected)return;
-   dispose=module.mountAgentView(root,reference,context,{request,presentation,compositionContext,hostRelease:host.release,runtimeDigest:host.runtime.digest,onPresentation:caption.update});
+   // `presentation` also learns which view asks (agent-view-renderer.js gives a program on this computer its Plazas).
+   dispose=module.mountAgentView(root,reference,context,{request,presentation:(r,c)=>presentation(r,c,reference),compositionContext,openPhema,hostRelease:host.release,runtimeDigest:host.runtime.digest,onPresentation:caption.update});
    mounted.set(root,{reference,handle:dispose});
   }).catch(error=>{if(closed||!root.isConnected)return;status.textContent=error.message;status.hidden=false;root.querySelector('[data-agent-view-host]').replaceChildren(status);});
   return ()=>{closed=true;mounted.delete(root);caption.dispose();dispose?.();};

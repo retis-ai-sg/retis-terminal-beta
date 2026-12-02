@@ -272,6 +272,8 @@ class MasManager(Pulser):
                 devices.set_role(parameters['device'], parameters['role'])
             elif operation == 'mas_device_revoke':
                 devices.revoke(parameters['device'])
+            elif operation == 'mas_device_rename':
+                devices.rename(parameters['device'], parameters['name'])
             elif operation == 'mas_sharing':
                 devices.set_sharing(parameters['on'])
                 door.follow_sharing()
@@ -289,7 +291,7 @@ class MasManager(Pulser):
                     if operation == 'mas_plaza_connect':
                         link.connect(parameters['site'])
                     elif operation == 'mas_plaza_disconnect':
-                        link.disconnect()
+                        link.disconnect(parameters.get('site'))
                     elif operation == 'mas_plaza_location':
                         link.set_location(parameters['location'])
                     else:
@@ -406,7 +408,9 @@ class MasManager(Pulser):
             if changing:
                 row['operation'] = dict(changing)
         return {
-            'host': {'name': platform.node(), 'platform': self.manager.platform},
+            # The name the owner gave this computer (Sharing tab), else its host name.
+            'host': {'name': (getattr(getattr(self, 'plaza_link', None), 'computer', None) or platform.node)(),
+                     'platform': self.manager.platform},
             'parts_list': {'sequence': parts.get('sequence'), 'issued_at': parts.get('issued_at'),
                            'publisher': parts.get('publisher'), **self.parts_check, 'configured': bool(self.parts_source)},
             'components': rows,

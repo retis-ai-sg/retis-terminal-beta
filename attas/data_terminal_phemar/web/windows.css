@@ -111,13 +111,18 @@ html,body{height:100%;overflow:hidden}
 .retis-toolbar{gap:8px;overflow:visible}
 .retis-toolbar .toolbar-button{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;font-size:11px;white-space:nowrap;flex:none}
 .retis-toolbar .toolbar-button .icon{width:14px;height:14px}
-.retis-chips{display:flex;gap:4px;min-width:0;flex:1 1 auto;overflow-x:auto;scrollbar-width:thin}
-.retis-chip{display:flex;align-items:center;border:1px solid var(--line);border-radius:6px;flex:none;max-width:230px}
-.retis-chip.is-open{border-color:#776343}
-.retis-chip.is-closed{opacity:.62}
-.retis-chip-main{display:flex;align-items:center;gap:6px;padding:4px 6px;min-width:0;font-size:11px}
-.retis-chip-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
-.retis-chip-close{width:22px;height:26px;flex:none}
+/* Windows: one dropdown of every Phema in this workspace (Alvin, 2026-12-01), instead of a chip per window. */
+.retis-windows-count{font-variant-numeric:tabular-nums;color:var(--dim)}
+.retis-windows-panel{left:0;right:auto;width:min(420px,calc(100vw - 24px));max-height:min(70vh,520px);overflow-y:auto}
+.retis-chip{display:flex;align-items:center;gap:2px;border-radius:4px}
+.retis-chip:hover{background:var(--raised)}
+.retis-chip.is-closed .retis-chip-name{opacity:.62}
+.retis-windows-panel .retis-chip-main{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;padding:6px 8px;font-size:12px}
+.retis-chip-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.retis-chip-state{margin-left:auto;font-size:10px;color:var(--dim);white-space:nowrap}
+.retis-chip.is-open .retis-chip-state{color:#e0c79d}
+.retis-chip-close{width:26px;height:26px;flex:none}
+.retis-windows-restore{border-top:1px solid var(--line)!important;margin-top:4px;border-radius:0 0 4px 4px!important}
 .arrange-menu{position:relative;flex:none}
 .arrange-panel{position:absolute;top:calc(100% + 4px);right:0;z-index:20;display:flex;flex-direction:column;min-width:190px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 8px 24px #0006}
 .arrange-panel button{text-align:left;padding:7px 10px;font-size:12px;border-radius:4px}
@@ -134,6 +139,14 @@ html,body{height:100%;overflow:hidden}
 @media(max-width:980px){.retis-toolbar .toolbar-button>span{display:none}.retis-toolbar .toolbar-button{padding:0 8px}}
 /* A small toolbar window shows its strip only. */
 @media(max-height:140px){.retis-toolbar-body{display:none}}
+/* The toolbar as a strip (the Mac app, an installed app) is a toolbar, not a window: only the strip, with its menus
+   and dialogs opening below it; its lower part never shows. In the Mac app the rest of its window is see-through, so
+   a menu looks like a menu-bar menu (Alvin, 2026-12-01: "make it a real toolbar and not show the window again"). */
+:root[data-toolbar-strip] .retis-toolbar-body{display:none}
+:root[data-host-toolbar],:root[data-host-toolbar] body,:root[data-host-toolbar] #app{background:transparent!important}
+:root[data-host-toolbar] .retis-toolbar{background:#10151c;border-radius:10px;border:1px solid var(--line-soft,#1e2630)}
+:root[data-host-toolbar] ::backdrop{background:transparent;backdrop-filter:none}
+:root[data-host-toolbar] :is(.arrange-panel,[data-window-menu-list]){box-shadow:0 10px 28px #000a}
 /* The Layout setting (Settings → 終端視窗). */
 .layout-setting{border:1px solid var(--line-soft);border-radius:6px;padding:8px 12px 10px;margin:12px 0;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
 .layout-setting legend{font-size:11px;color:var(--muted);padding:0 4px}
@@ -144,6 +157,11 @@ html,body{height:100%;overflow:hidden}
 /* A narrow Retis Window keeps room for its Phema's name. */
 .retis-body .browser-instance{display:none}
 .retis-body .layout-fetch-status{max-width:28%}
+/* A Retis Window's Phema bar moves its window (the Mac app, an installed app): the Phema's name takes only its own
+   width and shortens first, so at least 48 px of the bar between it and the tools stays free to grab (Alvin,
+   2026-12-01: "the window top bar can't drag and move the window"). */
+.retis-body .browser-chrome .browser-title{flex:0 1 auto;min-width:48px;max-width:calc(100% - 270px)}
+.retis-body .browser-chrome .window-tools{margin-left:auto}
 .retis-toolbar .brand{margin-right:10px;flex:none}
 /* The layout map (app.js layoutMapHTML): the screens and this workspace's windows; also Workspace history's picture. */
 .retis-map{position:relative;flex:none;max-width:100%;border:1px solid var(--line-soft);border-radius:6px;background:#0c1118;overflow:hidden}
@@ -160,7 +178,18 @@ html,body{height:100%;overflow:hidden}
    toolbar take the title bar's place, next to the system's window buttons, and drag the window. */
 [data-titlebar="overlay"] .retis-body .browser-chrome,[data-titlebar="overlay"] .retis-toolbar{app-region:drag;-webkit-app-region:drag;
   padding-left:calc(env(titlebar-area-x,0px) + 8px);padding-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 8px);min-height:env(titlebar-area-height,36px)}
-[data-titlebar="overlay"] .retis-body .browser-chrome :is(button,a,select,input,form),[data-titlebar="overlay"] .retis-toolbar :is(button,a,select,input,form,.retis-chips){app-region:no-drag;-webkit-app-region:no-drag}
+[data-titlebar="overlay"] .retis-body .browser-chrome :is(button,a,select,input,form),[data-titlebar="overlay"] .retis-toolbar :is(button,a,select,input,form){app-region:no-drag;-webkit-app-region:no-drag}
 /* In the Retis Terminal app (P7) the window's own buttons sit at the top left of the Phema bar and the toolbar; the
    app moves the window from the bar (retisHost.regions). */
 [data-titlebar="host"] .retis-body .browser-chrome,[data-titlebar="host"] .retis-toolbar{padding-left:80px;min-height:32px;-webkit-user-select:none;user-select:none}
+/* The Retis Terminal toolbar's logo: the app's own icon. */
+.retis-toolbar .retis-logo{width:24px;height:24px;border-radius:6px;flex:none;display:block}
+/* Terminal settings in a window of their own: Settings fill the window, with no dialog frame around them. */
+:root[data-panel-window] #overlay dialog.modal{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;display:flex;flex-direction:column}
+:root[data-panel-window] #overlay dialog.modal::backdrop{background:transparent;backdrop-filter:none}
+:root[data-panel-window] #overlay dialog.modal>*{min-height:0}
+:root[data-panel-window] .retis-body{visibility:hidden}
+/* An installed app's toolbar window left taller than its strip says what it is, and a click makes it the strip. */
+.retis-strip-note{display:none}
+@media(min-height:110px){:root[data-toolbar-strip]:not([data-host-toolbar]) .retis-strip-note{display:block;margin:18px auto 0;padding:8px 14px;max-width:min(560px,calc(100vw - 32px));font-size:12px;color:var(--muted,#8b98a6);background:none;border:1px dashed var(--line,#2a3442);border-radius:8px;cursor:pointer;text-align:center}}
+:root[data-toolbar-strip] #app:has(.retis-toolbar :is(.arrange-panel,details[open],[data-window-menu-list]:not([hidden]))) .retis-strip-note{display:none}

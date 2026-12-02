@@ -111,4 +111,6 @@ export function closedWindows({known,alive,missing,now,startedAt,graceMs=2000}){
 
 /** A Retis Window takes its Browser's lock as soon as it loads, so the leader sees it open from the start; false when
  * another page already shows that Browser. */
-export const retisHeld=retisKey?holdBrowser(terminalWindow(),retisKey):Promise.resolve(true);
+/** A Retis Window that shows a panel of the Terminal window (Settings) instead of a Phema: it holds no Browser's lock. */
+export const retisPanel=retisKey&&new URLSearchParams(page?.search||'').get('panel')==='settings'?'settings':null;
+export const retisHeld=retisKey&&!retisPanel?(globalThis.retisEarlyHold||holdBrowser(terminalWindow(),retisKey)):Promise.resolve(true);

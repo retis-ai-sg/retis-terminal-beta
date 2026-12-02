@@ -3,7 +3,7 @@
 (()=>{
 const REFERENCE='mas-manager';
 const STATES={not_installed:'Not installed',installing:'Installing',stopped:'Stopped',starting:'Starting',running:'Running',
- needs_data:'Needs data',unhealthy:'Unhealthy',restarting:'Restarting',waiting:'Waiting'};
+ needs_data:'Needs data',needs_server:'Needs its server',unhealthy:'Unhealthy',restarting:'Restarting',waiting:'Waiting'};
 // What a row says while a start, stop, restart, removal or roll back it asked for is under way.
 const OPERATIONS={start:'Starting…',stop:'Stopping…',restart:'Restarting…',remove:'Removing…',rollback:'Rolling back…'};
 // The manager's own reasons beside a state, in the viewer's language. A reason a component gives is shown as it is.
@@ -13,19 +13,41 @@ const REASONS={'waiting for handover':'Starts when you open Retis Terminal','por
 // Components the viewer depends on while this page is open: an update asks before restarting them.
 const ASK_BEFORE_RESTART=new Set(['terminal']);
 const HELP=['Choose a Retis component on the left to see it on the right: install it, update it, start or stop it, or read its log.',
- 'Devices: approve each device that asks to pair if its code matches, with a role; change its role or revoke it later.',
- 'Sharing: choose the components your paired devices may use, and what each role may do with them.',
- 'Plaza: connect this computer to a site, then switch on the components your other devices, and people you give a role there, may use.',
+ 'Local devices: approve each device that asks to pair if its code matches, with a role; change its role or revoke it later.',
+ 'Share through Plaza: choose the components your paired devices may use, and what each role may do with them.',
+ 'Plaza: name this computer, check the sites it links to, then switch on the components your other devices, and people you give a role there, may use.',
  'Updates install beside the current version; Roll back returns to the previous one.',
  'Large data never comes with a component: a component that says Needs data offers its own download.',
  'A component works in your Terminal as soon as it runs: no sign-in or pairing.',
  'Remove keeps the component\'s data unless you untick Keep data.'];
+// Each tab's ⓘ: how a device connects to what that tab offers (Alvin, 2026-12-02).
+const TAB_GUIDES={
+ components:{title:'Components',lines:[
+  'Components run on this computer. Install one, then start it.',
+  'This computer\'s Retis Terminal finds each running component by itself and uses it at once: no sign-in, pairing or Plaza.',
+  'If the Terminal doesn\'t list one yet, choose Discover under This device in its Settings.',
+  'Other devices use them through Local devices or Share through Plaza.']},
+ devices:{title:'Local devices',lines:[
+  'For a phone, tablet or another computer on this network.',
+  'Switch on Share with paired devices.',
+  'On that device, open Retis Terminal\'s Settings, find this computer under Local computers and choose Pair. Name the device there: without a name it can\'t pair.',
+  'Check that both screens show the same code, then approve the device here with a role.',
+  'In Share through Plaza, switch on Share for each component it may use.',
+  'Away from this network, a paired device still reaches this computer through Plaza while this computer is linked to one.']},
+ sharing:{title:'Share through Plaza',lines:[
+  'For your own devices anywhere, and people you give a role on a Plaza.',
+  'Name this computer: its components show as LLM@name everywhere.',
+  'Check each Plaza to link to. If it asks, approve the link on that Plaza.',
+  'Choose a component on the left and switch on Share on Plaza.',
+  'Retis Terminal signed in to that Plaza with your account, on any device, then lists it with the agents and in pickers.',
+  'Share is for paired devices; Share on Plaza is for your Terminals on that Plaza.',
+  'Calls come through Plaza\'s Pipeline, so keep this computer on.']}};
 const MESSAGES={
  'Refresh':'重新整理','Check for updates':'檢查更新','How to use':'使用說明','This computer':'這台電腦',
  'Component':'元件','Version':'版本','Status':'狀態','Actions':'操作','State':'目前狀態',
  'Memory':'記憶體','On disk':'磁碟用量','Data':'資料','Platform':'平台','Pairing request':'配對要求','Can use':'可使用',
  'Code':'配對碼','Updates at next start':'下次啟動時更新',
- 'Not installed':'未安裝','Installing':'安裝中','Stopped':'已停止','Starting':'啟動中','Running':'執行中','Needs data':'需要資料',
+ 'Not installed':'未安裝','Installing':'安裝中','Stopped':'已停止','Starting':'啟動中','Running':'執行中','Needs data':'需要資料','Needs its server':'需要伺服器',
  'Unhealthy':'異常','Restarting':'重新啟動中','Waiting':'等待中','Starts when you open Retis Terminal':'開啟 Retis Terminal 時啟動',
  'Starting…':'啟動中…','Stopping…':'停止中…','Restarting…':'重新啟動中…','Removing…':'移除中…','Rolling back…':'復原中…',
  'Loading':'載入中','Not answering':'沒有回應','Keeps crashing':'一再當機','Not ready':'尚未就緒','Attempt {0}':'第 {0} 次嘗試',
@@ -55,10 +77,10 @@ const MESSAGES={
  'Remove keeps the component\'s data unless you untick Keep data.':'移除時會保留元件資料，除非取消勾選「保留資料」。'};
 // Paired devices (the Devices tab, on this computer only) and a paired device's own view of this page.
 Object.assign(MESSAGES,{'Components':'元件','Devices':'裝置','Share with paired devices':'與配對裝置分享',
- 'Devices: approve each device that asks to pair if its code matches, with a role; change its role or revoke it later.':
-  '裝置：要求配對的裝置代碼相符時，核准並指定角色；之後可變更角色或撤銷。',
- 'Sharing: choose the components your paired devices may use, and what each role may do with them.':
-  '分享：選擇配對裝置可使用的元件，以及各角色可對它們做的事。',
+ 'Local devices: approve each device that asks to pair if its code matches, with a role; change its role or revoke it later.':
+  '本地裝置：要求配對的裝置代碼相符時，核准並指定角色；之後可變更角色或撤銷。',
+ 'Share through Plaza: choose the components your paired devices may use, and what each role may do with them.':
+  '經由 Plaza 分享：選擇配對裝置可使用的元件，以及各角色可對它們做的事。',
  'Not sharing.':'未分享。','Devices on this network can ask to pair: {0}':'這個網路上的裝置可要求配對：{0}','No network to share on.':'沒有可分享的網路。',
  'Port {0} is busy.':'連接埠 {0} 已被使用。','Waiting for approval':'等待核准','Approve only if this code matches the one on the device.':'只有在代碼與裝置上顯示的相同時才核准。',
  'Waiting for the device…':'等待裝置…','Approve':'核准','Deny':'拒絕','Paired devices':'已配對裝置','Revoke':'撤銷','Revoke {0}?':'撤銷 {0}？',
@@ -68,24 +90,37 @@ Object.assign(MESSAGES,{'Components':'元件','Devices':'裝置','Share with pai
  'Waiting for the manager… {0} s':'等待管理員… {0} 秒','Paired computer':'配對的電腦',
  'Set · type a new one to replace it':'已設定 · 輸入新值以取代','Not set':'未設定'});
 // This computer on a Plaza (plaza_link.py).
-Object.assign(MESSAGES,{'Plaza: connect this computer to a site, then switch on the components your other devices, and people you give a role there, may use.':
-  'Plaza：讓這台電腦連線到站台，再開啟要分享的元件，供你的其他裝置及你在站台上授予角色的人使用。',
- 'Plaza':'Plaza','On {0} as {1}':'已連線 {0}，名稱 {1}','Location, such as Home or Office':'位置，例如：家、辦公室','Location':'位置',
- 'Disconnect':'中斷連線','Disconnect this computer from {0}?':'讓這台電腦與 {0} 中斷連線？',
+Object.assign(MESSAGES,{'Plaza: name this computer, check the sites it links to, then switch on the components your other devices, and people you give a role there, may use.':
+  'Plaza：為這台電腦命名、勾選要連結的站台，再開啟要分享的元件，供你的其他裝置及你在站台上授予角色的人使用。',
+ 'Plaza':'Plaza','Computer name':'電腦名稱','Your other devices and the sites show this computer by this name.':'你的其他裝置與站台以此名稱顯示這台電腦。',
+ 'Give a name of at most 40 characters.':'名稱最多 40 個字元。',
+ 'Linked':'已連結','Not linked':'未連結','This window\'s Plaza':'此視窗的 Plaza','Authorized':'已授權','Leave':'離開',
+ 'Leave {0}? This computer\'s approval there is forgotten.':'離開 {0}？這台電腦在該站台的核准會被清除。','Try again':'重試',
+ 'Other site address':'其他站台網址','Link':'連結','Choose the Plaza to leave.':'請選擇要離開的 Plaza。',
+ 'This computer is not linked to that Plaza.':'這台電腦未連結該 Plaza。','This computer links to at most {0} Plazas.':'這台電腦最多連結 {0} 個 Plaza。',
+ 'Give the site\'s address, such as https://<site>.':'請輸入站台網址，例如 https://<站台>。',
+ 'Can\'t find {0}. Check the site\'s address.':'找不到 {0}，請檢查站台網址。','{0}\'s certificate couldn\'t be checked.':'無法驗證 {0} 的憑證。',
+ '{0} didn\'t answer. Check the address, or try again later.':'{0} 沒有回應，請檢查網址或稍後再試。',
  'Waiting for the site\'s Pipeline…':'等待站台的 Pipeline…','Approve this computer at {0}.':'請在 {0} 核准這台電腦。',
  'Waiting for the site owner to approve this computer.':'等待站台擁有者核准這台電腦。','Connecting to {0}…':'正在連線至 {0}…',
- 'Open':'開啟','Site address':'站台網址','Connect':'連線',
+ 'Open':'開啟',
  'Connect to share the components you switch on with your other devices and the people you give a role.':
   '連線後，你開啟的元件可供你的其他裝置及你授予角色的人使用。',
  'Share on Plaza':'在 Plaza 分享','Not on Plaza.':'未在 Plaza 分享。',
  'Your own Terminals can use it through Plaza; other accounts once you give them a role there.':
   '你自己的終端可透過 Plaza 使用；其他帳號需你在 Plaza 授予角色。','On Plaza':'Plaza'});
 // The lists (phemacast's list-detail kit): their filters, sorts and the chosen item's details.
-Object.assign(MESSAGES,{'Sharing':'分享','Filter components':'篩選元件','Filter devices':'篩選裝置','No components.':'尚無元件。',
+Object.assign(MESSAGES,{'Local devices':'本地裝置','Share through Plaza':'經由 Plaza 分享','Filter components':'篩選元件','Filter devices':'篩選裝置','No components.':'尚無元件。',
  'No components match.':'沒有符合的元件。','No devices match.':'沒有符合的裝置。','Device':'裝置','Waiting first':'等待核准優先',
  'Last seen':'最後連線','Shared':'已分享','Not shared':'未分享','Shared first':'已分享優先','Can use: {0}':'可使用：{0}',', ':'、',
  'No component is shared.':'尚未分享任何元件。','What each role may install on this computer.':'各角色可在這台電腦上安裝的元件。',
  'Paired devices can\'t use it.':'配對的裝置無法使用。','Retis MAS Manager':'Retis MAS 管理員'});
+// A paired device's details, and the owner's own name for it (devices.py: an iPhone tells only "localhost").
+Object.assign(MESSAGES,{'Rename':'重新命名','Rename {0}':'重新命名 {0}','Name':'名稱','Name it gave':'裝置提供的名稱',
+ 'Model':'型號','System':'系統','App version':'App 版本','Connection':'連線','Paired':'配對時間','Paired first':'最早配對優先',
+ 'Connected through':'連線方式','This network':'這個網路','Pipeline, through Plaza':'Pipeline，經由 Plaza','Address':'位址',
+ 'Not seen for {0} days':'{0} 天未連線','Not seen for {0} days. Revoke it if this device is no longer used.':'已 {0} 天未連線。如果不再使用這台裝置，可以撤銷。',
+ 'A name you will recognise, such as Kitchen iPad.':'取一個認得出的名稱，例如「客廳 iPad」。','Give a name.':'請輸入名稱。'});
 // A component's settings (its parts list declares them; their names and notes come in the viewer's language).
 Object.assign(MESSAGES,{'Settings':'設定','Save':'儲存','Save and restart':'儲存並重新啟動','One per line':'每行一個',
  'Settings saved':'設定已儲存','{0} restarts with the new settings.':'{0} 已用新設定重新啟動。',
@@ -116,6 +151,29 @@ Object.assign(MESSAGES,{'{0}: {1}':'{0}：{1}','at most {0} entries':'最多 {0}
  'must be a number':'必須是數字','must be a whole number':'必須是整數','must be from {0} to {1}':'必須介於 {0} 到 {1}',
  'choose one of the offered values':'請從提供的選項中選擇','must be text':'必須是文字','must be 1 to {0} characters':'必須是 1 到 {0} 個字元',
  '{0} is not allowed here':'不接受 {0}','Unknown settings: {0}':'不明的設定：{0}','{0} has no settings.':'{0} 沒有設定。'});
+// Why linking to a site failed (plaza_link.py plain_error), naming the site: said in the viewer's language.
+const PLAZA_WORDS=[[/^Can't find (.+)\. Check the site's address\.$/,"Can't find {0}. Check the site's address."],
+ [/^(.+)'s certificate couldn't be checked\.$/,"{0}'s certificate couldn't be checked."],
+ [/^(.+) didn't answer\. Check the address, or try again later\.$/,"{0} didn't answer. Check the address, or try again later."],
+ [/^This computer links to at most (\d+) Plazas\.$/,'This computer links to at most {0} Plazas.']];
+Object.assign(MESSAGES,{'How to connect: {0}':'如何連線：{0}',
+ 'Components run on this computer. Install one, then start it.':'元件在這台電腦上執行。先安裝，再啟動。',
+ 'This computer\'s Retis Terminal finds each running component by itself and uses it at once: no sign-in, pairing or Plaza.':'這台電腦的 Retis Terminal 會自動找到執行中的元件並立即使用，不需登入、配對或 Plaza。',
+ 'If the Terminal doesn\'t list one yet, choose Discover under This device in its Settings.':'若 Terminal 還沒列出，請在它的「設定」中「這台設備」下選擇「探索」。',
+ 'Other devices use them through Local devices or Share through Plaza.':'其他裝置可透過「本地裝置」或「經由 Plaza 分享」使用。',
+ 'For a phone, tablet or another computer on this network.':'適用於這個網路上的手機、平板或其他電腦。',
+ 'Switch on Share with paired devices.':'開啟「與配對裝置分享」。',
+ 'On that device, open Retis Terminal\'s Settings, find this computer under Local computers and choose Pair. Name the device there: without a name it can\'t pair.':'在該裝置上開啟 Retis Terminal 的「設定」，在「本地電腦」找到這台電腦並選擇「配對」。在那裡為裝置命名，未命名就無法配對。',
+ 'Check that both screens show the same code, then approve the device here with a role.':'確認兩邊畫面顯示相同代碼，再於此處核准該裝置並指定角色。',
+ 'In Share through Plaza, switch on Share for each component it may use.':'在「經由 Plaza 分享」為它可使用的每個元件開啟「分享」。',
+ 'Away from this network, a paired device still reaches this computer through Plaza while this computer is linked to one.':'離開這個網路時，只要這台電腦已連結 Plaza，配對裝置仍可經由 Plaza 連到這台電腦。',
+ 'For your own devices anywhere, and people you give a role on a Plaza.':'供你在任何地方的裝置，以及你在 Plaza 上授予角色的人使用。',
+ 'Name this computer: its components show as LLM@name everywhere.':'為這台電腦命名：各處會以「LLM@名稱」顯示它的元件。',
+ 'Check each Plaza to link to. If it asks, approve the link on that Plaza.':'勾選要連結的 Plaza。若 Plaza 要求，請在該 Plaza 上核准連結。',
+ 'Choose a component on the left and switch on Share on Plaza.':'在左側選擇元件，開啟「在 Plaza 分享」。',
+ 'Retis Terminal signed in to that Plaza with your account, on any device, then lists it with the agents and in pickers.':'在任何裝置上以你的帳號登入該 Plaza 的 Retis Terminal，就會在代理清單與選單中列出它。',
+ 'Share is for paired devices; Share on Plaza is for your Terminals on that Plaza.':'「分享」供配對裝置使用；「在 Plaza 分享」供登入該 Plaza 的 Terminal 使用。',
+ 'Calls come through Plaza\'s Pipeline, so keep this computer on.':'呼叫經由 Plaza 的 Pipeline 傳來，請讓這台電腦保持開機。'});
 function language(locale){return /^zh(-|_)?(hant|tw|hk|mo)?/i.test(String(locale||''))?'zh-Hant':'en';}
 function translate(lang,key,...values){
  let text=lang==='zh-Hant'&&MESSAGES[key]||key;
@@ -138,7 +196,7 @@ function actions(row){
  if(row.update&&row.available_here)list.push('update');
  if(['stopped'].includes(row.state))list.push('start');
  if(row.state==='waiting')list.push('stop');
- if(['running','starting','needs_data','unhealthy','restarting'].includes(row.state))list.push('stop','restart');
+ if(['running','starting','needs_data','needs_server','unhealthy','restarting'].includes(row.state))list.push('stop','restart');
  if(row.state==='unhealthy'&&row.process&&row.process.crash_loop)list.push('start');
  if(row.previous)list.push('rollback');
  // What the user may change for it (Local LLM's servers, AssetStorage's limits): only a component that declares some.
@@ -216,16 +274,24 @@ const ICONS={
  download:[['path',{d:'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'}]],
  stop_download:[['circle',{cx:'12',cy:'12',r:'8.5'}],['path',{d:'M9 9l6 6M15 9l-6 6'}]],
  close:[['path',{d:'M6 6l12 12M18 6 6 18'}]],
+ info:[['circle',{cx:'12',cy:'12',r:'8.5'}],['path',{d:'M12 11v5.5M12 7.6v.4'}]],
  usage:[['path',{d:'M5 20v-8M12 20V5M19 20v-5'}]]};
 // An update waiting is no alert: its row shows it (the version cell and the Update button).
 const ALERTS={crash_loop:'{0} keeps crashing.',unhealthy:'{0} has been unhealthy for a while.',
  data_failed:'{0} could not download its data.'};
 // States in which a component's program runs: saving its settings restarts it so it reads them.
-const RUNNING_STATES=['running','starting','needs_data','unhealthy','restarting'];
+const RUNNING_STATES=['running','starting','needs_data','needs_server','unhealthy','restarting'];
 // What an AI app may ask this view to do (release.py VIEW_ACTIONS), and the only component settings it may change
 // (release.py AI_SETTINGS): none decides a connection, a key, trust or where files go.
 const AI_ACTION_IDS=Object.freeze(['describe','set_settings','check_updates','read_logs','read_licences','read_devices']);
 const AI_SETTINGS=Object.freeze({'local-analyst':['name']});
+// A paired device that hasn't connected for this many days is marked in the Devices list, so a copy left by a reinstall
+// (a new key, a new device) is easy to find and revoke.
+const STALE_DAYS=14;
+function idleDays(row,now=Date.now()){
+ const since=row&&!row.request&&(row.last_seen||row.approved);
+ return since?Math.floor((now-since*1000)/86400000):0;
+}
 
 function mount(root,bridge){
  const context=bridge.context||{},lang=language(context.locale),t=(key,...values)=>translate(lang,key,...values);
@@ -245,7 +311,10 @@ function mount(root,bridge){
  };
  const when=seconds=>seconds?new Intl.DateTimeFormat(context.locale||'en',{dateStyle:'short',timeStyle:'short',timeZone:context.timezone}).format(seconds*1000):'—';
  root.className='mm';root.dataset.theme=context.theme||'light';
- const onContext=event=>{root.dataset.theme=event.detail.theme||'light';};
+ // The Terminal also tells this view the Plazas it is on and authorized on (Sharing's Plaza checkboxes follow).
+ const onContext=event=>{root.dataset.theme=event.detail.theme||'light';
+  if(Array.isArray(event.detail.plazas)&&JSON.stringify(event.detail.plazas)!==JSON.stringify(terminalPlazas)){
+   terminalPlazas=event.detail.plazas;if(devicesView)plazaRow(devicesView.plaza);}};
  document.addEventListener('phemacast:context',onContext);
  if(context.sourceMode&&context.sourceMode!=='parameters'){root.replaceChildren(el('p','mm-status','Open this Phema with parameters.'));return ()=>{};}
  /* The view's own name in the viewer's language: the frame's hover text, which is otherwise the view's id ("mas-manager").
@@ -267,6 +336,8 @@ function mount(root,bridge){
  // A failed status read says so until a later one answers; what an action or a button reports stays until the next one.
  let statusNote=false;
  const say=(text,fromStatus=false)=>{note.textContent=text;statusNote=fromStatus&&!!text;};
+ // A message from the manager, in the viewer's language when the page knows it (a site's name stays as it is).
+ const spoken=text=>{for(const [pattern,key] of PLAZA_WORDS){const found=pattern.exec(String(text||''));if(found)return t(key,...found.slice(1));}return t(String(text||''));};
  // list-detail: none, the help's lines of text, not items to choose
  const help=el('details','mm-help'),helpList=el('ul');
  help.append(el('summary',null,t('How to use')),helpList);helpList.replaceChildren(...HELP.map(line=>el('li',null,t(line))));
@@ -290,11 +361,19 @@ function mount(root,bridge){
  const check=button('Check for updates',()=>checkUpdates());
  // Shown once the first status says there is a parts list to check: a manager without one never flashes it.
  check.hidden=true;
- // Components, Devices (pairing and roles) and Sharing (which components, and what each role may do there): the owner's
+ // Components, Local devices (pairing and roles) and Share through Plaza (which components, and what each role may do there): the owner's
  // three views. A paired device sees only Components.
- const tabs=el('div','mm-tabs'),componentsTab=button('Components',()=>showTab('components')),devicesTab=button('Devices',()=>showTab('devices')),
-  sharingTab=button('Sharing',()=>showTab('sharing'));
- componentsTab.setAttribute('aria-pressed','true');tabs.append(componentsTab,devicesTab,sharingTab);tabs.hidden=true;
+ const tabs=el('div','mm-tabs'),componentsTab=button('Components',()=>showTab('components'),'mm-tab'),
+  devicesTab=button('Local devices',()=>showTab('devices'),'mm-tab'),sharingTab=button('Share through Plaza',()=>showTab('sharing'),'mm-tab');
+ // Beside each tab, its ⓘ opens how a device connects to what that tab offers.
+ const guideOf=id=>{
+  // list-detail: none, a tab's steps of text, not items to choose
+  const name=t('How to connect: {0}',t(TAB_GUIDES[id].title)),steps=el('ol','mm-guide');
+  steps.append(...TAB_GUIDES[id].lines.map(line=>el('li',null,t(line))));
+  const info=iconButton('info',name,()=>openModal(name,[steps],[button('Close',closeModal)]),'mm-tab-info');return info;
+ };
+ componentsTab.setAttribute('aria-pressed','true');
+ tabs.append(componentsTab,guideOf('components'),devicesTab,guideOf('devices'),sharingTab,guideOf('sharing'));tabs.hidden=true;
  bar.append(host,tabs,button('Refresh',()=>tab==='components'?load():loadDevices()),check,report,parts,space,note,help);
  // list-detail: none, a few alert lines over the page, each naming its component
  const alertBox=el('ul','mm-alerts');alertBox.hidden=true;
@@ -656,14 +735,17 @@ function mount(root,bridge){
  }
  // Devices (pairing requests first, then the paired devices) and Sharing (each component, and what this computer's
  // installs allow), both from one read of the manager's devices view.
- const devices=kit.mountListDetail(devicesList,{name:'devices',label:t('Devices'),locale:context.locale,kept:bridge.kept,filter:t('Filter devices'),
-  columns:[{key:'name',label:t('Device')},{key:'role',label:t('Role'),align:'end',value:row=>row.request?t('Waiting for approval'):t(row.role||'Viewer')},
+ const devices=kit.mountListDetail(devicesList,{name:'devices',label:t('Local devices'),locale:context.locale,kept:bridge.kept,filter:t('Filter devices'),
+  columns:[{key:'name',label:t('Device')},{key:'role',label:t('Role'),align:'end',value:row=>row.request?t('Waiting for approval')
+    :idleDays(row)>=STALE_DAYS?t('Not seen for {0} days',idleDays(row)):t(row.role||'Viewer')},
    {key:'order',label:t('Waiting first'),hidden:true,sort:'number',value:row=>row.request?0:1},
-   {key:'seen',label:t('Last seen'),hidden:true,sort:'time',value:row=>row.last_seen?row.last_seen*1000:null}],
-  sort:{key:'order',descending:false},key:row=>(row.request?'request:':'device:')+row.device,state:row=>row.request?'waiting':'paired',
+   {key:'seen',label:t('Last seen'),hidden:true,sort:'time',value:row=>row.last_seen?row.last_seen*1000:null},
+   {key:'paired',label:t('Paired first'),hidden:true,sort:'time',value:row=>row.approved?row.approved*1000:null}],
+  sort:{key:'order',descending:false},key:row=>(row.request?'request:':'device:')+row.device,
+  state:row=>row.request?'waiting':idleDays(row)>=STALE_DAYS?'stale':'paired',
   empty:t('No devices yet. On the device, open Retis Terminal and choose this computer to pair.'),none:t('No devices match.'),
   detail:(row,pane)=>drawDevice(row,pane)});
- const sharing=kit.mountListDetail(sharingList,{name:'sharing',label:t('Sharing'),locale:context.locale,kept:bridge.kept,filter:t('Filter components'),
+ const sharing=kit.mountListDetail(sharingList,{name:'sharing',label:t('Share through Plaza'),locale:context.locale,kept:bridge.kept,filter:t('Filter components'),
   columns:[{key:'name',label:t('Component')},{key:'sharing',label:t('Share'),align:'end',value:row=>row.manager?t('Retis MAS Manager')
     :[row.shared&&t('Devices'),row.on_plaza&&t('On Plaza')].filter(Boolean).join(' · ')||t('Not shared')},
    {key:'shared',label:t('Shared first'),hidden:true,sort:'number',value:row=>row.manager?2:row.shared||row.on_plaza?0:1}],
@@ -696,7 +778,7 @@ function mount(root,bridge){
   for(const scope of [devices.panes.detail,sharing.panes.detail,devicesTop,sharingTop])
    for(const node of scope.querySelectorAll?.('button,input,select')||[])node.disabled=true;
   try{const view=await call(operation,parameters);devicesShown=JSON.stringify(view);renderDevices(view);}
-  catch(error){say(error.message);devicesShown='';await loadDevices();}
+  catch(error){say(spoken(error.message));devicesShown='';await loadDevices();}
   finally{devices.redraw();sharing.redraw();}
  }
  function roleSelect(value,onchange){
@@ -732,45 +814,73 @@ function mount(root,bridge){
    :door.state==='port-busy'?t('Port {0} is busy.',door.port):door.state==='no-network'?t('No network to share on.'):'');
   const top=el('div','mm-share-row');top.append(share,doorLine);return top;
  }
- /** This computer on a Plaza: connect to a site (approving there), its state, and the owner's location label. Drawn
-  * again only when its state changes, so a polling read never wipes what the owner is typing. */
- let plazaShown='';const plazaBox=el('div','mm-plaza'),plazaDraft={site:null,location:null};
+ /** This computer's name (one for every site, paired devices and Bonjour), and the Plazas it links to: a checkbox for
+  * each Plaza this Terminal is on or authorized on (the Terminal tells this view their addresses) and each site the
+  * Manager links to, and a box for another address. Checking links (approving at the site when it asks); unchecking
+  * leaves, after a confirm, and forgets the approval there. Drawn again only when its state changes, so a polling read
+  * never wipes what the owner is typing. */
+ let plazaShown='',terminalPlazas=Array.isArray(context.plazas)?context.plazas:[];
+ const plazaBox=el('div','mm-plaza'),plazaDraft={site:null,location:null};
+ const siteKey=value=>String(value||'').trim().toLowerCase().replace(/\/+$/,'');
+ /** The Plazas to offer: the Terminal's (its window's own first) and this computer's links, each once. */
+ function plazaChoices(plaza){
+  const rows=new Map();
+  for(const item of terminalPlazas)if(item&&typeof item.url==='string')
+   rows.set(siteKey(item.url),{site:item.url,current:!!item.current,authorized:!!item.authorized,link:null});
+  for(const link of plaza&&plaza.links||[]){const key=siteKey(link.site);rows.set(key,{site:link.site,current:false,authorized:false,...rows.get(key),link});}
+  return [...rows.values()];
+ }
  function plazaRow(plaza){
-  const mark=JSON.stringify(plaza||null);
+  const mark=JSON.stringify([plaza||null,terminalPlazas]);
   if(mark===plazaShown)return plazaBox;
   plazaShown=mark;plazaBox.replaceChildren();
   if(!plaza)return plazaBox;
-  const line=el('div','mm-share-row');line.append(el('strong',null,t('Plaza')));
-  if(plaza.state==='connected'){
-   line.append(el('small','mm-note',t('On {0} as {1}',plaza.site,plaza.computer)));
-   const where=el('input');where.type='text';where.maxLength=40;where.placeholder=t('Location, such as Home or Office');
-   where.setAttribute('aria-label',t('Location'));where.value=plazaDraft.location??plaza.location??'';
-   where.oninput=()=>{plazaDraft.location=where.value;};
-   const save=button('Save',()=>{plazaDraft.location=null;decide('mas_plaza_location',{location:where.value.trim()});});
-   const leave=button('Disconnect',()=>confirmBox(t('Disconnect this computer from {0}?',plaza.site),
-    [button('Disconnect',()=>{closeDialog();decide('mas_plaza_disconnect',{});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger');
-   const second=el('div','mm-share-row');second.append(el('span',null,t('Location')),where,save,leave);
-   plazaBox.append(line,second);
-   if(!plaza.pipeline)plazaBox.append(el('small','mm-note',t('Waiting for the site\'s Pipeline…')));
-  }else if(plaza.state==='connecting'||plaza.state==='waiting'){
-   const waiting=plaza.waiting||{};
-   line.append(el('small','mm-note',waiting.step==='signin'?t('Approve this computer at {0}.',plaza.site)
-    :waiting.step==='trust'?t('Waiting for the site owner to approve this computer.'):t('Connecting to {0}…',plaza.site)));
+  const name=el('input');name.type='text';name.maxLength=40;name.setAttribute('aria-label',t('Computer name'));
+  name.title=t('Your other devices and the sites show this computer by this name.');
+  name.value=plazaDraft.location??plaza.location??'';if(!plaza.location)name.placeholder=plaza.computer||'';
+  name.oninput=()=>{plazaDraft.location=name.value;};
+  const save=button('Save',()=>{plazaDraft.location=null;decide('mas_plaza_location',{location:name.value.trim()});});
+  name.onkeydown=event=>{if(event.key==='Enter')save.click();};
+  const nameLine=el('div','mm-share-row');nameLine.append(el('strong',null,t('Computer name')),name,save);
+  // list-detail: none, a few checkboxes (the Plazas this Terminal knows and this computer's links), each its own decision
+  const list=el('div','mm-plaza-list');for(const choice of plazaChoices(plaza))list.append(plazaChoice(choice));
+  const other=el('input');other.type='text';other.maxLength=200;other.placeholder='https://';other.setAttribute('aria-label',t('Other site address'));
+  other.value=plazaDraft.site??'';other.oninput=()=>{plazaDraft.site=other.value;};
+  const add=button('Link',()=>{const site=other.value.trim();if(!site)return;plazaDraft.site=null;decide('mas_plaza_connect',{site});});
+  other.onkeydown=event=>{if(event.key==='Enter')add.click();};
+  const otherLine=el('div','mm-share-row');otherLine.append(other,add);
+  const head=el('div','mm-share-row');head.append(el('strong',null,t('Plaza')));
+  plazaBox.append(nameLine,head,list,otherLine);
+  if(!list.children.length)plazaBox.append(el('small','mm-note',t('Connect to share the components you switch on with your other devices and the people you give a role.')));
+  return plazaBox;
+ }
+ /** One Plaza: its checkbox and address (marked when it is this window's or the Terminal is authorized there), then
+  * the link's state: linked, waiting for an approval (with its link), or why it failed (and Try again). */
+ function plazaChoice({site,current,authorized,link}){
+  const row=el('div','mm-plaza-choice'),line=el('label','mm-share'),box=el('input');box.type='checkbox';box.checked=!!link;
+  line.title=site;line.append(box,el('span','mm-plaza-site',site));
+  if(current)line.append(el('small','mm-tag',t('This window\'s Plaza')));
+  if(authorized)line.append(el('small','mm-tag',t('Authorized')));
+  box.onchange=()=>{
+   if(box.checked){decide('mas_plaza_connect',{site});return;}
+   box.checked=true;
+   confirmBox(t('Leave {0}? This computer\'s approval there is forgotten.',site),
+    [button('Leave',()=>{closeDialog();decide('mas_plaza_disconnect',{site});},'mm-danger'),button('Cancel',closeDialog)]);
+  };
+  const state=el('div','mm-share-row');row.append(line,state);
+  if(!link){state.append(el('small','mm-note',t('Not linked')));return row;}
+  const waiting=link.waiting||{};
+  if(link.state==='connected')state.append(el('small','mm-note',link.pipeline?t('Linked'):t('Waiting for the site\'s Pipeline…')));
+  else if(link.state==='connecting'||link.state==='waiting'){
+   state.append(el('small','mm-note',waiting.step==='signin'?t('Approve this computer at {0}.',site)
+    :waiting.step==='trust'?t('Waiting for the site owner to approve this computer.'):t('Connecting to {0}…',site)));
    if(waiting.url){
     const open=button(waiting.step==='signin'?'Approve':'Open',()=>{
      Promise.resolve(typeof bridge.openLink==='function'?bridge.openLink(waiting.url):null).catch(error=>say(error.message));},'mm-primary');
-    open.title=waiting.url;line.append(open,el('small','mm-link',waiting.url));
+    open.title=waiting.url;state.append(open);
    }
-   line.append(button('Cancel',()=>decide('mas_plaza_disconnect',{})));
-   plazaBox.append(line);
-  }else{
-   const site=el('input');site.type='url';site.maxLength=200;site.placeholder='https://';site.setAttribute('aria-label',t('Site address'));
-   site.value=plazaDraft.site??plaza.site??'';site.oninput=()=>{plazaDraft.site=site.value;};
-   line.append(site,button('Connect',()=>decide('mas_plaza_connect',{site:site.value.trim()}),'mm-primary'));
-   plazaBox.append(line,plaza.error?el('small','mm-error',plaza.error)
-    :el('small','mm-note',t('Connect to share the components you switch on with your other devices and the people you give a role.')));
-  }
-  return plazaBox;
+  }else state.append(el('small','mm-error',spoken(link.error||'')),button('Try again',()=>decide('mas_plaza_connect',{site})));
+  return row;
  }
  function renderDevices(view){
   devicesView=view;
@@ -780,15 +890,18 @@ function mount(root,bridge){
   sharing.update([...(view.components||[]).map(item=>({...item,name:nameOf(item.component)})),
    ...(view.manager?[{...view.manager,manager:true,name:t('Installs on this computer')}]:[])]);
  }
- /** A pairing request (its code to compare, a role, Approve and Deny), or a paired device (its role, when it was last
-  * seen, Revoke, and the components it may use). */
+ /** A pairing request (its code to compare, a role, Approve and Deny), or a paired device (what it told about itself,
+  * when it paired and was last seen and how it came, its role, Rename, Revoke, and the components it may use). */
  function drawDevice(row,pane){
   pane.append(el('h3',null,row.name));
   const line=el('div','mm-device'),fields=el('div','mm-fields'),e=kit.escapeHTML;
+  // What the device told when it asked to pair; a field it left out isn't shown.
+  const told=[{label:t('Platform'),value:row.platform||''},{label:t('Model'),value:row.model||''},
+   {label:t('System'),value:row.system||''},{label:t('App version'),value:row.app_version||''}];
   if(row.request){
    const role=roleSelect('Viewer'),approve=button('Approve',()=>decide('mas_device_approve',{device:row.device,role:role.value}),'mm-primary');
    approve.disabled=!row.code;
-   fields.innerHTML=kit.fieldsMarkup([{label:t('Pairing request'),fields:[{label:t('Platform'),value:row.platform||''},
+   fields.innerHTML=kit.fieldsMarkup([{label:t('Pairing request'),fields:[...told,
     {label:t('Code'),markup:row.code?`<strong class="mm-code">${e(row.code.slice(0,3)+' '+row.code.slice(3))}</strong>`:`<small>${e(t('Waiting for the device…'))}</small>`}]}],{locale:context.locale});
    line.append(role,approve,button('Deny',()=>decide('mas_device_deny',{device:row.device}),'mm-danger'));
    pane.append(fields,el('p','mm-note',t('Approve only if this code matches the one on the device.')),line);
@@ -796,12 +909,32 @@ function mount(root,bridge){
   }
   const nameOf=id=>(rows.find(item=>item.id===id)||{}).name||id;
   const shared=(devicesView&&devicesView.components||[]).filter(item=>item.shared).map(item=>nameOf(item.component));
-  fields.innerHTML=kit.fieldsMarkup([{label:t('Device'),fields:[{label:t('Platform'),value:row.platform||''},{label:t('Role'),value:t(row.role||'Viewer')},
-    {label:t('Last seen'),value:row.last_seen?when(row.last_seen):t('Never connected')}]},
+  const via={network:t('This network'),pipeline:t('Pipeline, through Plaza')}[row.last_via]||'';
+  fields.innerHTML=kit.fieldsMarkup([
+   {label:t('Device'),fields:[{label:t('Name it gave'),value:row.reported_name||''},...told,{label:t('Role'),value:t(row.role||'Viewer')}]},
+   {label:t('Connection'),fields:[{label:t('Paired'),value:row.approved?when(row.approved):''},
+    {label:t('Last seen'),value:row.last_seen?when(row.last_seen):t('Never connected')},{label:t('Connected through'),value:via},
+    {label:t('Address'),value:row.last_via==='network'&&row.last_address||''}]},
    {label:t('Can use'),fields:[{label:t('Can use'),markup:shared.length?kit.readableMarkup(shared):e(t('No component is shared.'))}]}],{locale:context.locale});
   const revoke=button('Revoke',()=>confirmBox(t('Revoke {0}?',row.name),[button('Revoke',()=>{closeDialog();decide('mas_device_revoke',{device:row.device});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger');
-  line.append(roleSelect(row.role,role=>decide('mas_device_role',{device:row.device,role})),revoke);
-  pane.append(fields,line);
+  line.append(roleSelect(row.role,role=>decide('mas_device_role',{device:row.device,role})),button('Rename',()=>renameDevice(row)),revoke);
+  pane.append(fields);
+  if(idleDays(row)>=STALE_DAYS)pane.append(el('p','mm-note',t('Not seen for {0} days. Revoke it if this device is no longer used.',idleDays(row))));
+  pane.append(line);
+ }
+ /** The owner's own name for a paired device, in a popup: the list redraws the detail while the device is in use. */
+ function renameDevice(row){
+  const input=el('input');input.type='text';input.maxLength=80;input.value=row.name||'';input.setAttribute('aria-label',t('Name'));
+  const label=el('label','mm-field');label.append(el('span',null,t('Name')),input);
+  const problem=el('p','mm-error');problem.hidden=true;
+  const save=button('Save',()=>{
+   const name=input.value.trim();
+   if(!name){problem.textContent=t('Give a name.');problem.hidden=false;return;}
+   closeModal();if(name!==row.name)decide('mas_device_rename',{device:row.device,name});
+  },'mm-primary');
+  input.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();save.click();}};
+  openModal(t('Rename {0}',row.name),[label,el('small','mm-note',t('A name you will recognise, such as Kitchen iPad.')),problem],[save,button('Cancel',closeModal)]);
+  input.focus();input.select();
  }
  /** A component's Share switch and, while it is shared, what each role may do with it; or what each role may install. */
  function drawShared(row,pane){
@@ -980,18 +1113,24 @@ function mount(root,bridge){
      roles:ROLES.filter(role=>((item.attachments||{})[group.name]||[]).includes(role))}));
     const requests=(view.requests||[]).map(request=>clean({name:short(request.name,80),platform:short(request.platform,40),
      waiting_for:request.code?'approval (the code shows in the window)':'the device'}));
-    const paired=(view.devices||[]).map(device=>clean({name:short(device.name,80),platform:short(device.platform,40),role:device.role||'Viewer',
-     last_seen:iso(device.last_seen)||'never connected'}));
-    // Sharing's Plaza section (plaza_link.py status) as plainly as it shows: the site, its state, the location label
-    // and the components switched on for Plaza. Its approval link and the link's agent id stay out.
-    const link=view.plaza,step=(link&&link.waiting||{}).step,onPlaza=(view.components||[]).filter(item=>item.on_plaza);
-    const connected=!!link&&link.state==='connected',linking=!!link&&(link.state==='connecting'||link.state==='waiting');
-    const plaza=link?clean({site:short(link.site,200),
-     state:connected?'connected':linking?(step?'waiting for approval':'connecting'):'not connected',
-     waiting_for:linking?(step==='signin'?'the person to approve this computer at the site, in a browser on this computer'
-      :step==='trust'?'the site owner to approve this computer':undefined):connected&&!link.pipeline?'the site\'s Pipeline':undefined,
-     name_on_site:connected?short(link.computer,80):undefined,location:short(link.location,40),
-     error:connected||linking?undefined:short(link.error,300),
+    const paired=(view.devices||[]).map(device=>clean({name:short(device.name,80),name_it_gave:short(device.reported_name,80),
+     platform:short(device.platform,40),model:short(device.model,80),system:short(device.system,80),app_version:short(device.app_version,80),
+     role:device.role||'Viewer',paired:iso(device.approved),last_seen:iso(device.last_seen)||'never connected',
+     connected_through:{network:'this network',pipeline:'Pipeline, through Plaza'}[device.last_via],
+     not_seen_for_days:idleDays(device)>=STALE_DAYS?idleDays(device):undefined}));
+    // Sharing's Plaza section (plaza_link.py status) as plainly as it shows: this computer's name, each Plaza offered
+    // (the Terminal's and this computer's links) with its state, and the components switched on for Plaza. Approval
+    // links and agent ids stay out.
+    const link=view.plaza,onPlaza=(view.components||[]).filter(item=>item.on_plaza);
+    const plaza=link?clean({computer_name:short(link.computer,80),named_by_owner:!!link.location,
+     plazas:plazaChoices(link).slice(0,most).map(({site,current,authorized,link:item})=>{
+      const step=(item&&item.waiting||{}).step,connected=!!item&&item.state==='connected',
+       linking=!!item&&(item.state==='connecting'||item.state==='waiting');
+      return clean({site:short(site,200),this_window:current||undefined,terminal_authorized:authorized||undefined,
+       state:!item?'not linked':connected?'linked':linking?(step?'waiting for approval':'connecting'):'failed',
+       waiting_for:linking?(step==='signin'?'the person to approve this computer at the site, in a browser on this computer'
+        :step==='trust'?'the site owner to approve this computer':undefined):connected&&!item.pipeline?'the site\'s Pipeline':undefined,
+       error:item&&!connected&&!linking?short(item.error,300):undefined});}),
      shared_on_plaza:onPlaza.slice(0,most).map(item=>nameOf(item.component))}):undefined;
     return clean({sharing:!!view.sharing,pairing,
      requests:{total:requests.length,items:requests.slice(0,most)},devices:{total:paired.length,items:paired.slice(0,most)},

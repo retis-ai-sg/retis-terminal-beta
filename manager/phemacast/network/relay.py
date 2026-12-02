@@ -214,7 +214,9 @@ def component_rows(link: dict, open_stream: Callable) -> list[dict]:
                      'kind': _text(item.get('kind'), 48),
                      'protocol': LOCAL_PROTOCOL, 'url': f'{base}/components/{component}', 'origin': origin,
                      'session': RelaySession(open_stream, reads, base=base), 'computer': link['computer'],
-                     'location': link['location'], 'relay': link['agent']})
+                     'location': link['location'], 'relay': link['agent'],
+                     # Its computer's Retis MAS Manager: which computer it is, also when this device paired with it.
+                     **({'manager': link['manager']} if link.get('manager') else {})})
     return rows
 
 
@@ -245,6 +247,13 @@ class RelayDiscovery:
                 ids.add(row['id'])
                 extra.append(row)
         return [*own, *extra]
+
+    def routes(self, id):
+        """Every way to reach one resource, in the order to try them: on this computer or a paired computer on this
+        network (`inner`), then through Plaza, including the relay rows `resources` hides behind those."""
+        inner = getattr(self.inner, 'routes', None)
+        near = list(inner(id)) if inner else [row for row in self.inner.resources() if row['id'] == id]
+        return [*near, *(row for row in self.rows_for_current() or () if row['id'] == id)]
 
     async def rescan(self):
         rescan = getattr(self.inner, 'rescan', None)

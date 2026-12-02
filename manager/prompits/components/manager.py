@@ -4,7 +4,7 @@ Every public method returns plain JSON-ready values, so an agent can serve them 
 client today and to the owner's other computers later.
 
 Statuses (`status()[i]["state"]`): not_installed, installing, stopped, waiting, starting, running, needs_data,
-unhealthy, restarting. `waiting`: wanted, but it starts only with variables whoever starts it hands over
+needs_server, unhealthy, restarting. `waiting`: wanted, but it starts only with variables whoever starts it hands over
 (`run.handover`), and none were handed over since this manager started. `update` is reported beside the state, as the version a newer parts list
 offers, because an update can be available whatever the component is doing.
 """
@@ -26,7 +26,7 @@ from prompits.components.platforms import current_platform
 from prompits.components.state import Layout, State
 from prompits.components.supervisor import Supervisor, SupervisorError
 
-NEEDS_STATES = {"data": "needs_data"}
+NEEDS_STATES = {"data": "needs_data", "server": "needs_server"}  # health `needs` codes (health.py)
 NOTICES = "THIRD_PARTY_NOTICES.txt"
 
 

@@ -29,6 +29,16 @@ export function linkTarget(value){
  if(!['http:','https:'].includes(url.protocol)||url.username||url.password)refuse();
  return url.href;
 }
+/** A page a view asks to open (`openPhema`): the key its container's catalogs list it under, `<catalog>:<name>`, where
+ * <catalog> is up to 32 lower-case letters and <name> is what the page's link names: a lower-case letter or digit, then
+ * up to 63 more lower-case letters, digits or hyphens. The container decides which catalogs it opens pages from and
+ * opens the page as a link to it would. Anything else is refused with "Send a catalog page key." */
+export const PAGE_KEY=/^[a-z]{1,32}:[a-z0-9][a-z0-9-]{0,63}$/;
+export function pageKey(value){
+ const key=typeof value?.key==='string'?value.key:'';
+ if(!PAGE_KEY.test(key))throw Error('Send a catalog page key.');
+ return key;
+}
 /** What a view may say about itself in its container: its title, and a short status (work under way or a
  * warning) the container shows in the panel heading while it is set; `status: null` clears it. Plain text only. */
 export function viewPresentation(value){
@@ -59,8 +69,15 @@ const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const utf64=text=>btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 function encoded(text){const data=new TextEncoder().encode(text);let raw='';for(let n=0;n<data.length;n+=8192)raw+=String.fromCharCode(...data.subarray(n,n+8192));return btoa(raw);}
 const decode="s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)))";
+/** The Plazas a container may give a program on its own computer (Retis MAS Manager's Plaza links): at most 20, each
+ an http(s) origin and two flags, never a sign-in or identity. */
+function plazaList(value){
+ if(!Array.isArray(value)||value.length>20||value.some(row=>!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).some(key=>!['url','current','authorized'].includes(key))
+  ||typeof row.url!=='string'||row.url.length>200||!/^https?:\/\/[^/?#@\s]+$/i.test(row.url)||typeof row.current!=='boolean'||typeof row.authorized!=='boolean'))throw Error('Invalid Plaza list');
+ return value.map(({url,current,authorized})=>({url,current,authorized}));
+}
 export function presentationContext(value={}){
- const keys=['locale','timezone','theme','density','colors','format'];
+ const keys=['locale','timezone','theme','density','colors','format','plazas'];
  if(!value||typeof value!=='object'||Object.keys(value).some(key=>!keys.includes(key)))throw Error('View context may contain presentation fields only');
  const context={locale:'en',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,theme:'light',density:'compact',colors:{},format:{},...value};
  if(typeof context.locale!=='string'||context.locale.length>35||typeof context.timezone!=='string'||context.timezone.length>80||typeof context.theme!=='string'||!/^[-a-z0-9]{1,40}$/i.test(context.theme)||!['compact','comfortable'].includes(context.density))throw Error('Invalid presentation context');
@@ -68,6 +85,7 @@ export function presentationContext(value={}){
  if(!context.colors||Array.isArray(context.colors)||typeof context.colors!=='object'||Object.keys(context.colors).length>64||Object.entries(context.colors).some(([name,color])=>!/^[-a-z]{1,40}$/.test(name)||!/^#(?:[a-f0-9]{3}|[a-f0-9]{4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(color)))throw Error('Use bounded color tokens');
  // The viewer's display format (phemacast/web/value-format.js): a few short settings, never data.
  if(!context.format||Array.isArray(context.format)||typeof context.format!=='object'||Object.keys(context.format).length>8||Object.entries(context.format).some(([name,setting])=>!/^[A-Za-z]{1,20}$/.test(name)||!['string','number','boolean'].includes(typeof setting)||String(setting).length>20))throw Error('Invalid display format');
+ if(context.plazas!==undefined)context.plazas=plazaList(context.plazas);
  return structuredClone(context);
 }
 export async function sha256(value){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,'0')).join('');}
@@ -116,7 +134,7 @@ function renderReview(value,root){
  }root.append(list);
 }
 export class AgentView {
- constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},startTimeoutMs=20000}){this.root=root;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.startTimeoutMs=startTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
+ constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},openPhema=null,startTimeoutMs=20000}){this.root=root;this.openPhema=openPhema;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.startTimeoutMs=startTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
   this.spec=null;this.sourceMode=null;this.running=null;this.actionSequence=0;}
  async mount(spec){
   const epoch=++this.epoch;
@@ -148,7 +166,7 @@ export class AgentView {
     const data=event.data;
     // An action's answer carries the action's own id (action-N), so it is read before the frame's requests (request-N).
     if(data?.schema===PROTOCOL&&data.type==='action-reply'){if(this.frame===frame&&epoch===this.epoch)this.actionReply(data,frame);return;}
-    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
+    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
     try{
@@ -163,6 +181,16 @@ export class AgentView {
      if(data.type==='open-link'){
       // The frame is sandboxed with scripts only, so the container opens the page: a new tab, no opener, no referrer.
       globalThis.open(linkTarget(value),'_blank','noopener,noreferrer');
+      response={schema:PROTOCOL,id:data.id,ok:true,value:{opened:true}};
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
+     if(data.type==='open-phema'){
+      // A page of the container's catalogs, opened by the container (`openPhema(key)`, which answers whether it opened
+      // one). Only the confined runtime checks the person's click before it asks, so a plain frame can't.
+      if(!spec.runtime)throw Error('Only a confined view may open a page.');
+      const key=pageKey(value);
+      if(typeof this.openPhema!=='function'||!await this.openPhema(key))throw Error("This page isn't available here.");
       response={schema:PROTOCOL,id:data.id,ok:true,value:{opened:true}};
       if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
       return;

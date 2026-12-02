@@ -295,7 +295,7 @@ class Door:
             if not pairing:
                 if self.devices.role_of(device) is None:
                     return JSONResponse({'detail': 'This device is not paired with this computer.'}, 401)
-                self.devices.seen(device)
+                self.devices.seen(device, 'network', request.client.host if request.client else None)
             request.state.device, request.state.body, request.state.limit = device, body, device
             request.state.plaza = None
             request.state.key = paired.read_signed(request.headers[paired.HEADER])[1]
@@ -326,7 +326,7 @@ class Door:
                 device = key = claims['device']
                 if self.devices.role_of(device) is None:
                     return JSONResponse({'detail': 'This device is not paired with this computer.'}, 401)
-                self.devices.seen(device)
+                self.devices.seen(device, 'pipeline')
                 request.state.key = paired.read_signed(header)[1]
             else:
                 if request.url.path.startswith('/manager/'):
@@ -364,10 +364,11 @@ class Door:
                 raise HTTPException(403, 'Pairing happens on this computer\'s network only.')
             value = json_body(request)
             try:
-                answer = self.devices.request(request.state.key, value.get('name'), value.get('platform'), value.get('commitment'))
+                answer = self.devices.request(request.state.key, value.get('name'), value.get('platform'), value.get('commitment'),
+                                              {key: value.get(key) for key in D.DETAILS})
             except D.DeviceError as error:
                 refuse(error)
-            return {**answer, 'manager': {'id': self.devices.manager_id, 'name': platform.node()[:80] or 'Computer'}}
+            return {**answer, 'manager': {'id': self.devices.manager_id, 'name': self.computer()}}
 
         @app.post('/pair/reveal')
         async def reveal(request: Request):
@@ -404,10 +405,10 @@ class Door:
             manager = self.agent.resource
             return {'manager': {'resourceId': manager.config['resourceId'], 'name': manager.config['name'],
                                 'kind': manager.config.get('kind', 'manager'), 'origin': manager.endpoint['url'],
-                                'computer': platform.node()[:80] or 'Computer',
-                                # The owner's location label for this computer (Plaza section), when set.
+                                'computer': self.computer(),
+                                # The name the owner gave this computer (Sharing tab), when set.
                                 **({'location': place} if (place := (getattr(self.agent, 'plaza_link', None) and
-                                                                     self.agent.plaza_link.state.get('location'))) else {})},
+                                                                     self.agent.plaza_link.location())) else {})},
                     'components': rows, 'role': self.devices.role_of(device)}
 
         # The Manager's own page: its descriptor, Phema and view files as this computer serves them; its one pulse runs
@@ -663,12 +664,32 @@ class Door:
         self.state = 'listening'
         if self.advertise:
             try:
-                self.advert = paired.ManagerAdvert(manager_id=self.devices.manager_id, name=platform.node()[:80] or 'Computer',
+                self.advert = paired.ManagerAdvert(manager_id=self.devices.manager_id, name=self.computer(),
                                                    port=self.port, pin=self.pin, addresses=self.addresses)
                 await self.advert.start()
             except Exception as error:  # still reachable by address; Bonjour tries again at the next change
                 self.advert = None
                 LOG.warning('Bonjour could not announce the paired-device door: %s', error)
+
+    def computer(self) -> str:
+        """This computer's name as paired devices see it: the owner's (Sharing tab), else its host name."""
+        link = getattr(self.agent, 'plaza_link', None)
+        name = link.computer() if link is not None and hasattr(link, 'computer') else ''
+        return (name or platform.node() or 'Computer')[:80]
+
+    async def announce_again(self):
+        """After the owner renames this computer: Bonjour announces the new name (only while it announces)."""
+        advert = self.advert
+        if advert is None or self.state != 'listening':
+            return
+        try:
+            await advert.close()
+            self.advert = paired.ManagerAdvert(manager_id=self.devices.manager_id, name=self.computer(), port=self.port,
+                                               pin=self.pin, addresses=self.addresses)
+            await self.advert.start()
+        except Exception as error:  # still reachable by address
+            self.advert = None
+            LOG.warning('Bonjour could not announce the new name: %s', error)
 
     async def _close(self):
         advert, self.advert = self.advert, None

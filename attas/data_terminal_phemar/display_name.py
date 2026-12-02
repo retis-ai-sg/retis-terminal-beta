@@ -1,4 +1,4 @@
-"""The name this Terminal reports to Plaza while it runs: "<session name> - Data Terminal".
+"""The name this Terminal reports to Plaza while it runs: "<session name> - Retis Terminal".
 
 The session name is the one its owner gave the most recently used named window of
 this installation. Plaza passes it only to the Terminal's owner and administrators;
@@ -8,7 +8,8 @@ import time
 
 from .window_sessions import saved_tabs
 
-LABEL = 'Data Terminal'
+# The Terminal's own name in every build (Alvin, 2026-12-02: "1 Name"; it was "Data Terminal").
+LABEL = 'Retis Terminal'
 
 
 def label(store, owner):

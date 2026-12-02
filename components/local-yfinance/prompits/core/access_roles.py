@@ -2,7 +2,12 @@
 
 Like IAM groups and the policies a service ships:
 
-- A role is a named set of Plaza accounts. It belongs to the account that created it; that account adds members.
+- A role is a named set of Plaza accounts and agents (Alvin, 2026-12-02: "treat agents including terminals as the same
+  as user accounts"). It belongs to the account that created it, or to an agent no account registered, which manages
+  its own roles through its practice; that owner adds members. A Terminal is an agent: each account's own registration
+  of it. An agent's membership counts while the agent keeps the owner it had when it was added.
+- Built-in roles (BUILTIN_ROLES) belong to Plaza: it works out their members at each decision, and every owner may use
+  them. "Agents without an owner" holds every agent registered here without an account.
 - An agent declares permission groups in its registration card (``meta.permission_groups``): named sets of its own
   operations, each a pulse name, practice id or API path, exactly as a call grant names the operation.
 - The agent's owner, the account Plaza recorded when the agent registered, attaches its own roles to those groups.
@@ -15,6 +20,10 @@ lists open groups under ``meta.open_permission_groups``: a Plaza older than open
 no group lists, operations only unattached open groups list, and agents that declare no groups keep Plaza's other
 rules. Every decision is Plaza's, made when it issues a call or operation grant and again when
 the grant is used, so a change takes effect on the next call. Agents keep nothing.
+
+A call passes a role-only operation when its person, or the agent making the call, holds an attached role (Alvin,
+2026-12-02, "Either one"): only the calling agent counts, never earlier agents of a chain. A call with no person keeps
+the same-owner rule beside the calling agent's own roles.
 """
 from __future__ import annotations
 
@@ -47,6 +56,14 @@ PULSE_DISPATCH = frozenset({'get_pulse_data', 'quote_pulse_data', 'quote_request
 INVALID = '(invalid declaration)'
 # Where an agent's card lists its open groups (see the module docstring); ``"open": true`` in permission_groups also works.
 OPEN_GROUPS = 'open_permission_groups'
+# Built-in roles: Plaza owns them (owner SYSTEM), keeps them in its role table so they can be attached and named in lists
+# like any role, and works out their members at each decision; nobody renames, deletes or edits them.
+SYSTEM = ''
+NO_OWNER_ROLE = 'role-b0117e0000000000000000000000a9e1'  # fixed, so every Plaza names it the same
+BUILTIN_ROLES = {NO_OWNER_ROLE: ('Agents without an owner',
+                                 'Every agent registered here without an account. Plaza works out who is in it.')}
+BUILTIN = 'Plaza works out who is in a built-in role; nobody changes it.'
+ACCOUNT, AGENT = 'account', 'agent'
 
 
 def _text(value, limit):
@@ -208,6 +225,14 @@ class AccessRoles:
             db.execute('CREATE TABLE IF NOT EXISTS access_attachments(agent TEXT NOT NULL, grp TEXT NOT NULL, role TEXT NOT NULL, '
                        'attached_by TEXT NOT NULL, attached REAL NOT NULL, PRIMARY KEY(agent, grp, role))')
             db.execute('CREATE INDEX IF NOT EXISTS access_attachments_role ON access_attachments(role)')
+            # A member is an account or an agent; an agent's row keeps the owner it had when it was added.
+            columns = {row[1] for row in db.execute('PRAGMA table_info(access_role_members)')}
+            if 'kind' not in columns:
+                db.execute("ALTER TABLE access_role_members ADD COLUMN kind TEXT NOT NULL DEFAULT 'account'")
+            if 'principal_owner' not in columns:
+                db.execute("ALTER TABLE access_role_members ADD COLUMN principal_owner TEXT NOT NULL DEFAULT ''")
+            for role_id, (name, description) in BUILTIN_ROLES.items():
+                db.execute('INSERT OR IGNORE INTO access_roles VALUES(?,?,?,?,?,?)', (role_id, SYSTEM, name, description, 0.0, 0.0))
         self.path.chmod(0o600)
 
     @contextmanager
@@ -222,6 +247,8 @@ class AccessRoles:
 
     # --- roles -------------------------------------------------------------------------------------------------
     def _role(self, db, role_id, owner):
+        if role_id in BUILTIN_ROLES:
+            raise HTTPException(409, BUILTIN)
         row = db.execute('SELECT id, owner, name, description, created, updated FROM access_roles WHERE id=?', (role_id,)).fetchone()
         if not row or row[1] != owner:
             raise HTTPException(404, 'That role is not one of yours, or it was deleted.')
@@ -281,25 +308,83 @@ class AccessRoles:
             return removed + db.execute('DELETE FROM access_role_members WHERE account=?', (account,)).rowcount
 
     def roles_of(self, owner) -> List[Dict[str, Any]]:
+        """The owner's roles; `members` lists every member's id, `agents` those that are agents, each with the owner it
+        had when it was added."""
+        if owner == SYSTEM:
+            return []  # built-in roles are listed apart (builtin_roles)
         with self.connect() as db:
             roles = [dict(zip(('id', 'owner', 'name', 'description', 'created', 'updated'), row)) for row in db.execute(
                 'SELECT id, owner, name, description, created, updated FROM access_roles WHERE owner=? ORDER BY name', (owner,))]
             for role in roles:
-                role['members'] = [row[0] for row in db.execute(
-                    'SELECT account FROM access_role_members WHERE role=? ORDER BY added', (role['id'],))]
+                rows = db.execute('SELECT account, kind, principal_owner FROM access_role_members WHERE role=? ORDER BY added',
+                                  (role['id'],)).fetchall()
+                role['members'] = [row[0] for row in rows]
+                role['agents'] = {row[0]: row[2] for row in rows if row[1] == AGENT}
                 role['attachments'] = [{'agent': row[0], 'group': row[1]} for row in db.execute(
                     'SELECT agent, grp FROM access_attachments WHERE role=? ORDER BY agent, grp', (role['id'],))]
         return roles
 
-    def add_member(self, owner, role_id, account):
+    def builtin_roles(self, owner) -> List[Dict[str, Any]]:
+        """Plaza's built-in roles, with the groups of this owner's agents each is attached to."""
+        with self.connect() as db:
+            return [{'id': role_id, 'name': name, 'description': description, 'builtin': True,
+                     'attachments': [{'agent': a, 'group': g} for a, g in db.execute(
+                         'SELECT agent, grp FROM access_attachments WHERE role=? AND attached_by=? ORDER BY agent, grp', (role_id, owner))]}
+                    for role_id, (name, description) in BUILTIN_ROLES.items()]
+
+    def role(self, role_id) -> Optional[Dict[str, Any]]:
+        """A role's owner and name (SYSTEM for a built-in role); None when no such role exists."""
+        with self.connect() as db:
+            row = db.execute('SELECT owner, name FROM access_roles WHERE id=?', (role_id,)).fetchone()
+        return {'owner': row[0], 'name': row[1]} if row else None
+
+    def add_member(self, owner, role_id, account, kind=ACCOUNT, principal_owner=''):
+        """Add an account, or an agent (`kind` AGENT, with the owner Plaza recorded for it now), to one of the owner's
+        roles."""
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             self._role(db, role_id, owner)
             if db.execute('SELECT 1 FROM access_role_members WHERE role=? AND account=?', (role_id, account)).fetchone():
-                return  # already a member, whatever the count
+                # Already a member, whatever the count; an agent added again counts under its owner now.
+                db.execute('UPDATE access_role_members SET kind=?, principal_owner=? WHERE role=? AND account=?',
+                           (kind, principal_owner if kind == AGENT else '', role_id, account))
+                return
             if db.execute('SELECT COUNT(*) FROM access_role_members WHERE role=?', (role_id,)).fetchone()[0] >= MAX_MEMBERS:
-                raise HTTPException(409, f'A role holds at most {MAX_MEMBERS} accounts.')
-            db.execute('INSERT INTO access_role_members VALUES(?,?,?,?)', (role_id, account, owner, time.time()))
+                raise HTTPException(409, f'A role holds at most {MAX_MEMBERS} members.')
+            db.execute('INSERT INTO access_role_members(role, account, added_by, added, kind, principal_owner) VALUES(?,?,?,?,?,?)',
+                       (role_id, account, owner, time.time(), kind, principal_owner if kind == AGENT else ''))
+
+    def held(self, account='', agent='', agent_owner='') -> set:
+        """The roles one call's person (`account`) and calling agent hold; an agent's membership counts only while it
+        keeps the owner it had when it was added. Built-in roles are added by `held_roles`."""
+        clauses, args = [], []
+        if account:
+            clauses.append("(kind='account' AND account=?)")
+            args.append(account)
+        if agent:
+            clauses.append("(kind='agent' AND account=? AND principal_owner=?)")
+            args += [agent, agent_owner]
+        if not clauses:
+            return set()
+        with self.connect() as db:
+            return {row[0] for row in db.execute(f'SELECT role FROM access_role_members WHERE {" OR ".join(clauses)}', args)}
+
+    def agent_memberships(self, agents: Iterable[str]) -> List[Dict[str, Any]]:
+        """Every role these agents are in, with the owner each had when it was added: for their owners to see."""
+        agents = list(dict.fromkeys(a for a in agents if a))
+        if not agents:
+            return []
+        with self.connect() as db:
+            rows = db.execute(f'SELECT m.account, m.principal_owner, r.id, r.owner, r.name FROM access_role_members m JOIN access_roles r '
+                              f'ON r.id=m.role WHERE m.kind=\'agent\' AND m.account IN ({",".join("?" * len(agents))}) ORDER BY r.name',
+                              agents).fetchall()
+        return [{'agent': a, 'principal_owner': po, 'role': {'id': rid, 'owner': owner, 'name': name}} for a, po, rid, owner, name in rows]
+
+    def drop_agent_rows(self, agent, keep_owner) -> int:
+        """Remove an agent's memberships made while it had another owner (its owner changed); the number removed."""
+        with self.connect() as db:
+            return db.execute("DELETE FROM access_role_members WHERE kind='agent' AND account=? AND principal_owner<>?",
+                              (agent, keep_owner)).rowcount
 
     def leave(self, account, role_id):
         """A member leaves a role someone else put it in; True when it was a member."""
@@ -337,20 +422,25 @@ class AccessRoles:
     def attach(self, owner, agent, group, role_id):
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            self._role(db, role_id, owner)
+            if role_id not in BUILTIN_ROLES:  # every owner may attach a built-in role
+                self._role(db, role_id, owner)
             db.execute('INSERT OR IGNORE INTO access_attachments VALUES(?,?,?,?,?)', (agent, group, role_id, owner, time.time()))
 
     def detach(self, owner, agent, group, role_id):
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            self._role(db, role_id, owner)
+            if role_id not in BUILTIN_ROLES:
+                self._role(db, role_id, owner)
             db.execute('DELETE FROM access_attachments WHERE agent=? AND grp=? AND role=?', (agent, group, role_id))
+
+    # An attached role counts when the agent's current owner made it, or it is built in and that owner attached it.
+    _COUNTS = '(r.owner=? OR (r.owner=\'\' AND a.attached_by=?))'
 
     def attachments(self, agent, owner) -> Dict[str, List[Dict[str, Any]]]:
         """{group: [role]} for roles the agent's current owner attached; a previous owner's attachments do not count."""
         with self.connect() as db:
             rows = db.execute('SELECT a.grp, r.id, r.name FROM access_attachments a JOIN access_roles r ON r.id=a.role '
-                              'WHERE a.agent=? AND r.owner=? ORDER BY a.grp, r.name', (agent, owner)).fetchall()
+                              f'WHERE a.agent=? AND {self._COUNTS} ORDER BY a.grp, r.name', (agent, owner, owner)).fetchall()
         result: Dict[str, List[Dict[str, Any]]] = {}
         for group, role_id, name in rows:
             result.setdefault(group, []).append({'id': role_id, 'name': name})
@@ -363,20 +453,24 @@ class AccessRoles:
             return False
         marks = ','.join('?' * len(groups))
         with self.connect() as db:
-            row = db.execute(f'SELECT 1 FROM access_attachments a JOIN access_roles r ON r.id=a.role AND r.owner=? '
-                             f'WHERE a.agent=? AND a.grp IN ({marks}) LIMIT 1', (owner, agent, *groups)).fetchone()
+            row = db.execute(f'SELECT 1 FROM access_attachments a JOIN access_roles r ON r.id=a.role '
+                             f'WHERE a.agent=? AND {self._COUNTS} AND a.grp IN ({marks}) LIMIT 1', (agent, owner, owner, *groups)).fetchone()
         return bool(row)
 
     def allowed(self, account, agent, groups: Iterable[str], owner) -> bool:
         """Whether the account is in a role the agent's current owner attached to one of these groups."""
-        groups = list(groups)
-        if not account or not groups or not owner:
+        return self.allowed_roles(self.held(str(account or '')), agent, groups, owner)
+
+    def allowed_roles(self, held: Iterable[str], agent, groups: Iterable[str], owner) -> bool:
+        """Whether one of the roles a call holds (`held`) is attached, by the agent's current owner, to one of these
+        groups."""
+        groups, held = list(groups), list(dict.fromkeys(held or ()))
+        if not held or not groups or not owner:
             return False
-        marks = ','.join('?' * len(groups))
         with self.connect() as db:
-            row = db.execute(f'SELECT 1 FROM access_attachments a JOIN access_roles r ON r.id=a.role AND r.owner=? '
-                             f'JOIN access_role_members m ON m.role=a.role WHERE a.agent=? AND m.account=? AND a.grp IN ({marks}) LIMIT 1',
-                             (owner, agent, account, *groups)).fetchone()
+            row = db.execute(f'SELECT 1 FROM access_attachments a JOIN access_roles r ON r.id=a.role WHERE a.agent=? AND {self._COUNTS} '
+                             f'AND a.grp IN ({",".join("?" * len(groups))}) AND a.role IN ({",".join("?" * len(held))}) LIMIT 1',
+                             (agent, owner, owner, *groups, *held)).fetchone()
         return bool(row)
 
 
@@ -413,14 +507,38 @@ def recorded_owner(plaza, agent_id) -> str:
     return str(owner or '')
 
 
-def decide_card(store, card, agent_id, operation, *, user_id, owner, same_owner_actor=None, honor_open=True):
+def keeper(plaza, agent_id) -> str:
+    """Who manages an agent's roles, groups and lists: the owner Plaza recorded, else, for an agent registered here
+    without an account, the agent itself, through its practice (Alvin, 2026-12-02)."""
+    owner = recorded_owner(plaza, agent_id)
+    if owner or not agent_id:
+        return owner
+    return str(agent_id) if agent_id in plaza._get_plaza_practice().state.agent_cards else ''
+
+
+def held_roles(plaza, user_id='', actor='') -> set:
+    """The roles one call holds: its person's, its calling agent's (while that agent keeps the owner it had when it was
+    added), and the built-in roles the calling agent is in."""
+    store = getattr(plaza, 'access_roles', None)
+    if store is None:
+        return set()
+    actor = str(actor or '')
+    actor_owner = recorded_owner(plaza, actor) if actor else ''
+    held = store.held(str(user_id or ''), actor, actor_owner)
+    if actor and not actor_owner and actor in plaza._get_plaza_practice().state.agent_cards:
+        held.add(NO_OWNER_ROLE)
+    return held
+
+
+def decide_card(store, card, agent_id, operation, *, user_id, owner, same_owner_actor=None, honor_open=True, held=None):
     """The decision for one operation of one agent whose card is `card`, by the roles in `store`: None when no permission
     group covers it (or, with `honor_open`, only open groups no role is attached to yet); 'owner' or 'role' when the call
     may run; False when the operation is role-only and it may not.
 
     `owner()` names the agent's owner; it is asked only once a group covers the operation. A call with no user is allowed
-    as the owner's only when `same_owner_actor(owner)` says its calling agent has the same owner. Plaza's `decide` and a
-    local door (the Retis MAS Manager's, for paired devices, with `honor_open=False`) share this order of checks.
+    as the owner's when `same_owner_actor(owner)` says its calling agent has the same owner. Otherwise the roles the call
+    holds decide (`held()`: its person's and calling agent's, by default the user's alone). Plaza's `decide` and a local
+    door (the Retis MAS Manager's, for paired devices, with `honor_open=False`) share this order of checks.
     """
     needs = requirements(card, operation)
     if not needs:
@@ -435,11 +553,12 @@ def decide_card(store, card, agent_id, operation, *, user_id, owner, same_owner_
     user_id = str(user_id or '')
     if owner and user_id == owner:
         return OWNER
-    if not user_id:
-        return OWNER if owner and same_owner_actor is not None and same_owner_actor(owner) else False
+    if not user_id and owner and same_owner_actor is not None and same_owner_actor(owner):
+        return OWNER
     if any(INVALID in need for need in needs):
         return False
-    return ROLE if all(store.allowed(user_id, agent_id, need, owner) for need in needs) else False
+    roles = held() if held is not None else store.held(user_id)
+    return ROLE if roles and all(store.allowed_roles(roles, agent_id, need, owner) for need in needs) else False
 
 
 def decide(plaza, user_id, agent_id, operation, *, actor=None):
@@ -447,8 +566,9 @@ def decide(plaza, user_id, agent_id, operation, *, actor=None):
     (Plaza's other rules apply); 'owner' or 'role' when the call may run; False when the operation is role-only and it
     may not.
 
-    The account is the call's user. A call with no user is its calling agent's own: the owner's agents call each other's
-    role-only operations as the owner, as same-owner agents connect automatically; any other agent with no user is refused.
+    The call passes when its user, or the agent making it (`actor`), holds a role attached to the operation's groups. A
+    call with no user is also its calling agent's own: the owner's agents call each other's role-only operations as the
+    owner, as same-owner agents connect automatically. An agent registered without an account is its own owner.
     """
     store = getattr(plaza, 'access_roles', None)
     if store is None or not agent_id:
@@ -458,8 +578,9 @@ def decide(plaza, user_id, agent_id, operation, *, actor=None):
     if state is None:
         return None
     card = state.agent_cards.get(agent_id) or {}
-    return decide_card(store, card, agent_id, operation, user_id=user_id, owner=lambda: recorded_owner(plaza, agent_id),
-                       same_owner_actor=lambda owner: bool(actor) and recorded_owner(plaza, actor) == owner)
+    return decide_card(store, card, agent_id, operation, user_id=user_id, owner=lambda: keeper(plaza, agent_id),
+                       same_owner_actor=lambda owner: bool(actor) and recorded_owner(plaza, actor) == owner,
+                       held=lambda: held_roles(plaza, user_id, actor))
 
 
 def decide_all(plaza, user_id, agent_id, operations, *, actor=None):
@@ -487,6 +608,7 @@ def site_admin(plaza, account_id) -> bool:
 
 
 DENIED = 'Your account is not in a role this agent\'s owner allows for that operation.'
+OWNED_AGENT = 'This agent\'s roles and lists are its owner\'s; its owner sets them.'
 # The token another Plaza presents for a link an account approved here (access_links.py).
 LINK_PREFIX = 'access-link-'
 
@@ -496,11 +618,29 @@ def install_access_roles(plaza):
     store = AccessRoles(plaza._client_sessions().path.with_name('access-roles.sqlite'))
     plaza.access_roles = store
 
-    def account(request: Request, linked: bool = True) -> Dict[str, Any]:
+    def agent_principal(request: Request) -> Optional[Dict[str, Any]]:
+        """An agent registered without an account, signed in with its own Plaza token, as the owner of its own roles,
+        groups and lists; None when the request carries no agent token."""
+        from fastapi.security import HTTPAuthorizationCredentials
+        state = plaza._get_plaza_practice().state
+        try:
+            actor = state.verify_token(HTTPAuthorizationCredentials(scheme='Bearer', credentials=plaza._extract_bearer_token(request)))
+        except (HTTPException, PermissionError, KeyError, ValueError):
+            return None
+        agent_id = str(actor.get('agent_id') or '')
+        if not agent_id:
+            return None
+        if recorded_owner(plaza, agent_id):
+            raise HTTPException(403, OWNED_AGENT)
+        card = state.agent_cards.get(agent_id) or {}
+        return {'id': agent_id, 'kind': AGENT, 'username': '', 'display_name': str(card.get('name') or '')}
+
+    def account(request: Request, linked: bool = True, agents: bool = False) -> Dict[str, Any]:
         """The signed-in account, from its own Plaza session, or from a user's call grant an operator agent presents.
 
         On the role routes (`linked`), also the account that approved a link another Plaza presents (access_links.py);
-        a link never manages links, so it can't be passed on to a third Plaza.
+        a link never manages links, so it can't be passed on to a third Plaza. With `agents`, also an agent registered
+        without an account, with its own token (agent_principal).
         """
         grant = request.headers.get('x-call-grant', '')
         if not grant:
@@ -515,6 +655,10 @@ def install_access_roles(plaza):
                 if not profile or not plaza._ui_user_status_is_active(profile):
                     raise HTTPException(401, 'This link expired or was revoked.')
                 return profile
+            if agents:
+                principal = agent_principal(request)
+                if principal is not None:
+                    return principal
             return plaza._require_ui_user(request)
         from fastapi.security import HTTPAuthorizationCredentials
         state = plaza._get_plaza_practice().state
@@ -560,10 +704,21 @@ def install_access_roles(plaza):
             raise HTTPException(404, 'No active Plaza account has that exact username, email or id.')
         return found
 
+    def principal(member_id, agent_owner=None) -> Dict[str, Any]:
+        """A role member or owner as lists show it: an account by its names; an agent by its name and computer, and
+        whether it is the site's or has no owner. An agent's owner is never named."""
+        state = plaza._get_plaza_practice().state
+        card = state.agent_cards.get(member_id)
+        if agent_owner is None and card is None:
+            return person(member_id)
+        owner = recorded_owner(plaza, member_id)
+        return {'id': member_id, 'kind': AGENT, 'name': str((card or {}).get('name') or ''), 'no_owner': not owner,
+                'site': bool(owner) and owner == site_owner(plaza), **computer_of(card or {})}
+
     def owned_agent(owner, agent_id):
         state = plaza._get_plaza_practice().state
         card = state.agent_cards.get(agent_id)
-        if not card or recorded_owner(plaza, agent_id) != owner:
+        if not card or keeper(plaza, agent_id) != owner:
             raise HTTPException(404, 'That agent is not one you own.')
         return card
 
@@ -586,41 +741,66 @@ def install_access_roles(plaza):
                 raise HTTPException(422, str(exc)) from None
         return run
 
+    def current_agent(agent_id, added_owner) -> bool:
+        """Whether an agent member keeps the owner it had when it was added; its rows from before a change go."""
+        owner = recorded_owner(plaza, agent_id)
+        if owner == added_owner:
+            return True
+        store.drop_agent_rows(agent_id, owner)
+        return False
+
     def roles_view(owner):
         roles = store.roles_of(owner)
         state = plaza._get_plaza_practice().state
         for role in roles:
-            role['members'] = [person(member) for member in role['members']]
+            agents = role.pop('agents')
+            role['members'] = [principal(member, agents[member]) if member in agents else person(member)
+                               for member in role['members'] if member not in agents or current_agent(member, agents[member])]
             for item in role['attachments']:
                 item['agent_name'] = str((state.agent_cards.get(item['agent']) or {}).get('name') or '')
-        return {'roles': roles}
+        builtin = store.builtin_roles(owner)
+        for role in builtin:
+            for item in role['attachments']:
+                item['agent_name'] = str((state.agent_cards.get(item['agent']) or {}).get('name') or '')
+        return {'roles': roles, 'builtin': builtin}
 
+    # An agent registered without an account manages its own roles with its own token, as an account does (agents=True).
     @plaza.app.get('/api/access/roles')
     async def list_roles(request: Request):
-        return await sync(lambda: roles_view(account(request)['id']))()
+        return await sync(lambda: roles_view(account(request, agents=True)['id']))()
 
     @plaza.app.post('/api/access/roles')
     async def create_role(request: Request):
         data = await body(request)
-        return await sync(lambda: store.create_role(account(request)['id'], data.get('name'), data.get('description', '')))()
+        return await sync(lambda: store.create_role(account(request, agents=True)['id'], data.get('name'), data.get('description', '')))()
 
     @plaza.app.patch('/api/access/roles/{role_id}')
     async def update_role(role_id: str, request: Request):
         data = await body(request)
-        return await sync(lambda: store.update_role(account(request)['id'], role_id, name=data.get('name'),
+        return await sync(lambda: store.update_role(account(request, agents=True)['id'], role_id, name=data.get('name'),
                                                     description=data.get('description')))()
 
     @plaza.app.delete('/api/access/roles/{role_id}')
     async def delete_role(role_id: str, request: Request):
-        await sync(lambda: store.delete_role(account(request)['id'], role_id))()
+        await sync(lambda: store.delete_role(account(request, agents=True)['id'], role_id))()
         return {'deleted': role_id}
 
     @plaza.app.post('/api/access/roles/{role_id}/members')
     async def add_member(role_id: str, request: Request):
+        """Add one account named exactly ({account}) or one agent the owner can see ({agent}: its id) to a role."""
         data = await body(request)
 
         def run():
-            owner = account(request)['id']
+            owner = account(request, agents=True)['id']
+            agent_id = str(data.get('agent') or '').strip()
+            if agent_id and data.get('account'):
+                raise ValueError('Name one account or one agent.')
+            if agent_id:
+                may_see = getattr(plaza, 'agent_may_see', None)
+                if agent_id not in plaza._get_plaza_practice().state.agent_cards or (may_see is not None and not may_see(agent_id, owner)):
+                    raise HTTPException(404, 'No agent you can see has that id.')
+                store.add_member(owner, role_id, agent_id, AGENT, recorded_owner(plaza, agent_id))
+                return {'added': True}
             member = find_account(data.get('account'))
             store.add_member(owner, role_id, str(member['id']))
             # Only that it worked: the role's member list, which its owner reads, names the people in it.
@@ -629,19 +809,23 @@ def install_access_roles(plaza):
 
     @plaza.app.delete('/api/access/roles/{role_id}/members/{account_id}')
     async def remove_member(role_id: str, account_id: str, request: Request):
-        await sync(lambda: store.remove_member(account(request)['id'], role_id, account_id))()
+        """Remove one member, an account or an agent, by its id."""
+        await sync(lambda: store.remove_member(account(request, agents=True)['id'], role_id, account_id))()
         return {'removed': account_id}
 
     @plaza.app.get('/api/access/agents')
     async def list_agents(request: Request):
         """The agents this account owns, the permission groups each declares and the roles attached to them."""
         def run():
-            owner = account(request)['id']
+            me = account(request, agents=True)
+            owner = me['id']
             state = plaza._get_plaza_practice().state
             agents = []
-            for agent_id in sorted(set(plaza._registered_agent_owners().agents_of(owner))):
+            # An agent registered without an account manages itself.
+            mine = [owner] if me.get('kind') == AGENT else plaza._registered_agent_owners().agents_of(owner)
+            for agent_id in sorted(set(mine)):
                 card = state.agent_cards.get(agent_id)
-                if not card or recorded_owner(plaza, agent_id) != owner:
+                if not card or keeper(plaza, agent_id) != owner:
                     continue
                 attached = store.attachments(agent_id, owner)
                 declared, _, valid = declaration(card)
@@ -662,7 +846,7 @@ def install_access_roles(plaza):
         data = await body(request)
 
         def run():
-            owner = account(request)['id']
+            owner = account(request, agents=True)['id']
             card = owned_agent(owner, agent_id)
             if group not in {g['name'] for g in permission_groups(card)}:
                 raise HTTPException(404, 'The agent declares no permission group with that name.')
@@ -673,7 +857,7 @@ def install_access_roles(plaza):
     @plaza.app.delete('/api/access/agents/{agent_id}/groups/{group}/roles/{role_id}')
     async def detach_role(agent_id: str, group: str, role_id: str, request: Request):
         def run():
-            owner = account(request)['id']
+            owner = account(request, agents=True)['id']
             owned_agent(owner, agent_id)
             store.detach(owner, agent_id, group, role_id)
             return {'agent_id': agent_id, 'group': group, 'roles': store.attachments(agent_id, owner).get(group, [])}
@@ -722,17 +906,24 @@ def install_access_roles(plaza):
                     'member': info['member'], 'owned': info['owner'] == me}
         return await sync(run)()
 
+    def opens(role_id, role_owner):
+        """The agent groups a role opens now: attachments its owner made to agents it still keeps."""
+        state = plaza._get_plaza_practice().state
+        with store.connect() as db:
+            rows = db.execute('SELECT agent, grp FROM access_attachments WHERE role=? ORDER BY agent, grp', (role_id,)).fetchall()
+        return [{'agent': a, 'group': g, 'agent_name': str((state.agent_cards.get(a) or {}).get('name') or '')}
+                for a, g in rows if keeper(plaza, a) == role_owner]
+
     @plaza.app.get('/api/access/memberships')
     async def my_memberships(request: Request):
-        """The roles this account is in, who owns each, and the agent groups each opens."""
+        """The roles this account (or an agent registered without an account) is in, who owns each, and the agent groups
+        each opens."""
         def run():
-            state = plaza._get_plaza_practice().state
-            roles = store.memberships(account(request)['id'])
+            roles = store.memberships(account(request, agents=True)['id'])
             for role in roles:
                 # Only what the role opens now: attachments its owner made to agents it still owns.
-                role['attachments'] = [{**item, 'agent_name': str((state.agent_cards.get(item['agent']) or {}).get('name') or '')}
-                                       for item in role['attachments'] if recorded_owner(plaza, item['agent']) == role['owner']]
-                role['owner'] = person(role['owner'])
+                role['attachments'] = opens(role['id'], role['owner'])
+                role['owner'] = principal(role['owner'])
             return {'roles': roles}
         return await sync(run)()
 
@@ -740,9 +931,44 @@ def install_access_roles(plaza):
     async def leave_role(role_id: str, request: Request):
         """A member leaves a role another account put it in; nobody is kept in a role against its will."""
         def run():
-            if not store.leave(str(account(request)['id']), role_id):
+            if not store.leave(str(account(request, agents=True)['id']), role_id):
                 raise HTTPException(404, 'You are not in that role.')
             return {'left': role_id}
+        return await sync(run)()
+
+    def my_agents(me) -> List[str]:
+        """The agents an account owns, or an agent registered without an account itself."""
+        if me.get('kind') == AGENT:
+            return [me['id']]
+        return [a for a in plaza._registered_agent_owners().agents_of(me['id']) if recorded_owner(plaza, a) == me['id']]
+
+    @plaza.app.get('/api/access/agent-memberships')
+    async def agent_memberships(request: Request):
+        """The roles other owners put this account's agents in (its Terminals included), with what each opens; an agent
+        whose owner changed since is no longer in them."""
+        def run():
+            me = account(request, agents=True)
+            state = plaza._get_plaza_practice().state
+            rows = []
+            for item in store.agent_memberships(my_agents(me)):
+                if not current_agent(item['agent'], item['principal_owner']):
+                    continue
+                card = state.agent_cards.get(item['agent']) or {}
+                role = item['role']
+                rows.append({'agent_id': item['agent'], 'agent_name': str(card.get('name') or ''), **computer_of(card),
+                             'role': {'id': role['id'], 'name': role['name'], 'owner': principal(role['owner'])},
+                             'opens': opens(role['id'], role['owner'])})
+            return {'memberships': rows}
+        return await sync(run)()
+
+    @plaza.app.delete('/api/access/agent-memberships/{agent_id}/{role_id}')
+    async def take_agent_out(agent_id: str, role_id: str, request: Request):
+        """Take one of this account's agents out of a role another owner put it in."""
+        def run():
+            me = account(request, agents=True)
+            if agent_id not in my_agents(me) or not store.leave(agent_id, role_id):
+                raise HTTPException(404, 'That agent of yours is not in that role.')
+            return {'left': role_id, 'agent_id': agent_id}
         return await sync(run)()
 
     def named(account_id):
@@ -750,7 +976,8 @@ def install_access_roles(plaza):
         return {'username': value['username'], 'display_name': value['display_name']}
 
     # Links to and from other Plazas (access_links.py, installed by Plaza) use the same sign-in and names, and the
-    # resource routes (access_resources.py) the same exact account lookup for View as.
+    # resource routes (access_resources.py) the same exact account lookup for View as, and the same names for members.
     plaza.access_account, plaza.access_person, plaza.access_find_account = account, named, find_account
+    plaza.access_principal = principal
     return store
 

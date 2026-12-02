@@ -11,7 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 from prompits.core.capabilities import digest
 from phemacast.agent_view.contracts import CAPABILITY
-from phemacast.agent_view import list_detail
+from phemacast.agent_view import ai_consent as consent_kit, list_detail
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY
 from phemacast.core.layout import GRAMMAR, from_layout
@@ -185,7 +185,8 @@ READER_ACTIONS = (
               'Translates the story open (or the one named) with a Plaza model, as the Model and Translate to menus and '
               'Translate do, and the window shows it. Each part of a story costs the model\'s points; one action spends '
               f'at most {TRANSLATE_POINTS}, so a long story may need translate again to go on, and parts already translated '
-              'cost nothing. Answers with the translated title and text, the parts done and the points by the model\'s price.',
+              'cost nothing. Answers with the translated title and text, the parts done and the points by the model\'s price. '
+              'Refused until the person agrees in the window to send stories to its AI provider.',
               'run', {'article': TITLE,
                       'language': {'enum': list(LANGUAGES), 'description': 'The language to translate into, as the Translate '
                                    'to menu offers it; without it, the one the menu shows.'},
@@ -273,14 +274,15 @@ VIEW = RSSViewRelease(view_id=VIEW_ID, sources=PACKAGE / 'view', entry='viewer.j
 
 
 class ReaderRelease(ViewRelease):
-    """phemacast's list-detail kit, opml.js and reader.js in one script, without a bundler: the reader's lists are lists
-    beside the chosen item (AGENTS.md "Lists are list and detail")."""
+    """phemacast's list-detail kit, its consent question, opml.js and reader.js in one script, without a bundler: the
+    reader's lists are lists beside the chosen item (AGENTS.md "Lists are list and detail"), and it asks before a story
+    goes to an outside AI provider (phemacast/core/ai_consent.py)."""
 
     def build(self, dependencies, directory):
         entry = Path(self.sources) / self.entry
         opml = PACKAGE / 'view/opml.js'
-        return (list_detail.plain_script() + '\n' + opml.read_text(encoding='utf-8') + '\n' + entry.read_text(encoding='utf-8')).encode('utf-8'), \
-            [list_detail.SCRIPT, opml, entry]
+        return (list_detail.plain_script() + '\n' + consent_kit.plain_script() + '\n' + opml.read_text(encoding='utf-8') + '\n'
+                + entry.read_text(encoding='utf-8')).encode('utf-8'), [list_detail.SCRIPT, consent_kit.SCRIPT, opml, entry]
 
 
 READER = ReaderRelease(view_id=READER_VIEW_ID, sources=PACKAGE / 'view', entry='reader.js',

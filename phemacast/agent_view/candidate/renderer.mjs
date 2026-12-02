@@ -26,7 +26,7 @@ const WORDS={lost:{en:'This view lost its Phema connection.','zh-Hant':'此畫�
 export const say=(word,locale)=>{const code=String(locale||'en'),words=Object.hasOwn(WORDS,word)?WORDS[word]:null;if(!words)return word;
  return words[/^zh[-_](hant|tw|hk|mo)/i.test(code)?'zh-Hant':/^zh/i.test(code)?'zh-Hans':code.slice(0,2).toLowerCase()]||words.en||word;};
 
-export function mountAgentView(root,reference,context,{request,presentation,compositionContext,onPresentation,hostRelease,runtimeDigest,startTimeoutMs}){
+export function mountAgentView(root,reference,context,{request,presentation,compositionContext,onPresentation,openPhema,hostRelease,runtimeDigest,startTimeoutMs}){
  Object.assign(root.style,{display:'flex',flexDirection:'column',flex:'1',minHeight:'0',overflow:'hidden'});
  const target=root.querySelector('[data-agent-view-host]');
  Object.assign(target.style,{height:'100%',flex:'1',minHeight:'0'});
@@ -40,7 +40,7 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  label();reload.type='button';
  Object.assign(reload.style,{font:'inherit',color:'inherit',background:'transparent',border:'1px solid currentColor',borderRadius:'4px',padding:'2px 8px',cursor:'pointer'});
  stale.append(note,reload);target.parentNode.insertBefore(stale,target);
- const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,startTimeoutMs,
+ const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,openPhema,startTimeoutMs,
   ...(compositionContext?{compositionChannel:value=>new CompositionViewChannel({...compositionContext(root,value),reference:value,onStale:()=>{if(!closed)stale.style.display='flex';}})}:{}),
   // Mounting replaces the target's children; bring the status back when it has something to say.
   onStatus:value=>{status.textContent=value;status.hidden=value==='Mounted';if(!status.hidden&&!status.isConnected)target.prepend(status);}});

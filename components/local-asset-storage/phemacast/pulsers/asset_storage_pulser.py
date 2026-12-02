@@ -23,6 +23,13 @@ empty one; `asset_rows_put` / `asset_rows_query`, `asset_vectors_put` / `asset_v
 In site mode it is also a Phema library (asset_phema_library.py): the Phemas people keep here, listed and opened in
 the New Data Browser with Plaza's See / Open / Change parameters lists. `asset_storage.phema_library: false` turns
 it off.
+
+On a site, an account Plaza deleted keeps nothing here: at most once an hour, when AssetStorage is used, it asks its
+Plaza which of the accounts that keep assets here were deleted (prompits deleted_accounts), never the site owner's, and
+removes for good each one's own assets, whatever their visibility, and the assets its agents kept (each record names
+the owner account Plaza gave the agent that kept it; Plaza removes those agents with the account), with their
+unfinished uploads. Plaza hears at once of the Phemas among them. A Plaza that can't be reached leaves them in place
+until the next check.
 """
 from __future__ import annotations
 
@@ -31,16 +38,17 @@ import hashlib
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from fastapi import HTTPException
 
 from phemacast.agents.pulser import ConfigInput, Pulser, _read_config
 from phemacast.asset_storage.contracts import OPERATIONS, PULSE as CONSOLE
 from prompits.core.asset_collections import COLLECTIONS
-from prompits.core.asset_store import (PART_BYTES, TYPES, AssetError, AssetStore, Limits, Principal, decode, encode,
-                                       public_view)
+from prompits.core.asset_store import (PART_BYTES, TYPES, AssetError, AssetStore, Limits, Owner, Principal, decode,
+                                       encode, public_view)
 from prompits.core.asset_stores import BACKEND_NAMES, BACKENDS, KINDS, AssetStores, backend_ready
+from prompits.core.deleted_accounts import DeletedAccounts, agent_owner, agent_request
 
 FILE_PULSES = ('asset_put', 'asset_put_part', 'asset_get', 'asset_list', 'asset_update', 'asset_delete', 'asset_usage')
 COLLECTION_PULSES = ('asset_rows_put', 'asset_rows_query', 'asset_vectors_put', 'asset_vectors_search', 'asset_graph_put',
@@ -94,6 +102,7 @@ class AssetStoragePulser(Pulser):
         self._accounts: Dict[str, tuple] = {}
         self._accounts_lock = threading.Lock()
         self.phema_library = None
+        self.deleted_accounts: Optional[DeletedAccounts] = None
         for key in ('name', 'host', 'port', 'plaza_url'):
             if key in settings and key not in kwargs:
                 kwargs[key] = settings[key]
@@ -262,6 +271,7 @@ class AssetStoragePulser(Pulser):
         caller = data.pop('_caller', None)
         if self.asset_mode == 'local' and caller is not None:
             raise HTTPException(422, 'Caller details are not accepted.')
+        self._forget_deleted_accounts()
         if name == CONSOLE:
             return self._console(caller, data)
         principal = self._principal(caller)
@@ -518,6 +528,27 @@ class AssetStoragePulser(Pulser):
         return self._asset_stores(principal, {'operation': 'remove', **params})
 
     # ---- housekeeping ----------------------------------------------------------------------------------------
+
+    def _forget_deleted_accounts(self) -> List[str]:
+        """On a site, at most once an hour: the assets of accounts Plaza deleted leave (module docstring). Never fails
+        the caller's pulse."""
+        if self.asset_mode != 'site':
+            return []
+        if self.deleted_accounts is None:
+            self.deleted_accounts = DeletedAccounts(agent_request(self), self._held_accounts, self._forget_account,
+                                                    keep=lambda: agent_owner(self))
+        return self.deleted_accounts.maybe_forget()
+
+    def _held_accounts(self) -> List[str]:
+        return sorted(set(self.asset_store.owners('user')) | set(self.asset_store.agent_accounts()))
+
+    def _forget_account(self, account: str) -> int:
+        """Remove every asset and upload one deleted account and its agents keep here; how many assets went."""
+        removed = self.asset_store.forget_owner(Owner('user', account)) + self.asset_store.forget_agents_of(account)
+        if removed:
+            self.logger.info(f'AssetStorage removed {len(removed)} assets of a deleted Plaza account')
+            self._phema_changed(*removed)
+        return len(removed)
 
     def _sweep_loop(self, seconds: int) -> None:
         while not self._sweep_stop.wait(seconds):

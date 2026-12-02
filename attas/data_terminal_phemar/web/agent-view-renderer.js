@@ -8,14 +8,39 @@ import {resolvedLocale} from './i18n.js';
 const PALETTE=['accent','background','surface','text'];
 function hostColors(){const values=(document.documentElement.dataset.themePalette||'').split(' ');
  return values.length===PALETTE.length&&values.every(value=>/^#[0-9a-f]{6}$/i.test(value))?Object.fromEntries(PALETTE.map((name,index)=>['host-'+name,values[index]])):{};}
+// A program on this computer (such as Retis MAS Manager, which offers them as Plaza links) is also given the Plazas this
+// Terminal is on and authorized on: addresses only, the window's own marked. The Terminal answers only for its own
+// programs (plaza_selection.py); the list is read again at most every 30 s and an open view follows a change.
+const plazaLists=new Map();
+function plazasFor(reference){
+ const agent=typeof reference?.agentId==='string'&&/^local-[A-Za-z0-9_-]{1,120}$/.test(reference.agentId)?reference.agentId:'';
+ if(!agent)return undefined;
+ const known=plazaLists.get(agent);
+ if(!known||(!known.asking&&Date.now()-known.at>30000)){
+  const entry={at:Date.now(),value:known?.value,asking:true,refused:known?.refused};plazaLists.set(agent,entry);
+  if(!entry.refused)api('/api/plaza-connection?agent='+encodeURIComponent(agent)).then(answer=>{
+   const value=Array.isArray(answer?.plazas)?answer.plazas.slice(0,20):[];entry.asking=false;
+   if(JSON.stringify(value)!==JSON.stringify(entry.value)){entry.value=value;dispatchEvent(new CustomEvent('phemacast:presentation-changed'));}
+  }).catch(error=>{entry.asking=false;entry.refused=error?.status===403;});
+  else entry.asking=false;
+ }
+ return plazaLists.get(agent).value;
+}
+// A page an open view asks for (bridge.openPhema(key); Alvin, 2026-12-02: "Approve views open"): the Terminal page sets
+// how it opens one (app.js), as a link to that page opens it. Before that, none opens.
+let pageOpener=null;
+export function setViewPageOpener(open){pageOpener=typeof open==='function'?open:null;}
+/** Open the page a view names: true once it opened; false while no opener is set; otherwise the opener's reason. */
+export const openViewPage=key=>pageOpener?pageOpener(key):false;
 function timezone(){const selected=runtime.settings?.preferences?.displayTimezone;try{if(typeof selected==='string'){new Intl.DateTimeFormat('en',{timeZone:selected});return selected;}}catch{}return Intl.DateTimeFormat().resolvedOptions().timeZone;}
-installAgentViewRenderer({register:registerRenderer,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
+installAgentViewRenderer({register:registerRenderer,openPhema:openViewPage,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
  compositionContext:(root,reference)=>({request:api,prefix:compositionViewInstance(root).prefix,instance:()=>compositionViewInstance(root).instance,
   parameters:values=>setCompositionViewParameters(root,values),
   // The other open Phemas, once the viewer allows this Phema to see them (its permission review, ♧).
   panels:{...otherPanelsFor(root.closest('[data-browser]')?.dataset.browser||''),
    access:async()=>{const id=compositionViewInstance(root).instance?.remoteId;if(!id)throw Error('This view is not open in a Browser.');return (await api('/api/instances/'+encodeURIComponent(id)+'/permissions'))?.panelAccess||{declared:null,allowed:false};}}}),
- presentation:(root,context)=>({locale:root.isConnected?resolvedLocale(root):context.locale||resolvedLocale(root),timezone:timezone(),theme:document.documentElement.dataset.theme||'dark',colors:hostColors(),density:'compact',format:currentDisplayFormat()})});
+ presentation:(root,context,reference)=>{const plazas=plazasFor(reference);
+  return {locale:root.isConnected?resolvedLocale(root):context.locale||resolvedLocale(root),timezone:timezone(),theme:document.documentElement.dataset.theme||'dark',colors:hostColors(),density:'compact',format:currentDisplayFormat(),...(plazas?{plazas}:{})};}});
 // Open agent views follow the Terminal's theme and language, and a browser's own language, without reopening; the
 // generic host listens for this event and asks `presentation` again. Views get the base (dark or light) and the main
 // colors, which a view may use as --host-accent, --host-background, --host-surface and --host-text (theme.js writes

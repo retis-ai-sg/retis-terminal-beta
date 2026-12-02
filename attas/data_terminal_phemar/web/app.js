@@ -27,7 +27,7 @@ import {captureOperationDrafts,restoreOperationDrafts} from './operation-form-dr
 const operationDraftScopes=new WeakMap();
 import {normalizeInstrumentOverrides} from './browser-instruments.js';
 import {providerOrigin,consultantURL} from './host-context.js';
-import {runtime, connect, api, scopedStorage, statusHTML, settingsHTML, syncBrowsers, setBrowserLanguage, browserState, browserCompany, panelHTML, loadCatalog, discussionHTML, remoteIdOf} from './connected.js';
+import {runtime, connect, api, scopedStorage, statusHTML, settingsHTML, syncBrowsers, setBrowserLanguage, browserState, browserCompany, panelHTML, loadCatalog, discussionHTML, remoteIdOf, releaseBrowser} from './connected.js';
 import {installAICommands,askToSpend,askToAllow,undoToast,viewUndo,titleIn} from './ai-commands.js';
 import {mountedAgentViews} from './agent-view-renderer-adapter.js';
 import {captureForAI} from './ai-capture.js';
@@ -37,6 +37,8 @@ await connect();
 import {installWorkspaceLauncher,openingIndicator} from './agent-workspaces.js';
 import {resolveWorkspaceEntry,workspaceEntryReference} from './workspace-entry-navigation.js';
 import {installPhemaSelector,readStarterWorkspace} from './phema-selector.js';
+import {createViewLinks,createPageOpener} from './open-link.js';
+import {setViewPageOpener} from './agent-view-renderer.js';
 import {openFeedbackDialog} from './feedback-dialog.js';
 import {agentStorages} from './phema-storages.js';
 import {LayoutPreviews} from './layout-previews.js';
@@ -141,10 +143,29 @@ const pageParams=new URLSearchParams(location.search);
 const TOOLBAR_SMALL=!RETIS&&pageParams.get('toolbar')==='small';
 // A Retis Window opened by New Data Browser to choose its Phema (decision 7: the chooser opens in a new window).
 const CHOOSE=RETIS&&pageParams.get('choose')==='1';
+// Terminal settings in a window of their own, opened from the toolbar (Alvin, 2026-12-02: "open settings become a
+// dialog on a window, make it an independent window"): a Retis Window page with no Phema, showing only Settings.
+const PANEL=RETIS&&pageParams.get('panel')==='settings';
 const layoutMode=()=>runtime.settings?.preferences?.layoutMode==='separate'?'separate':'single';
 const SEPARATE=()=>!RETIS&&!PHONE&&layoutMode()==='separate';
 const ownWindow=b=>!RETIS&&!!b&&(SEPARATE()||b.placement?.open===true);
 const notOwn=list=>list.filter(b=>!ownWindow(b));
+// A Phema moving between this page and a Retis Window keeps its instance: the page that showed it hands the instance
+// over, by the Phema's Browser key, instead of stopping it while the other page starts a new one. With several windows
+// opening at once that stopping and starting held the Terminal up for half a minute (Alvin, 2026-12-01: "all separate
+// windows loading very long time"). handoff: instances this page let go, until their window takes them.
+const handoff=new Map();
+function syncHere(list){
+  for(const b of list)if(ownWindow(b)){const remote=releaseBrowser(b.id);if(remote)handoff.set(b.previewId,remote);}
+  syncBrowsers(notOwn(list),ui.workspaceId,renderData);
+}
+// A Phema coming back from its window takes over the instance its window showed (that window lets go of it).
+function takeBack(b){
+  const remote=retisRemote.get(b.previewId)||handoff.get(b.previewId);
+  if(remote)b.adoptRemote=remote;
+  handoff.delete(b.previewId);
+  bus.send('close',{key:b.previewId,keep:!!remote});
+}
 // The Terminal page's view of its Retis Windows: the processes their Browsers report, the windows this page opened,
 // since when a window's lock has been free, which windows are open now, the one in front, and the new windows still
 // choosing their Phema.
@@ -172,8 +193,13 @@ if(HOST){
     .map(r=>[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)]);
   const regions=()=>{
     timer=0;const bar=':is(.retis-body .browser-chrome,.retis-toolbar)',drag=rects(bar);
-    const noDrag=drag.length?rects(`${bar} :is(button,a,select,input,textarea,label,form,[role=button],[contenteditable],.retis-chips)`):[];
-    const text=JSON.stringify([drag,noDrag]);if(text===sent)return;sent=text;HOST.regions({drag,noDrag});
+    const controls=drag.length?[...document.querySelectorAll(`${bar} :is(button,a,select,input,textarea,label,form,[role=button],[contenteditable])`)]:[];
+    const noDrag=controls.map(node=>node.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0).map(r=>[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)]);
+    // Which control each is (its action), for the app's own checks.
+    const names=controls.filter(node=>{const r=node.getBoundingClientRect();return r.width>0&&r.height>0;}).map(node=>node.dataset.action||'');
+    // The Phema's name is a button people grab the window by: pressed and moved, it drags the window in the app.
+    const soft=drag.length?rects('.retis-body .browser-chrome .browser-title'):[];
+    const text=JSON.stringify([drag,noDrag,soft]);if(text===sent)return;sent=text;HOST.regions({drag,noDrag,soft,names});
   };
   const later=()=>{if(!timer)timer=setTimeout(regions,120);};
   new MutationObserver(later).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','open']});
@@ -188,7 +214,14 @@ const STRIP=TOOLBAR_SMALL||APP_WINDOW;
 const outerFrame=()=>HOST?.frame||{x:screenX,y:screenY,width:outerWidth,height:outerHeight};
 // The app keeps the toolbar above other windows in Separate windows, and makes it the Terminal window again after.
 let hostToolbar=null;
-function syncHostToolbar(){if(!HOST||RETIS)return;const on=SEPARATE();if(on===hostToolbar)return;hostToolbar=on;HOST.toolbar(on?'on':'off');}
+function syncHostToolbar(){
+  // A toolbar strip shows the strip only; in the app the rest of its window is see-through (Alvin, 2026-12-01: "make
+  // it a real toolbar and not show the window again").
+  const strip=!RETIS&&(STRIP||HOST)&&SEPARATE();
+  document.documentElement.toggleAttribute('data-toolbar-strip',strip);
+  document.documentElement.toggleAttribute('data-host-toolbar',strip&&!!HOST);
+  if(!HOST||RETIS)return;const on=SEPARATE();if(on===hostToolbar)return;hostToolbar=on;HOST.toolbar(on?'on':'off');
+}
 const narrowViewport=matchMedia('(max-width:720px)');
 let narrowSidebarOpen=false;
 const sidebarIsCollapsed=()=>narrowViewport.matches?!narrowSidebarOpen:ui.sidebarCollapsed;
@@ -251,6 +284,10 @@ async function restore({strict=false}={}) {
 }
 // A Retis Window shows its one Browser as the Terminal page has it now, or as last saved when that page doesn't answer.
 async function restoreRetis(saved){
+ if(PANEL){
+  const w=workspaceFromSaved({id:crypto.randomUUID(),name:'',updatedAt:Date.now(),browsers:[],activeIndex:0,focus:false});
+  ui.workspaces=[w];selectWorkspace(w);return;
+ }
  const answer=await bus.request('want',{key:retisKey},'browser',{match:m=>m.key===retisKey&&!!m.snapshot,timeoutMs:1500});
  let snapshot=answer?.snapshot,workspaceId=answer?.workspaceId||(CHOOSE?pageParams.get('workspace'):null);
  if(!snapshot)for(const w of saved?.workspaces||[]){const found=w.browsers.find(b=>b.previewId===retisKey);if(found){snapshot=found;workspaceId=w.id;break;}}
@@ -258,6 +295,7 @@ async function restoreRetis(saved){
  const w=workspaceFromSaved({id:typeof workspaceId==='string'?workspaceId:crypto.randomUUID(),name:'',updatedAt:Date.now(),
   browsers:snapshot?[snapshot]:[],activeIndex:0,focus:!!snapshot});
  ui.workspaces=[w];selectWorkspace(w);ui.focus=!!snapshot;
+ if(snapshot&&typeof answer?.remoteId==='string'&&w.browsers[0])w.browsers[0].adoptRemote=answer.remoteId;
 }
 // A Browser another page sent over the window bus, checked as a saved workspace's Browser is.
 function normalizedBrowser(snapshot){
@@ -607,7 +645,7 @@ function render() {
   document.documentElement.dataset.density = ui.density;
   keepMounted($('#app'));
   $('#app').innerHTML = RETIS ? retisMarkup() : SEPARATE() ? toolbarMarkup() : uiHTML`
-    <header class="topbar"><button class="icon-button sidebar-toggle" data-action="toggle-sidebar" ${attribute("aria-label",sidebarCollapsed?"Expand sidebar":"Collapse sidebar")} aria-expanded="${!sidebarCollapsed}" aria-controls="terminal-sidebar">${icon('sidebar')}</button><a class="brand" href="#" aria-label="${esc((runtime.product||'Data Terminal')+' home')}"><span class="brand-mark"><i></i><i></i><i></i></span><strong>${esc(runtime.product||'Data Terminal')}</strong><span class="beta">${esc(runtime.version)}${runtime.channel&&runtime.channel!=='dev'?' · '+esc(runtime.channel):''}</span></a>${sessionNameTagHTML()}
+    <header class="topbar"><button class="icon-button sidebar-toggle" data-action="toggle-sidebar" ${attribute("aria-label",sidebarCollapsed?"Expand sidebar":"Collapse sidebar")} aria-expanded="${!sidebarCollapsed}" aria-controls="terminal-sidebar">${icon('sidebar')}</button><a class="brand" href="#" aria-label="${esc((runtime.product||'Retis Terminal')+' home')}"><span class="brand-mark"><i></i><i></i><i></i></span><strong>${esc(runtime.product||'Retis Terminal')}</strong><span class="beta">${esc(runtime.version)}${runtime.channel&&runtime.channel!=='dev'?' · '+esc(runtime.channel):''}</span></a>${sessionNameTagHTML()}
       <div class="top-actions">${statusHTML()}<span class="demo-indicator"><i></i> Beta</span><span class="workspace-control"><button class="icon-button workspace-toggle" data-action="workspaces" aria-label="Workspaces" aria-haspopup="dialog" title="Workspaces · ${esc(workspaceName(currentWorkspace()))}">${icon('layers')}</button></span>${renderTerminalCommands()}<button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
     </header>
     <div class="app-body ${sidebarCollapsed?'sidebar-collapsed':'sidebar-expanded'}"><aside class="sidebar" id="terminal-sidebar"><div class="sidebar-top"><span class="nav-label">WORKSPACE</span><button class="nav-item selected workspace-nav" data-action="workspaces" aria-label="${esc(workspaceName(currentWorkspace()))}" aria-haspopup="dialog" title="Switch workspace · ${esc(workspaceName(currentWorkspace()))}">${icon('grid')}<span>${esc(workspaceName(currentWorkspace()))}</span><span class="nav-count">${ui.browsers.length}</span></button><button class="nav-item" data-action="agent-workspaces" aria-label="Agent workspaces">${icon('agents')}<span>Agent workspaces</span></button></div>
@@ -633,7 +671,7 @@ function render() {
   for(const b of ui.browsers)mountPhemaEdit(document.querySelector(`[data-browser="${CSS.escape(b.id)}"]`),b);
   
   persist();
-  syncBrowsers(notOwn(ui.browsers.filter(b=>!b.unsupportedLayout)),ui.workspaceId,renderData);
+  syncHere(ui.browsers.filter(b=>!b.unsupportedLayout));
   previews.schedule();
   if(SEPARATE())openPendingWindows();
 }
@@ -641,7 +679,7 @@ function render() {
 document.addEventListener('focusout',event=>{if(event.target.matches?.('[data-requirement-source],[data-source-type]'))setTimeout(renderData,0);});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&event.target.matches?.('[data-requirement-source],[data-source-type]'))setTimeout(()=>event.target.blur(),0);});
 
-installLayoutTabs(()=>{syncBrowsers(notOwn(ui.browsers),ui.workspaceId,renderData);renderData();persist();},id=>ui.workspaces.flatMap(w=>w.browsers).find(b=>b.id===id));
+installLayoutTabs(()=>{syncHere(ui.browsers);renderData();persist();},id=>ui.workspaces.flatMap(w=>w.browsers).find(b=>b.id===id));
 // A Phema's split-container border moved or a panel hidden: the grid's columns change, then the panels redraw.
 installSplitters(id=>ui.workspaces.flatMap(w=>w.browsers).find(b=>b.id===id),b=>{const layout=document.querySelector(`[data-browser="${CSS.escape(b.id)}"] .browser-layout`);if(layout)layout.style.cssText=browserLayoutStyle(b);renderData();persist();});
 function renderPhemaBrowser(b){
@@ -651,7 +689,7 @@ function renderPhemaBrowser(b){
  const button=node.querySelector('[data-action="browser-edit"]');if(button){button.setAttribute('aria-pressed',String(!!b.editMode));button.innerHTML=b.editMode?'✓':'⚙';setUIAttribute(button,'aria-label',b.editMode?'Exit browser edit mode':'Enter browser edit mode');setUIAttribute(button,'title',b.editMode?'Done editing':'Phema Edit');}
  const title=node.querySelector('.browser-title-line strong');if(title)title.innerHTML=label(b.design.title);
  const layout=node.querySelector('.browser-layout');layout.style.cssText=browserLayoutStyle(b);layout.className='browser-layout layout-'+layoutKind(b.layoutId)+(b.design.layout.columns===12?' composed-browser-layout':'')+(usesFreePlacement(b.design.layout)?' free-placement':'');
- renderData();persist();syncBrowsers(notOwn(ui.browsers),ui.workspaceId,renderData);
+ renderData();persist();syncHere(ui.browsers);
 }
 document.addEventListener('browser:phema-edited',event=>{const b=ui.browsers.find(b=>b.id===event.detail?.id);if(b)renderPhemaBrowser(b);});
 function renderData() {
@@ -714,6 +752,7 @@ function retisMarkup(){
 function applyRetisTitle(){
   const title=document.querySelector('title'),b=ui.browsers[0];if(!title)return;
   delete title.dataset.uiKey;delete title.dataset.uiArgs;
+  if(PANEL){title.textContent=t('Terminal settings')+' · '+t('Retis Terminal');return;}
   const name=b?[String(b.design?.title||'').trim(),String(b.ticker||'').trim()].filter(Boolean).join(' · '):'';
   title.textContent=name?t('{0} — Retis Window',name):t('Retis Window');
 }
@@ -737,18 +776,32 @@ function ownWindowPlaceholder(b){
 // the toolbar's window has the room, this workspace's windows with Show, Open and Close.
 function toolbarMarkup(){
   const w=currentWorkspace(),closed=ui.browsers.filter(b=>!retisOpen.has(b.previewId)).length;
-  const chips=ui.browsers.map((b,i)=>{const open=retisOpen.has(b.previewId);return uiHTML`<span class="retis-chip ${open?'is-open':'is-closed'}" role="listitem"><button class="retis-chip-main" data-action="show-own-window" data-id="${b.id}" ${attribute('title',open?'Show {0}':'Open {0}',windowName(b))}><span class="browser-number">${String(i+1).padStart(2,'0')}</span><span class="retis-chip-name">${label(b.design.title)}</span>${b.ticker?uiHTML`<span class="symbol-tag">${esc(b.ticker)}</span>`:''}</button><button class="icon-button retis-chip-close" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',i+1,windowName(b))} title="Close browser">${icon('close')}</button></span>`;}).join('');
+  // Every Phema of this workspace in one dropdown (Alvin, 2026-12-01: "the horizontal window tabs on the toolbar is
+  // unpractical if windows more than 2. use dropdown to display all open windows"): its number, name and symbol, open
+  // or closed; choosing one shows or opens its window, × closes it, and closed ones can be restored together.
+  const opened=ui.browsers.length-closed;
+  const items=ui.browsers.map((b,i)=>{const open=retisOpen.has(b.previewId);return uiHTML`<div class="retis-chip ${open?'is-open':'is-closed'}" role="none"><button role="menuitem" class="retis-chip-main" data-action="show-own-window" data-id="${b.id}" ${attribute('title',open?'Show {0}':'Open {0}',windowName(b))}><span class="browser-number">${String(i+1).padStart(2,'0')}</span><span class="retis-chip-name">${label(b.design.title)}</span>${b.ticker?uiHTML`<span class="symbol-tag">${esc(b.ticker)}</span>`:''}<small class="retis-chip-state">${open?label('In its own window'):label('Closed')}</small></button><button class="icon-button retis-chip-close" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',i+1,windowName(b))} title="Close browser">${icon('close')}</button></div>`;}).join('');
+  const chips=uiHTML`<div class="arrange-menu retis-windows-menu"><button class="toolbar-button retis-windows-button" data-action="windows-menu" aria-haspopup="menu" aria-expanded="${!!ui.windowsOpen}" data-open="${opened}" data-total="${ui.browsers.length}" ${attribute('title','{0} of {1} windows open',opened,ui.browsers.length)}>${icon('popout')}<span>Windows</span><span class="retis-windows-count">${opened}/${ui.browsers.length}</span></button>${ui.windowsOpen?uiHTML`<div class="arrange-panel retis-windows-panel" role="menu" aria-label="Open windows">${items||uiHTML`<p class="retis-empty">No Phema is open. New Data Browser opens one in a window of its own.</p>`}${closed?uiHTML`<button class="retis-windows-restore" data-action="open-all-windows">${label('Restore {0} windows',closed)}</button>`:''}</div>`:''}</div>`;
   const rows=ui.browsers.map((b,i)=>{const open=retisOpen.has(b.previewId);return uiHTML`<div class="retis-window-row ${open?'is-open':'is-closed'}"><span class="browser-number">${String(i+1).padStart(2,'0')}</span><strong class="retis-row-name">${label(b.design.title)}</strong>${b.ticker?uiHTML`<span class="symbol-tag">${esc(b.ticker)}</span>`:''}<span class="retis-row-state">${open?label('In its own window'):label('Closed')}</span><button class="button" data-action="show-own-window" data-id="${b.id}">${open?label('Show'):label('Open')}</button><button class="icon-button" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',i+1,windowName(b))} title="Close browser">${icon('close')}</button></div>`;}).join('');
-  return uiHTML`<header class="topbar retis-toolbar"><span class="brand" ${attribute('title','Retis Terminal {0}',runtime.version||'')}><span class="brand-mark"><i></i><i></i><i></i></span><strong>Retis Terminal</strong></span>${sessionNameTagHTML()}
+  return uiHTML`<header class="topbar retis-toolbar"><span class="brand" ${attribute('title','Retis Terminal {0}',runtime.version||'')}><img class="retis-logo" src="./app-icon-192.png" alt="" width="24" height="24"><strong>Retis Terminal</strong></span>${sessionNameTagHTML()}
     <button class="toolbar-button" data-action="workspaces" aria-haspopup="dialog" ${attribute('title','Workspaces · {0}',workspaceName(w))}>${icon('layers')}<span>${esc(workspaceName(w))}</span></button>
     <button class="toolbar-button" data-action="new" ${newBrowserState()}>${icon('plus')}<span>New Data Browser</span></button>
     <button class="toolbar-button" data-action="agent-workspaces" aria-label="Agent workspaces" title="Agent workspaces">${icon('agents')}</button>
-    <div class="retis-chips" role="list" aria-label="Open windows">${chips}</div>
+    ${chips}
     <div class="arrange-menu"><button class="toolbar-button" data-action="arrange-menu" aria-haspopup="menu" aria-expanded="${!!ui.arrangeOpen}">${icon('grid')}<span>Arrange</span></button>${ui.arrangeOpen?uiHTML`<div class="arrange-panel" role="menu"><button role="menuitem" data-action="tile-windows">Tile on this screen</button>${screenList&&screenList.length>1?uiHTML`<button role="menuitem" data-action="tile-every-screen">Tile on every screen</button>`:''}<button role="menuitem" data-action="gather-windows">Gather here</button>${screenList||typeof getScreenDetails!=='function'?'':uiHTML`<button role="menuitem" data-action="use-all-screens">Use all screens…</button>`}<button role="menuitem" data-action="layout-single">One window</button>${STRIP||HOST?'':uiHTML`<button role="menuitem" data-action="toolbar-small">Make the toolbar small</button>`}</div>`:''}</div>${recentlyClosed.length?uiHTML`<div class="arrange-menu"><button class="toolbar-button" data-action="recent-menu" aria-haspopup="menu" aria-expanded="${!!ui.recentOpen}" title="Recently closed">${icon('clock')}<span>${String(recentlyClosed.length)}</span></button>${ui.recentOpen?uiHTML`<div class="arrange-panel" role="menu">${recentlyClosed.map((item,i)=>uiHTML`<button role="menuitem" data-action="reopen-closed" data-index="${i}">${label(item.title)}${item.ticker?' · '+esc(item.ticker):''}</button>`).join('')}</div>`:''}</div>`:''}
     <div class="top-actions">${statusHTML()}<span class="local-status" title="Workspaces follow your Plaza account.">${icon('check')}</span><button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
   </header>
-  <main class="retis-toolbar-body" aria-label="Open windows">${awayNote()}<div class="retis-list-head"><h2>${label('Windows in {0}',workspaceName(w))}</h2>${closed?uiHTML`<button class="button" data-action="open-all-windows">${label('Restore {0} windows',closed)}</button>`:''}</div>${ui.browsers.length?layoutMapHTML(640,240,'retis-map'):''}${rows||uiHTML`<p class="retis-empty">No Phema is open. New Data Browser opens one in a window of its own.</p>`}</main>${layoutMapHTML(480,300,'retis-map retis-map-picture','retis-map-picture')}`;
+  <main class="retis-toolbar-body" aria-label="Open windows">${awayNote()}<div class="retis-list-head"><h2>${label('Windows in {0}',workspaceName(w))}</h2>${closed?uiHTML`<button class="button" data-action="open-all-windows">${label('Restore {0} windows',closed)}</button>`:''}</div>${ui.browsers.length?layoutMapHTML(640,240,'retis-map'):''}${rows||uiHTML`<p class="retis-empty">No Phema is open. New Data Browser opens one in a window of its own.</p>`}</main>${STRIP&&!HOST?uiHTML`<button type="button" class="retis-strip-note" data-action="fit-strip">This window is the Retis Terminal toolbar. Click here to make it a strip again.</button>`:''}${layoutMapHTML(480,300,'retis-map retis-map-picture','retis-map-picture')}`;
 }
+// A click outside the toolbar's menus, or Escape, closes them.
+document.addEventListener('click',event=>{
+  if(!(ui.windowsOpen||ui.arrangeOpen||ui.recentOpen)||event.target.closest?.('.arrange-menu'))return;
+  ui.windowsOpen=ui.arrangeOpen=ui.recentOpen=false;render();
+});
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||!(ui.windowsOpen||ui.arrangeOpen||ui.recentOpen)||document.querySelector('dialog[open]'))return;
+  ui.windowsOpen=ui.arrangeOpen=ui.recentOpen=false;render();
+});
 // The toolbar's caption: the Terminal window's name, then Retis Terminal.
 function applyToolbarTitle(){
   const title=document.querySelector('title');if(!title)return;
@@ -758,8 +811,11 @@ function applyToolbarTitle(){
 }
 // The toolbar's buttons in Separate windows; true when handled here.
 function separateAction(action,b,el){
-  if(action==='arrange-menu'){ui.arrangeOpen=!ui.arrangeOpen;ui.recentOpen=false;render();return true;}
-  if(action==='recent-menu'){ui.recentOpen=!ui.recentOpen;ui.arrangeOpen=false;render();return true;}
+  if(action==='arrange-menu'){ui.arrangeOpen=!ui.arrangeOpen;ui.recentOpen=false;ui.windowsOpen=false;render();return true;}
+  if(action==='recent-menu'){ui.recentOpen=!ui.recentOpen;ui.arrangeOpen=false;ui.windowsOpen=false;render();return true;}
+  if(action==='fit-strip'){fitStrip({move:true});return true;}
+  if(action==='windows-menu'){ui.windowsOpen=!ui.windowsOpen;ui.arrangeOpen=false;ui.recentOpen=false;render();return true;}
+  if(action==='open-all-windows')ui.windowsOpen=false;
   if(action==='reopen-closed'){ui.recentOpen=false;reopenClosed(Number(el.dataset.index));return true;}
   if(['tile-windows','tile-every-screen','gather-windows','use-all-screens','layout-single','toolbar-small'].includes(action))ui.arrangeOpen=false;
   if(action==='tile-every-screen'){tileEveryScreen();render();return true;}
@@ -772,7 +828,8 @@ function separateAction(action,b,el){
   if(action==='open-all-windows'){for(const x of ui.browsers)if(!retisOpen.has(x.previewId))x.openWindow=true;render();return true;}
   // New Data Browser opens a new Retis Window to choose its Phema in (decision 7); blocked, the chooser opens here.
   if(action==='new'){if(!runtime.user){signInFirst();return true;}if(!openChooserWindow())openModal('consultant');return true;}
-  // Settings, Plaza account and Command reference open in the front Retis Window; with none open, here.
+  // Settings and the Plaza account open in a window of their own; Command reference in the front Retis Window, or here.
+  if((action==='settings'||action==='plaza')&&openSettingsWindow(action==='plaza'?'plaza':'workspace'))return true;
   if(action==='settings'||action==='plaza'||action==='help'){
     const front=frontWindow();if(!front)return false;
     retisHandles.get(front.previewId)?.focus?.();
@@ -780,6 +837,18 @@ function separateAction(action,b,el){
     return true;
   }
   return false;
+}
+// Terminal settings in a window of their own; it opens on the chosen tab, or comes forward when it is open already.
+function openSettingsWindow(tab){
+  const win=terminalWindow();if(!win)return false;
+  const width=Math.min(820,(screen.availWidth||1280)-40),height=Math.min(680,(screen.availHeight||800)-60);
+  const at=belowStrip({left:(screen.availLeft||0)+Math.max(20,((screen.availWidth||1280)-width)/2),top:(screen.availTop||0)+80,width,height});
+  const url=retisURL(win,'settings')+'&panel=settings&tab='+encodeURIComponent(tab);
+  const handle=window.open(url,retisName(win,'settings'),`popup,width=${Math.round(at.width)},height=${Math.round(at.height)},left=${Math.round(at.left)},top=${Math.round(at.top)}`);
+  if(!handle)return false;
+  try{handle.focus();}catch{}
+  bus.send('raise',{key:'settings'});
+  return true;
 }
 // The Retis Window in front, when it is still open.
 function frontWindow(){
@@ -791,7 +860,7 @@ function openOwnWindow(b,index=0){
   const win=terminalWindow();if(!win||!b?.previewId)return false;
   const availWidth=screen.availWidth||1280,availHeight=screen.availHeight||800;
   const width=Math.round(Math.max(420,Math.min(b.frame?.width||900,availWidth-80))),height=Math.round(Math.max(300,Math.min(b.frame?.height||640,availHeight-120)));
-  const place=b.openAt?{...b.openAt,width,height}:placeFor(b,index,{width,height});
+  const place=belowStrip(b.openAt?{...b.openAt,width,height}:placeFor(b,index,{width,height}));
   delete b.openAt;
   const handle=window.open(retisURL(win,b.previewId),retisName(win,b.previewId),`popup,width=${Math.round(place.width)},height=${Math.round(place.height)},left=${Math.round(place.left)},top=${Math.round(place.top)}`);
   if(!handle){b.windowBlocked=true;return false;}
@@ -821,7 +890,8 @@ function openChooserWindow(){
   if(ui.browsers.length>=12){toast(t('Close a browser before opening another.'));return true;}
   const win=terminalWindow(),key=crypto.randomUUID();if(!win)return false;
   const step=28*(ui.browsers.length%8),url=retisURL(win,key)+'&choose=1&workspace='+encodeURIComponent(ui.workspaceId||'');
-  const handle=window.open(url,retisName(win,key),`popup,width=${Math.min(1000,(screen.availWidth||1280)-80)},height=${Math.min(720,(screen.availHeight||800)-120)},left=${Math.round((screen.availLeft||0)+80+step)},top=${Math.round((screen.availTop||0)+80+step)}`);
+  const at=belowStrip({left:(screen.availLeft||0)+80+step,top:(screen.availTop||0)+80+step,width:Math.min(1000,(screen.availWidth||1280)-80),height:Math.min(720,(screen.availHeight||800)-120)});
+  const handle=window.open(url,retisName(win,key),`popup,width=${Math.round(at.width)},height=${Math.round(at.height)},left=${Math.round(at.left)},top=${Math.round(at.top)}`);
   if(!handle)return false;
   retisHandles.set(key,handle);choosing.set(key,Date.now());
   return true;
@@ -853,26 +923,54 @@ function makeToolbarSmall(){
   if(!handle){handOverNextRequest(false);toast(t('Your browser blocked the window. Allow pop-ups for {0}, then try again.',location.host));}
 }
 const TOOLBAR_HEIGHT=60;
+// Where the toolbar strip ends, to open windows below it so it stays in sight (a browser can't keep it on top): where
+// fitStrip just put it, else where this window is while it is strip-sized; null when there's no strip.
+let stripPlaced=null;
+function stripBottom(){
+  if(!SEPARATE()||!(STRIP||HOST))return null;
+  if(stripPlaced&&Date.now()<stripPlaced.until)return stripPlaced.bottom;
+  const f=outerFrame();return f.height<=200?f.y+f.height:null;
+}
+function belowStrip(place){
+  const bottom=stripBottom(),here=thisScreen();
+  if(bottom==null||place.top>=bottom+6||place.left>=here.availLeft+here.availWidth||place.left+place.width<=here.availLeft)return place;
+  const top=bottom+6;
+  return {...place,top,height:Math.max(240,Math.min(place.height,here.availTop+here.availHeight-top))};
+}
 // The toolbar's own window as the strip in Separate windows (moved to the top of its screen when the layout changes),
 // or back to a size for the canvas in One window.
 function fitStrip({move=false}={}){
   if(!STRIP)return;
   try{
     if(SEPARATE()){
-      if(move)moveTo((screen.availLeft||0)+20,screen.availTop||0);
-      resizeTo(Math.min(1180,(screen.availWidth||1280)-40),TOOLBAR_HEIGHT+Math.max(0,outerHeight-innerHeight));
+      const chrome=Math.max(0,outerHeight-innerHeight);
+      if(move){moveTo((screen.availLeft||0)+20,screen.availTop||0);stripPlaced={bottom:(screen.availTop||0)+Math.max(100,TOOLBAR_HEIGHT+chrome),until:Date.now()+5000};}
+      resizeTo(Math.min(1180,(screen.availWidth||1280)-40),TOOLBAR_HEIGHT+chrome);
     }else resizeTo(Math.min(1280,screen.availWidth||1280),Math.min(860,screen.availHeight||800));
   }catch{}
 }
+// An installed app's toolbar window left taller than its strip (a browser may refuse to size it without a click in it):
+// a click on its empty area makes it the strip again (Alvin, 2026-12-02: "this window can reduce it's height and
+// actually a window not toolbar").
+if(STRIP&&!HOST)document.addEventListener('pointerdown',event=>{
+  if(!SEPARATE()||innerHeight<=TOOLBAR_HEIGHT+40||event.target.closest?.('button,a,select,input,textarea,label,summary,details,dialog,[role=menu]'))return;
+  if(document.querySelector('dialog[open],.retis-toolbar .arrange-panel,.retis-toolbar details[open],[data-window-menu-list]:not([hidden])'))return;
+  fitStrip();
+},true);
 // The toolbar strip grows while a dialog is open in it, and shrinks back after; so does the app's.
 if(STRIP||HOST&&!RETIS){
-  let grown=false;
+  let grown=0;
   new MutationObserver(()=>{
-    if(!SEPARATE()){grown=false;return;}
-    const open=!!document.querySelector('dialog[open]');if(open===grown)return;grown=open;
-    if(HOST){HOST.toolbar(open?'grown':'on');return;}
-    try{resizeTo(outerWidth,open?Math.min(760,(screen.availHeight||800)-20):TOOLBAR_HEIGHT+Math.max(0,outerHeight-innerHeight));}catch{}
-  }).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
+    if(!SEPARATE()){grown=0;return;}
+    // A dialog: room for it; a toolbar menu (Windows, Arrange, Recently closed, the window's name): down to the menu's
+    // last row.
+    const menus=[...document.querySelectorAll('.retis-toolbar :is(.arrange-panel,[data-window-menu-list]:not([hidden]),details[open]>:not(summary))')];
+    const want=document.querySelector('dialog[open]')?Math.min(760,(screen.availHeight||800)-20)
+      :menus.length?Math.min((screen.availHeight||800)-20,Math.ceil(Math.max(...menus.map(m=>m.getBoundingClientRect().bottom)))+12):0;
+    if(want===grown)return;grown=want;
+    if(HOST){HOST.toolbar(want?'grown':'on',want);return;}
+    try{resizeTo(outerWidth,(want||TOOLBAR_HEIGHT)+Math.max(0,outerHeight-innerHeight));}catch{}
+  }).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden']});
 }
 // ── Separate windows: places and screens (P3, P4) ──────────────────────────────────────────────────────────────
 // The screens the browser lets this page list (Chrome's "Manage windows on all your displays"). Asked when the
@@ -1042,9 +1140,9 @@ function applyLayout(){
       if(canvas&&b.frame)b.openAt={left:outer.x+canvas.left+b.frame.x,top:outer.y+chrome+canvas.top+b.frame.y};
     }
     ui.focus=false;closeModal();
-    render();persist();fitStrip({move:true});return;
+    fitStrip({move:true});render();persist();return;
   }else{
-    for(const b of ui.browsers){if(retisOpen.has(b.previewId)){closingByUs.add(b.previewId);bus.send('close',{key:b.previewId});}b.placement=null;}
+    for(const b of ui.browsers){if(retisOpen.has(b.previewId)){closingByUs.add(b.previewId);takeBack(b);}b.placement=null;}
     retisOpen=new Set();retisHandles.clear();closeModal();
     // The toolbar strip becomes the one Terminal window again, at a size for its canvas.
     fitStrip();
@@ -1106,6 +1204,8 @@ function openModal(type, id) {
   renderModal();
 }
 function closeModal() {
+  // The Settings window is its Settings: closing them closes the window.
+  if(PANEL&&ui.modal==='settings'){window.close();return;}
   const wasWorkspace=ui.modal==='workspaces';
   ui.modal=null; ui.signInFirst=false; $('#overlay').innerHTML='';
   if(lastFocus?.isConnected) lastFocus.focus();
@@ -1208,7 +1308,7 @@ document.addEventListener('click',async e=>{
   const action=el.dataset.action, id=el.dataset.id, b=ui.browsers.find(x=>x.id===id);
   if(SEPARATE()&&separateAction(action,b,el))return;
   if(action==='pop-out'&&b){popOut(b);return;}
-  if(action==='show-own-window'&&b){showOwnWindow(b);return;}
+  if(action==='show-own-window'&&b){if(ui.windowsOpen){ui.windowsOpen=false;render();}showOwnWindow(b);return;}
   if(action==='bring-back'&&b){if(RETIS){bus.send('bring-back',{key:retisKey});return;}bringBack(b);return;}
   if(action==='close'&&RETIS){bus.send('close-phema',{key:retisKey});closeRetis();return;}
   if(action==='terminal-command'){if(ui.terminalCommandOpen)closeTerminalCommands(true);else openTerminalCommands();return;}
@@ -1289,6 +1389,17 @@ installLinkGroups({account:()=>runtime.user?.id||null,api,notice:message=>toast(
  workspaceName:b=>(ui.workspaces.find(w=>(w.id===ui.workspaceId?ui.browsers:w.browsers).includes(b))||{}).name||'',
  changed:()=>{clearTimeout(linkRender);linkRender=setTimeout(()=>{render();persist();},50);}});
 let linkRender=null;
+// A view a link names (open-link.js: https://retis.ai/v/<key>; Alvin, 2026-12-02: "2 Universal links"), opened through the
+// agent libraries' catalogs as the chooser and an AI app's open_phema open one: in this workspace, in a new window where
+// there's room, never rearranging the others. It waits for the starter workspace and for a sign-in. A Retis Window
+// opens none.
+const viewLinks=RETIS?null:createViewLinks({notice:toast,text:t,signedIn:()=>!!runtime.user&&!sessionTransition,
+ open:async key=>{const clear=openingIndicator(t,'Opening Phema…');try{return !!await phemaSelector.openByKey({key,options:{arrange:false}});}finally{clear();}}});
+// A page an open agent view asks for (bridge.openPhema; Alvin, 2026-12-02: "Approve views open"), by the catalog key its
+// library lists it under, opened from that catalog exactly as a link to it opens: in this workspace, in a new window
+// where there's room, never rearranging the others. A Retis Window opens none.
+setViewPageOpener(createPageOpener({text:t,retis:RETIS,
+ open:async({prefix,key})=>{const clear=openingIndicator(t,'Opening Phema…');try{return !!await phemaSelector.openByKey({key,prefixes:[prefix],options:{arrange:false}});}finally{clear();}}}));
 await restore();
 reloadLinks();
 // Separate windows: the toolbar's first draw already knows which of its Retis Windows are open.
@@ -1314,8 +1425,8 @@ else if(installationLanguage.canChoose&&!installationLanguage.value&&!runtime.se
  openLanguageChoice({onChoose:async value=>{
   if(runtime.user)await api('/api/installation-language',{method:'PUT',body:{uiLanguage:value}}).catch(()=>{});
   setLocale(value);  // signed out, this saves the installation's language; signed in, the account's
- }}).then(()=>{plazaAccountAtStart();openStarterWorkspace();});
-else {plazaAccountAtStart();openStarterWorkspace();}
+ }}).then(()=>{plazaAccountAtStart();return openStarterWorkspace();}).finally(()=>viewLinks?.start());
+else {plazaAccountAtStart();openStarterWorkspace().finally(()=>viewLinks?.start());}
 
 
 const phemaWatcher=watchPhemaChanges(api,{
@@ -1366,8 +1477,9 @@ onWindowSignIn(async()=>{
   render();
   // Say which account this window now uses, so a finished sign-in is not mistaken for nothing happening.
   if(runtime.user?.name||runtime.user?.email)toast(t('Signed in as {0}.',runtime.user.name||runtime.user.email));
-  // An account with no saved workspace yet starts on its Plaza's starter workspace.
-  openStarterWorkspace();
+  // An account with no saved workspace yet starts on its Plaza's starter workspace; a link that waited for the sign-in
+  // opens after it.
+  openStarterWorkspace().finally(()=>viewLinks?.resume());
   // Browsers opened before this sign-in (or before access was approved) load their data now, the same as ↻ Reload Phema on each.
   const opened=new Set(ui.browsers.map(b=>b.id));
   setTimeout(()=>{for(const button of document.querySelectorAll('[data-action="reload-phema"][data-id]'))if(opened.has(button.dataset.id)&&!button.disabled)button.click();},0);
@@ -1750,7 +1862,7 @@ async function showOwnWindow(b){
 // Put a Browser back in this window's canvas; its Retis Window closes.
 function bringBack(b){
   b.placement=null;retisHandles.delete(b.previewId);missingSince.delete(b.previewId);
-  bus.send('close',{key:b.previewId});
+  takeBack(b);
   ui.activeId=b.id;b.z=++topZ;render();persist();
 }
 // Which Retis Windows are still open: one whose lock stays free comes back into the canvas, and one whose Browser is
@@ -1768,19 +1880,22 @@ async function watchRetisWindows(){
     for(const key of open){seenOpen.add(key);closingByUs.delete(key);}
     // Watched: windows seen open, and those this page opened, whose handle also says when they closed.
     const watched=keys.filter(key=>(seenOpen.has(key)||retisHandles.has(key))&&!closingByUs.has(key));
-    const gone=closedWindows({known:watched,alive:open,missing:missingSince,now:Date.now(),startedAt:retisStarted});
+    const gone=closedWindows({known:watched,alive:open,missing:missingSince,now:Date.now(),startedAt:retisStarted}).filter(stillGone);
     for(const key of watched)if(!gone.includes(key)&&!open.has(key)&&retisHandles.get(key)?.closed===true){gone.push(key);missingSince.delete(key);}
     for(const key of gone){seenOpen.delete(key);const b=ownBrowser(key);if(b)closeToRecent(b);}
     const shown=[...retisOpen].sort().join(),now=[...open].sort().join();
     retisOpen=open;if(shown!==now||gone.length)render();
     return;
   }
-  const back=closedWindows({known:keys,alive:open,missing:missingSince,now:Date.now(),startedAt:retisStarted});
+  const back=closedWindows({known:keys,alive:open,missing:missingSince,now:Date.now(),startedAt:retisStarted}).filter(stillGone);
   if(!back.length)return;
   for(const b of own)if(back.includes(b.previewId)){b.placement=null;retisHandles.delete(b.previewId);}
   render();persist();
   toast(t('Back in this window: {0}.',own.filter(b=>back.includes(b.previewId)).map(b=>String(b.design?.title||'Browser')).join(', ')));
 }
+// Whether a window whose lock is free is gone: a window this page opened is gone only when its handle says so; it may
+// still be loading its page, which takes its lock only then (Alvin, 2026-12-01: windows "close themselves").
+function stillGone(key){const handle=retisHandles.get(key);let open=false;try{open=!!handle&&handle.closed===false;}catch{}return !open;}
 // A Retis Window closes itself (a script opened it, so it may); one the browser keeps open says why instead.
 function closeRetis(){
   window.close();
@@ -1789,7 +1904,7 @@ function closeRetis(){
 if(RETIS){
   let leaderTimer=0,sentRemote=null;
   const hello=()=>{const b=ui.browsers[0];sentRemote=b?remoteIdOf(b.id):null;bus.send('hello',{key:retisKey,remoteId:sentRemote});};
-  bus.on('close',({key})=>{if(key===retisKey)closeRetis();});
+  bus.on('close',({key,keep})=>{if(key!==retisKey)return;if(keep&&ui.browsers[0])releaseBrowser(ui.browsers[0].id);closeRetis();});
   const toFront=()=>{if(HOST)HOST.raise();else window.focus();};
   bus.on('raise',({key})=>{if(key===retisKey)toFront();});
   // The Terminal page went away: it comes back within a few seconds when it only reloaded; otherwise this window closes too.
@@ -1845,6 +1960,12 @@ if(RETIS){
     bus.send('answer',{id,...answer});
   });
   if(CHOOSE&&!ui.browsers.length&&runtime.user)setTimeout(()=>openModal('consultant'),0);
+  if(PANEL){
+    document.documentElement.dataset.panelWindow='settings';
+    const tab=pageParams.get('tab');
+    ui.settingsTab=['workspace','sources','connections','runs','ai','plaza'].includes(tab)?tab:'workspace';
+    setTimeout(()=>openModal('settings'),0);
+  }
   if(!await retisHeld){bus.send('raise',{key:retisKey});toast(t('This Phema is already open in another window.'));closeRetis();}
   else{
     hello();
@@ -1855,9 +1976,15 @@ if(RETIS){
   bus.on('want',({key})=>{
     const b=windowHandedOver()?null:ownBrowser(key);if(!b)return;
     captureWorkspace();const w=currentWorkspace();
-    bus.send('browser',{key,workspaceId:w.id,snapshot:workspaceSnapshot(w).browsers[ui.browsers.indexOf(b)]});
+    bus.send('browser',{key,workspaceId:w.id,snapshot:workspaceSnapshot(w).browsers[ui.browsers.indexOf(b)],remoteId:handoff.get(key)||null});
   });
-  bus.on('hello',({key,remoteId})=>{if(ownBrowser(key)&&typeof remoteId==='string')retisRemote.set(key,remoteId);});
+  bus.on('hello',({key,remoteId})=>{
+    if(!ownBrowser(key)||typeof remoteId!=='string')return;
+    retisRemote.set(key,remoteId);
+    // The window took the instance handed to it, or started its own: then the one handed over stops.
+    const given=handoff.get(key);
+    if(given){handoff.delete(key);if(given!==remoteId)api('/api/instances/'+encodeURIComponent(given),{method:'DELETE'}).catch(()=>{});}
+  });
   // A Retis Window's change to its Browser (parameters, splits, tabs, source, edits) is saved with the workspace here.
   bus.on('patch',({key,snapshot,remoteId,create})=>{
     if(windowHandedOver())return;

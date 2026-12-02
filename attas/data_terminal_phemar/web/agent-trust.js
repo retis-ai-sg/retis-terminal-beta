@@ -4,6 +4,7 @@
 import {ui as uiHTML,label,setUIText,t,attribute} from './i18n.js';
 import {displayDateTime,displayTimezone} from './time-display.js';
 import {csvCell} from './transactions-model.js';
+import {openAgentDetail} from './agent-access.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const REASONS={own:'Your own agent','plaza-owner':'Approved by the Plaza owner','trusted-account':'From an account you trust',
@@ -37,8 +38,12 @@ export function shownAgents(agents,view=tableView){
  const order=view.descending?-1:1;
  return rows.sort((x,y)=>cellText(x,view.sort).localeCompare(cellText(y,view.sort),undefined,{numeric:true,sensitivity:'base'})*order);
 }
+// A row opens that agent's detail, with who may see and use it for an agent this account manages (Alvin, 2026-12-02:
+// Agents and requests no longer lists the trusted agents again). The rows drawn last are what a click names.
+let drawnRows=[];
 function agentRowsHTML(agents){
- return agents.map(a=>`<tr><td class="wrap">${esc(a.name)}${a.current?uiHTML`<small class="current-terminal">(this Terminal)</small>`:''}</td><td${a.ownerUnnamed?' class="owner-unnamed" '+attribute('title','This account hasn’t published a name on Plaza.'):''}>${a.ownerIsYou?label('{0} (you)',a.owner||''):esc(a.owner)||'—'}</td><td class="nowrap">${label(REASONS[a.reason]||REASONS['plaza-owner'])}</td><td class="nowrap">${label(a.online?'Online':'Offline')}</td></tr>`).join('');
+ drawnRows=agents;
+ return agents.map((a,index)=>`<tr data-agent-trust-row="${index}" tabindex="0"><td class="wrap">${esc(a.name)}${a.current?uiHTML`<small class="current-terminal">(this Terminal)</small>`:''}</td><td${a.ownerUnnamed?' class="owner-unnamed" '+attribute('title','This account hasn’t published a name on Plaza.'):''}>${a.ownerIsYou?label('{0} (you)',a.owner||''):esc(a.owner)||'—'}</td><td class="nowrap">${label(REASONS[a.reason]||REASONS['plaza-owner'])}</td><td class="nowrap">${label(a.online?'Online':'Offline')}</td></tr>`).join('');
 }
 function sortState(key){return tableView.sort===key?(tableView.descending?'descending':'ascending'):'none';}
 export function trustedHTML(overview){
@@ -148,10 +153,15 @@ function resize(table,key,width){
  // A fixed layout needs the table's own width: the columns' sum, so one column grows without squeezing the others.
  table.style.width=tableWidth()+'px';
 }
+export function agentDetail(a){
+ return {name:a.name,agentId:a.agentId||'',mine:!!a.ownerIsYou,fields:[['Owner',cellText(a,'owner')],['Trusted because',cellText(a,'reason')],['Status',cellText(a,'status')]]};
+}
+function openRow(row){const a=drawnRows[Number(row.dataset.agentTrustRow)];if(a)openAgentDetail(agentDetail(a),api);}
 export function installAgentTrust(deps){
  api=deps.api;
  document.addEventListener('click',event=>{
   if(event.target.closest('[data-agent-trust-action="history"]'))openConnectionHistory();
+  const row=event.target.closest?.('[data-agent-trust-row]');if(row)openRow(row);
   const sort=event.target.closest('[data-agent-trust-sort]');
   if(sort){
    const key=sort.dataset.agentTrustSort;
@@ -173,6 +183,8 @@ export function installAgentTrust(deps){
   handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',stop);handle.addEventListener('pointercancel',stop);
  });
  document.addEventListener('keydown',event=>{
+  const row=event.target.closest?.('[data-agent-trust-row]');
+  if(row&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openRow(row);return;}
   const handle=event.target.closest?.('[data-agent-trust-resize]');
   if(!handle||(event.key!=='ArrowLeft'&&event.key!=='ArrowRight'))return;
   event.preventDefault();

@@ -6,12 +6,13 @@ import {ui as uiHTML,t,attribute,setUIText} from './i18n.js';
 import {runtime,api} from './connected.js';
 import {reopenTabsButtonHTML} from './reopen-tabs.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// The tab is titled by the product: "Retis Terminal", or the kit's "Data Terminal" in the interface language. A session
-// name goes in front ("Fugle · Retis Terminal"). A fixed "· Research workspace" after it read as the name of the
-// workspace on screen (研究工作區 is also the default workspace's name), so it is gone.
-const PRODUCT_TITLE='Data Terminal',NAMED_TITLE='{0} · Data Terminal',NAMED_PRODUCT='{0} · {1}';
-// A package that names its Terminal (Retis Terminal for the desktop app) puts that name in the tab title, so it can be told
-// apart from another Terminal in the same browser; the kit keeps "Data Terminal" in the interface language.
+// The tab is titled by the product: "Retis Terminal", the Terminal's own name in every build (Alvin, 2026-12-02: "1
+// Name"; it was "Data Terminal" where no package named it). A session name goes in front ("Fugle · Retis Terminal"). A
+// fixed "· Research workspace" after it read as the name of the workspace on screen (研究工作區 is also the default
+// workspace's name), so it is gone.
+const PRODUCT_TITLE='Retis Terminal',NAMED_TITLE='{0} · Retis Terminal',NAMED_PRODUCT='{0} · {1}';
+// A package that names its Terminal otherwise puts that name in the tab title, so it can be told apart from another
+// Terminal in the same browser. The old default name, from a package built before, counts as none.
 const product=()=>{const value=typeof runtime.product==='string'?runtime.product.trim():'';return value&&value!=='Data Terminal'?value:'';};
 
 export function sessionName(){const value=runtime.settings?.preferences?.sessionName;return typeof value==='string'?value.trim():'';}

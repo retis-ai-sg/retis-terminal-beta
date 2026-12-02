@@ -26,22 +26,36 @@ def reason(error):
 
 
 async def source_data(network, store, user, agent_id, pulse, parameters):
-    """One source call, for this user, from exactly the source the processor named: own key to the vendor, else
-    that source on the user's account, or the user's own paired copy when that is what it named.
-
-    A processor's source is one its user chose, so a source on Plaza is never swapped for the paired copy here
-    (a layout's automatic panels do prefer the copy, content_references.py)."""
-    from .source_keys import route, source_of
-    from . import local_sources
+    """One source call, for this user: first from exactly the source the processor named (own key to the vendor, else
+    that source on the user's account, or the user's own copy when that is what it named; Alvin, 2026-11-10: "Always
+    the named source"). When it fails, the same source or model in the next place (service_routes): this device,
+    other computers, the user's own key, then Plaza."""
+    from . import service_routes
     agent = await network.agent(agent_id, user['token'])
     await network.require_trusted(agent, user['token'])
-    own = route(store, user, agent) if pulse == 'data_fetch' else None
-    if own:
+    if pulse == service_routes.LLM_CHAT and isinstance(parameters.get('model'), str):
+        model, provider = parameters['model'], str(parameters.get('provider') or '')
+        first = service_routes.route(agent, 'local' if agent.get('localId') else 'source', provider=provider, named=True)
+
+        async def others():
+            return await service_routes.llm_others(network, store, user, agent, model, provider)
+        return await service_routes.answer([first], lambda item: llm_call(network, store, user, item, parameters), others)
+    routes = await service_routes.source_routes(network, store, user, agent, pulse, parameters)
+    return await service_routes.answer(routes, lambda item: source_call(network, store, user, item, pulse, parameters))
+
+
+async def source_call(network, store, user, item, pulse, parameters):
+    """One place's answer to a source call, as `source_data` returns it."""
+    from .source_keys import source_of
+    from . import local_sources
+    agent = item['entry']
+    await network.require_trusted(agent, user['token'])
+    if item['connection'] == 'own':
         from .direct_vendor import resolve_own_key
-        result = await resolve_own_key(network, agent, user, parameters, own)
+        result = await resolve_own_key(network, agent, user, parameters, item['own'])
         connection = 'own'
     elif agent.get('localId'):
-        # The user's own paired copy is called directly; Plaza never prices or pays a local resource.
+        # A program on this computer or one shared with it is called directly; Plaza never prices or pays it.
         result = await local_sources.call(network, user, agent, pulse, parameters)
         connection = 'local'
     else:
@@ -49,7 +63,7 @@ async def source_data(network, store, user, agent_id, pulse, parameters):
         connection = 'source'
     if not isinstance(result, dict) or result.get('status') in {'failed', 'error', 'unavailable', 'auth_required', 'credential_required'}:
         error = (result or {}).get('error') if isinstance(result, dict) else ''
-        raise HTTPException(502, (agent.get('name') or agent_id) + ': ' + (error or 'the source did not provide the requested data.'))
+        raise HTTPException(502, (agent.get('name') or agent['id']) + ': ' + (error or 'the source did not provide the requested data.'))
     billing = result.pop('_billing', {}) if isinstance(result.get('_billing'), dict) else {}
     result.pop('_connection', None)
     canonical = result.get('canonical_result') if isinstance(result.get('canonical_result'), dict) else {}
@@ -67,24 +81,48 @@ async def source_data(network, store, user, agent_id, pulse, parameters):
     return result, provenance
 
 
-async def llm_generation(network, store, user, item):
-    """One generation with this user's own key for an LLM provider the named agent publishes.
+async def llm_call(network, store, user, item, parameters, web_fetch=None):
+    """One generation by one place: `parameters` as an `llm_chat` call takes them ({messages, model, max_tokens}). The
+    user's own key goes only to the provider host pinned when it was saved; the agent is asked for nothing but its
+    published endpoint. A program or the site's model is an ordinary model-data call to it."""
+    agent = item['entry']
+    if item['connection'] == 'own':
+        from .direct_vendor import run_llm
+        from .source_keys import llm_key, llm_provider
+        await network.require_trusted(agent, user['token'])
+        provider = llm_provider(agent, 'llm.' + item['provider'])
+        if provider is None:
+            raise HTTPException(409, (agent.get('name') or agent['id']) + ' does not publish that LLM provider.')
+        key, hosts = llm_key(store, user, agent, provider)
+        result = await run_llm(provider, parameters['model'], parameters['messages'], parameters.get('max_tokens', 4096), key, hosts,
+                               web_fetch=web_fetch)
+        return result, {'agentId': agent['id'], 'sourceId': 'llm.' + provider['id'], 'connection': 'own',
+                        'billing': {'points': 0, 'state': 'own-key'}}
+    from .service_routes import LLM_CHAT
+    if item.get('named'):  # the agent the request names is asked exactly as the processor asked it
+        return await source_call(network, store, user, item, LLM_CHAT, parameters)
+    call = {key: parameters[key] for key in ('messages', 'model', 'max_tokens') if key in parameters}
+    if item['connection'] == 'source' and item.get('provider'):
+        call['provider'] = item['provider']  # the site's model names its provider; a program picks it by the model
+    return await source_call(network, store, user, item, LLM_CHAT, call)
 
-    The key goes only to the provider host pinned when it was saved; the agent is asked for nothing but its
-    published endpoint. Using the site's model instead is an ordinary model-data call to that agent."""
-    from .direct_vendor import run_llm
-    from .source_keys import llm_key, llm_provider
+
+async def llm_generation(network, store, user, item):
+    """One generation with this user's own key for an LLM provider the named agent publishes; when that fails, the same
+    model in the next place (service_routes): a program on this device or another computer, then the site's model."""
+    from . import service_routes
     agent = await network.agent(item['agentId'], user['token'])
     await network.require_trusted(agent, user['token'])
-    provider = llm_provider(agent, 'llm.' + item['provider'])
-    if provider is None:
-        raise HTTPException(409, (agent.get('name') or item['agentId']) + ' does not publish that LLM provider.')
-    key, hosts = llm_key(store, user, agent, provider)
-    result = await run_llm(provider, item['model'], item['messages'], item.get('maxTokens', 4096), key, hosts,
-                           web_fetch=item.get('webFetch'))
-    provenance = {'agentId': agent['id'], 'sourceId': 'llm.' + provider['id'], 'connection': 'own',
-                  'billing': {'points': 0, 'state': 'own-key'}}
-    return result, provenance
+    first = service_routes.route(agent, 'own', provider=item['provider'])
+    parameters = {'messages': item['messages'], 'model': item['model'], 'max_tokens': item.get('maxTokens', 4096)}
+
+    async def others():
+        return await service_routes.llm_others(network, store, user, agent, item['model'], item['provider'])
+
+    async def run(chosen):
+        return await llm_call(network, store, user, chosen, parameters,
+                              web_fetch=item.get('webFetch') if chosen['connection'] == 'own' else None)
+    return await service_routes.answer([first], run, others)
 
 
 async def source_list(network, store, user, models):

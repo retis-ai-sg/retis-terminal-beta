@@ -181,7 +181,50 @@ class PlazaSelection:
     def check_local(self, request):
         require_local(request, self.port, 'Change the Plaza address from the local Terminal.')
 
+    def plazas(self, window):
+        """The Plazas this Terminal is connected to (its default and each window's choice) and the ones it is authorized
+        on (its trusted Plazas): addresses only, the asking window's marked. An agent view that offers them as choices
+        (Retis MAS Manager's Plaza links) reads this; nothing else about a Plaza or its sign-in leaves the Terminal."""
+        rows = {}
+
+        def add(origin, **flags):
+            try:
+                origin = plaza_origin(origin)
+            except HTTPException:
+                return
+            row = rows.setdefault(origin, {'url': origin, 'current': False, 'authorized': False})
+            for key, value in flags.items():
+                row[key] = row[key] or value
+        add(self.selected(window), current=True)
+        add(self.default)
+        for row in self.store.list('_installation', 'plaza-windows:'+self.agent_id):
+            add(row.get('origin'))
+        if self.trusted:
+            for row in self.trusted.read()['plazas'].values():
+                add(row.get('origin'), authorized=True)
+        return list(rows.values())[:20]
+
+    def own_program(self, agent):
+        """Whether `agent` is a program running on this computer now (not a paired computer's, not one shared through
+        Plaza): only such a view is given this Terminal's Plazas. They are the same whichever Plaza a window uses."""
+        if not isinstance(agent, str) or not agent.startswith('local-'):
+            return False
+        clients = getattr(getattr(self.app.state, 'network', None), 'local_clients', None)
+        discovery = getattr(clients, 'discovery', None)
+        if discovery is None:
+            return False
+        return any(agent == 'local-'+str(row.get('id')) for row in discovery.resources()
+                   if not row.get('paired') and not row.get('relay'))
+
     def install(self):
+        @self.app.get('/api/plaza-connection')
+        async def plazas(request: Request, agent: str = ''):
+            self.check_local(request)
+            window = window_context(request) if request.headers.get('x-terminal-window') else ''
+            if not self.own_program(agent):
+                raise HTTPException(403, "Only a program on this computer is told this Terminal's Plazas.")
+            return {'plazas': self.plazas(window)}
+
         @self.app.put('/api/plaza-connection')
         async def select(request: Request):
             self.check_local(request)

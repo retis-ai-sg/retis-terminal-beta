@@ -20,7 +20,7 @@ from anyio import CapacityLimiter
 from anyio.to_thread import run_sync
 
 from .approved_access import BASIS as APPROVED, PUBLISHED, call_basis, card_owner, is_approved_operation, published_practice
-from .access_roles import DENIED as ACCESS_DENIED, decide as access_decision, decide_all as access_decision_all, recorded_owner
+from .access_roles import DENIED as ACCESS_DENIED, ROLE as ROLE_DECISION, decide as access_decision, decide_all as access_decision_all, recorded_owner
 
 # A role the target agent's owner attached to a permission group listing the operation (access_roles.py).
 ACCESS_ROLE = 'access_role'
@@ -349,8 +349,10 @@ def install_plaza_call_grants(plaza):
             if not basis and published_practice(audience_card,data.get('operation','')):
                 basis=PUBLISHED
             if not basis and role:
-                # A role admits an account through its own agent, such as its Terminal.
-                if not user or await run_in_threadpool(recorded_owner,plaza,actor['agent_id'])!=str(user.get('id') or ''):
+                # A role admits an account through its own agent, such as its Terminal, and an agent it holds as a member
+                # itself (Alvin, 2026-12-02): the calling agent's own roles admit the operation with no person.
+                own=bool(user) and await run_in_threadpool(recorded_owner,plaza,actor['agent_id'])==str(user.get('id') or '')
+                if not own and await run_in_threadpool(lambda:access_decision(plaza,None,data.get('audience'),data.get('operation',''),actor=actor['agent_id']))!=ROLE_DECISION:
                     raise HTTPException(403,'A role admits its members through agents they own.')
                 basis=ACCESS_ROLE
             if not basis:raise HTTPException(403,'Plaza has not approved this agent to call that agent.')

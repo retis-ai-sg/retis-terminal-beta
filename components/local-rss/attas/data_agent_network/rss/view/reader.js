@@ -9,6 +9,9 @@ const REF='rss-local',WAKE_MS=30000;
 // grant for one call), and how long it starts new parts: the Terminal waits 280 s for a run action's answer, and one
 // part may take the reference's 120 s.
 const TRANSLATE_POINTS=20,TRANSLATE_MS=120000;
+// What a translation sends an outside AI provider, in the consent question's languages (phemacast kit/ai-consent.mjs).
+const SENDS={en:"the story's headline and text",'zh-Hant':'這則新聞的標題與內文','zh-Hans':'这则新闻的标题与正文',ja:'記事の見出しと本文',
+ es:'el titular y el texto de la noticia',fr:'le titre et le texte de l’article'};
 const FREQUENCIES=[[0,'Manual'],[60,'1 min'],[300,'5 min'],[900,'15 min'],[1800,'30 min'],[3600,'1 hour'],[21600,'6 hours'],[86400,'1 day']];
 const LANGUAGES={'zh-Hant':'繁體中文','zh-Hans':'简体中文','en':'English','ja':'日本語'};
 const TOPICS_ZH={stocks:'股票',markets:'市場',industry:'產業',technology:'科技',international:'國際','cross-strait':'兩岸',finance:'財經',
@@ -66,8 +69,8 @@ const SAID_ZH_PATTERNS=[[/^The feed returned HTTP (\d{3})\.$/,m=>'這個訂閱�
  [/^Choose a frequency of ([\d, ]+) seconds\.$/,m=>'請選擇更新頻率（秒）：'+m[1]+'。'],
  [/^Invalid .+ request: text may not contain control characters\.$/,()=>'文字不可包含控制字元。'],
  [/^A note is at most (\d+) characters/,m=>'筆記最多 '+m[1]+' 個字，且不可包含換行與 Tab 以外的控制字元。']];
-const HELP_EN='Local RSS keeps your subscriptions on this computer and reads them in the background. Articles lists what it has read; select one to read the text its feed supplies (often an excerpt). Subscriptions: choose a group on the left to switch it or its feeds on or off, set the group\'s default frequency or a feed\'s own, rename or remove it. A followed group stays in sync with its directory: new feeds are added, dropped ones removed, your choices kept. Browse groups lists the directory of the RSS source picked above (any RSS source you can reach, on this computer or on Plaza); choose a group to see its feeds, and Follow adds it. Add your own feeds by URL or Import OPML; Export OPML shows yours to copy. Refresh reads now, through the picked source. With a story open: Open article opens its page in your browser; pick a model and a language, then Translate (a model on this computer is free, your own key is billed by its vendor, a Plaza model costs points); My note keeps your note on the story in the AssetStorage you pick. Every list has a filter box and a sort; drag the bars between the panes to resize them, and fold the note away with ».';
-const HELP_ZH='Local RSS 在這台電腦保存您的訂閱，並在背景讀取。「文章」列出已讀取的內容，選取後顯示訂閱提供的文字（多為摘要）。「訂閱」中在左側選擇群組，即可開關群組或單一訂閱、設定群組預設更新頻率或單一訂閱的頻率，並重新命名或移除。已追蹤的群組會與目錄同步：新增的訂閱會加入、移除的會刪除，您的設定保留。「瀏覽群組」列出上方所選 RSS 來源（本機或 Plaza 上您可使用的任何 RSS 來源）的目錄，選擇群組可查看其訂閱，按「追蹤」加入。也可用網址新增自己的訂閱或匯入 OPML；「匯出 OPML」顯示您的清單供複製。「更新」會經由所選來源立即讀取。開啟文章後：「開啟原文」在瀏覽器開啟原始網頁；選擇模型與語言後按「翻譯」（本機模型免費，自有金鑰由供應商計費，Plaza 模型使用點數）；「我的筆記」將筆記存放在您選擇的 AssetStorage。每個清單都可篩選與排序；拖曳窗格之間的分隔線可調整寬度，按 » 可收起筆記。';
+const HELP_EN='Local RSS keeps your subscriptions on this computer and reads them in the background. Articles lists what it has read; select one to read the text its feed supplies (often an excerpt). Subscriptions: choose a group on the left to switch it or its feeds on or off, set the group\'s default frequency or a feed\'s own, rename or remove it. A followed group stays in sync with its directory: new feeds are added, dropped ones removed, your choices kept. Browse groups lists the directory of the RSS source picked above (any RSS source you can reach, on this computer or on Plaza); choose a group to see its feeds, and Follow adds it. Add your own feeds by URL or Import OPML; Export OPML shows yours to copy. Refresh reads now, through the picked source. With a story open: Open article opens its page in your browser; pick a model and a language, then Translate (a model on this computer is free, your own key is billed by its vendor, a Plaza model costs points; before a story first goes to an outside AI provider, the reader asks you); My note keeps your note on the story in the AssetStorage you pick. Every list has a filter box and a sort; drag the bars between the panes to resize them, and fold the note away with ».';
+const HELP_ZH='Local RSS 在這台電腦保存您的訂閱，並在背景讀取。「文章」列出已讀取的內容，選取後顯示訂閱提供的文字（多為摘要）。「訂閱」中在左側選擇群組，即可開關群組或單一訂閱、設定群組預設更新頻率或單一訂閱的頻率，並重新命名或移除。已追蹤的群組會與目錄同步：新增的訂閱會加入、移除的會刪除，您的設定保留。「瀏覽群組」列出上方所選 RSS 來源（本機或 Plaza 上您可使用的任何 RSS 來源）的目錄，選擇群組可查看其訂閱，按「追蹤」加入。也可用網址新增自己的訂閱或匯入 OPML；「匯出 OPML」顯示您的清單供複製。「更新」會經由所選來源立即讀取。開啟文章後：「開啟原文」在瀏覽器開啟原始網頁；選擇模型與語言後按「翻譯」（本機模型免費，自有金鑰由供應商計費，Plaza 模型使用點數；新聞第一次傳給外部 AI 服務商前，閱讀器會先徵求您同意）；「我的筆記」將筆記存放在您選擇的 AssetStorage。每個清單都可篩選與排序；拖曳窗格之間的分隔線可調整寬度，按 » 可收起筆記。';
 function mount(root,bridge){
  const context=bridge.context||{},zh=/^zh/i.test(context.locale||'');
  const t=key=>zh?(ZH[key]||key):key;
@@ -87,7 +90,11 @@ function mount(root,bridge){
  // filter and each panel's text size, kept as this viewer's choices in the Terminal. The lists keep their own places and
  // sorts there too (phemacast's list-detail kit).
  const STORY='rss:v2:story';
- let prefs={llm:null,language:zh?'zh-Hant':'en',store:'',when:'',sizes:{list:1,story:1,note:1}},llms=null,stores=null,choicesAsked=false;
+ let prefs={llm:null,language:zh?'zh-Hant':'en',store:'',when:'',sizes:{list:1,story:1,note:1},consents:[]},llms=null,stores=null,choicesAsked=false;
+ // `prefs.consents`: the outside AI providers the viewer agreed to send stories to (the site's model or their own key),
+ // kept with these choices and sent with every translation; Local RSS sends nothing to a provider without it. The
+ // question waiting for the viewer's answer, on the story it belongs to, is `consentAsk`.
+ let consentAsk=null;
  const SCALES=[0.85,1,1.15,1.3,1.5,1.75];
  const translated=new Map(),showing=new Map(),notes=new Map(),drafts=new Map(),loadingNotes=new Set(),translating=new Set();
  // The tags analysts gave the stories (Local Analyst, through Local RSS), by address; asked again for an untagged one
@@ -103,6 +110,9 @@ function mount(root,bridge){
  // your groups beside the chosen group's feeds, and the directory beside the chosen group's description and feeds.
  const kit=globalThis.phemacastListDetail;
  if(!kit||typeof kit.mountListDetail!=='function')throw Error('This view release lacks its list-detail kit.');
+ // phemacast's consent question (phemacast/agent_view/ai_consent.py), which the release also puts before this script.
+ const consentKit=globalThis.phemacastAiConsent;
+ if(!consentKit||typeof consentKit.consentBox!=='function')throw Error('This view release lacks its consent kit.');
  const snapshotMode=context.sourceMode==='snapshot';
  const bar=el('div','rss-bar'),brand=el('span','rss-wordmark',t('RSS Viewer')),sourcePick=el('select','rsr-source'),tabs=el('div','rsr-tabs');
  sourcePick.setAttribute('aria-label',t('RSS source'));
@@ -393,7 +403,7 @@ function mount(root,bridge){
    el('h2','',inTranslation?translation.title||item.title:item.title));
   const chips=tagChips(item.url,40);if(chips)reader.append(chips);
   if(inTranslation)reader.append(el('p','rsr-translated',t('Translated with')+' '+(translation.model||'')));
-  reader.append(storyTools,body);
+  reader.append(storyTools,...consentHere(key),body);
   if(!texts.has(key))call('rss_article',{feed:item.feed,id:item.id}).then(r=>{texts.set(key,r.article.content||r.article.summary||'');if(selected===key&&!disposed&&!showing.get(key))body.textContent=texts.get(key);}).catch(()=>{});
   if(!choicesAsked&&context.sourceMode!=='snapshot')loadChoices();
  }
@@ -416,10 +426,31 @@ function mount(root,bridge){
   go.disabled=busyHere||(!translation&&!(llms&&llms.length));
   go.onclick=translation&&!busyHere?()=>{showing.set(key,!inTranslation);renderArticles();}:()=>{
    const chosen=(llms||[]).find(m=>llmKey(m)===model.value);if(!chosen||translating.has(slot))return;
-   prefs.llm=chosen;keepPrefs();translating.add(slot);showing.set(key,true);note(t('Translating…'));renderArticles();
-   translatePart(item,key,chosen,prefs.language,0);
+   prefs.llm=chosen;keepPrefs();
+   // Nothing goes to an outside AI provider before the viewer agrees: the reader asks first, and translates on Agree.
+   if(consentKit.needed(chosen.source,chosen.provider,prefs.consents)){askConsent(key,chosen,()=>startTranslation(item,key,chosen,prefs.language));return;}
+   startTranslation(item,key,chosen,prefs.language);
   };
   return [model,language,go];
+ }
+ function startTranslation(item,key,chosen,language){
+  const slot=key+'|'+language;if(translating.has(slot))return;
+  translating.add(slot);showing.set(key,true);note(t('Translating…'));renderArticles();
+  translatePart(item,key,chosen,language,0);
+ }
+ // The consent question on the story it belongs to: Agree keeps the answer with this viewer's choices and goes on
+ // (`then`); Not now leaves the story as it was. `consent` names the provider (a model row, or Local RSS's answer).
+ function askConsent(key,consent,then){
+  const provider=consent.provider,name=consent.providerName||consentKit.providerName(provider);
+  consentAsk={key,provider,providerName:name,via:consent.source==='own'?'own':'service',then};note('');renderArticles();
+ }
+ function consentHere(key){
+  if(!consentAsk||consentAsk.key!==key)return [];
+  const asked=consentAsk;
+  return [consentKit.consentBox({locale:context.locale,provider:asked.provider,providerName:asked.providerName,
+   what:SENDS[consentKit.consentLanguage(context.locale)]||SENDS.en,via:asked.via,
+   onAgree:()=>{prefs.consents=consentKit.grant(prefs.consents,asked.provider,new Date().toISOString());keepPrefs();consentAsk=null;asked.then();},
+   onDecline:()=>{consentAsk=null;renderArticles();}})];
  }
  // One part per call, each its own action: a slow model on this computer answers each part in time, the story fills
  // in as parts come back, and other actions (a note, a refresh) run in between.
@@ -428,7 +459,12 @@ function mount(root,bridge){
   action(async()=>{
    let result;
    try{result=await translateOne(item,key,chosen,language,part);}
-   catch(error){translating.delete(slot);if(selected===key)renderArticles();throw error;}
+   catch(error){
+    translating.delete(slot);
+    // Local RSS sent nothing: the viewer's consent is asked for on the story, and the translation goes on from this part.
+    if(error.consent){askConsent(key,{...error.consent,source:chosen.source},()=>{translating.add(slot);showing.set(key,true);renderArticles();
+     translatePart(item,key,chosen,language,part);});return;}
+    if(selected===key)renderArticles();throw error;}
    const held=translated.get(slot),done=held.parts.filter(text=>text!=null).length,more=part+1<result.parts;
    if(!more)translating.delete(slot);
    note(more?t('Translating…')+' '+done+'/'+held.total:t('Translated with')+' '+held.model);
@@ -439,7 +475,12 @@ function mount(root,bridge){
  // One part, as Local RSS translates it with the model chosen (or answers with the part it keeps), into the story's
  // translation this window keeps. Translate and an AI app's translate both take each part this way.
  async function translateOne(item,key,chosen,language,part){
-  const result=await call('rss_translate',{feed:item.feed,id:item.id,language,part,llm:{source:chosen.source,agent:chosen.agent,provider:chosen.provider,model:chosen.model}});
+  const result=await call('rss_translate',{feed:item.feed,id:item.id,language,part,llm:{source:chosen.source,agent:chosen.agent,provider:chosen.provider,model:chosen.model},
+   ai_consent:prefs.consents});
+  if(result.status===consentKit.STATUS){
+   const error=Error('Agree to send this story to '+(result.consent?.providerName||consentKit.providerName(chosen.provider))+' first: nothing was sent.');
+   error.consent=result.consent||{provider:chosen.provider};throw error;
+  }
   const slot=key+'|'+language,held=translated.get(slot)||{title:'',parts:[],total:result.parts,model:''};
   held.parts[part]=result.text||'';if(part===0)held.title=result.title||'';held.total=result.parts;held.model=result.model||held.model;
   translated.set(slot,held);
@@ -830,6 +871,14 @@ function mount(root,bridge){
    const chosen=by!==undefined?named(plaza,by,'Plaza model',m=>[m.name,m.model]):plaza.find(m=>llmKey(m)===llmKey(prefs.llm))||plaza[0];
    const language=code||prefs.language,key=item.feed+item.id,slot=key+'|'+language;
    if(translating.has(slot))throw fail(quoted(item.title)+' is being translated in the window.');
+   // Only the viewer agrees to send stories to an outside AI provider: the window asks them, on the story, and an AI app
+   // is told so; nothing is sent.
+   if(consentKit.needed(chosen.source,chosen.provider,prefs.consents)){
+    if(tab!=='articles')show('articles');
+    articlesList.select(key);selected=key;
+    askConsent(key,chosen,()=>{prefs.llm=chosen;prefs.language=language;keepPrefs();startTranslation(item,key,chosen,language);});
+    throw fail('Agree to send this story to '+consentKit.providerName(chosen.provider)+' first: the person answers that in the window, and nothing was sent.');
+   }
    // As the Model and Translate to menus and Translate do: the choices are kept, and the story opens on its translation,
    // which fills in part by part. Parts this window or Local RSS already keeps cost nothing.
    prefs.llm=chosen;prefs.language=language;keepPrefs();
@@ -902,6 +951,7 @@ function mount(root,bridge){
    if(chosen&&typeof chosen==='object')prefs={...prefs,...Object.fromEntries(Object.entries(chosen).filter(([k])=>Object.hasOwn(prefs,k)))};
    whenPick.value=prefs.when||'';
    prefs.sizes={list:1,story:1,note:1,...(prefs.sizes&&typeof prefs.sizes==='object'?prefs.sizes:{})};applyLayout();listSizes.replaceChildren(sizeButtons('list'));
+   prefs.consents=consentKit.clean(prefs.consents);
   }
   // The list's waiting seconds stay until the first articles arrive (or an error says why).
   void stopWaiting;

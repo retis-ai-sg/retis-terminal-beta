@@ -13,6 +13,8 @@ import json
 import re
 import secrets
 
+from urllib.parse import urlsplit
+
 import httpx
 from fastapi import HTTPException
 
@@ -197,8 +199,8 @@ class Network:
                                 # Shared with this device by a paired computer (its Manager decides each call), not on this one.
                                 **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {}),
                                 # Reached through Plaza and Pipeline: that computer's Manager and Plaza decide each call.
-                                **({'relay': row['relay'], 'computer': row.get('computer', ''), 'location': row.get('location', '')}
-                                   if row.get('relay') else {})})
+                                **({'relay': row['relay'], 'computer': row.get('computer', ''), 'location': row.get('location', ''),
+                                    **({'manager': row['manager']} if row.get('manager') else {})} if row.get('relay') else {})})
         self.cache, self.expiry, self.fetched = (scope, entries), time.monotonic() + 15, time.monotonic()
         return entries
 
@@ -218,8 +220,9 @@ class Network:
     async def keep_relays(self, entries, token):
         """From this account's Plaza listing: the components other computers' Retis MAS Managers share through Plaza
         (each link's card), used through Pipeline under Plaza's grant for this account; and for a computer this device
-        paired with that isn't on this network now, what it shares with this device, through the same link with the
-        device's signature (its role decides). A component this Terminal reaches directly always wins."""
+        paired with, what it shares with this device, through the same link with the device's signature (its role
+        decides). A component this Terminal reaches directly always wins; its relay rows stay behind it as the route a
+        call takes when the direct one does not answer (phemacast.network.client)."""
         from phemacast.network import relay
         from prompits.core.peer_transport import ScopedPeerTransport, pipeline_route
         key = self.relay_key()
@@ -253,13 +256,24 @@ class Network:
         rows = []
         for computer in list(pairings.state()['computers'].values()):
             found = links.get(computer.get('id'))
-            if not found or computer.get('state') != 'approved' or pairings.online.get(computer['id']) is not False:
-                continue  # not paired, or reached on this network now
+            online = pairings.online.get(computer.get('id'))
+            if not found or computer.get('state') != 'approved' or online is None:
+                continue  # not paired, no link on Plaza, or not asked yet
             link, opener = found
             # The device's signature, as on the LAN; the address is never used, only the Manager's id and certificate.
             signer = paired.PairedSession(pairings.key(), computer['id'], computer['pin'], '127.0.0.1', 1)
             reads = sorted({name for item in link['components'] for name in item.get('reads') or ()})
             session = relay.RelaySession(opener, reads, signer=signer, base=relay.base_url(link['agent']))
+            if online:
+                # On this network now: what it shares here (Pairings.rows), also through Plaza, behind the LAN rows, for
+                # when a call on this network fails (Alvin, 2026-12-02: "retry through Plaza when the LAN call fails").
+                # Nothing is asked of Plaza until then.
+                for row in pairings.rows():
+                    if row.get('paired') == computer['id']:
+                        path = urlsplit(row['url']).path  # the door's path: /manager or /components/<component>
+                        rows.append({**row, 'url': session.base + path, 'session': session, 'relay': link['agent'],
+                                     'location': link['location'] or row.get('location', '')})
+                continue
             cached = self.relay_shared.get(computer['id'])
             if cached and time.monotonic() - cached[0] < 60:
                 shared = cached[1]

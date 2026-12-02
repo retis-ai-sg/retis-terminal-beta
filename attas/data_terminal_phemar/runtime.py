@@ -68,10 +68,13 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # presented by the browser it was issued to (#7): a signed-out window, or a cookie that reached another
         # loopback service, is no login.
         return sid if store.browser_login(window_scope(terminal_scope,window),sid,browser_digest(request)) else ''
-    name = 'Data Terminal'
+    # The Terminal's own name, as Plaza lists it and its sign-in requests name it (Alvin, 2026-12-02: "1 Name"; it was
+    # "Data Terminal"). Plaza keys a registration by its agent id, so a Terminal registered under the old name keeps
+    # its identity and grants when it registers again under this one.
+    name = 'Retis Terminal'
     if kind=='data-terminal' and agent_id!='data-terminal':
         # The id as is, so Plaza's request label matches the Agent identity it shows beside it.
-        name='Data Terminal '+agent_id
+        name='Retis Terminal '+agent_id
     definition = public_descriptor(kind, name, origin, agent_id)
     store = Store(state_dir)
     from .remembered_login import RememberedLogin, LIFETIME as LOGIN_LIFETIME
@@ -179,13 +182,14 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if os.environ.get('PHEMACAST_LAN_MANAGERS') == '1':
             # Other computers' Retis MAS Manager on this network: this device pairs with them and uses what each owner
             # shares with it (paired_computers.py). The iPhone app finds them itself and names the file it writes.
-            import platform as _platform
+            # The person names this device when it pairs (paired.device_name); the system's name is never used.
             from phemacast.network.discovery import Discovery
             from phemacast.network.paired import PairedDiscovery, Pairings
-            from .paired_computers import pairing_records
+            from .paired_computers import device_details, pairing_records
             listed = os.environ.get('PHEMACAST_LAN_MANAGERS_FILE') or None
-            network.pairings = Pairings(*pairing_records(store), name=(_platform.node() or 'Retis Terminal')[:80],
-                                        managers_file=listed, browse=not listed)
+            # It tells the computer its model, system and this Terminal's version as it asks (device_details).
+            network.pairings = Pairings(*pairing_records(store), details=lambda: device_details(VERSION), managers_file=listed,
+                                        browse=not listed)
             discovery = PairedDiscovery(Discovery(), network.pairings)
         # Then what other computers' Managers share through Plaza with the account a request acts for (relay.py).
         from phemacast.network.discovery import Discovery
@@ -1351,6 +1355,17 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # migration; the container cannot interpret or update those fields.
         saved = store.put(user['id'], 'settings', state_key(user) if user.get('terminalWindow') else 'preferences',
             {k:v for k,v in {**old,**body}.items() if k not in ('id','revision','updatedAt')})
+        if 'layoutMode' in body and user.get('terminalWindow'):
+            # A new Terminal window starts in the layout chosen last (Alvin, 2026-12-01: "I open a new window it still
+            # single window"): new windows copy the account's defaults once; windows already open keep their own.
+            try:
+                defaults = store.get(user['id'], 'settings', 'preferences')
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                defaults = {'theme': 'dark'}
+            store.put(user['id'], 'settings', 'preferences',
+                      {**{k: v for k, v in defaults.items() if k not in ('id', 'revision', 'updatedAt')}, 'layoutMode': body['layoutMode']})
         if 'workspaceHistory' in body:
             # New counts apply at once, not only at the next save.
             from .workspace_state import trim_history

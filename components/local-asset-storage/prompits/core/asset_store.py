@@ -937,6 +937,53 @@ class AssetStore:
 
     # ---- housekeeping ----------------------------------------------------------------------------------------
 
+    def owners(self, kind: str) -> List[str]:
+        """The ids of every owner of `kind` that keeps an asset or an upload here."""
+        found = {str((r.get('owner') or {}).get('id') or '') for r in self._rows(ASSETS) if (r.get('owner') or {}).get('kind') == kind}
+        found |= {str((u.get('owner') or {}).get('id') or '') for u in self._rows(UPLOADS) if (u.get('owner') or {}).get('kind') == kind}
+        return sorted(found - {''})
+
+    def agent_accounts(self) -> List[str]:
+        """The owner accounts recorded for the agents that keep assets or uploads here (each record keeps the account
+        its agent's Plaza named when it was kept)."""
+        found = {str(r.get('account') or '') for table in (ASSETS, UPLOADS) for r in self._rows(table)
+                 if (r.get('owner') or {}).get('kind') == 'agent'}
+        return sorted(found - {''})
+
+    def forget_owner(self, owner: Owner) -> List[Dict[str, Any]]:
+        """Remove everything `owner` keeps here, whatever its visibility: its assets (a collection's table dropped, a
+        file's bytes released) and its uploads. Returns the records removed. A collection whose store cannot be reached
+        now stays; asked again, this removes it once it can."""
+        with self.lock:
+            return self._forget(self._rows(ASSETS, {'owner_key': owner.key}), self._rows(UPLOADS, {'owner_key': owner.key}))
+
+    def forget_agents_of(self, account: str) -> List[Dict[str, Any]]:
+        """Remove, as forget_owner does, every asset and upload an agent kept here for `account`: those whose record
+        names it as their agent's owner account. Assets of agents whose account was not known stay."""
+        if not account:
+            return []
+
+        def theirs(record):
+            return (record.get('owner') or {}).get('kind') == 'agent' and record.get('account') == account
+        with self.lock:
+            return self._forget([r for r in self._rows(ASSETS) if theirs(r)], [u for u in self._rows(UPLOADS) if theirs(u)])
+
+    def _forget(self, assets, uploads) -> List[Dict[str, Any]]:
+        removed = []
+        for record in assets:
+            if self.is_collection(record):
+                try:
+                    self._drop_collection(record)
+                except AssetError:
+                    continue
+            self.meta.delete_row(ASSETS, record['id'])
+            if not self.is_collection(record):
+                self._release_blob(record)
+            removed.append(record)
+        for upload in uploads:
+            self._drop_upload(upload)
+        return removed
+
     def sweep(self) -> Dict[str, int]:
         """Remove expired assets, abandoned uploads and bytes no asset holds any more."""
         removed = {'assets': 0, 'uploads': 0, 'blobs': 0}

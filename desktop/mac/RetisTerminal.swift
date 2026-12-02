@@ -187,11 +187,41 @@ private func cocoaRect(x: Double, y: Double, width: Double, height: Double) -> N
 /// pixels from the top left of the page), and a press there drags the window instead of reaching the page.
 private final class HostWebView: WKWebView {
     override func mouseDown(with event: NSEvent) {
-        if let window = window as? HostWindow, window.drags(at: pagePoint(event.locationInWindow)) {
-            if event.clickCount == 2 { window.titleBarDoubleClicked() } else { window.performDrag(with: event) }
-            return
+        if let window = window as? HostWindow {
+            let point = pagePoint(event.locationInWindow)
+            if window.drags(at: point) {
+                if event.clickCount == 2 { window.titleBarDoubleClicked() } else { window.performDrag(with: event) }
+                return
+            }
+            // The Phema's name on the bar is a button, and where people grab a window: a press that moves drags the
+            // window, a press that doesn't is the button's click (Alvin, 2026-12-01: "the window top bar can't drag").
+            if window.softRects.contains(where: { $0.contains(point) }) {
+                dragOrClick(event, in: window)
+                return
+            }
         }
         super.mouseDown(with: event)
+    }
+
+    private func dragOrClick(_ down: NSEvent, in window: HostWindow) {
+        let start = down.locationInWindow
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture, inMode: .eventTracking, dequeue: true) {
+            if next.type == .leftMouseUp {
+                super.mouseDown(with: down)
+                super.mouseUp(with: next)
+                return
+            }
+            if hypot(next.locationInWindow.x - start.x, next.locationInWindow.y - start.y) >= 4 {
+                window.performDrag(with: down)
+                return
+            }
+        }
+    }
+
+    /// A toolbar answers the first click, also while another window is in front (a window's first click only brings
+    /// it forward).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        (window as? HostWindow).map { $0.role == .terminal && $0.toolbarMode != "off" } ?? false
     }
 
     func pagePoint(_ point: NSPoint) -> NSPoint {
@@ -204,7 +234,7 @@ private final class HostWindow: NSWindow {
     enum Role: String { case terminal, retis, page }
     let role: Role
     let web: HostWebView
-    var dragRects: [NSRect] = [], noDragRects: [NSRect] = []
+    var dragRects: [NSRect] = [], noDragRects: [NSRect] = [], softRects: [NSRect] = []
     /// The Terminal window's toolbar state in Separate windows: off, on (floating, small), grown (a dialog is open).
     var toolbarMode = "off"
     var beforeGrow: NSRect?
@@ -236,6 +266,7 @@ private final class HostWindow: NSWindow {
 
     /// Double-clicking the bar does what the Mac's setting says a title bar's double-click does.
     func titleBarDoubleClicked() {
+        if role == .terminal && toolbarMode != "off" { return }  // the toolbar stays a strip
         switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
         case "Minimize": performMiniaturize(nil)
         case "None": break
@@ -360,8 +391,8 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
                 get frame() { return copy(frame); },
                 place(rect) { post({type: 'place', rect: copy(rect)}); },
                 raise() { post({type: 'raise'}); },
-                toolbar(mode) { post({type: 'toolbar', mode: String(mode)}); },
-                regions(value) { post({type: 'regions', drag: copy(value && value.drag) || [], noDrag: copy(value && value.noDrag) || []}); },
+                toolbar(mode, height) { post({type: 'toolbar', mode: String(mode), height: Number(height) || 0}); },
+                regions(value) { post({type: 'regions', drag: copy(value && value.drag) || [], noDrag: copy(value && value.noDrag) || [], soft: copy(value && value.soft) || [], names: copy(value && value.names) || []}); },
                 on(listener) { if (typeof listener === 'function') listeners.add(listener); return () => listeners.delete(listener); },
               });
               Object.defineProperty(window, 'retisHost', {value: host});
@@ -434,11 +465,13 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
             record(["event": "raised", "role": window.role.rawValue])
         case "toolbar":
             guard window.role == .terminal, let mode = body["mode"] as? String, ["off", "on", "grown"].contains(mode) else { return }
-            setToolbar(window, mode)
+            let height = (body["height"] as? NSNumber)?.doubleValue ?? 0
+            setToolbar(window, mode, height: height.isFinite ? height : 0)
         case "regions":
             window.dragRects = rects(body["drag"])
             window.noDragRects = rects(body["noDrag"])
-            if trace != nil { recordHits(window) }
+            window.softRects = rects(body["soft"])
+            if trace != nil { recordHits(window, names: body["names"] as? [String] ?? []) }
         case "error":
             record(["event": "pageError", "role": window.role.rawValue, "message": String(describing: body["message"] ?? "")])
         default:
@@ -465,7 +498,7 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
     }
 
     /// Developer runs: what a press on the bar and on a control in it reaches.
-    private func recordHits(_ window: HostWindow) {
+    private func recordHits(_ window: HostWindow, names: [String] = []) {
         guard let bar = window.dragRects.first, let frameView = window.contentView?.superview else { return }
         func reaches(_ point: NSPoint) -> String {
             let scale = max(0.1, window.web.pageZoom * window.web.magnification)
@@ -479,8 +512,12 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
         var x = bar.minX + 100
         while x < bar.maxX { let p = NSPoint(x: x, y: empty.y); if window.drags(at: p) { empty = p; break }; x += 8 }
         var event: [String: Any] = ["event": "regions", "role": window.role.rawValue, "drag": window.dragRects.count,
-                                    "noDrag": window.noDragRects.count, "bar": reaches(empty)]
+                                    "noDrag": window.noDragRects.count, "bar": reaches(empty), "point": [empty.x, empty.y]]
         if let control = window.noDragRects.first { event["control"] = reaches(NSPoint(x: control.midX, y: control.midY)) }
+        if let title = window.softRects.first { event["title"] = [title.midX, title.midY] }
+        var controls: [String: [CGFloat]] = [:]
+        for (name, rect) in zip(names, window.noDragRects) where !name.isEmpty && controls[name] == nil { controls[name] = [rect.midX, rect.midY] }
+        event["controls"] = controls
         record(event)
     }
 
@@ -488,27 +525,37 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
 
     /// Separate windows: the Terminal window becomes the small Retis Terminal toolbar, above other windows, with no
     /// caption; it grows while a dialog is open in it. One window: it is the Terminal window again, where it was.
-    private func setToolbar(_ window: HostWindow, _ mode: String) {
+    /// Separate windows: the Terminal window becomes the Retis Terminal toolbar, a strip above other windows with no
+    /// caption. It is a toolbar, not a window (Alvin, 2026-12-01): 60 points high and see-through around the strip,
+    /// so a menu or dialog it opens shows below the strip like a menu-bar menu, the window growing see-through just
+    /// enough for it. One window: it is the Terminal window again, where it was.
+    private func setToolbar(_ window: HostWindow, _ mode: String, height: Double = 0) {
         let was = window.toolbarMode
-        guard mode != was else { return }
+        guard mode != was || mode == "grown" else { return }
         if was == "off" {
             saveFrame(window.frame, "RetisTerminalFrame")
             window.setTitleBarHidden(true)
             window.level = .floating
             window.collectionBehavior.insert(.fullScreenAuxiliary)
-            window.setFrame(savedFrame("RetisToolbarFrame") ?? defaultToolbarFrame(on: window.screen), display: true)
+            seeThrough(window, true)
+            var strip = savedFrame("RetisToolbarFrame") ?? defaultToolbarFrame(on: window.screen)
+            strip.origin.y = strip.maxY - 60
+            strip.size.height = 60
+            window.minSize = NSSize(width: 420, height: 60)
+            window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 60)
+            window.setFrame(onScreen(strip), display: true)
         }
         if mode == "grown" {
-            window.beforeGrow = window.frame
+            if was != "grown" { window.beforeGrow = window.frame }
+            let strip = window.beforeGrow ?? window.frame
             let visible = (window.screen ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-            let height = min(760, visible.height - 20)
-            var grown = window.frame
-            grown.origin.y = window.frame.maxY - height
-            grown.size.height = height
-            window.setFrame(onScreen(grown), display: true)
+            let tall = min(max(60, height > 0 ? height : 760), visible.height - 20)
+            window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            window.setFrame(NSRect(x: strip.minX, y: strip.maxY - tall, width: strip.width, height: tall), display: true)
         } else if was == "grown", let before = window.beforeGrow {
             window.setFrame(before, display: true)
             window.beforeGrow = nil
+            window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 60)
         }
         if mode == "off" {
             if was == "grown", let before = window.beforeGrow { window.setFrame(before, display: true) }
@@ -516,12 +563,24 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
             saveFrame(window.frame, "RetisToolbarFrame")
             window.level = .normal
             window.collectionBehavior.remove(.fullScreenAuxiliary)
+            seeThrough(window, false)
             window.setTitleBarHidden(false)
-            window.dragRects = []; window.noDragRects = []
+            window.minSize = NSSize(width: 420, height: 48)
+            window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            window.dragRects = []; window.noDragRects = []; window.softRects = []
             window.setFrame(savedFrame("RetisTerminalFrame") ?? defaultTerminalFrame(), display: true)
         }
         window.toolbarMode = mode
-        record(["event": "toolbar", "mode": mode, "frame": pageRect(window.frame)])
+        // The shadow follows what shows: the strip, and its menu while one is open.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { window.invalidateShadow() }
+        record(["event": "toolbar", "mode": mode, "frame": pageRect(window.frame), "seeThrough": !window.isOpaque])
+    }
+
+    /// A toolbar window draws only what its page draws: the strip and any menu or dialog it opens.
+    private func seeThrough(_ window: HostWindow, _ on: Bool) {
+        window.isOpaque = !on
+        window.backgroundColor = on ? .clear : .windowBackgroundColor
+        window.web.setValue(!on, forKey: "drawsBackground")
     }
 
     private func defaultTerminalFrame() -> NSRect {
@@ -564,7 +623,9 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
             if let url, ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
             return nil
         }
-        let role: HostWindow.Role = url?.path.hasSuffix("/phema-window.html") == true ? .retis : .page
+        // A Phema's Retis Window draws its own bar; Settings in a window of its own (panel=settings) keep the caption.
+        let panel = URLComponents(url: url ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "panel" } == true
+        let role: HostWindow.Role = url?.path.hasSuffix("/phema-window.html") == true && !panel ? .retis : .page
         let width = windowFeatures.width?.doubleValue ?? 900, height = windowFeatures.height?.doubleValue ?? 640
         var frame: NSRect
         if let x = windowFeatures.x?.doubleValue, let y = windowFeatures.y?.doubleValue {
@@ -573,11 +634,21 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
             let from = webView.window?.frame ?? defaultTerminalFrame()
             frame = NSRect(x: from.minX + 40, y: from.maxY - 40 - height, width: width, height: height)
         }
-        let window = makeWindow(role, configuration: configuration, frame: onScreen(frame))
+        frame = belowToolbar(onScreen(frame))
+        let window = makeWindow(role, configuration: configuration, frame: frame)
         others.append(window)
         show(window)
         record(["event": "opened", "role": role.rawValue, "path": url?.path ?? "", "frame": pageRect(window.frame)])
         return window.web
+    }
+
+    /// A new window that would sit under the floating toolbar strip opens just below it, so its bar stays in reach.
+    private func belowToolbar(_ frame: NSRect) -> NSRect {
+        guard let bar = terminal, bar.toolbarMode != "off", frame.intersects(bar.frame) else { return frame }
+        let visible = (bar.screen ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let top = bar.frame.minY - 6
+        let height = max(200, min(frame.height, top - visible.minY))
+        return NSRect(x: frame.minX, y: top - height, width: frame.width, height: height)
     }
 
     func webViewDidClose(_ webView: WKWebView) {
@@ -688,7 +759,10 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
     private func moved(_ notification: Notification) {
         guard let window = host(notification) else { return }
         send(window, place(of: window))
-        if window.role == .terminal && window.toolbarMode == "on" { saveFrame(window.frame, "RetisToolbarFrame") }
+        if trace != nil, notification.name == NSWindow.didMoveNotification {
+            record(["event": "moved", "role": window.role.rawValue, "frame": pageRect(window.frame)])
+        }
+        if window.role == .terminal && window.toolbarMode == "on" && window.frame.height <= 120 { saveFrame(window.frame, "RetisToolbarFrame") }
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -99,6 +99,11 @@ class RegisterRequest(BaseModel):
     owner_key: Optional[str] = None
     accepts_inbound_from_plaza: Optional[bool] = None
 
+# After a renewal, the token it replaced keeps working this long (never past its own end), so a call the agent sent
+# with it just before finishes. It can't renew again, and removing the agent ends both tokens at once.
+PREVIOUS_TOKEN_GRACE = 120
+
+
 class RenewRequest(BaseModel):
     """Request body for `/renew` used to rotate bearer tokens."""
     agent_name: str
@@ -3740,6 +3745,11 @@ class PlazaRenewPractice(PlazaEndpointPractice):
                         detail=self.state._auth_error_detail("Invalid token", creds=creds),
                     )
                 token_data = dict(self.state.tokens[token])
+                if token_data.get("renewed"):
+                    raise HTTPException(
+                        status_code=401,
+                        detail=self.state._auth_error_detail("Token already renewed", creds=creds, token_data=token_data),
+                    )
                 if token_data["agent_name"] != req.agent_name:
                     raise HTTPException(
                         status_code=401,
@@ -3751,7 +3761,11 @@ class PlazaRenewPractice(PlazaEndpointPractice):
                         ),
                     )
 
-                del self.state.tokens[token]
+                # A call sent with this token just before the renewal is not refused on arrival: on a busy Plaza
+                # it can land after the new token is issued and before the agent holds it.
+                self.state.tokens[token] = {**token_data, "renewed": True,
+                                            "expires_at": min(float(token_data.get("expires_at") or 0),
+                                                              time.time() + PREVIOUS_TOKEN_GRACE)}
                 new_token = str(uuid.uuid4())
                 token_payload = {
                     "agent_name": req.agent_name,

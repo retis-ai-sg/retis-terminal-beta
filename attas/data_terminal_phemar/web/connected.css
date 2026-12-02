@@ -342,7 +342,7 @@ dialog.points-history::backdrop {background:#050a10a6;}
 .agent-trust-resize:hover,.agent-trust-resize:focus-visible {background:var(--accent,#7cc4ff);opacity:.5;outline:none;}
 /* Names never break inside a word (#56): an agent's name wraps only between its words, and a single long name scrolls
    the table sideways inside its own box. The settings column never grows past its dialog, so the dialog itself never
-   scrolls sideways and the short last column stays in view (attas-terminal#263). */
+   scrolls sideways and the short last column stays in view. */
 .connected-settings{grid-template-columns:minmax(0,1fr)}
 .agent-trust-table td {padding:5px 6px;border-bottom:1px solid var(--line-soft,#26303b);vertical-align:middle;white-space:nowrap;}
 .agent-trust-table td.wrap {white-space:normal;overflow-wrap:normal;}
@@ -419,32 +419,31 @@ label.phema-image-field>[hidden]{display:none}
 .link-chip .link-dot[data-link="teal"]{background:#12a594;border-color:#12a594}
 .link-chip .link-dot[data-link="blue"]{background:#3e63dd;border-color:#3e63dd}
 .link-chip .link-dot[data-link="purple"]{background:#8e4ec6;border-color:#8e4ec6}
-/* Agents and requests (agent-access.js): the agents this account may see beside the chosen one's detail, and the
-   requests to use an agent. The panes fill the dialog and scroll inside themselves; a narrow window stacks them. */
+/* Agents and requests (agent-access.js): Find an agent, then the requests to use an agent. The dialog's body scrolls
+   inside itself; found agents scroll in their own short list, the chosen one's detail under them. A trusted agent's
+   detail (opened from Trusted agents) uses the same fields and See and Use lists. */
 .agent-access-waiting:empty{display:none}
 .agent-access-waiting{margin:4px 0 0;color:var(--accent,#7cc4ff);font-size:12px}
-dialog.agent-access-dialog{width:min(1000px,calc(100vw - 32px));height:min(680px,calc(100dvh - 40px))}
-.agent-access-tabs{display:flex;gap:4px;padding:6px 16px 0;border-bottom:1px solid var(--line,#344150)}
-.agent-access-tabs button{padding:5px 10px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted,#83909d);font-size:12px;cursor:pointer}
-.agent-access-tabs button[aria-selected="true"]{border-bottom-color:var(--accent,#7cc4ff);color:var(--text,#dce3ec)}
-.agent-access-split{--agent-access-list:280px;display:grid;grid-template-columns:var(--agent-access-list) 6px minmax(260px,1fr);flex:1 1 auto;min-height:0}
-.agent-access-split[hidden],.agent-access-requests[hidden]{display:none}
-.agent-access-split.without-detail{grid-template-columns:1fr}
-.agent-access-split.without-detail>.agent-access-bar,.agent-access-split.without-detail>.agent-access-detail{display:none}
-.agent-access-list{display:flex;flex-direction:column;min-height:0;min-width:200px;border-right:1px solid var(--line-soft,#26303b)}
-.agent-access-filters{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line-soft,#26303b)}
+dialog.agent-access-dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px)}
+dialog.agent-access-dialog[open]{display:flex;flex-direction:column}
+.agent-access-body{flex:1 1 auto;min-height:0;overflow:auto}
+.agent-access-find{padding:8px 16px 0;font-size:13px}
+.agent-access-find h3,.agent-access-requests h3{margin:8px 0 6px;font-size:13px}
+.agent-access-filters{display:flex;gap:6px}
 .agent-access-filters input{flex:1 1 auto;min-width:0}
-.agent-access-rows{flex:1 1 auto;min-height:0;margin:0;padding:0;overflow:auto;list-style:none}
+.agent-access-find>[role="status"]{margin:6px 0;color:var(--muted,#83909d);font-size:12px}
+.agent-access-find>[role="status"]:empty{display:none}
+.agent-access-rows{max-height:30vh;margin:6px 0 0;padding:0;overflow:auto;list-style:none}
+.agent-access-rows:empty{display:none}
 .agent-access-rows li{display:flex;gap:8px;align-items:baseline;justify-content:space-between;padding:6px 10px;cursor:pointer;white-space:nowrap}
 .agent-access-rows li[aria-selected="true"]{background:var(--selected,#1d2a38)}
 .agent-access-rows li.agent-access-group{cursor:default;padding:8px 10px 2px;color:var(--muted,#83909d);font-size:11px;font-weight:600;text-transform:none}
 .agent-access-name{overflow:hidden;text-overflow:ellipsis}
 .agent-access-rows small{flex:none;color:var(--muted,#83909d);font-size:11px}
-.agent-access-list>[role="status"]{margin:6px 10px;color:var(--muted,#83909d);font-size:12px}
-.agent-access-list>[role="status"]:empty{display:none}
-.agent-access-bar{cursor:col-resize;background:var(--line-soft,#26303b)}
-.agent-access-bar:focus{outline:1px solid var(--accent,#7cc4ff)}
-.agent-access-detail{min-height:0;min-width:260px;padding:10px 16px;overflow:auto;font-size:13px}
+.agent-access-detail{padding:8px 16px;font-size:13px}
+.agent-access-detail:empty{display:none}
+.agent-access-find .agent-access-detail{margin:6px 0 0;padding:8px 10px;border:1px solid var(--line-soft,#26303b);border-radius:6px}
+.agent-detail-dialog .agent-access-detail{flex:1 1 auto;min-height:0;overflow:auto}
 .agent-access-detail h3{margin:0 0 8px;font-size:15px}
 .agent-access-offline{margin:-4px 0 8px;color:var(--muted,#83909d);font-size:12px}
 .agent-access-fields{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0 0 10px}
@@ -460,21 +459,30 @@ dialog.agent-access-dialog{width:min(1000px,calc(100vw - 32px));height:min(680px
 .agent-access-decide button,.agent-access-lists button{justify-self:start}
 .agent-access-request [data-access-withdraw]{margin-left:8px}
 .agent-access-roles[hidden]{display:none}
-.agent-access-requests{flex:1 1 auto;min-height:0;padding:10px 16px;overflow:auto;font-size:13px}
-.agent-access-requests h3{margin:8px 0 6px;font-size:13px}
+.agent-access-requests{padding:4px 16px 12px;font-size:13px}
 .agent-access-request-list{margin:0;padding:0;list-style:none}
 .agent-access-request{padding:8px 0;border-bottom:1px solid var(--line-soft,#26303b)}
 .agent-access-request h4{margin:0 0 2px;font-size:13px}
 .agent-access-request blockquote{margin:4px 0;padding-left:8px;border-left:2px solid var(--line,#344150);color:var(--muted,#83909d)}
 .agent-access-decide{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end}
 .agent-access-decide input[hidden]{display:none}
-.agent-access-back{display:none;align-items:center;gap:4px;margin:0 0 8px;padding:4px 8px;font-size:12px}
-@media (max-width:720px){
- /* A phone shows one pane at a time: the list, or the chosen agent's detail with Back to the list (Alvin, 2026-12-01:
-  * the detail "occupied large portion and can't close"). */
- .agent-access-split{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr)}
- .agent-access-bar{display:none}
- .agent-access-list{border-right:0}
- .agent-access-split:not(.without-detail)>.agent-access-list{display:none}
- .agent-access-back{display:inline-flex}
-}
+/* A trusted agent's row opens its detail. */
+.agent-trust-table tbody tr[data-agent-trust-row]{cursor:pointer}
+.agent-trust-table tbody tr[data-agent-trust-row]:hover,.agent-trust-table tbody tr[data-agent-trust-row]:focus-visible{background:var(--selected,#1d2a38);outline:none}
+.connected-settings .paired-name{display:flex;flex-wrap:wrap;gap:6px;align-items:end}.connected-settings .paired-name label{flex:1 1 160px}
+/* Settings, Connections: This device and Local computers (local-resources.js). An info icon beside each heading shows
+   what the section is and how to connect; Open Retis MAS Manager shows only while this device announces one. */
+.connected-settings .connected-heading{display:flex;align-items:center;gap:6px}
+.connected-settings .connected-heading h3{margin-right:0}
+.connected-settings .connected-info{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted,#83909d);cursor:pointer}
+.connected-settings .connected-info:hover,.connected-settings .connected-info[aria-expanded="true"]{color:var(--accent,#7cc4ff)}
+.connected-settings .connected-info:focus-visible{outline:1px solid var(--accent,#7cc4ff)}
+.connected-settings .connected-guide{margin:0 0 8px;padding:6px 10px;border-left:2px solid var(--accent,#7cc4ff);font-size:12px;color:var(--muted,#83909d)}
+.connected-settings .connected-guide p{margin:0 0 4px}
+.connected-settings .connected-guide ol{margin:0;padding-left:18px}
+.connected-settings .connected-actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
+.connected-settings [data-local-resources] [hidden]{display:none!important}
+.connected-settings .paired-dot{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:var(--muted,#83909d);vertical-align:middle}
+.connected-settings .paired-dot[data-connection="lan"]{background:#30a46c}
+.connected-settings .paired-dot[data-connection="plaza"]{background:var(--accent,#7cc4ff)}
+.connected-settings .paired-dot[data-connection="offline"]{background:#e5484d}

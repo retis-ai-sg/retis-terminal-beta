@@ -51,20 +51,20 @@
     "phemacast/schemas/phema/layout.schema.json": "8719bd3df422680244b25c08a489efde9aabf40f98651bff8e22181756c13c6a",
     "phemacast/system.py": "d63e6313d9bc9d2a1564231b98fc51ddc0ac9377ad80d09852a67531dc38688a",
     "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
-    "prompits/agents/base.py": "5b0c0b8dc9bea252cb94564fa18ca6153e8e7fef1f16d925e823d317c8dbdd76",
+    "prompits/agents/base.py": "263b24864ac68f50ce9ddfc03516cfce9a926523a486f95b5109f74c7bccd01d",
     "prompits/agents/standby.py": "2b648b40158438ec804b86a9e048d99058ce03db7f8c53439efbc428edd8bfff",
     "prompits/channels/__init__.py": "139e8eec7b1984cb5ff94ca32641e7b72d9201b165c42fb5d1a4e7ac2bcdd236",
     "prompits/channels/notifications.py": "78d03a9ac862eb1526a9710e73da2b92b5c180fa396ec3d39675c797b92aad3f",
     "prompits/channels/runtime.py": "35f063dc60b179477513732d1cd9300c777fc1c7f0e1983456537012cb45e142",
     "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
-    "prompits/components/health.py": "bfe78a3e89a45c32cb3e723782c274e237b379276e499576b171795f0ee3c761",
+    "prompits/components/health.py": "39d219682f4ab37ff1bd1cdf21573e3b984eb5769705c23b8b7555a18c811aac",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
     "prompits/components/settings.py": "e791f44e2c4d8b2112a361d99ebd4d89a78c5e6108b7099b227ffed48090fc4a",
-    "prompits/core/access_roles.py": "bf53ec5cd9f0e663b63e2a0cbc508ca4570a034bd5225fd668a0a80f3f9f321a",
+    "prompits/core/access_roles.py": "fcf7eb4785e92b736eedf89a70f3fa1e89f354d1b8660930328610e5719b82a1",
     "prompits/core/agent_config.py": "ab4cd19280b954c2ea2946a7a4e1ef469681d31569f21f5a5c2a595b3d11947e",
     "prompits/core/approved_access.py": "ea837a6fdd5e6cd6ede2bbebfa045602203713cf000f3144f13dc180bc299baa",
     "prompits/core/blueprint.py": "170ea8813a459d94a2c709a682dcdd034acb405f762679f54660b2d916b93515",
-    "prompits/core/call_grants.py": "fa64975c82f6958b70d096b1c5115b094078cceaa71492edd4730cc2fbd943c5",
+    "prompits/core/call_grants.py": "ec9bae7b833cf2236d190912797e3f82c01a2f171870cb9ae55831c0086e640d",
     "prompits/core/capabilities.py": "8a30bbd0040559dd5c89be442aa152e04d201936a30a957eae0c0715945f46df",
     "prompits/core/directory_runtime.py": "2df14cf60db67ea50af08c8fe22fcb8c5afd9d1f21c3d7bf1ffefe1db5cb2238",
     "prompits/core/init_schema.py": "500e8e212a844ff12c25b53094948e5d4e11d06bb21eaca580a97fd78a686246",
@@ -85,7 +85,7 @@
     "prompits/core/resource_registry.py": "337f2d6ad3afdfab1ddd94b11492ff5c5759263fe480cc616808aefa55e6cbb8",
     "prompits/core/schema.py": "b712e3abe793527abde5232d1e934d8c8072bd144edf3b928e8969db93e9929c",
     "prompits/practices/__init__.py": "62ced013e74813246af027247e3bbf373453091aae95847d4ee6bde6f54087cc",
-    "prompits/practices/plaza.py": "3d29b7f6180dc97e96c0efdd138b195a3994c45c63e21d02097368c4fba7591d",
+    "prompits/practices/plaza.py": "b2ce94347e32ec8732d0454e9203bdb86aa4cb2066841ca2bbc128e472f2c8c4",
     "requirements.lock": "d9a191e1669ebf8a48a5c9c5dd3f5157970c299ae6c0d7a8503a63e95c0253c4",
     "scripts/run_local_analyst.py": "fc6d3ce08883f39b55f2b244da577bb19c691c855aeebc656a907e9b74db3f36",
     "start.py": "2ff9ce2d7bb134d1a5dbb2067107c72f54a217b9ac5c4119d3c07c0794c8492f"
@@ -347,7 +347,7 @@
         "type": "text"
       }
     ],
-    "version": "0.1.11-beta"
+    "version": "0.1.12-beta"
   },
-  "version": "0.1.11-beta"
+  "version": "0.1.12-beta"
 }
