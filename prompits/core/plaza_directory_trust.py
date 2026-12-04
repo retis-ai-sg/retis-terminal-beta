@@ -12,10 +12,25 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException
 
+from . import directory_search
 from .approved_access import BASIS, TRUSTED_ACCOUNT
 
 
+def from_search(payload):
+    """A /api/directory/search answer in the trust view, in the listing shape directory_entries reads.
+
+    A row carries no card beyond its address and name: the trust view has nothing else, by design."""
+    rows = [{'agent_id': row.get('agent_id'), 'card': {'address': row.get('address'), 'name': row.get('name')},
+             'availability': row.get('availability'),
+             **{key: row.get(key) for key in directory_search.TRUST_FIELDS}}
+            for row in payload.get('agents') or [] if isinstance(row, dict)]
+    evaluated = payload.get('trust_evaluated') is True
+    return {'trust_evaluated': evaluated, 'plazas': [{'online': True, 'trust_evaluated': evaluated, 'agents': rows}]}
+
+
 def directory_entries(payload):
+    if 'agents' in payload and 'plazas' not in payload:
+        payload = from_search(payload)
     entries = []
     for plaza in payload.get('plazas', []):
         if plaza.get('online') is not True:
@@ -78,25 +93,52 @@ def decision(row):
 
 
 class PlazaDirectoryTrust:
-    def __init__(self, plaza, client, *, ttl=0):
+    def __init__(self, plaza, client, *, ttl=0, narrowed=False):
         self.plaza, self.client = plaza.rstrip('/'), client
         # Optional: reuse each account's answer for `ttl` seconds and share requests
         # made at the same time. Plaza stays the authority; a revoked trust takes
         # effect within `ttl`. Without it, every check asks Plaza.
         self.ttl, self.cached, self.pending = ttl, {}, {}
+        # Narrowed: every answer is one search for one agent, never Plaza's whole listing (AGENTS.md, Plaza directory
+        # search). Without it a cached caller still shares one whole compact listing across agents: migration debt
+        # kept only for the Terminal, which moves when Alvin approves that change.
+        self.narrowed = narrowed
 
     async def entries(self, token, *, agent_id=None):
         listed = await self.answer(token, agent_id=agent_id)
         return copy.deepcopy(listed) if self.ttl else listed
 
-    async def decisions(self, token):
-        """Plaza's current decision for each listed agent, without copying any agent's card."""
-        return [decision(row) for row in await self.answer(token)]
+    async def trusted_entries(self, token):
+        """The agents Plaza trusts for this account: one narrowed search in the trust view, at most 50 agents."""
+        self.check(token)
+        return await self.fetch(token, trusted=True)
 
-    async def answer(self, token, *, agent_id=None):
-        # With `ttl`, the answer is shared by every check for this account; callers only read it.
+    async def decisions(self, token, agent_ids=None):
+        """Plaza's current decision for each listed agent, or each named one, without copying any agent's card."""
+        if agent_ids is None:
+            return [decision(row) for row in await self.answer(token)]
+        # The named agents in one trust-view search of at most 50 ids each, never the directory; one id reuses the
+        # shared per-agent answer when `ttl` keeps one.
+        wanted = sorted({str(item) for item in agent_ids if item})
+        if len(wanted) == 1:
+            return [decision(row) for row in await self.answer(token, agent_id=wanted[0])]
+        self.check(token)
+        rows = []
+        for start in range(0, len(wanted), directory_search.LIMIT):
+            chunk = wanted[start:start + directory_search.LIMIT]
+            rows.extend(row for row in await self.fetch(token, ids=chunk) if row['id'] in chunk)
+        return [decision(row) for row in rows]
+
+    @staticmethod
+    def check(token):
         if not token or token.startswith('pc-call-'):
             raise HTTPException(403, 'Current Plaza account trust is required for this connection.')
+
+    async def answer(self, token, *, agent_id=None):
+        # With `ttl`, the answer is shared by every check for this account (and agent); callers only read it.
+        self.check(token)
+        if self.narrowed and not agent_id:
+            raise HTTPException(403, 'An exact registered agent identity is required.')
         if not self.ttl:
             return await self.fetch(token, agent_id)
         key = (hashlib.sha256(token.encode()).hexdigest(), agent_id)
@@ -119,24 +161,34 @@ class PlazaDirectoryTrust:
             self.cached = {k: v for k, v in self.cached.items() if v[0] > now}
         self.cached[key] = (now + self.ttl, task.result())
 
-    async def fetch(self, token, agent_id=None):
-        # A trust decision needs each row's identity, address and Plaza's decision for this viewer, which the compact
-        # listing carries unchanged; the full cards it leaves out made each answer megabytes (19 MB for 58 agents),
-        # read again every `ttl` seconds. A Plaza without compact listings answers in full, which reads the same.
-        response = await self.client.get(self.plaza + '/api/plazas_status',
-            headers={'Authorization': 'Bearer ' + token},
-            params={'compact': 'true', **({'q': agent_id} if agent_id else {})},
-            timeout=httpx.Timeout(20, connect=5), follow_redirects=False)
+    async def fetch(self, token, agent_id=None, *, trusted=False, ids=()):
+        headers = {'Authorization': 'Bearer ' + token}
+        timeout = httpx.Timeout(20, connect=5)
+        ids = [agent_id] if agent_id else list(ids)
+        if ids or trusted:
+            # One narrowed search in the trust view: identity, address and Plaza's decision for this viewer, nothing
+            # else (AGENTS.md, Plaza directory search).
+            params = directory_search.params(ids=ids, trusted=trusted, view='trust')
+            response = await self.client.get(self.plaza + directory_search.PATH, headers=headers, params=params,
+                                             timeout=timeout, follow_redirects=False)
+            if response.status_code != 404 or trusted:
+                response.raise_for_status()
+                return directory_entries(response.json())
+            # A Plaza from before the search: its compact listing, which reads the same for this agent.
+        # Migration debt (AGENTS.md, Plaza directory search): the whole compact listing, read only by a caller that
+        # is not narrowed yet (the Terminal) or from a Plaza that has no search.
+        response = await self.client.get(self.plaza + '/api/plazas_status', headers=headers,
+                                         params={'compact': 'true'}, timeout=timeout, follow_redirects=False)
         response.raise_for_status()
-        return directory_entries(response.json())
+        listed = directory_entries(response.json())
+        return [row for row in listed if row['id'] in ids] if ids else listed
 
     async def owner(self, token, record):
         """Plaza's current answer for a content owner record: genuine, and whether this account trusts its owner.
 
         Reused for `ttl` seconds per account and record, like the directory; failures are never reused.
         """
-        if not token or token.startswith('pc-call-'):
-            raise HTTPException(403, 'Current Plaza account trust is required for this connection.')
+        self.check(token)
         signature = record.get('signature') if isinstance(record, dict) else ''
         key = ('owner', hashlib.sha256(token.encode()).hexdigest(), str(signature))
         now = time.monotonic()
@@ -157,8 +209,9 @@ class PlazaDirectoryTrust:
         identity, address = agent.get('id'), agent.get('address')
         if not identity or not address:
             raise HTTPException(403, 'An exact registered agent identity and address are required.')
-        # A cached caller shares one full answer across agents instead of one per agent.
-        listed = await (self.answer(token) if self.ttl else self.answer(token, agent_id=identity))
+        # A narrowed caller asks about this agent alone. A cached caller that is not narrowed yet (the Terminal) still
+        # shares one whole compact listing across agents: migration debt.
+        listed = await (self.answer(token) if self.ttl and not self.narrowed else self.answer(token, agent_id=identity))
         rows = [row for row in listed if row['id'] == identity]
         if len(rows) != 1 or rows[0]['address'] != address:
             raise HTTPException(403, 'The agent registration changed or is unavailable in Plaza.')

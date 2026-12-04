@@ -40,6 +40,13 @@ Six kinds of item exist:
   decides which tools an agent may use and asks the person to allow each change; the answer's `result` is the tool's.
 
 An item may carry `echo`, an object the host returns unchanged with its answer.
+
+A live request (`phemacast:live/1`) is not a data request: a processor's final answer may carry one under `live`, asking
+its caller's host to keep the named canonical model current for the view that asked (Alvin, 2026-12-03: "Approve
+Terminal change"). Each stream names one source (`agentId`, as the host's `model-sources` answer listed it), one model
+and its instruments. The host opens the stream itself, with the person's own key or from a program on their computer,
+and pushes the canonical rows to that view; the processor is not called again for each change. A request carries no
+symbol limit of its own: the source's published allowance is the limit.
 """
 from __future__ import annotations
 
@@ -73,6 +80,35 @@ MAX_ROUNDS = 8
 MAX_SUPPLIED_BYTES = 6_000_000
 IDENTIFIER = re.compile(r'[A-Za-z0-9_.:-]{1,128}')
 NAME = re.compile(r'[A-Za-z0-9_.-]{1,120}')
+
+
+LIVE = 'phemacast:live/1'
+MAX_LIVE_STREAMS = 4
+MAX_LIVE_BYTES = 64_000
+INSTRUMENT = re.compile(r'[A-Za-z0-9^][A-Za-z0-9.^=_-]{0,39}')
+
+
+def checked_live(value):
+    """The streams of one live request, checked; anything else is refused."""
+    if not isinstance(value, dict) or value.get('schema') != LIVE or set(value) - {'schema', 'streams'}:
+        raise ValueError('Malformed live request.')
+    streams = value.get('streams')
+    if not isinstance(streams, list) or not 1 <= len(streams) <= MAX_LIVE_STREAMS:
+        raise ValueError(f'A live request names 1 to {MAX_LIVE_STREAMS} streams.')
+    if len(json.dumps(value, separators=(',', ':'), default=str)) > MAX_LIVE_BYTES:
+        raise ValueError('A live request is limited to 64 KB.')
+    seen = set()
+    for stream in streams:
+        instruments = stream.get('instruments') if isinstance(stream, dict) else None
+        if (not isinstance(stream, dict) or set(stream) != {'id', 'agentId', 'model', 'instruments'}
+                or not isinstance(stream['id'], str) or not IDENTIFIER.fullmatch(stream['id']) or stream['id'] in seen
+                or not isinstance(stream['agentId'], str) or not 1 <= len(stream['agentId']) <= 200
+                or not isinstance(stream['model'], str) or not NAME.fullmatch(stream['model'])
+                or not isinstance(instruments, list) or not instruments
+                or any(not isinstance(i, str) or not INSTRUMENT.fullmatch(i) for i in instruments)):
+            raise ValueError('A live stream names its id, one source agent, one canonical model and its instruments.')
+        seen.add(stream['id'])
+    return [{**copy.deepcopy(stream), 'instruments': list(dict.fromkeys(stream['instruments']))} for stream in streams]
 
 
 def is_request(value):

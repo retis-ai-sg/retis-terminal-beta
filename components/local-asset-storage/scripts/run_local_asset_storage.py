@@ -6,7 +6,7 @@ sign-in, pairing or token (docs/spec/local-resource-connections.md). Every asset
 private. Its records and files live in --state, outside the program folder, or in the location chosen in Retis MAS
 Manager (a folder such as one on an external drive, settle_location); nothing leaves this computer.
 
-    python3 scripts/run_local_asset_storage.py --state <folder> --port 28540 [--health-port 28541]
+    python3 scripts/run_local_asset_storage.py --state <folder> [--port N] [--health-port N]
 """
 import argparse
 import asyncio
@@ -73,7 +73,7 @@ def reasons(reason):
 
 
 def prepare(state, port):
-    from phemacast.network.configure import configure, upgrade, write
+    from phemacast.network.configure import configure, upgrade, write, use_port
     state = Path(state).expanduser().resolve()
     if state.is_relative_to(ROOT):
         raise ValueError('Keep runtime state outside the source checkout.')
@@ -82,8 +82,7 @@ def prepare(state, port):
     if not path.exists():
         configure(path, port=port, name=NAME, kind='pulser', execute=True, pulses=list(PULSES))
     document = json.loads(path.read_text())
-    if document['local_network']['port'] != port:
-        raise ValueError('Local AssetStorage already uses another port. Stop it before changing its configuration.')
+    use_port(document['local_network'], port)  # the port given, else its last while free, else any
     upgrade(document['local_network'])
     limits = document.setdefault('limits', dict(LIMITS))
     # The limits chosen in Retis MAS Manager (prompits.components.settings), in GB.
@@ -289,7 +288,7 @@ async def serve(path, health_port=None, retry_seconds=10):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--state', type=Path, required=True)
-    parser.add_argument('--port', type=int, default=28540)
+    parser.add_argument('--port', type=int, help='The port to listen on (127.0.0.1); default: its last port while free, else any free port.')
     parser.add_argument('--health-port', type=int, help='Answer the component health check on 127.0.0.1 at this port.')
     args = parser.parse_args()
     configure_logging()  # a time and a level on every record (Retis MAS Manager → Logs, Last error)

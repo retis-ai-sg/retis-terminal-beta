@@ -962,6 +962,19 @@ class PlazaState:
             return False
         return time.time() - timestamp <= window_sec
 
+    def signs_in(self, agent_id: str) -> bool:
+        """Whether an entry is an agent that signs in to this Plaza and heartbeats: it holds a credential, and is not
+        Plaza itself, a pulse or a job. Schemas, pulses, jobs and other directory entries never heartbeat."""
+        return (agent_id in self.credentials_by_id and agent_id != getattr(self, "runtime_agent_id", None)
+                and self.pit_types.get(agent_id) not in ("Pulse", "AgentJob"))
+
+    def heartbeat_stopped(self, agent_id: str) -> bool:
+        """Whether an agent that signs in has stopped heartbeating. Plaza then no longer vouches for connecting to it,
+        so a stopped agent leaves every Terminal's list at once instead of when its registration expires; its next
+        heartbeat or registration brings it back (Alvin, 2026-12-03)."""
+        with self.lock:
+            return self.signs_in(agent_id) and not self._heartbeat_is_active(self.last_active.get(agent_id))
+
     def build_availability_metadata(self, card: Dict[str, Any], last_active: Any) -> Dict[str, Any]:
         """Return directory availability labels for direct and store-forward calls."""
         store_forward = store_forward_summary_from_card(card)
@@ -1216,9 +1229,7 @@ class PlazaState:
         cutoff = now - days * 86400
         with self.lock:
             silent = [agent_id for agent_id in self.agent_cards
-                      if agent_id in self.credentials_by_id and agent_id != getattr(self, "runtime_agent_id", None)
-                      and self.pit_types.get(agent_id) not in ("Pulse", "AgentJob")
-                      and float(self.last_active.get(agent_id) or 0) < cutoff]
+                      if self.signs_in(agent_id) and float(self.last_active.get(agent_id) or 0) < cutoff]
         retired = []
         for agent_id in silent:
             history = self.credential_store.load_login_history(agent_id, limit=1) if self.credential_store else []

@@ -53,7 +53,7 @@ def install_local_routes(app, network, principal, name, store=None):
     async def scan(request: Request):
         await principal(request)
         await clients.discovery.rescan()
-        network.expiry = 0
+        network.forget_cached()
         return clients.resources()
 
     @app.post('/api/local-resources/call')

@@ -24,11 +24,41 @@ class CallUser(dict):
         return self[key] if key == 'token' and key in self else super().get(key, default)
 
 
+DIRECTORY_FLAGS = {'force': bool, 'local': bool, 'view': str, 'key': str, 'pulse': str, 'q': str, 'pit_type': str,
+                   'owner': str, 'address': str, 'role': str, 'practice': str, 'party': str, 'trusted': bool}
+
+
+def directory_options(args):
+    """A Browser process's directory lookup, checked: known options of the right kinds, ids and sections as short lists of
+    names. Network.directory and Plaza check the search itself."""
+    if not isinstance(args, dict):
+        raise HTTPException(422, 'Invalid directory lookup.')
+    options = {}
+    for name, value in args.items():
+        if name in DIRECTORY_FLAGS:
+            if value is None:
+                continue
+            if type(value) is not DIRECTORY_FLAGS[name] or isinstance(value, str) and len(value) > 256:
+                raise HTTPException(422, 'Invalid directory lookup.')
+            options[name] = value
+        elif name in ('id', 'keys', 'also'):
+            items = [value] if isinstance(value, str) else value
+            if (not isinstance(items, (list, tuple)) or len(items) > 200
+                    or any(not isinstance(item, str) or not 0 < len(item) <= 256 for item in items)):
+                raise HTTPException(422, 'Invalid directory lookup.')
+            options[name] = list(items) if name == 'id' else tuple(items)
+        else:
+            raise HTTPException(422, 'Invalid directory lookup.')
+    return options
+
+
 class NetworkBroker:
     def __init__(self, store, network):
         self.store, self.network = store, network
         self.limit = asyncio.Semaphore(6)
         self.live = {}
+        from .live import LiveHub
+        self.live_hub = LiveHub()  # rows kept current for open views (live requests), in memory only
 
     async def call(self, child, method, args):
         user = dict(child.user)
@@ -41,7 +71,10 @@ class NetworkBroker:
             child.user['_nativeTrust'] = user.get('_nativeTrust')
             return user.get('_nativeTrust')
         if method == 'directory':
-            return await self.network.directory(user['token'])
+            # One narrowed lookup, never Plaza's whole directory: only these options, as Network.directory takes them.
+            return await self.network.directory(user['token'], **directory_options(args))
+        if method == 'local_entries':
+            return await self.network.local_entries(user['token'])
         if method == 'schema_query':
             return await self.network.schema_query(args['request'], user['token'])
         if method=='resolve_reference':
@@ -91,7 +124,46 @@ class NetworkBroker:
         if child is not None and ref.get('refresh',{}).get('trigger') == 'stream':
             paths=[p for p,r in reference_paths(root).items() if r['id']==ref['id'] and reference_contract(r)==reference_contract(reviewed)]
             if paths:self.stream(child,paths[0],ref,inputs,user)
+        if child is not None and isinstance(result,dict) and isinstance(result.get('value'),dict):
+            paths=[p for p,r in reference_paths(root).items() if r['id']==ref['id'] and reference_contract(r)==reference_contract(reviewed)]
+            if paths:self.keep_live(child,paths[0],result['value'].get('live'),user)
         return result
+
+    def keep_live(self, child, path, request, user):
+        """Keep the streams an answer names (phemacast:live/1) current for the view that asked; an answer naming none
+        ends that reference's streams. The same streams again keep their connections."""
+        from phemacast.core.data_requests import checked_live
+        key=(id(child),'live:'+path)
+        try:streams=checked_live(request) if request is not None else None
+        except ValueError:streams=None
+        running=self.live.get(key)
+        if streams is not None and running is not None and getattr(running,'live_streams',None)==streams and not running.done():
+            return
+        if running:running.cancel()
+        self.live.pop(key,None)
+        if streams is None:
+            if running is not None or (id(child),path) in self.live_hub.entries:self.live_hub.drop(child,path)
+            return
+        if len(self.live)>=16:return  # Bounded vendor sockets per Terminal; the view keeps polling.
+        hub=self.live_hub;hub.start(child,path,streams)
+        async def one(stream):
+            publish=lambda part,status,rows,error,stream_id=stream['id']:hub.publish(child,path,stream_id,part,status,rows,error)
+            try:
+                from .live import run_stream
+                await run_stream(self.network,self.store,user,stream,publish)
+                publish(0,'unavailable',None,'The live stream ended. Refresh to reconnect.')
+            except asyncio.CancelledError:raise
+            except PermissionError as exc:
+                publish(0,'unauthorized',None,str(exc) or 'The vendor rejected your key or stream entitlement.')
+            except HTTPException as exc:
+                publish(0,'unavailable',None,str(exc.detail)[:300])
+            except Exception:
+                publish(0,'unavailable',None,'The live stream stopped. Refresh to reconnect.')
+        async def run():
+            await asyncio.gather(*(one(stream) for stream in streams))
+        task=asyncio.create_task(run());task.live_streams=streams
+        self.live[key]=task
+        task.add_done_callback(lambda done,key=key:self.live.pop(key,None) if self.live.get(key) is done else None)
 
     def stream(self, child, path, reference, inputs, user):
         """Keep one live delivery per stream reference, pushed into the mounted Browser."""
@@ -146,3 +218,4 @@ class NetworkBroker:
         tasks=[self.live.pop(key) for key in [k for k in self.live if k[0]==id(child)]]
         for task in tasks:task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
+        self.live_hub.drop(child)

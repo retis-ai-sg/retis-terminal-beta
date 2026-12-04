@@ -1,4 +1,5 @@
 """One current Plaza connection decision for Phemas whose links are pulse calls."""
+import asyncio
 import sys
 import time
 from phemacast.core.composition import composition,walk_compositions,reference_paths
@@ -100,7 +101,7 @@ async def bundled(network,user,phema):
     from phemacast.core.composition import validate_composition
     from .phema_library import seeds
     from .local_view_needs import bound
-    directory=await network.directory(user.get('token','')) if getattr(network,'local_clients',None) else []
+    directory=await network.local_entries(user.get('token','')) if getattr(network,'local_clients',None) else []
     target=behaviour(phema)
     for seed in seeds():
         try:candidate=validate_composition(bound(seed['phema'],directory))
@@ -258,8 +259,8 @@ class NativeTrust:
                      +'); its panels say to start it again in Retis MAS Manager. Plaza is not asked: it never lists programs on this computer.')
             return user
         from prompits.core.plaza_directory_trust import PlazaDirectoryTrust
-        # The Terminal's shared lookup reuses each account's Plaza answer for 10 seconds.
-        authority=getattr(self.network,'plaza_trust',None) or PlazaDirectoryTrust(self.network.plaza,self.network.client)
+        # The Terminal's shared lookup reuses each account's Plaza answer for 10 seconds. Every answer is about one agent.
+        authority=getattr(self.network,'plaza_trust',None) or PlazaDirectoryTrust(self.network.plaza,self.network.client,narrowed=True)
         # A Phema's own owner record is one small question to Plaza. An owner this
         # viewer does not trust declines before the whole directory is read, so its
         # panels ask for approval at once instead of first appearing to load.
@@ -279,10 +280,13 @@ class NativeTrust:
         # An agent the viewer chooses ({"$param": …}) is checked when the reference runs (require_trusted).
         agents=sorted({a for r in refs if isinstance(a:=r['target'].get('agentId'),str)}-local)
         # Only an older owner stamp (version 1) is proved by an agent Plaza lists.
-        stamped=(composition(phema).get('extensions',{}).get(OWNER) or {}).get('version')==1
+        stamp=composition(phema).get('extensions',{}).get(OWNER) or {}
+        stamped=stamp.get('version')==1
+        # Plaza is asked about exactly these agents, by their ids in one search; never its whole directory.
+        named=sorted({*agents,*([stamp['agent']] if stamped and isinstance(stamp.get('agent'),str) and stamp['agent'] else [])})
         began=time.monotonic()
         try:
-            try:rows=await authority.decisions(user['token']) if agents or stamped else []
+            try:rows=await authority.decisions(user['token'],named) if named else []
             finally:steps['agents']=time.monotonic()-began
         except Exception as exc:
             if getattr(exc,'status_code',500)<500:raise

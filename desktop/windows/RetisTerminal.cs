@@ -131,7 +131,7 @@ namespace Retis
 
     class TrayApp : ApplicationContext
     {
-        const int CheckEvery = 6 * 3600 * 1000;  // the controller checks the feed at most once a day
+        const int CheckEvery = 3600 * 1000;  // hourly; the controller reads the feed at most every 12 hours
         const int StopAttempts = 5;  // each waits up to two minutes for a start in progress
         readonly Controller controller = new Controller();
         readonly NotifyIcon icon = new NotifyIcon();
@@ -345,13 +345,79 @@ namespace Retis
                     try { File.WriteAllText(seenPath, latest); } catch (IOException) { }
                     string message = required
                         ? Words.T("這個版本已不再支援，請下載 " + latest + "。", "此版本已不再受支持，请下载 " + latest + "。", "This version is no longer supported. Please download " + latest + ".")
-                        : Words.T("Retis Terminal " + latest + " 已推出（您使用的是 " + version + "）。要開啟下載頁面嗎？",
-                                  "Retis Terminal " + latest + " 已发布（您使用的是 " + version + "）。要打开下载页面吗？",
-                                  "Retis Terminal " + latest + " is available (you have " + version + "). Open the download page?");
-                    if (MessageBox.Show(message, Words.T("有新版本", "有新版本", "New version"), MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                        : Words.T("Retis Terminal " + latest + " 已推出（您使用的是 " + version + "）。",
+                                  "Retis Terminal " + latest + " 已发布（您使用的是 " + version + "）。",
+                                  "Retis Terminal " + latest + " is available (you have " + version + ").");
+                    string notes = InLanguage(Part(result, "notes"));
+                    if (notes != null) message += Environment.NewLine + Environment.NewLine + notes;
+                    message += Environment.NewLine + Environment.NewLine +
+                        Words.T("按「下載」取得安裝檔，下載後執行它即可。安裝程式會先結束 Retis Terminal，您的資料和登入都會保留。按「稍後」只關閉這個視窗，之後可從系統匣圖示的選單下載。",
+                                "点击“下载”获取安装程序，下载后运行即可。安装程序会先退出 Retis Terminal，您的数据和登录都会保留。点击“稍后”只关闭此窗口，之后可从系统托盘图标的菜单下载。",
+                                "Download gets the installer; run it once it has downloaded. It quits Retis Terminal first, and your data and sign-in stay. Later only closes this window; the tray icon's menu still offers the download.") +
+                        Environment.NewLine +
+                        Words.T("若 Windows 顯示「Windows 已保護您的電腦」，請按「其他資訊」→「仍要執行」。",
+                                "如果 Windows 显示“Windows 已保护你的电脑”，请点击“更多信息”→“仍要运行”。",
+                                "If Windows says \"Windows protected your PC\", choose More info → Run anyway.");
+                    if (AskToDownload(message, InLanguage(Part(result, "guide"))) == DialogResult.Yes)
                         OpenDownload();
                 }
             });
+        }
+
+        /// The New version window: what changed, what Download does and how to install, with a link to the install
+        /// guide. A message box can't hold a link, so this is a small form with Download and Later.
+        static DialogResult AskToDownload(string message, string guide)
+        {
+            using (Form form = new Form())
+            {
+                form.Text = Words.T("有新版本", "有新版本", "New version");
+                form.Font = SystemFonts.MessageBoxFont;
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+                form.ShowIcon = false;
+                // A tray app can't take the foreground, so the window stays above the others (Chrome once hid a
+                // message box) and asks for the focus once it shows.
+                form.TopMost = true;
+                form.Shown += (s, e) => form.Activate();
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.AutoSize = true;
+                form.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                // The panel keeps the margin: a form's own padding doesn't move a child placed at its corner.
+                FlowLayoutPanel layout = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16) };
+                layout.Controls.Add(new Label { Text = message, AutoSize = true, MaximumSize = new Size(460, 0), Margin = new Padding(0, 0, 0, 10) });
+                if (guide != null && guide.StartsWith("https://", StringComparison.Ordinal))
+                {
+                    LinkLabel link = new LinkLabel { Text = Words.T("安裝說明", "安装说明", "How to install"), AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
+                    link.LinkClicked += (s, e) => Browse(guide);
+                    layout.Controls.Add(link);
+                }
+                Button download = new Button { Text = Words.T("下載", "下载", "Download"), DialogResult = DialogResult.Yes, AutoSize = true, MinimumSize = new Size(88, 0) };
+                Button later = new Button { Text = Words.T("稍後", "稍后", "Later"), DialogResult = DialogResult.No, AutoSize = true, MinimumSize = new Size(88, 0) };
+                FlowLayoutPanel buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Right, Margin = new Padding(0) };
+                buttons.Controls.Add(later);  // right to left: Later at the right edge, Download beside it
+                buttons.Controls.Add(download);
+                layout.Controls.Add(buttons);
+                form.Controls.Add(layout);
+                form.AcceptButton = download;
+                form.CancelButton = later;
+                return form.ShowDialog();
+            }
+        }
+
+        /// One of the feed's {language: text} values in the app's language, else English; null when it has none.
+        static string InLanguage(Dictionary<string, object> texts)
+        {
+            if (texts == null) return null;
+            string en = Text(texts, "en");
+            string chosen = Words.T(Text(texts, "zh-Hant") ?? en, Text(texts, "zh-Hans") ?? en, en);
+            return string.IsNullOrEmpty(chosen) ? null : chosen;
+        }
+
+        static Dictionary<string, object> Part(Dictionary<string, object> value, string key)
+        {
+            object found;
+            return value.TryGetValue(key, out found) ? found as Dictionary<string, object> : null;
         }
 
         void OpenDownload()

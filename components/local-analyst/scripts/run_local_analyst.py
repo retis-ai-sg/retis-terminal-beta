@@ -10,7 +10,7 @@ too (opinions.sqlite) and served by data_fetch to the user's sentiment strategie
 identity, its view release and those opinions, outside the program folder. Its name, as the Terminal lists it, is a
 setting chosen in Retis MAS Manager (component-settings.json in the same folder), applied at each start.
 
-    python3 scripts/run_local_analyst.py --state <folder> --port 28560 [--health-port 28561]
+    python3 scripts/run_local_analyst.py --state <folder> [--port N] [--health-port N]
 """
 import argparse
 import asyncio
@@ -25,7 +25,7 @@ NAME = 'Local Analyst'
 
 
 def prepare(state, port):
-    from phemacast.network.configure import configure, upgrade, write
+    from phemacast.network.configure import configure, upgrade, write, use_port
     from attas.data_agent_network.analyst.local.contracts import PULSE
     from attas.data_agent_network.analyst.local.source import DATA_PULSES
     state = Path(state).expanduser().resolve()
@@ -36,8 +36,7 @@ def prepare(state, port):
     if not path.exists():
         configure(path, port=port, name=NAME, kind='pulser', execute=True, pulses=[PULSE, *DATA_PULSES])
     document = json.loads(path.read_text())
-    if document['local_network']['port'] != port:
-        raise ValueError('Local Analyst already uses another port. Stop it before changing its configuration.')
+    use_port(document['local_network'], port)  # the port given, else its last while free, else any
     network = upgrade(document['local_network'])
     # The name chosen in Retis MAS Manager; none (or one cleared) is Local Analyst again.
     network['name'] = chosen_name(state)
@@ -81,7 +80,7 @@ async def serve(path, health_port=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--state', type=Path, required=True)
-    parser.add_argument('--port', type=int, default=28560)
+    parser.add_argument('--port', type=int, help='The port to listen on (127.0.0.1); default: its last port while free, else any free port.')
     parser.add_argument('--health-port', type=int, help='Answer the component health check on 127.0.0.1 at this port.')
     args = parser.parse_args()
     configure_logging()  # a time and a level on every record (Retis MAS Manager → Logs, Last error)

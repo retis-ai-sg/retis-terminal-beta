@@ -23,16 +23,25 @@ async def compile_dependencies(network,publisher,operation,parameters,*,token,us
         raise PermissionError('Owner declaration differs from this exact original-user operation.')
     dependencies=result.get('dependencies')
     if not isinstance(dependencies,list) or len(dependencies)>32:raise PermissionError('Bounded exact dependency list required.')
-    directory={entry['id']:entry for entry in await network.directory(token)};seen=set()
     for dependency in dependencies:
         if (not isinstance(dependency,dict) or set(dependency)!={'agentId','operation'}
                 or any(not isinstance(value,str) or not value for value in dependency.values())):raise PermissionError('Exact peer and operation required.')
+    # Only the declared peers, by exact id: Plaza never lists every agent (AGENTS.md, Plaza directory search). A network
+    # that cannot search yet (the Terminal's, until Alvin approves its move) still reads its whole listing: migration debt.
+    narrowed=callable(getattr(network,'published_pulse',None))
+    if not dependencies:directory={}
+    elif narrowed:directory={entry['id']:entry for entry in await network.directory(token,id=sorted({d['agentId'] for d in dependencies}))}
+    else:directory={entry['id']:entry for entry in await network.directory(token)}
+    seen=set()
+    for dependency in dependencies:
         pair=(dependency['agentId'],dependency['operation']);entry=directory.get(pair[0])
         if pair in seen or not entry:raise PermissionError('Dependency missing or repeated.')
         seen.add(pair)
         if entry.get('availability') in ('offline','unavailable'):raise PermissionError('Declared dependency is unavailable.')
-        names={row.get('pulse_name') or row.get('name') for row in entry.get('meta',{}).get('supported_pulses',[])}
-        if pair[1] not in names:raise PermissionError('Dependency does not publish the selected operation.')
+        # Plaza's pulse view of that exact peer says whether it publishes the operation.
+        if narrowed:published=await network.published_pulse(entry,pair[1],token) is not None
+        else:published=pair[1] in {row.get('pulse_name') or row.get('name') for row in entry.get('meta',{}).get('supported_pulses',[])}
+        if not published:raise PermissionError('Dependency does not publish the selected operation.')
         # Plaza independently checks same-current-owner/original-account at
         # issuance. This compiler neither infers ownership nor bypasses it.
     return deepcopy(dependencies)

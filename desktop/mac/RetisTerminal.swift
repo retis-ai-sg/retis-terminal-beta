@@ -13,7 +13,7 @@ import Security
 import WebKit
 
 private let product = "Retis Terminal"
-private let checkEvery: TimeInterval = 6 * 3600  // the controller checks the feed at most once a day
+private let checkEvery: TimeInterval = 3600  // hourly; the controller reads the feed at most every 12 hours
 private let stopAttempts = 5  // each waits up to two minutes for a start in progress
 
 /// The app speaks the Mac's first preferred language: Traditional Chinese (zh-Hant, zh-TW, zh-HK, zh-MO), Simplified
@@ -45,6 +45,7 @@ private enum Words {
     static let quitAnyway = t("仍要結束", "仍要退出", "Quit Anyway")
     static let later = t("稍後", "稍后", "Later")
     static let download = t("下載", "下载", "Download")
+    static let howToInstall = t("安裝說明", "安装说明", "How to Install")
     static let ok = t("好", "好", "OK")
     static let openInBrowser = t("在瀏覽器開啟", "在浏览器打开", "Open in Browser")
     static let hide = t("隱藏 Retis Terminal", "隐藏 Retis Terminal", "Hide Retis Terminal")
@@ -1039,14 +1040,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let seen = UserDefaults.standard.string(forKey: "announcedVersion")
             if force || required || seen != latest {
                 UserDefaults.standard.set(latest, forKey: "announcedVersion")
-                let message = required
+                var message = required
                     ? Words.t("這個版本已不再支援，請下載 \(latest)。", "此版本已不再受支持，请下载 \(latest)。", "This version is no longer supported. Please download \(latest).")
                     : Words.t("Retis Terminal \(latest) 已推出（您使用的是 \(self.version)）。", "Retis Terminal \(latest) 已发布（您使用的是 \(self.version)）。", "Retis Terminal \(latest) is available (you have \(self.version)).")
-                if self.alert(Words.t("有新版本", "有新版本", "New version"), message, buttons: [Words.download, Words.later]) == .alertFirstButtonReturn {
-                    self.downloadUpdate()
+                if let notes = Self.inLanguage(result["notes"]) { message += "\n\n" + notes }
+                message += "\n\n" + Words.t("按「下載」取得 .dmg，再照安裝說明安裝即可，您的資料和登入都會保留。按「稍後」只關閉這個視窗，之後可從選單列圖示的選單下載。",
+                                            "点击“下载”获取 .dmg，再按安装说明安装即可，您的数据和登录都会保留。点击“稍后”只关闭此窗口，之后可从菜单栏图标的菜单下载。",
+                                            "Download gets the .dmg; then install it as the install guide shows. Your data and sign-in stay. Later only closes this window; the menu bar icon's menu still offers the download.")
+                // The guide is a third button: an alert's text can't hold a link.
+                let guide = Self.inLanguage(result["guide"]).flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
+                let buttons = guide == nil ? [Words.download, Words.later] : [Words.download, Words.later, Words.howToInstall]
+                switch self.alert(Words.t("有新版本", "有新版本", "New version"), message, buttons: buttons) {
+                case .alertFirstButtonReturn: self.downloadUpdate()
+                case .alertThirdButtonReturn: if let guide { NSWorkspace.shared.open(guide) }
+                default: break
                 }
             }
         }
+    }
+
+    /// One of the feed's {language: text} values in the app's language, else English; nil when it has none.
+    private static func inLanguage(_ value: Any?) -> String? {
+        guard let texts = value as? [String: Any] else { return nil }
+        let text = (texts[Words.current] as? String) ?? (texts["en"] as? String)
+        return text?.isEmpty == false ? text : nil
     }
 
     @objc private func downloadUpdate() {
@@ -1065,13 +1082,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal()
     }
 
-    /// The Retis mark (a tall bar, a wide block, a small block) as a template image for the menu bar.
+    /// The Retis Terminal mark (a chevron and three rising bars, as on the app's icon) as a template image for the menu bar.
     static func menuIcon() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            NSColor.black.setFill()
-            for rect in [NSRect(x: 3, y: 2.5, width: 3.6, height: 13.5), NSRect(x: 8, y: 2.5, width: 7.5, height: 6),
-                         NSRect(x: 8, y: 10, width: 3.6, height: 6)] {
-                NSBezierPath(roundedRect: rect, xRadius: 1, yRadius: 1).fill()
+            NSColor.black.set()
+            let chevron = NSBezierPath()
+            chevron.move(to: NSPoint(x: 2, y: 4.5))
+            chevron.line(to: NSPoint(x: 6.5, y: 9))
+            chevron.line(to: NSPoint(x: 2, y: 13.5))
+            chevron.lineWidth = 2.2
+            chevron.lineCapStyle = .round
+            chevron.lineJoinStyle = .round
+            chevron.stroke()
+            for rect in [NSRect(x: 8, y: 10.5, width: 2.2, height: 4), NSRect(x: 11.4, y: 7.5, width: 2.2, height: 7),
+                         NSRect(x: 14.8, y: 4, width: 2.2, height: 10.5)] {
+                NSBezierPath(roundedRect: rect, xRadius: 0.8, yRadius: 0.8).fill()
             }
             return true
         }

@@ -3,6 +3,7 @@
 Host discovery and scoped transport are injected. No application schemas,
 calculation implementations, source selection or local fallback live here.
 """
+import asyncio
 from copy import deepcopy
 import hashlib
 import json
@@ -49,6 +50,33 @@ def declared(agent):
     return output
 
 
+MAX_FREE_PULSES = 50
+
+
+async def operation_publishers(network, token):
+    """The online agents Plaza trusts for this account, each with the whole record of every free pulse it lists. One
+    trusted search in the pulses view (names and costs), then, for each free pulse name (at most 50), that pulse's
+    view of exactly the agents listing it, by their ids: never Plaza's whole directory (AGENTS.md, Plaza directory
+    search)."""
+    rows = [row for row in await network.trusted_agents(token, view='pulses') if row.get('availability') == 'online']
+    free = {}
+    for row in rows:
+        for pulse in row.get('meta', {}).get('supported_pulses', []):
+            name = pulse.get('pulse_name') or pulse.get('name') if isinstance(pulse, dict) else None
+            if name and type(pulse.get('cost')) in (int, float) and pulse['cost'] == 0:
+                free.setdefault(name, []).append(row['id'])
+    names = sorted(free)[:MAX_FREE_PULSES]
+    answers = await asyncio.gather(*(network.directory(token, id=free[name], view='pulse', pulse=name, local=False)
+                                     for name in names))
+    whole = {}
+    for name, found in zip(names, answers):
+        for entry in found:
+            record = next(iter(entry.get('meta', {}).get('supported_pulses') or []), None)
+            if isinstance(record, dict):
+                whole.setdefault(entry['id'], []).append(record)
+    return [{**row, 'meta': {**row.get('meta', {}), 'supported_pulses': whole.get(row['id'], [])}} for row in rows]
+
+
 def mount_free_pulses(app, principal, network, *, paired_connections=None):
     paired=[]
     if paired_connections:
@@ -60,9 +88,8 @@ def mount_free_pulses(app, principal, network, *, paired_connections=None):
                 raise ValueError('Paired operation agents require a configured loopback origin.')
             if not row.get('publisher_id'):raise ValueError('Pin the paired publisher identity before enabling operations.')
     async def available(user):
-        try:rows=await network.trusted_agents(user['token'])
+        try:rows=await operation_publishers(network,user['token'])
         except (HTTPException,httpx.HTTPError):rows=[]
-        rows=[row for row in rows if row.get('availability')=='online']
         for connection in paired:
             try:
                 async with httpx.AsyncClient(trust_env=False) as client:

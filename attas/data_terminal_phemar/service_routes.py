@@ -115,7 +115,9 @@ async def source_routes(network, store, user, agent, pulse, parameters, *, named
         return [first]
     others, own_found = [], first['connection'] == 'own'
     local = bool(getattr(network, 'local_clients', None))
-    for entry in await directory(user['token']):
+    # The agents Plaza trusts for this account that offer this pulse (only they can answer), with each one's source,
+    # and this computer's programs that offer it.
+    for entry in await directory(user['token'], pulse=pulse, trusted=True, view='pulse', keys=('data_source',)):
         if entry.get('id') == agent.get('id') or source_of(entry).get('source_id') != source or not serves(entry, pulse, parameters):
             continue
         if entry.get('localId'):
@@ -173,7 +175,8 @@ async def llm_others(network, store, user, agent, model, provider=''):
     directory = getattr(network, 'directory', None)
     # The named agent stays in: its other way to answer (its site model after the own key) is a place too; `answer`
     # skips the way already tried.
-    entries = list(await directory(user['token'])) if directory else []
+    entries = list(await directory(user['token'], pulse=LLM_CHAT, trusted=True, view='pulse',
+                                   keys=('llm_providers', 'llm_site'))) if directory else []
     programs = in_order(network, [route(entry, 'local') for entry in entries
                                   if entry.get('localId') and {LLM_CHAT, LLM_MODELS} <= published(entry)])[:MAX_PLACES]
     lists = await asyncio.gather(*(program_models(network, user, item['entry']) for item in programs))

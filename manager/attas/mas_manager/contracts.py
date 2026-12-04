@@ -20,7 +20,30 @@ GROUP = {'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9 ._:-]{0,63}$'}
 AGENT = {'type': 'string', 'pattern': '^(manager|[a-z0-9][a-z0-9-]{0,62})$'}
 # The Phema's read-only `host` parameter: a manager manages only the computer it runs on.
 THIS_COMPUTER = 'this-computer'
+# A model a Data Consultant's mapping names, as a reference to its definition on Plaza.
+MODEL_REF = {'type': 'object', 'additionalProperties': False, 'required': ['id', 'version'],
+             'properties': {'id': {'type': 'string', 'pattern': '^[A-Za-z0-9_.:/-]{1,200}$'},
+                            'version': {'type': 'string', 'minLength': 1, 'maxLength': 40},
+                            'digest': {'type': 'string', 'maxLength': 100}}}
 HOST = {'const': THIS_COMPUTER}
+NAME_ID = {'type': 'string', 'pattern': '^[A-Za-z0-9_.:-]{1,128}$'}
+# A plan asked for a source on this computer: the canonical request, and the source it publishes, so the Data
+# Consultant plans for a copy Plaza does not list.
+PLAN_REQUEST = {'type': 'object', 'additionalProperties': False, 'required': ['agentId', 'sourceId', 'model', 'model_request'],
+                'properties': {'agentId': NAME_ID, 'sourceId': {'type': 'string', 'pattern': '^[A-Za-z0-9_.-]{1,120}$'},
+                               'specHash': {'type': 'string', 'maxLength': 128}, 'model': MODEL_REF['properties']['id'],
+                               'model_request': {'type': 'object', 'maxProperties': 12}}}
+# A calculation over rows the program sends with it (the Calculator fetches nothing): at most MAX_ROWS rows.
+CALCULATE_ROWS = 2000
+CALCULATE_REQUEST = {'type': 'object', 'additionalProperties': False,
+                     'required': ['calculation_name', 'parameters', 'mapping', 'data'],
+                     'properties': {'calculation_name': {'type': 'string', 'pattern': '^[a-z][a-z0-9_]{0,63}$'},
+                                    'parameters': {'type': 'object', 'maxProperties': 16},
+                                    'mapping': {'type': 'object', 'maxProperties': 8},
+                                    'result_type': {'enum': ['scalar', 'matrix']},
+                                    'data': {'type': 'object', 'additionalProperties': False, 'required': ['rows'],
+                                             'properties': {'rows': {'type': 'array', 'maxItems': CALCULATE_ROWS,
+                                                                     'items': {'type': 'object', 'maxProperties': 16}}}}}}
 
 
 def record(properties, required=()):
@@ -73,14 +96,39 @@ _OPERATIONS = {
     'mas_plaza_disconnect': record({'site': {'type': 'string', 'minLength': 3, 'maxLength': 200}}),
     'mas_plaza_location': record({'location': {'type': 'string', 'maxLength': 40}}, ['location']),
     'mas_plaza_share': record({'component': COMPONENT, 'on': {'type': 'boolean'}}, ['component', 'on']),
+    # A desktop notification on this computer for a program here, such as Local Alerts when an alert fires (Alvin,
+    # 2026-12-03: "a desktop notification from MAS Manager on that computer"). Only programs on this computer ask:
+    # never a paired device or Plaza. The Manager shows it and keeps nothing of it.
+    # A paired device's push token and the grant its Plaza signed for it (Plaza's device push), so an alert that fires
+    # here wakes the phone with a fixed push and it reads the details from this computer; none turns pushes off.
+    'mas_device_push': record({'token': {'type': 'string', 'pattern': '^[0-9a-f]{64,200}$'},
+                               'grant': {'type': 'string', 'pattern': '^dpg1\\.[A-Za-z0-9_-]{8,400}\\.[A-Za-z0-9_-]{43}$'},
+                               'on': {'type': 'boolean'}}, ['on']),
+    'mas_notify': record({'sender': COMPONENT, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 80},
+                          'body': {'type': 'string', 'maxLength': 240}}, ['sender', 'title']),
+    # A read through this computer's Plaza link for a program here (Alvin, 2026-12-03: "Yes, add the read"): the
+    # Data Consultants' published mappings, or the model definitions they name. Free, read-only, never kept here;
+    # only programs on this computer ask, never a paired device or Plaza.
+    'mas_read_plaza': {**record({'sender': COMPONENT, 'read': {'enum': ['mappings', 'models', 'plan', 'calculate']},
+                                 'refs': {'type': 'array', 'maxItems': 8, 'items': MODEL_REF},
+                                 'request': {'type': 'object'}}, ['sender', 'read']),
+                       # A plan and a calculation each name exactly what they ask for; the two reads before name nothing.
+                       'allOf': [{'if': {'properties': {'read': {'const': 'plan'}}},
+                                  'then': {'required': ['request'], 'properties': {'request': PLAN_REQUEST}}},
+                                 {'if': {'properties': {'read': {'const': 'calculate'}}},
+                                  'then': {'required': ['request'], 'properties': {'request': CALCULATE_REQUEST}}},
+                                 {'if': {'properties': {'read': {'enum': ['mappings', 'models']}}},
+                                  'then': {'not': {'required': ['request']}}}]},
 }
 # Only the owner, on this computer, decides who pairs and what is shared; the door never runs these for a device.
 OWNER_OPERATIONS = frozenset({'mas_devices', 'mas_device_approve', 'mas_device_deny', 'mas_device_role', 'mas_device_revoke',
                               'mas_device_rename', 'mas_sharing', 'mas_component_share', 'mas_permission', 'mas_plaza_connect',
                               'mas_plaza_disconnect', 'mas_plaza_location', 'mas_plaza_share'})
+# Asked only by programs on this computer (127.0.0.1), never through the door or Plaza.
+LOCAL_OPERATIONS = frozenset({'mas_notify', 'mas_read_plaza'})
 # What a paired device may ask of this Manager through the door, each further limited by its role; never a problem
 # report, which carries this computer's logs and its Terminal's.
-DEVICE_OPERATIONS = frozenset(_OPERATIONS) - OWNER_OPERATIONS - {'mas_report'}
+DEVICE_OPERATIONS = frozenset(_OPERATIONS) - OWNER_OPERATIONS - LOCAL_OPERATIONS - {'mas_report'}
 # The page may name this computer as the host; no manager answers for another computer.
 SCHEMAS = {name: {**schema, 'properties': {**schema['properties'], 'host': HOST}} for name, schema in _OPERATIONS.items()}
 

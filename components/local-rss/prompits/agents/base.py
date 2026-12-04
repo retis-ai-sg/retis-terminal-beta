@@ -28,7 +28,7 @@ import uuid
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Mapping, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Mapping, Tuple
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -37,6 +37,7 @@ from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 from prompits.channels.notifications import store_forward_summary_from_card
 from prompits.core.message import Message
 from prompits.core.access_roles import OPEN_GROUPS, normalize_groups as normalize_permission_groups
+from prompits.core import directory_search as directory_search_rule
 from prompits.core.init_schema import agent_practices_table_schema
 from prompits.core.pit import Pit, PitAddress
 from prompits.core.practice import Practice
@@ -108,10 +109,41 @@ class _QuietAccessLogFilter(logging.Filter):
         return not (ok and BaseAgent._is_quiet_log_path(path))
 
 
+class _QuietClientLogFilter(logging.Filter):
+    """Drop httpx's INFO line for a successful request this process sent to a routine path (BaseAgent.QUIET_LOG_PATHS).
+
+    httpx logs `HTTP Request: METHOD URL "HTTP/1.1 STATUS REASON"` for every request; Plaza's forwards to its
+    observer alone were 96% of its log. Failures stay, and the sender logs its own slow requests."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args if isinstance(record.args, tuple) else ()
+        if record.levelno != logging.INFO or len(args) < 4 or not str(record.msg).startswith("HTTP Request:"):
+            return True
+        try:
+            ok = int(args[3]) < 400
+            path = httpx_path(args[1])
+        except (TypeError, ValueError):
+            return True
+        return not (ok and BaseAgent._is_quiet_log_path(path))
+
+
+def httpx_path(url: Any) -> str:
+    """The path of an httpx URL (or URL text), without its query."""
+    path = getattr(url, "path", None)
+    if path is None:
+        text = str(url or "")
+        rest = text.split("://", 1)[1] if "://" in text else text
+        path = "/" + rest.split("/", 1)[1] if "/" in rest else "/"
+    return str(path).split("?", 1)[0]
+
+
 def _install_quiet_access_log_filter() -> None:
     access = logging.getLogger("uvicorn.access")
     if not any(isinstance(f, _QuietAccessLogFilter) for f in access.filters):
         access.addFilter(_QuietAccessLogFilter())
+    client = logging.getLogger("httpx")
+    if not any(isinstance(f, _QuietClientLogFilter) for f in client.filters):
+        client.addFilter(_QuietClientLogFilter())
 
 
 class BaseAgent(Pit, ABC):
@@ -1127,6 +1159,8 @@ class BaseAgent(Pit, ABC):
             "/readiness",
             "/api/readiness",
             "/api/plazas_status",
+            "/api/directory/search",
+            "/api/directory/summary",
             "/api/ui_",
             "/api/ui_visit_logs",
             "/api/ui_auth/config",
@@ -1630,6 +1664,9 @@ class BaseAgent(Pit, ABC):
     def _install_request_logging(self):
         """Internal helper for install request logging."""
         _install_quiet_access_log_filter()
+        # The launcher's log for this process rotates while it runs when the launcher names it (PROMPITS_UNIT_LOG).
+        from prompits.core.log_rotation import start_from_environment
+        start_from_environment()
 
         @self.app.middleware("http")
         async def log_incoming_request(request: Request, call_next):
@@ -1825,11 +1862,14 @@ class BaseAgent(Pit, ABC):
         if not request_headers or not request_headers.get("Authorization"):
             return 0.0
 
+        # One exact-id search for this agent in the endpoints view (AGENTS.md, Plaza directory search). No view carries
+        # last_active; Plaza calls an agent "online" only while its heartbeat is inside the active window, so an online
+        # answer counts as heard now, and any other answer leaves the local heartbeat time to decide.
         try:
-            response = self._plaza_get(
-                "/search",
-                params={"agent_id": self.agent_id},
+            status_code, rows = self._plaza_directory_search(
+                "endpoints",
                 headers=request_headers,
+                ids=[str(self.agent_id)],
                 timeout=self.PLAZA_CONNECTION_REQUEST_TIMEOUT,
                 retries=0,
             )
@@ -1837,20 +1877,13 @@ class BaseAgent(Pit, ABC):
             self._plaza_connection_error = self._plaza_connection_error or str(exc)
             return 0.0
 
-        if response.status_code in (401, 403):
-            self._plaza_connection_error = self._plaza_connection_error or f"Plaza rejected agent lookup ({response.status_code})"
+        if status_code in (401, 403):
+            self._plaza_connection_error = self._plaza_connection_error or f"Plaza rejected agent lookup ({status_code})"
             return 0.0
-        if response.status_code != 200:
+        row = next((item for item in rows if str(item.get("agent_id") or "") == str(self.agent_id)), None)
+        if row is None or str(row.get("availability") or "").strip().lower() != "online":
             return 0.0
-
-        try:
-            payload = response.json() if response.content else []
-        except Exception:
-            return 0.0
-        if not isinstance(payload, list) or not payload:
-            return 0.0
-        first = payload[0] if isinstance(payload[0], dict) else {}
-        return float(first.get("last_active") or 0)
+        return time.time()
 
     def get_plaza_connection_status(self) -> Dict[str, Any]:
         """Return the Plaza connection status."""
@@ -4469,6 +4502,37 @@ class BaseAgent(Pit, ABC):
             pass
         return "starting" in str(getattr(response, "text", "")).lower()
 
+    PLAZA_REFUSAL_DETAIL_LIMIT = 200
+
+    @classmethod
+    def _plaza_refusal_detail(cls, response: Any) -> str:
+        """Plaza's own reason for refusing a request (its JSON `detail`, else a plain-text body), on one line and
+        bounded, so a reconnect reason says why and not only the status. Empty when the answer gives none."""
+        detail: Any = ""
+        try:
+            body = response.json()
+        except Exception:
+            body = None
+            text = str(getattr(response, "text", "") or "").strip()
+            if text and not text.startswith("<"):  # a proxy's HTML page says nothing the owner can act on
+                detail = text
+        if isinstance(body, dict):
+            detail = body.get("detail", "")
+        if detail and not isinstance(detail, str):
+            try:
+                detail = json.dumps(detail, separators=(",", ":"), default=str)
+            except Exception:
+                detail = str(detail)
+        line = " ".join("".join(ch if ch.isprintable() else " " for ch in str(detail or "")).split())
+        limit = cls.PLAZA_REFUSAL_DETAIL_LIMIT
+        return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
+
+    def _registration_failure_reason(self, response: Any) -> str:
+        """Why a registration failed: its status, and Plaza's own reason when it gave one."""
+        detail = self._plaza_refusal_detail(response)
+        status = getattr(response, "status_code", None)
+        return f"registration failed with status {status}" + (f": {detail}" if detail else "")
+
     def _schedule_reconnect(self, reason: str, *, initial_delay: Optional[float] = None):
         """Internal helper to schedule the reconnect."""
         self._plaza_connection_error = str(reason or "").strip() or "Plaza connection lost"
@@ -4589,8 +4653,11 @@ class BaseAgent(Pit, ABC):
                         self._schedule_reconnect("plaza starting")
                 else:
                     self.logger.error(f"Registration failed: {response.text}")
+                    reason = self._registration_failure_reason(response)
                     if start_reconnect_on_failure:
-                        self._schedule_reconnect(f"registration failed with status {response.status_code}")
+                        self._schedule_reconnect(reason)
+                    elif self._plaza_connection_error:  # a retry while reconnecting: the reason shown is the latest
+                        self._plaza_connection_error = reason
                 return response
             except Exception as e:
                 self.logger.error(f"Failed to contact Plaza: {e}")
@@ -4655,7 +4722,9 @@ class BaseAgent(Pit, ABC):
 
         if target_card:
             practices_list = target_card.get("practices", [])
-            has_mailbox = any(p.get("id") == "mailbox" for p in practices_list)
+            # A directory lookup carries no practices list (its card is the endpoints view); every agent serves the
+            # default mailbox, so use it then.
+            has_mailbox = "practices" not in target_card or any(p.get("id") == "mailbox" for p in practices_list)
             target_url = target_card.get("address")
         else:
             self.logger.error(f"No target card found for {receiver_addr}")
@@ -4772,29 +4841,87 @@ class BaseAgent(Pit, ABC):
                 self.logger.warning(f"Heartbeat failed: {e}")
                 self._schedule_reconnect(str(e))
 
+    # Plaza directory search (AGENTS.md, "Plaza directory search"; docs/spec/plaza-directory-search.md): every lookup
+    # names the agent it needs (an exact id, an address or a name), gets at most 50 agents back, and reads one view.
+    def _plaza_directory_search(
+        self,
+        view: str,
+        *,
+        headers: Dict[str, str],
+        ids: Iterable[str] = (),
+        timeout: Optional[float] = None,
+        retries: Optional[int] = None,
+        **narrowing: Any,
+    ) -> Tuple[int, List[Dict[str, Any]]]:
+        """One narrowed directory search on this agent's Plaza: its status code and at most 50 agents in `view`.
+
+        A search Plaza would refuse (nothing narrows it, a malformed id or address) is never sent and finds nothing."""
+        params = directory_search_rule.params(ids=ids, view=view, **narrowing)
+        try:
+            directory_search_rule.parse(params)
+        except directory_search_rule.SearchRefused:
+            return 0, []
+        response = self._plaza_get(directory_search_rule.PATH, params=params, headers=headers,
+                                   timeout=timeout, retries=retries)
+        if response.status_code != 200:
+            return response.status_code, []
+        try:
+            payload = response.json()
+        except ValueError:
+            return response.status_code, []
+        rows = payload.get("agents") if isinstance(payload, dict) else None
+        return 200, [row for row in rows or [] if isinstance(row, dict)][:directory_search_rule.LIMIT]
+
+    @staticmethod
+    def _directory_endpoints_info(row: Dict[str, Any]) -> Dict[str, Any]:
+        """An endpoints-view row in the shape lookup callers read.
+
+        `card` holds only that view's fields (identity, address, network and Pipeline endpoints, how the agent takes
+        calls), never the agent's own card: no practices, owner fields, pulses or other meta."""
+        address = str(row.get("address") or "").strip().rstrip("/")
+        network = row.get("network_endpoints") if isinstance(row.get("network_endpoints"), list) else []
+        pipeline = row.get("endpoints") if isinstance(row.get("endpoints"), list) else []
+        card: Dict[str, Any] = {
+            "agent_id": row.get("agent_id"),
+            "name": row.get("name"),
+            "pit_type": row.get("pit_type"),
+            "address": address,
+            "meta": {"network_endpoints": list(network), "endpoints": list(pipeline)},
+        }
+        for key in ("connectivity_mode", "accepts_direct_call", "accepts_inbound_from_plaza"):
+            if row.get(key) is not None:
+                card[key] = row[key]
+        return {**row, "type": row.get("pit_type"), "address": address, "card": card}
+
     def lookup_agent_info(self, name: str) -> Optional[Dict[str, Any]]:
-        """Resolve agent name to full info (including card) via Plaza."""
-        if not self.plaza_url: 
+        """Resolve one agent, by exact id or else by name, to its identity and address on Plaza.
+
+        Narrowed directory searches in the endpoints view (AGENTS.md, Plaza directory search): first the exact id, then
+        the name as a text search, preferring an exact name. The answer carries `agent_id`, `name`, `pit_type`, `address`,
+        `availability` and endpoints; its `card` holds only those fields, never the agent's whole card.
+        """
+        if not self.plaza_url:
+            return None
+        identity = str(name or "").strip()
+        if not identity:
             return None
         try:
             headers = self._ensure_token_valid()
             if not headers:
                 return None
-                
-            # Prefer resolving by agent_id first (id-only identity), then fall back to name for compatibility.
-            resp = self._plaza_get("/search", params={"agent_id": name}, headers=headers)
-            if resp.status_code == 200:
-                results = resp.json()
-                if results and len(results) > 0:
-                    return results[0]
 
-            resp = self._plaza_get("/search", params={"name": name}, headers=headers)
-            if resp.status_code == 200:
-                results = resp.json()
-                if results and len(results) > 0:
-                    # Search returns a list of matches, we take the first one
-                    return results[0]
-            elif resp.status_code == 401:
+            # Prefer resolving by agent_id first (id-only identity), then fall back to name for compatibility.
+            status_code, rows = self._plaza_directory_search("endpoints", headers=headers, ids=[identity])
+            row = next((item for item in rows if str(item.get("agent_id") or "") == identity), None)
+            if row is None and status_code != 401:
+                status_code, rows = self._plaza_directory_search("endpoints", headers=headers, q=identity[:128])
+                lowered = identity.lower()
+                row = (next((item for item in rows if str(item.get("name") or "") == identity), None)
+                       or next((item for item in rows if str(item.get("name") or "").lower() == lowered), None)
+                       or next((item for item in rows if lowered in str(item.get("name") or "").lower()), None))
+            if row is not None:
+                return self._directory_endpoints_info(row)
+            if status_code == 401:
                 logger.warning(f"[{self.name}] Lookup unauthorized (401). Forcing re-register.")
                 self.register()
         except Exception as e:
@@ -4807,6 +4934,38 @@ class BaseAgent(Pit, ABC):
         if info:
             return info['card'].get('address')
         return None
+
+    def directory_search(
+        self,
+        view: str = "default",
+        *,
+        ids: Iterable[str] = (),
+        timeout: Optional[float] = None,
+        **narrowing: Any,
+    ) -> List[Dict[str, Any]]:
+        """The agents one narrowed Plaza directory search finds: at most 50, each in the named view.
+
+        Narrow by `ids` or by q, pit_type, pulse, owner, trusted, address, role, practice or party (at least one;
+        docs/spec/plaza-directory-search.md). A search Plaza would refuse, or one it can't answer, finds nothing. While
+        serving a call it searches as that call's account, as search() does."""
+        if not self.plaza_url:
+            return []
+        try:
+            headers = self._ensure_token_valid()
+            if not headers:
+                return []
+            from prompits.core.call_grants import CURRENT
+            serving = CURRENT.get()
+            if isinstance(serving, dict) and serving.get('token'):
+                headers = {**headers, 'X-Call-Grant': str(serving['token'])}
+            status_code, rows = self._plaza_directory_search(view, headers=headers, ids=ids, timeout=timeout, **narrowing)
+            if status_code == 401:
+                logger.warning(f"[{self.name}] Directory search unauthorized (401). Forcing re-register.")
+                self.register()
+            return rows
+        except Exception as e:
+            logger.error(f"[{self.name}] Directory search failed: {e}")
+            return []
 
     def search(self, role: str = None, practice: str = None, tag: str = None, **kwargs: Any):
         """Search for other agents via the Plaza HTTP API."""
@@ -4911,30 +5070,24 @@ class BaseAgent(Pit, ABC):
         headers = self._ensure_token_valid()
         if not headers:
             return None
+        # One exact-address search in the endpoints view: the agent Plaza registered at exactly this URL, never a walk
+        # of the whole directory (AGENTS.md, Plaza directory search).
         try:
-            response = self._plaza_get("/search", headers=headers, retries=0, timeout=10)
+            _, candidates = self._plaza_directory_search(
+                "endpoints", headers=headers, address=normalized_url, retries=0, timeout=10)
         except Exception as exc:
             self.logger.debug("Could not resolve registered target %s: %s", normalized_url, exc)
             return None
-        if response.status_code != 200:
-            return None
 
-        candidates = response.json()
-        if not isinstance(candidates, list):
-            return None
         for candidate in candidates:
-            if not isinstance(candidate, dict):
+            if self._normalize_url(candidate.get("address")) != normalized_url:
                 continue
-            card = candidate.get("card") if isinstance(candidate.get("card"), dict) else {}
-            candidate_url = self._normalize_url(card.get("address") or candidate.get("address"))
-            if candidate_url != normalized_url:
-                continue
-            agent_id = str(candidate.get("agent_id") or card.get("agent_id") or "").strip()
+            agent_id = str(candidate.get("agent_id") or "").strip()
             if not agent_id:
                 continue
-            resolved_card = dict(card)
-            resolved_card.setdefault("address", target_url)
-            resolved_card.setdefault("agent_id", agent_id)
+            resolved_card = dict(self._directory_endpoints_info(candidate)["card"])
+            resolved_card["address"] = resolved_card.get("address") or target_url
+            resolved_card["agent_id"] = agent_id
             target = {"agent_id": agent_id, "card": resolved_card, "url": target_url}
             with self._remote_target_directory_cache_lock:
                 self._remote_target_directory_cache[normalized_url] = {

@@ -84,11 +84,13 @@ class StandbyAgent(BaseAgent):
             target_role = "analyst" # simpler parsing for demo
             
             self.logger.info(f"Executing command: Search for '{target_role}'...")
-            results = self.search(target_role)
+            # A narrowed directory search by role, in the practices view: identity and address, never a directory
+            # record (AGENTS.md, Plaza directory search).
+            results = [row for row in self.directory_search("practices", role=target_role) if row.get("address")]
             
             if results:
                 target_agent = results[0]
-                target_addr = target_agent['card']['address']
+                target_addr = target_agent['address']
                 target_name = target_agent['name']
                 
                 self.logger.info(f"Found {target_name} at {target_addr}. Sending task...")

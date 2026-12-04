@@ -7,7 +7,7 @@ keep its user's data (AGENTS.md): --state, outside the program folder, holds thi
 releases, the user's subscriptions (subscriptions.json) and the articles read for them (articles.sqlite), which it
 reads in the background while it runs.
 
-    python3 scripts/run_local_rss.py --state <folder> --port 28520 [--health-port 28521]
+    python3 scripts/run_local_rss.py --state <folder> [--port N] [--health-port N]
 """
 import argparse
 import asyncio
@@ -22,7 +22,7 @@ NAME = 'Local RSS'
 
 
 def prepare(state, port):
-    from phemacast.network.configure import configure, upgrade, write
+    from phemacast.network.configure import configure, upgrade, write, use_port
     state = Path(state).expanduser().resolve()
     if state.is_relative_to(ROOT):
         raise ValueError('Keep runtime state outside the source checkout.')
@@ -31,8 +31,7 @@ def prepare(state, port):
     if not path.exists():
         configure(path, port=port, name=NAME, kind='data-source', execute=True)
     document = json.loads(path.read_text())
-    if document['local_network']['port'] != port:
-        raise ValueError('Local RSS already uses another port. Stop it before changing its configuration.')
+    use_port(document['local_network'], port)  # the port given, else its last while free, else any
     upgrade(document['local_network'])
     write(path, document)
     return path
@@ -75,7 +74,7 @@ async def serve(path, health_port=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--state', type=Path, required=True)
-    parser.add_argument('--port', type=int, default=28520)
+    parser.add_argument('--port', type=int, help='The port to listen on (127.0.0.1); default: its last port while free, else any free port.')
     parser.add_argument('--health-port', type=int, help='Answer the component health check on 127.0.0.1 at this port.')
     args = parser.parse_args()
     configure_logging()  # a time and a level on every record (Retis MAS Manager → Logs, Last error)

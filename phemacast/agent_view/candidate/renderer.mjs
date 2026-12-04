@@ -26,12 +26,17 @@ const WORDS={lost:{en:'This view lost its Phema connection.','zh-Hant':'此畫�
 export const say=(word,locale)=>{const code=String(locale||'en'),words=Object.hasOwn(WORDS,word)?WORDS[word]:null;if(!words)return word;
  return words[/^zh[-_](hant|tw|hk|mo)/i.test(code)?'zh-Hant':/^zh/i.test(code)?'zh-Hans':code.slice(0,2).toLowerCase()]||words.en||word;};
 
+/** The root of an open view announces this (bubbling) a second after the view's calls have all answered: a good
+ * moment for its container to ask the handle's `preview(limits)` for a picture to keep. */
+export const VIEW_SETTLED='phemacast:agent-view-settled';
+
 export function mountAgentView(root,reference,context,{request,presentation,compositionContext,onPresentation,openPhema,hostRelease,runtimeDigest,startTimeoutMs}){
  Object.assign(root.style,{display:'flex',flexDirection:'column',flex:'1',minHeight:'0',overflow:'hidden'});
  const target=root.querySelector('[data-agent-view-host]');
  Object.assign(target.style,{height:'100%',flex:'1',minHeight:'0'});
  const status=document.createElement('p');status.setAttribute('role','status');target.append(status);
- let closed=false;
+ let closed=false,settling=null;
+ const settled=()=>{clearTimeout(settling);settling=setTimeout(()=>{if(!closed&&root.isConnected)root.dispatchEvent(new CustomEvent(VIEW_SETTLED,{bubbles:true}));},1000);};
  // When the view's Phema link can't be reconnected, offer one remount of the same reference.
  const stale=document.createElement('div'),note=document.createElement('span'),reload=document.createElement('button');
  stale.setAttribute('role','status');
@@ -40,18 +45,21 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  label();reload.type='button';
  Object.assign(reload.style,{font:'inherit',color:'inherit',background:'transparent',border:'1px solid currentColor',borderRadius:'4px',padding:'2px 8px',cursor:'pointer'});
  stale.append(note,reload);target.parentNode.insertBefore(stale,target);
- const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,openPhema,startTimeoutMs,
+ const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,openPhema,startTimeoutMs,onSettled:settled,
   ...(compositionContext?{compositionChannel:value=>new CompositionViewChannel({...compositionContext(root,value),reference:value,onStale:()=>{if(!closed)stale.style.display='flex';}})}:{}),
   // Mounting replaces the target's children; bring the status back when it has something to say.
-  onStatus:value=>{status.textContent=value;status.hidden=value==='Mounted';if(!status.hidden&&!status.isConnected)target.prepend(status);}});
+  onStatus:value=>{status.textContent=value;status.hidden=value==='Mounted';if(!status.hidden&&!status.isConnected)target.prepend(status);if(status.hidden)settled();}});
  const mount=()=>node.reload(reference).catch(error=>{if(closed)return;target.replaceChildren(status);status.hidden=false;status.textContent=say(error.message,presentation(root,context).locale);});
  reload.addEventListener('click',()=>{stale.style.display='none';mount();});
  // The container announces a presentation change (such as its theme); the open view follows without remounting.
  const follow=()=>{if(!closed){node.updateContext(presentation(root,context));label();}};
  addEventListener('phemacast:presentation-changed',follow);
  mount();
+ // A picture the view's own frame draws of itself (AgentView#preview), covering the view's frame: refused while the
+ // view is starting, shows a host status or has lost its Phema link.
+ const preview=limits=>closed||!status.hidden||stale.style.display!=='none'?Promise.reject(Error('This view is not ready.')):node.preview(limits);
  // The dispose function is also the container's handle on the open view: the actions it offers AI apps, and a way to
- // ask it to take one (the container checks each call before it gets here).
- const dispose=()=>{closed=true;removeEventListener('phemacast:presentation-changed',follow);stale.remove();node.dispose();};
- return Object.assign(dispose,{action:(name,input,options)=>node.action(name,input,options),actions:()=>node.actions,mountId:()=>node.mountId});
+ // ask it to take one (the container checks each call before it gets here), and its picture.
+ const dispose=()=>{closed=true;clearTimeout(settling);removeEventListener('phemacast:presentation-changed',follow);stale.remove();node.dispose();};
+ return Object.assign(dispose,{action:(name,input,options)=>node.action(name,input,options),actions:()=>node.actions,mountId:()=>node.mountId,preview});
 }

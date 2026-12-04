@@ -11,8 +11,8 @@ Two ways to answer `llm_chat`:
   user's Terminal calls the vendor itself with the key kept in Terminal settings → LLM keys. The key never
   reaches this pulser.
 
-    python3 scripts/run_local_llm.py --state <folder> --port 28480 [--model qwen3:8b]
-        [--server http://127.0.0.1:9000/v1 ...] [--health-port 28481]
+    python3 scripts/run_local_llm.py --state <folder> [--port N] [--model qwen3:8b]
+        [--server http://127.0.0.1:9000/v1 ...] [--health-port N]
 
 `--server` replaces the added servers kept in the state folder, and `--model` the preferred model. Without them, the
 servers, the default model and whether the usual ports are asked come from the settings chosen in Retis MAS Manager.
@@ -40,7 +40,7 @@ MCP_PULSES = {
 
 
 def prepare(state, port, *, model=None, servers=None):
-    from phemacast.network.configure import configure, upgrade, write
+    from phemacast.network.configure import configure, upgrade, write, use_port
     from phemacast.pulsers.local_models import KNOWN_SERVERS, MODELS, loopback_url
     from prompits.components import settings as component_settings
     state = Path(state).expanduser().resolve()
@@ -51,8 +51,7 @@ def prepare(state, port, *, model=None, servers=None):
     if not path.exists():
         configure(path, port=port, name=NAME, kind='llm', execute=True, pulses=['llm_chat', MODELS])
     document = json.loads(path.read_text())
-    if document['local_network']['port'] != port:
-        raise ValueError('The local LLM pulser already uses another port. Stop it before changing its configuration.')
+    use_port(document['local_network'], port)  # the port given, else its last while free, else any
     upgrade(document['local_network'])
     if MODELS not in document['local_network'].setdefault('pulses', []):  # shared since the pulser lists its models
         document['local_network']['pulses'].append(MODELS)
@@ -158,7 +157,7 @@ async def serve(path, health_port=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--state', type=Path, required=True)
-    parser.add_argument('--port', type=int, default=28480)
+    parser.add_argument('--port', type=int, help='The port to listen on (127.0.0.1); default: its last port while free, else any free port.')
     parser.add_argument('--model', help='The model to use when a call names none, if a server has it.')
     parser.add_argument('--server', action='append', metavar='URL',
                         help='An OpenAI-compatible model server on this computer beyond the usual ports (repeatable).')

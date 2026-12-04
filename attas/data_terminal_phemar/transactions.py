@@ -187,11 +187,28 @@ def own_agent(network):
         return ''  # an account that has not approved this Terminal reserves nothing through it
 
 
-async def directory_names(network, user):
-    """Agent names from the Terminal's Plaza directory, so an entry Plaza recorded without a name still shows one.
-    The history never waits long for it, and shows the recorded names without it."""
+def ledger_agents(payload):
+    """The agent ids the history names: each entry's and each of its payees'."""
+    history = payload.get('history') if isinstance(payload, dict) and isinstance(payload.get('history'), list) else []
+    ids = set()
+    for raw in history[:LIMIT]:
+        if not isinstance(raw, dict):
+            continue
+        meta = raw.get('metadata') if isinstance(raw.get('metadata'), dict) else {}
+        lines = meta.get('quotes') or meta.get('breakdown') or []
+        for item in [raw, meta, *(lines if isinstance(lines, list) else [])]:
+            if isinstance(item, dict) and isinstance(item.get('agent_id'), str) and item['agent_id']:
+                ids.add(item['agent_id'])
+    return sorted(ids)
+
+
+async def directory_names(network, user, ids):
+    """The names Plaza lists for these agents, asked by their ids, so an entry Plaza recorded without a name still shows
+    one. The history never waits long for it, and shows the recorded names without it."""
+    if not ids:
+        return {}
     try:
-        agents = await asyncio.wait_for(network.directory(user.get('token', '')), 10)
+        agents = await asyncio.wait_for(network.directory(user.get('token', ''), id=ids, view='default', local=False), 10)
         return {str(a['id']): str(a['name']) for a in agents if isinstance(a, dict) and a.get('id') and a.get('name')}
     except Exception:  # naming is a convenience: a directory that refuses or fails never withholds the history
         return {}
@@ -199,18 +216,15 @@ async def directory_names(network, user):
 
 async def account_transactions(network, user):
     try:
-        names = asyncio.ensure_future(directory_names(network, user))
-        try:
-            response = await network.client.get(network.plaza + '/api/ui_auth/credits/history',
-                headers={'Authorization': 'Bearer ' + user['token']}, params={'limit': LIMIT + 1}, timeout=45)
-            if response.status_code in (401, 403):
-                raise HTTPException(401, 'Your Plaza session expired. Sign in to view transaction history.')
-            if not response.is_success:
-                raise HTTPException(502, 'Plaza transaction history is temporarily unavailable. No balance was changed.')
-            payload = response.json()
-        except BaseException:
-            names.cancel()
-            raise
-        return ledger_view(payload, user['id'], network.plaza, own_agent(network), await names)
+        response = await network.client.get(network.plaza + '/api/ui_auth/credits/history',
+            headers={'Authorization': 'Bearer ' + user['token']}, params={'limit': LIMIT + 1}, timeout=45)
+        if response.status_code in (401, 403):
+            raise HTTPException(401, 'Your Plaza session expired. Sign in to view transaction history.')
+        if not response.is_success:
+            raise HTTPException(502, 'Plaza transaction history is temporarily unavailable. No balance was changed.')
+        payload = response.json()
+        # The agents this history names, by their ids: never Plaza's whole directory.
+        names = await directory_names(network, user, ledger_agents(payload))
+        return ledger_view(payload, user['id'], network.plaza, own_agent(network), names)
     except (httpx.RequestError, ValueError):
         raise HTTPException(502, 'Plaza transaction history is temporarily unavailable. No balance was changed.') from None

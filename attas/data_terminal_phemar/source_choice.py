@@ -51,7 +51,9 @@ def candidates(directory, refs):
             continue
         served = sum(1 for model in wanted.values() if model_of(entry, model))
         if served:
-            rows.append({'id': entry['id'], 'name': str(entry.get('name') or entry['id'])[:120],
+            rows.append({'id': entry['id'], 'name': str(entry.get('displayName') or entry.get('name') or entry['id'])[:120],
+                         # The agent's own name too, when the shown one differs, so a choice made by that name still matches.
+                         **({'agentName': str(entry['name'])[:120]} if entry.get('displayName') and entry.get('name') and entry['name'] != entry['displayName'] else {}),
                          'local': bool(entry.get('localId')), 'panels': served})
     rows.sort(key=lambda row: (-row['panels'], row['name'].lower(), row['id']))
     return {'panels': len(wanted), 'sources': rows[:40]}

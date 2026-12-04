@@ -118,6 +118,23 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM RetisTerminal.exe"; Flags: r
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+procedure EndTrayApp();
+var
+  Code, Tries: Integer;
+begin
+  { taskkill only starts a program's exit, and Windows holds RetisTerminal.exe until the exit is done: replacing it
+    sooner fails with "DeleteFile failed; code 5". So ask again every quarter second, for up to ten seconds, until
+    taskkill answers 128, no such program running. }
+  for Tries := 1 to 40 do
+  begin
+    if not Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM RetisTerminal.exe', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Exit;
+    if Code = 128 then
+      Exit;
+    Sleep(250);
+  end;
+end;
+
 procedure StopRunning();
 var
   Code: Integer;
@@ -132,7 +149,7 @@ begin
     Exec(ExpandConstant('{app}\python\python.exe'), '-I "' + ExpandConstant('{app}\kit\retis_desktop.py') + '" stop',
          '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM RetisTerminal.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  EndTrayApp();
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

@@ -1,6 +1,6 @@
 import {ui as uiHTML} from './i18n.js';
 import {refreshFields} from './block-refresh.js';
-import {api} from './connected.js';
+import {api,searchPulses,loadPulses,wantPulses} from './connected.js';
 import { PLAZA_PULSES, PLAZA_PUBLISHERS, filterPulses, pulseStatus, CATALOG_STATUS } from './plaza-pulses.js';
 import { TEMPLATE_LABELS } from './layout-presentation.js';
 import { validateLayoutEntry, normalizeLayoutEntry, bindLayoutEntry } from './layout-library.js';
@@ -45,16 +45,8 @@ export class ConfigDialog {
       }
       const action = event.target.closest('[data-config-action]')?.dataset.configAction;
       if (action === 'close') this.close();
-      if (action === 'refresh-pulses') document.dispatchEvent(new CustomEvent('catalog:refresh'));
-      if (action === 'bind-pulse') {
-        const pulse = PLAZA_PULSES.find(p => p.id === event.target.closest('[data-pulse-id]')?.dataset.pulseId);
-        if (pulse) {
-          const type = displayType(this.node());
-          const next = replaceTemplatePulse(this.state.draft, this.state.nodeId, pulse.id, pulse.templates.includes(type)?type:pulse.templates[0]);
-          if (next === this.state.draft) this.showErrors(['This pulse could not be bound. Check its contract and the layout requirements.']);
-          else {this.state.draft=next;this.state.requirementId=this.node().requirementId;this.render();}
-        }
-      }
+      if (action === 'refresh-pulses') {document.dispatchEvent(new CustomEvent('catalog:refresh'));this.search();}
+      if (action === 'bind-pulse') this.bind(event.target.closest('[data-pulse-id]')?.dataset.pulseId);
       const tab = event.target.closest('[data-config-tab]');
       if (tab) this.changeTab(tab.dataset.configTab);
     });
@@ -76,7 +68,51 @@ export class ConfigDialog {
       } else this.update(event.target);
     });
     this.dialog.addEventListener('submit', event => { event.preventDefault(); this.apply(); });
-    document.addEventListener('catalog:updated',()=>{if(this.state?.tab==='data'&&!this.state.pending)this.render();});
+    // A pulse this dialog uses arrives by id: draw again, keeping the field the person is in.
+    document.addEventListener('catalog:updated',()=>{if(['data','template'].includes(this.state?.tab)&&!this.state.pending&&!this.state.binding)this.renderKeepingFocus();});
+  }
+
+  renderKeepingFocus() {
+    const fields = () => [...this.dialog.querySelectorAll('input,select,textarea,button')], active = document.activeElement;
+    const index = this.dialog.contains(active) ? fields().indexOf(active) : -1, caret = [active?.selectionStart, active?.selectionEnd];
+    this.render();
+    const again = index >= 0 ? fields()[index] : null;
+    if (again) {again.focus({preventScroll:true});try{if(caret[0]!=null)again.setSelectionRange(caret[0],caret[1]);}catch{}}
+  }
+
+  /** One search as the person types (pulse summaries of at most 50 publishers); the chosen pulse is read by its id. */
+  search() {
+    const s = this.state;
+    if (!s) return;
+    clearTimeout(s.searchTimer);clearInterval(s.search.waiting);
+    const text = s.pulseFilters.query.trim(), ticket = ++s.search.ticket;
+    if (!text) {Object.assign(s.search,{pulses:[],truncated:false,pending:false,error:''});this.drawResults();return;}
+    Object.assign(s.search,{pending:true,error:'',started:Date.now()});this.drawResults();
+    s.search.waiting = setInterval(() => this.drawResults(), 1000);
+    searchPulses(text).then(result => {if(this.state===s&&s.search.ticket===ticket)Object.assign(s.search,{pulses:result.pulses,truncated:result.truncated});},
+      error => {if(this.state===s&&s.search.ticket===ticket)s.search.error=error.message;})
+      .finally(() => {if(this.state!==s||s.search.ticket!==ticket)return;clearInterval(s.search.waiting);s.search.pending=false;this.drawResults();});
+  }
+
+  drawResults() {
+    const results = this.dialog.querySelector('#config-pulse-results');
+    if (results) results.innerHTML = this.renderPulseResults();
+  }
+
+  async bind(pulseId) {
+    const s = this.state;
+    if (!s || !pulseId || s.binding) return;
+    s.binding = true;
+    let pulse;
+    try {[pulse] = await loadPulses([pulseId]);}
+    catch (error) {if(this.state===s)this.showErrors([error.message]);}
+    finally {s.binding = false;}
+    if (this.state !== s) return;
+    if (!pulse) {this.showErrors(['This pulse could not be read from Plaza. Search again.']);return;}
+    const type = displayType(this.node());
+    const next = replaceTemplatePulse(s.draft, s.nodeId, pulse.id, pulse.templates.includes(type)?type:pulse.templates[0]);
+    if (next === s.draft) this.showErrors(['This pulse could not be bound. Check its contract and the layout requirements.']);
+    else {s.draft=next;s.requirementId=this.node().requirementId;this.render();}
   }
 
   open(button) {
@@ -85,8 +121,10 @@ export class ConfigDialog {
     const node = draft.design.layout.children.find(n => n.id === button.dataset.nodeId);
     if(node?.template!=='pulse-chat'&&(node?.referenceId||node?.media||node?.componentId)){import('./phema-editor.js').then(({openPhemaEditor})=>openPhemaEditor(draft,next=>this.onChange(next),node.id));return;}
     if (kind === 'template' && !node) return;
-    this.state = { kind, nodeId:node?.id, pulseFilters:{query:'',publisherType:'',activity:''}, requirementId:button.dataset.requirementId || node?.requirementId || (kind!=='template'?draft.design.dataRequirements[0]?.id:undefined),
+    this.state = { kind, nodeId:node?.id, pulseFilters:{query:'',publisherType:'',activity:''}, search:{pulses:[],truncated:false,pending:false,error:'',ticket:0}, requirementId:button.dataset.requirementId || node?.requirementId || (kind!=='template'?draft.design.dataRequirements[0]?.id:undefined),
       tab:kind === 'requirements' ? 'data' : kind, draft, base:this.getDraft(), trigger:button, triggerData:{...button.dataset}, errors:[] };
+    // The pulses this layout already uses are read by id, not from a catalog of every agent.
+    wantPulses(draft.design.layout.children.map(n => n.pulseId));
     this.render();
     this.dialog.showModal();
     const focus = button.dataset.configFocus;
@@ -97,6 +135,7 @@ export class ConfigDialog {
   close() {
     if (!this.state) return;
     const {trigger,triggerData} = this.state;
+    clearTimeout(this.state.searchTimer);clearInterval(this.state.search.waiting);
     this.dialog.close();
     this.state = null;
     const replacement = [...document.querySelectorAll('[data-config-kind]')].find(button => ['configKind','nodeId','requirementId','configFocus'].every(key => button.dataset[key] === triggerData[key]));
@@ -160,9 +199,12 @@ export class ConfigDialog {
   }
 
   renderPulseResults() {
-    const results=filterPulses(this.state.pulseFilters);
-    const warnings=[CATALOG_STATUS.error,...CATALOG_STATUS.warnings].filter(Boolean);
-    return warnings.map(w=>uiHTML`<p role="status">${esc(w)}</p>`).join('')+uiHTML`<small>${results.length} matching pulses${results.length>100?' · showing first 100; narrow your search':''}</small>`+results.slice(0,100).map(p=>uiHTML`<button type="button" class="config-pulse-choice" data-config-action="bind-pulse" data-pulse-id="${esc(p.id)}" aria-pressed="${this.node()?.pulseId===p.id}"><strong>${esc(p.name)}</strong><span>${esc(PLAZA_PUBLISHERS.find(a=>a.id===p.publisherId)?.name||'Unavailable publisher')}</span><small>${esc(pulseStatus(p))} · ${esc(p.mode)}</small></button>`).join('')+(results.length?'':uiHTML`<p>No matching pulses. Clear filters or refresh the catalog.</p>`);
+    const s=this.state.search,f=this.state.pulseFilters;
+    const warnings=[CATALOG_STATUS.error,s.error,...CATALOG_STATUS.warnings].filter(Boolean).map(w=>uiHTML`<p role="status">${esc(w)}</p>`).join('');
+    if(!f.query.trim())return warnings+uiHTML`<p>Type a pulse or publisher name to search Plaza.</p>`;
+    if(s.pending)return warnings+uiHTML`<p role="status">Searching… ${Math.floor((Date.now()-s.started)/1000)} s</p>`;
+    const results=filterPulses(f,s.pulses);
+    return warnings+uiHTML`<small>${results.length} matching pulses${results.length>100?' · showing first 100; narrow your search':''}</small>`+(s.truncated?uiHTML`<small>More publishers matched than one search shows; narrow your search.</small>`:'')+results.slice(0,100).map(p=>uiHTML`<button type="button" class="config-pulse-choice" data-config-action="bind-pulse" data-pulse-id="${esc(p.id)}" aria-pressed="${this.node()?.pulseId===p.id}"><strong>${esc(p.name)}</strong><span>${esc(PLAZA_PUBLISHERS.find(a=>a.id===p.publisherId)?.name||'Unavailable publisher')}</span><small>${esc(pulseStatus(p))} · ${esc(p.mode)}</small></button>`).join('')+(results.length?'':uiHTML`<p>No pulses match this search.</p>`);
   }
 
   renderArguments(requirement,pulse) {
@@ -181,7 +223,8 @@ export class ConfigDialog {
     if (target.dataset.configPulseFilter) {
       if (this.state.pulseFilters[target.dataset.configPulseFilter] === target.value) return;
       this.state.pulseFilters[target.dataset.configPulseFilter]=target.value;
-      this.dialog.querySelector('#config-pulse-results').innerHTML=this.renderPulseResults();
+      if(target.dataset.configPulseFilter==='query'){clearTimeout(this.state.searchTimer);this.state.searchTimer=setTimeout(()=>this.search(),300);}
+      else this.drawResults();
       return;
     }
     const d = this.state.draft;

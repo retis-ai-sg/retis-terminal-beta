@@ -10,6 +10,8 @@ import hashlib
 import re
 import secrets
 
+import httpx
+
 from fastapi import HTTPException, Request
 
 from .contracts import identifier
@@ -261,9 +263,40 @@ def save_source(store, user, source, body, agents):
     return row(store, user, source, agents, preferences(store, user))
 
 
+async def publishers(network, token, trusted=False):
+    """The agents that publish a key-holding source: those offering data_fetch (each one's `data_source` section) or
+    llm_chat (its `llm_providers`), and every program on this computer. With `trusted`, only the agents Plaza trusts
+    for this account now. Two narrowed searches, never Plaza's whole directory (AGENTS.md, Plaza directory search)."""
+    if trusted:
+        asked = (network.trusted_agents(token, pulse='data_fetch', keys=('data_source',), local=False),
+                 network.trusted_agents(token, pulse='llm_chat', keys=('llm_providers',), local=False))
+    else:
+        asked = (network.directory(token, pulse='data_fetch', view='meta', key='data_source', local=False),
+                 network.directory(token, pulse='llm_chat', view='meta', key='llm_providers', local=False))
+    clients = getattr(network, 'local_clients', None)
+    try:
+        lists = await asyncio.gather(*asked)
+    except httpx.HTTPError:
+        # Plaza is down: this computer's own programs still publish theirs.
+        if not (clients and clients.discovery.resources()):
+            raise
+        lists = []
+    found = {}
+    for entry in (entry for rows in lists for entry in rows):
+        if entry['id'] in found:
+            merged = found[entry['id']]
+            merged['meta'] = {**merged['meta'], **entry['meta']}
+        else:
+            found[entry['id']] = entry
+    rows = list(found.values())
+    if clients:
+        rows.extend(await network.local_entries(token))
+    return rows
+
+
 def mount_source_keys(app, principal, configuration_owner, store, network):
     async def directory(user, trusted=False):
-        rows = await asyncio.wait_for(network.trusted_agents(user['token']) if trusted else network.directory(user['token']), 8)
+        rows = await asyncio.wait_for(publishers(network, user['token'], trusted), 8)
         grouped = {}
         for agent in rows:
             for source in sources_of(agent):

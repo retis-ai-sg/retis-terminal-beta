@@ -12,7 +12,7 @@ Local OpenStreetMap gives Globe View its street map and topographic map: the Ope
 You need a Retis Terminal newer than 0.1.5-beta, one whose Retis MAS Manager lists **Local OpenStreetMap**, and an internet connection. You do this once.
 
 1. Update Retis Terminal: [Mac](install-mac.md), [Windows](install-windows.md). Retis MAS Manager comes with it and starts by itself.
-2. In Retis Terminal, choose **New Data Browser** in the sidebar. Under **On this computer** at the top, pick **Retis MAS Manager**, then choose **Open Retis MAS Manager**.
+2. In Retis Terminal's sidebar, choose **New Data Browser**, type `MAS` in **Search Phemas**, pick **Retis MAS Manager** (marked **Local**), then choose **Open Retis MAS Manager**.
 3. On the **Local OpenStreetMap** row, choose **Install**.
 4. Read the note below. If you agree, choose **Accept and install**.
 5. Wait until the row says **Running**. This usually takes less than a minute.
@@ -45,7 +45,7 @@ Tick **Private networks**, untick **Public networks**, and choose **Allow access
 ## Check it
 
 1. Open **Terminal settings** (bottom left) → **Connections**.
-2. Under **On this computer**, **Local OpenStreetMap** shows **Running**. If it isn't there yet, choose **Discover**.
+2. Under **This device**, **Local OpenStreetMap** shows **Running**. If it isn't there yet, choose **Discover**.
 
 ## Add a map to Globe View
 
@@ -67,7 +67,7 @@ The map appears on the globe, and Globe View keeps the layer in this Terminal. T
 
 ## Stop or remove it
 
-Open **Retis MAS Manager** (**New Data Browser** → **On this computer**) and use the **Local OpenStreetMap** row:
+Open **Retis MAS Manager** (in **New Data Browser**, the one marked **Local**) and use the **Local OpenStreetMap** row:
 
 - **Stop** stops it until you choose **Start**.
 - **Remove** uninstalls it. It keeps its data, including the tiles it kept, unless you untick **Keep data**. With **Keep data** ticked, installing it again doesn't ask you to accept the same note again.

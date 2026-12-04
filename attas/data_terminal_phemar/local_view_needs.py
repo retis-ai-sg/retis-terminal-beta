@@ -85,7 +85,7 @@ async def bind(body, network, user):
     needs = view_needs(target) if isinstance(target, dict) else {}
     if not needs or not getattr(network, 'local_clients', None):
         return {}
-    directory = await network.directory(user.get('token', ''))
+    directory = await network.local_entries(user.get('token', ''))
     mapping = {slot: chosen for slot, view in needs.items() if (chosen := choose(directory, view))}
     for key in ('phema', 'entry'):
         if body.get(key) is not None and mapping:

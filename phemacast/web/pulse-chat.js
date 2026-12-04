@@ -40,8 +40,11 @@ export function validateChatConfig(config={}){
  if(config.target&&(!config.target.agentId||!config.target.pulse||Object.keys(config.target).some(k=>!['agentId','pulse'].includes(k))))throw new Error('Choose a registered Pulser and Pulse.');
  return config;
 }
-export function chatForm({catalog,child,saved={},arguments:defaults={},draft='',browserId,snapshot=false,label=escape}){
+export function chatForm({catalog,child,saved={},arguments:defaults={},draft='',browserId,snapshot=false,label=escape,search=null}){
  const original=child.media||{},target=selectTarget(catalog,child,saved),pulse=target.pulse;
+ // A host that searches pulses (search: {text, note}) offers a search box while the target may change; a pulse a search
+ // found is a summary until the host reads its record by id, and it runs only then.
+ const reading=!!pulse?.summary;
  const targetMatches=!original.target||(original.target.agentId===target.agentId&&original.target.pulse===pulse?.provenance?.endpointId);
  const config=targetMatches?original:Object.fromEntries(Object.entries(original).filter(([k])=>!['arguments','messageField','historyField','contextField'].includes(k)));
  const schema=pulse?.inputSchema||{},properties=schema.properties||{},message=messageField(schema,config);
@@ -49,7 +52,7 @@ export function chatForm({catalog,child,saved={},arguments:defaults={},draft='',
  const same=child.pulseId?child.pulseId===pulse?.id:targetMatches;
  const values={...(same?defaults:{}),...(config.arguments||{})};
  const fields=argumentFields(schema,config);
- const raw=!schema.properties||['oneOf','anyOf','allOf'].some(k=>schema[k]);
+ const raw=!reading&&(!schema.properties||['oneOf','anyOf','allOf'].some(k=>schema[k]));
  const option=(v,name,selected)=>`<option value="${escape(v)}" ${selected?'selected':''}>${escape(name)}</option>`;
  const field=([key,definition])=>{
   const type=typeof definition.type==='string'?definition.type:'json',value=active.arguments?.[key]??(typeof (values[key]??definition.default)==='object'?JSON.stringify(values[key]??definition.default):values[key]??definition.default??'');
@@ -60,5 +63,6 @@ export function chatForm({catalog,child,saved={},arguments:defaults={},draft='',
   else input=`<input ${attrs} type="${['number','integer'].includes(type)?'number':'text'}" ${type==='integer'?'step="1"':'step="any"'} value="${escape(value)}" ${definition.minimum!==undefined?`min="${escape(definition.minimum)}"`:''} ${definition.maximum!==undefined?`max="${escape(definition.maximum)}"`:''}>`;
   return `<label title="${escape(definition.description||'')}">${escape(definition.title||key)}${schema.required?.includes(key)?' *':''}${input}</label>`;
  };
- return `<form data-conversation="${escape(browserId)}"><input name="nodeId" type="hidden" value="${escape(child.id)}"><div class="pulse-chat-targets"><label>${label('Pulser')}<select name="agentId" ${target.fixed?'disabled':''}>${target.publishers.map(p=>option(p.id,p.name,p.id===target.agentId)).join('')}</select></label><label>${label('Pulse')}<select name="pulseId" ${target.fixed?'disabled':''}>${target.pulses.map(p=>option(p.id,p.name,p.id===pulse?.id)).join('')}</select></label></div><p class="panel-note">${pulse?escape(pulse.description||''):label('No connected Pulses available.')}${pulse?.access?`${pulse.description?' · ':''}${label(pulse.access)}`:''}</p><div class="pulse-chat-arguments">${raw?`<label>${label('Arguments (JSON)')}<textarea data-raw-arguments rows="3" spellcheck="false">${escape(active.rawArguments||JSON.stringify(values))}</textarea></label>`:fields.map(field).join('')}</div><label ${message?'':'hidden'}>${label('Message')}<textarea name="text" rows="2" maxlength="2000" ${schema.required?.includes(message)?'required':''}>${escape(active.text??draft)}</textarea></label>${snapshot?`<p class="panel-note">${label('Snapshot mode is read-only.')}</p>`:''}<div class="pulse-chat-actions"><button class="button" data-chat-submit ${!target.available||snapshot?'disabled':''}>${label(message?'Send':'Run Pulse')}</button><span class="pulse-chat-feedback" role="status"></span></div></form>`;
+ const searchBox=search&&!target.fixed?`<label class="pulse-chat-search">${label('Search pulses')}<input name="pulseSearch" type="search" autocomplete="off" value="${escape(search.text||'')}"></label><span class="panel-note" data-chat-search-status role="status">${search.note||''}</span>`:'';
+ return `<form data-conversation="${escape(browserId)}"><input name="nodeId" type="hidden" value="${escape(child.id)}">${searchBox}<div class="pulse-chat-targets"><label>${label('Pulser')}<select name="agentId" ${target.fixed?'disabled':''}>${target.publishers.map(p=>option(p.id,p.name,p.id===target.agentId)).join('')}</select></label><label>${label('Pulse')}<select name="pulseId" ${target.fixed?'disabled':''}>${target.pulses.map(p=>option(p.id,p.name,p.id===pulse?.id)).join('')}</select></label></div><p class="panel-note">${reading?label('Reading the pulse…'):pulse?escape(pulse.description||''):label('No connected Pulses available.')}${pulse?.access?`${pulse.description?' · ':''}${label(pulse.access)}`:''}</p><div class="pulse-chat-arguments">${raw?`<label>${label('Arguments (JSON)')}<textarea data-raw-arguments rows="3" spellcheck="false">${escape(active.rawArguments||JSON.stringify(values))}</textarea></label>`:fields.map(field).join('')}</div><label ${message?'':'hidden'}>${label('Message')}<textarea name="text" rows="2" maxlength="2000" ${schema.required?.includes(message)?'required':''}>${escape(active.text??draft)}</textarea></label>${snapshot?`<p class="panel-note">${label('Snapshot mode is read-only.')}</p>`:''}<div class="pulse-chat-actions"><button class="button" data-chat-submit ${!target.available||snapshot||reading?'disabled':''}>${label(message?'Send':'Run Pulse')}</button><span class="pulse-chat-feedback" role="status"></span></div></form>`;
 }

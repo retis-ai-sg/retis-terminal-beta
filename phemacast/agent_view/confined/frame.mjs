@@ -5,6 +5,7 @@ import environment from 'phemacast-runtime:environment';
 import wasmText from 'phemacast-runtime:wasm';
 import {DrawingSurface,safeCSS} from './surface.mjs';
 import {pickTextFile} from './text_file.mjs';
+import {paintPreview,previewState} from './preview.mjs';
 const PROTOCOL='phemacast:agent-view-message/1';
 const wasm=Uint8Array.from(atob(wasmText),c=>c.charCodeAt(0)).buffer;
 const defaultDateOptions=JSON.stringify(new Intl.DateTimeFormat().resolvedOptions());
@@ -95,6 +96,8 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
   return {dispose(){dispose();css.remove();},
    // Presentation fields only; the view's parameters and source mode stay as mounted.
    updateContext(value){if(closed)return;context={...context,...value};appearance(context);deliver('__deliverContext',[value]);},
+   // An agent event the container pushes (rows it keeps current for the view's references): the view's onEvent handlers.
+   agentEvent(value){if(closed)return;deliver('__deliverAgentEvent',[value]);},
    // An action the container asks for: the view's handler (actions.handle) runs it; resolves with its answer.
    action(id,name,input,by){return new Promise((resolve,reject)=>{
     if(closed||actionReplies.has(String(id))||actionReplies.size>=16){reject(Error(closed?'The view is not open; open its Browser window first.':'This view is busy with another action; try again in a moment.'));return;}
@@ -104,13 +107,16 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
     try{run('__deliverAction(...'+boundedJSON([String(id),String(name),input===undefined?null:input,String(by??'')])+')');}
     catch(e){actionReplies.delete(String(id));reject(e);}
    });},
+   // Calls of the view's own still on their way, and AI actions it is still running: a picture now would be half-drawn.
+   busy(){return closed?0:pending.size+actionReplies.size;},
    evaluate(code){deadline=Date.now()+15000;const r=vm.evalCode(code);if(r.error){const e=error(r.error);r.error.dispose();throw e;}const data=vm.dump(r.value);r.value.dispose();drain();return data;}};
  }catch(e){try{dispose();}catch{}throw e;}
 }
 
 // This is the only browser-facing channel. It supplies no credentials or URLs.
 if(typeof window!=='undefined'){
- let port=null,view=null,failed=false,sequence=0,operationTimeoutMs=35000,update=null;const pending=new Map();
+ // failed: the view did not start. faulted: its own code threw, and no call of its has answered well since.
+ let port=null,view=null,failed=false,faulted=false,sequence=0,operationTimeoutMs=35000,update=null;const pending=new Map();
  // The container asks the view to take an action (host.mjs AgentView#action); the reply carries the action's id.
  const answer=async data=>{
   if(typeof data.id!=='string'||!/^action-[0-9]+$/.test(data.id))return;
@@ -124,6 +130,17 @@ if(typeof window!=='undefined'){
   }catch(error){reply={ok:false,error:String(error?.message||error||'The view could not take that action.')};}
   port.postMessage({schema:PROTOCOL,type:'action-reply',id:data.id,...reply});
  };
+ // The container asks for a picture of this view (host.mjs AgentView#preview), kept as its last known good one: only a
+ // started, idle view that shows no error draws one (preview.mjs); the reply carries the request's own id.
+ const preview=data=>{
+  if(typeof data.id!=='string'||!/^preview-[0-9]+$/.test(data.id))return;let reply;
+  try{
+   const declined=previewState(document.querySelector('main'),{started:!!view,failed:failed||faulted,pending:pending.size+(view?.busy()||0)});
+   if(declined)throw Error(declined);
+   reply={ok:true,value:paintPreview(document,data.value&&typeof data.value==='object'?data.value:{})};
+  }catch(error){reply={ok:false,error:String(error?.message||error||'This view did not draw a preview.')};}
+  port.postMessage({schema:PROTOCOL,type:'preview-reply',id:data.id,...reply});
+ };
  const invoke=(type,value)=>new Promise((resolve,reject)=>{const id='request-'+(++sequence);const timer=setTimeout(()=>{pending.delete(id);reject(Error('Operation timed out; inspect status before retrying'));},operationTimeoutMs);pending.set(id,{resolve,reject,timer});port.postMessage({schema:PROTOCOL,type,id,value});});
  const receive=async event=>{
   if(event.source!==parent||event.data?.schema!==PROTOCOL||event.data.type!=='connect'||event.ports.length!==1||port)return;
@@ -131,11 +148,13 @@ if(typeof window!=='undefined'){
   port.onmessage=event=>{const data=event.data;
    // A context change can arrive while the view is still starting; it is applied once the view exists.
    if(data?.schema===PROTOCOL&&data.type==='context'){if(view)view.updateContext(data.context);else update={...update,...data.context};return;}
+   if(data?.schema===PROTOCOL&&data.type==='event'){if(view&&data.value?.schema==='phemacast:agent-event/1')view.agentEvent(data.value);return;}
    if(data?.schema===PROTOCOL&&data.type==='action'){answer(data);return;}
-   const request=pending.get(data?.id);if(!request)return;pending.delete(data.id);clearTimeout(request.timer);data.ok?request.resolve(data.value):request.reject(Error(data.error));};port.start();
+   if(data?.schema===PROTOCOL&&data.type==='preview'){preview(data);return;}
+   const request=pending.get(data?.id);if(!request)return;pending.delete(data.id);clearTimeout(request.timer);if(data.ok)faulted=false;data.ok?request.resolve(data.value):request.reject(Error(data.error));};port.start();
   const spec=event.data.spec,context=event.data.context;
   if(Number.isInteger(context.operationTimeoutMs)&&context.operationTimeoutMs>=1000&&context.operationTimeoutMs<=270000)operationTimeoutMs=context.operationTimeoutMs;
-  try{view=await createConfinedRuntime(document.querySelector('main'),{script:spec.assets.script.text,style:spec.assets.style?.text||'',html:spec.html,context,invoke,onError:error=>{const status=document.querySelector('[role=status]');if(status)status.textContent=error.message;}});if(update)view.updateContext(update);}
+  try{view=await createConfinedRuntime(document.querySelector('main'),{script:spec.assets.script.text,style:spec.assets.style?.text||'',html:spec.html,context,invoke,onError:error=>{faulted=true;const status=document.querySelector('[role=status]');if(status)status.textContent=error.message;}});if(update)view.updateContext(update);}
   catch(error){failed=true;document.querySelector('main').textContent=error.message;}
  };
  addEventListener('message',receive);parent.postMessage({schema:PROTOCOL,type:'ready'},'*');

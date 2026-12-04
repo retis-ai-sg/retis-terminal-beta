@@ -69,12 +69,36 @@ function nameThenPair(slot,saved,pair){
  form.onsubmit=event=>{event.preventDefault();const name=named();if(name)pair(name);else input.focus();};
  form.append(field,go,cancel);slot.replaceChildren(form);input.focus();
 }
+// While a computer's owner decides, this device asks it every few seconds, then less often (Alvin, 2026-12-03: "when
+// paired, the agent list not refresh. it should refresh once the device paired local computer").
+const DECIDING_MS=3000,DECIDING_FOR_MS=120000,STILL_DECIDING_MS=10000;
+function watchPending(root,pending){
+ if(!pending.length){clearTimeout(root._pendingTimer);root._pendingTimer=0;delete root._pendingSince;return;}
+ if(root._pendingTimer)return;
+ root._pendingSince??=Date.now();
+ root._pendingTimer=setTimeout(async()=>{
+  root._pendingTimer=0;
+  if(!root.isConnected)return;
+  // A hidden page waits; so does one where the person is naming this device (a redraw would take the field away).
+  if(document.hidden||root.querySelector('form.paired-name')){watchPending(root,pending);return;}
+  for(const computer of pending){try{await paired('/'+computer.id+'/check','POST');}catch{}}
+  await refreshPaired(root);
+ },Date.now()-root._pendingSince<DECIDING_FOR_MS?DECIDING_MS:STILL_DECIDING_MS);
+}
+// Which paired computers share with this device now, and how it reaches each. When that changes (one approved this
+// device, was forgotten, came back or went away), the agents lists elsewhere in the Terminal load again at once.
+const AGENTS_CHANGED='phemacast:agents-changed';
+const sharing=computers=>JSON.stringify(computers.filter(c=>c.state==='approved').map(c=>[c.id,connectionOf(c)]).sort());
 async function refreshPaired(root){
  const box=root.querySelector('[data-paired-computers]');if(!box)return;
  const list=box.querySelector('[data-paired-list]'),status=box.querySelector('[data-paired-status]');
  let value;
  try{value=await paired();}catch(error){box.hidden=error.status===404;if(!box.hidden)setUIText(status,error.message);return;}
  box.hidden=false;
+ const now=sharing(value.computers||[]);
+ if(root.dataset.pairedSharing!==undefined&&root.dataset.pairedSharing!==now)document.dispatchEvent(new CustomEvent(AGENTS_CHANGED));
+ root.dataset.pairedSharing=now;
+ watchPending(root,(value.computers||[]).filter(c=>c.state==='pending'));
  const act=async(computer,path,method,body)=>{
   try{await asking(status,computer.name,()=>paired(path,method,body));status.replaceChildren();}
   catch(error){setUIText(status,error.message);}

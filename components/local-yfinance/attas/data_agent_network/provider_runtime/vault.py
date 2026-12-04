@@ -1,11 +1,16 @@
-"""Per-source encrypted durable state; no browser or Terminal dependency."""
+"""Per-source encrypted durable state; no browser or Terminal dependency.
+
+A source vault holds no keys. Users keep their vendor keys in their own
+Terminal, which calls the vendor directly, so a user's key is never stored in
+or used by a source agent. A key copied into a vault before that rule is never
+returned for use: every read that would run with it is refused.
+"""
 from contextlib import contextmanager
 import hashlib
 import hmac
 import json
 import os
 from pathlib import Path
-import secrets
 import sqlite3
 import time
 
@@ -96,6 +101,9 @@ class ProviderVault:
     def resolve(self, owner, window, id, revision=None):
         with self.db() as db:
             record = self._read(db,owner,window,id)
+        if record.get('secret'):
+            # A user's key copied into this vault earlier never runs here.
+            raise AccessDenied('This source does not use keys stored with it. Save your key in your Terminal; it calls the vendor directly.')
         if revision is not None and record['revision'] != revision:
             raise Conflict('Source connection revision changed.')
         if not record['enabled'] or record['status'] in ('denied','revoked','migration_pending'):
@@ -114,8 +122,10 @@ class ProviderVault:
             raise ValueError('Invalid priority.')
         if 'label' in changes and (not isinstance(changes['label'],str) or not 1 <= len(changes['label']) <= 80):
             raise ValueError('Invalid connection label.')
-        if secret is not None and (not isinstance(secret,str) or not 4 <= len(secret) <= 16384):
-            raise ValueError('Invalid credential.')
+        if secret is not None:
+            # Users' keys stay in their own Terminal, which calls the vendor
+            # directly; a source vault holds no keys.
+            raise AccessDenied('Source vaults do not hold keys. Save your key in your Terminal.')
         payload = dict(id=id, revision=expected_revision, secret=secret, changes=changes, policy=policy, origin=origin)
         fingerprint = self.fingerprint(payload)
         with self.db() as db:
@@ -128,11 +138,9 @@ class ProviderVault:
             row = db.execute('SELECT revision FROM connections WHERE owner=? AND window=? AND id=?',(owner,window,id)).fetchone()
             if (row[0] if row else 0) != expected_revision:
                 raise Conflict('Source connection revision changed.')
-            record = self._read(db,owner,window,id) if row else dict(label=id,enabled=True,status='attempt_ready',priority=0)
-            if not row and secret is None:
-                raise ValueError('New connection requires a credential.')
-            if secret is not None:
-                record.update(secret=secret,credentialVersion=secrets.token_hex(16),status='attempt_ready')
+            if not row:
+                raise ValueError('Unknown source connection.')
+            record = self._read(db,owner,window,id)
             record.update(changes)
             if policy is not None:
                 record['policy'] = policy

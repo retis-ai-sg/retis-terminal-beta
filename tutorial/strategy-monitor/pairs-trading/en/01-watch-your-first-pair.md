@@ -27,7 +27,7 @@ Start with two imaginary prices. Stock A rises from 100 to 110, a gain of 10 ÷ 
 
 *Figure 1-1. Check both U.S. tickers and the price source before you create the pair.*
 
-> **If Local yfinance isn't listed**, open Retis MAS Manager from **New Data Browser → On this computer**. Install **Local yfinance** and wait for it to show that it's running. Then return to Strategy Monitor. A compatible price history source that covers both U.S. tickers also works. [Local yfinance setup](../../../../docs/en/local-yfinance.md)
+> **If Local yfinance isn't listed**, open Retis MAS Manager from **New Data Browser** (search `MAS`; it is marked **Local**). Install **Local yfinance** and wait for it to show that it's running. Then return to Strategy Monitor. A compatible price history source that covers both U.S. tickers also works. [Local yfinance setup](../../../../docs/en/local-yfinance.md)
 
 ## Read the Monitor tab
 

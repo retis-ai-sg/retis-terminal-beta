@@ -72,8 +72,8 @@ function content(phema,path){
  if(!composition)throw Error('Mounted composition is unavailable.');return composition;
 }
 export class CompositionViewChannel{
- constructor({request,instance,prefix='',reference,timeoutMs=255000,onStale=()=>{},parameters=null,panels=null}){
-  this.otherPanels=panels;
+ constructor({request,instance,prefix='',reference,timeoutMs=255000,onStale=()=>{},parameters=null,panels=null,lines=null}){
+  this.otherPanels=panels;this.lines=typeof lines==='function'?lines:null;
   if(typeof request!=='function'||typeof instance!=='function')throw Error('Actual container adapters are required.');
   this.request=request;this.instance=instance;this.onStale=onStale;this.updateParameters=parameters;this.prefix=prefix;this.reference=structuredClone(reference);this.timeoutMs=timeoutMs;
   const declaration=reference.extensions?.['phemacast:composition-references'];
@@ -406,5 +406,35 @@ export class CompositionViewChannel{
   // deduplicates. Only a call still in flight holds the link.
   finally{this.pending.delete(id);}
  }
- close(){this.closed=true;}
+ /** Rows the container keeps current for this view's references (a live request, phemacast:live/1, in an answer):
+  * each change reaches `onEvent` as an agent event naming the reference (`operationId`). The container answers on its
+  * own route in JSON lines; it reconnects while the view is open and waits longer after each failure. A container
+  * without the route gives the view nothing, and the view keeps reading as before. */
+ listen(onEvent){
+  if(!this.lines||this.listening||typeof onEvent!=='function')return;this.listening=true;
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  (async()=>{let delay=1000;
+   while(!this.closed){
+    const id=this.remoteId;
+    if(!id||this.reference.sourceMode!=='parameters'){await pause(1000);continue;}
+    this.liveAbort=new AbortController();
+    try{await this.lines('/api/instances/'+encodeURIComponent(id)+'/live',{signal:this.liveAbort.signal,onLine:line=>{delay=1000;this.deliverLive(line,onEvent);}});}
+    catch(error){if(this.closed)return;if([404,405,501].includes(error?.status)&&!this.liveRouteSeen){this.listening=false;return;}}
+    await pause(delay);delay=Math.min(30000,delay*2);
+   }
+  })();
+ }
+ deliverLive(line,onEvent){
+  if(this.closed||!line||typeof line!=='object')return;
+  this.liveRouteSeen=true;
+  if(line.heartbeat||typeof line.reference!=='string')return;
+  const prefix=this.prefix?this.prefix+'/':'';
+  if(!line.reference.startsWith(prefix))return;
+  const id=line.reference.slice(prefix.length);
+  if(!this.bindings.has(id)||!Number.isInteger(line.sequence)||line.sequence<0||!line.streams||typeof line.streams!=='object')return;
+  try{noSecrets(line.streams);}catch{return;}
+  onEvent({schema:'phemacast:agent-event/1',operationId:id,sequence:line.sequence,revision:line.sequence,
+   status:String(line.status||'unavailable'),value:{at:typeof line.at==='number'?line.at:null,streams:structuredClone(line.streams)}});
+ }
+ close(){this.closed=true;this.liveAbort?.abort();}
 }

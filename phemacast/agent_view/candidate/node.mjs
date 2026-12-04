@@ -27,14 +27,14 @@ export function interfaceMountAcceptance(review){
  return {reviewDigest:review.reviewDigest,...Object.fromEntries(keys.map(key=>[key,choices[key]]))};
 }
 export class AgentViewNode {
- constructor(root,{request,context,compositionChannel=null,confirm=confirmationDialog,onStatus=()=>{},onMode=()=>{},onPresentation=()=>{},openPhema=null,hostRelease=null,runtimeDigest=null,startTimeoutMs}){
+ constructor(root,{request,context,compositionChannel=null,confirm=confirmationDialog,onStatus=()=>{},onMode=()=>{},onPresentation=()=>{},onSettled=()=>{},openPhema=null,hostRelease=null,runtimeDigest=null,startTimeoutMs}){
   if(typeof request!=='function')throw Error('A verified host request adapter is required');
   if(hostRelease!==null&&!HASH.test(hostRelease))throw Error('Pin an approved generic host release');
   if(hostRelease!==null&&!HASH.test(runtimeDigest))throw Error('Pin the generic host runtime digest');
   this.hostRelease=hostRelease;this.runtimeDigest=runtimeDigest;
   this.request=request;this.context=context;this.createCompositionChannel=compositionChannel;this.epoch=0;
   this.busy=createOwnerBusy(root,{locale:()=>this.context?.locale||'en'});
-  this.view=new AgentView(root,{context,confirm,onStatus,onMode,onPresentation,openPhema,startTimeoutMs,transport:(type,value,mountId)=>{
+  this.view=new AgentView(root,{context,confirm,onStatus,onMode,onPresentation,onSettled,openPhema,startTimeoutMs,transport:(type,value,mountId)=>{
    if(!/^[A-Za-z0-9_-]{1,200}$/.test(mountId)||!['propose','confirm','mode-propose','mode-confirm','set-mode','invoke','status','close'].includes(type))throw Error('Undeclared host view target');
    return request('/api/agent-views/mounts/'+mountId+'/'+type,value);
   }});
@@ -65,7 +65,12 @@ export class AgentViewNode {
   if(spec.manifestDigest!==reviewed.manifestDigest)throw Error('Mounted view differs from the reviewed exact release');
   if(this.hostRelease&&(spec.hostRelease!==this.hostRelease||spec.runtime?.digest!==this.runtimeDigest)){await this.request('/api/agent-views/mounts/'+spec.mountId+'/close',{});throw Error('Mounted generic host or runtime differs from the selected release');}
   this.view.compositionChannel?.close();this.view.compositionChannel=channel;
-  await this.view.mount(spec);this.reference=value;return true;
+  await this.view.mount(spec);this.reference=value;
+  // Rows the container keeps current for this view's references reach it as agent events (`phemacast:event`). Only a
+  // release that declares live rows (`phemacast:live-rows`, spec.live) listens: each stream holds one of the six
+  // connections a browser keeps per host for as long as the view is open, and the other views' calls wait behind them.
+  if(spec.live===true)channel?.listen?.(event=>{if(this.view.compositionChannel===channel)this.view.pushEvent(event);});
+  return true;
   });
  }
  pushEvent(value){this.view.pushEvent(value);}
@@ -73,6 +78,11 @@ export class AgentViewNode {
  action(name,input,options){return this.view.action(name,input,options);}
  /** The actions the mounted release offers AI apps, as declared in its reviewed manifest; [] before a mount. */
  get actions(){return structuredClone(this.view.spec?.aiActions||[]);}
+ /** A picture of the open view for a last-known-good preview (`AgentView#preview`); refused while it reloads. */
+ preview(limits){
+  if(this.busy.pending||!this.reference||!this.view.spec)return Promise.reject(Error('This view is not ready.'));
+  return this.view.preview(limits);
+ }
  get mountId(){return this.view.spec?this.view.mountId:null;}
  updateContext(value){this.context=value;this.view.updateContext(value);}
  dispose(){this.epoch++;this.view.dispose();this.busy.dispose();}

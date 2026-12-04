@@ -36,6 +36,21 @@ def outcome(result):
     return failed, status + (f', {len(rows)} rows' if isinstance(rows, list) else '') + (': ' + error if error else '')
 
 
+def quote_streaming(source):
+    """What this source's quotes stream offers a Terminal: its models and how many symbols one subscription takes."""
+    if source.vendor_id == 'yfinance':
+        from .provider_runtime.yfinance import CAPABILITY
+    else:
+        from .provider_runtime.fugle import CAPABILITY
+    return {'schemas': list(CAPABILITY['schemas']), 'transport': 'local', 'maxSymbols': CAPABILITY['maxSymbols']}
+
+
+def streamed(card, streaming):
+    if streaming and isinstance(card.get('meta', {}).get('data_source'), dict):
+        card['meta']['data_source']['streaming'] = copy.deepcopy(streaming)
+    return card
+
+
 def public_card(agent, *, views=False):
     # Do not expose owner accounts, arbitrary card extensions, or credentials. A source that serves its own agent views
     # also names them (the card's agent-view catalog), so this computer's Terminal can open them.
@@ -104,10 +119,14 @@ def source_local(source):
                 async for event in events:yield event
             finally:await events.aclose()
         streams['quotes'] = quote_stream
+    # The models the quotes stream serves, on this computer's card: a Terminal keeps a view's quotes current from it
+    # (a live request) only where the card says so. The source publishes its own allowance (Alvin, 2026-12-03:
+    # "no default limit, data source and consultant provide the information").
+    streaming = quote_streaming(source) if 'quotes' in streams else None
     # Only a source that ships a reader passes its views and Phemas; every other source installs exactly as before.
     views = extras.get('views')
     shipped = {key: extras[key] for key in ('views', 'phemas') if extras.get(key)}
-    source._local_resource = install_local_resource(source.app, config, lambda: public_card(source, views=bool(views)), handlers,
+    source._local_resource = install_local_resource(source.app, config, lambda: streamed(public_card(source, views=bool(views)), streaming), handlers,
                                                     streams=streams, **shipped)
 
 

@@ -18,7 +18,9 @@ async def resolve_reference(network, store, user, ref, inputs):
         record = store.get(user['id'], 'composition-asset', target['assetId'] + ':' + target['version'])
         value = validate_media(record['value'], record['kind'])
         return {'value': value, 'provenance': {'assetId': target['assetId'], 'version': target['version'], 'owner': user['id']}}
-    agent = await network.agent(target['agentId'], user['token'])
+    # That agent by its id; for a pulse, with that pulse's record and the source it publishes.
+    wanted = {'pulse': target['pulse'], 'keys': ('data_source',)} if kind == 'pulse' and isinstance(target.get('pulse'), str) else {}
+    agent = await network.agent(target['agentId'], user['token'], **wanted)
     await network.require_trusted(agent, user['token'])
     provenance = {'agentId': agent['id'], 'kind': kind}
     if kind == 'phemar-snapshot':
@@ -53,7 +55,7 @@ async def resolve_reference(network, store, user, ref, inputs):
     choice = ref.get(FIELD) if kind == 'pulse' and target['pulse'] == 'data_fetch' else None
     if choice:
         # The viewer chose this panel's source in the Browser: ask it for the same model, at the version it serves.
-        chosen = agent if choice == agent['id'] else await network.agent(choice, user['token'])
+        chosen = agent if choice == agent['id'] else await network.agent(choice, user['token'], **wanted)
         await network.require_trusted(chosen, user['token'])
         model = model_of(chosen, inputs.get('target_model'))
         if not model:
@@ -79,7 +81,7 @@ async def resolve_reference(network, store, user, ref, inputs):
         entry = item['entry']
         await network.require_trusted(entry, user['token'])
         if item['connection'] == 'own':
-            from .direct_vendor import resolve_own_key
+            from phemacast.core.own_key import resolve_own_key
             result = await resolve_own_key(network, entry, user, inputs, item['own'])
             if result.get('status') != 'completed':
                 raise HTTPException(502, result.get('error') or 'The vendor did not provide the requested data.')
@@ -129,8 +131,8 @@ async def live_reference(network, store, user, ref, inputs, deliver):
     resolved at open. The key choice is checked again before every delivery.
     """
     from .source_keys import route as own_key_route
-    from .direct_vendor import live_values
-    agent = await network.agent(ref['target']['agentId'], user['token'])
+    from phemacast.core.own_key import live_values
+    agent = await network.agent(ref['target']['agentId'], user['token'], keys=('data_source',))
     await network.require_trusted(agent, user['token'])
     own = own_key_route(store, user, agent) if ref['kind'] == 'pulse' and ref['target']['pulse'] == 'data_fetch' else None
     if not own:

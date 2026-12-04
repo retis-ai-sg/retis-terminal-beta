@@ -55,7 +55,10 @@ const say=m=>(zh()&&SAID_ZH[m])||m;
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null)n.textContent=String(text);return n;};
 const btn=(label,cls,fn)=>{const b=el('button',cls,t(label));b.type='button';if(fn)b.onclick=fn;return b;};
 const bytes=n=>{n=Number(n)||0;const units=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++;}return (i?n.toFixed(n<10?1:0):String(n))+' '+units[i];};
-const when=s=>{if(!s)return '';const d=new Date(s);return isNaN(d)?String(s):d.toLocaleString(zh()?'zh-TW':'en',{dateStyle:'medium',timeStyle:'short'});};
+// Times read in the Terminal's display zone and format (the kit's clock, from phemacastAgentView.context): the confined
+// frame's own Date may not know the zone, and its toLocaleString ignores the locale (Alvin, 2026-11-29: "the time
+// displayed are UTC? make sure it display system timezone").
+const when=s=>s?kit.timeText(s,{locale}):'';
 // A value in a table cell or beside a vector, read as words: a list's items, a record's first fields (never JSON).
 const show=v=>{
  if(v===null||v===undefined||v==='')return '—';
@@ -563,9 +566,14 @@ assets.handleActions(onTab('assets',bridge.actions),{find:'find_assets',open:'op
 storesList.handleActions(onTab('stores',bridge.actions),{find:'find_stores',open:'open_stores'});
 
 // ---- start ----------------------------------------------------------------------------------------------------------
+let clockShown=clockOf(context);
+function clockOf(value){return JSON.stringify([value?.timezone||'',value?.format?.dateTime||'',value?.format?.clock||'']);}
 function applyContext(detail){
  locale=String(detail?.locale||locale);root.dataset.theme=detail?.theme==='light'?'light':'dark';
  drawBar();drawHelp();
+ // A new display zone or format redraws the times the list and the open asset show.
+ const clock=clockOf(detail);
+ if(clock!==clockShown){clockShown=clock;assets.update(assets.rows(),{detail:false});assets.redraw();}
 }
 document.addEventListener('phemacast:context',event=>applyContext(event.detail||{}));
 root.dataset.theme=context.theme==='light'?'light':'dark';

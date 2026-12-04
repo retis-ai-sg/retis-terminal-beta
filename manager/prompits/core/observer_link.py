@@ -24,6 +24,7 @@ import httpx
 
 from .address_proof import checkable, origin_of
 from .native_authority import registered_authority, request_headers
+from .observability import ROUTINE_SLOW_MS
 from .observer_tickets import TICKET_SECONDS, issue_ticket
 
 LOGGER = logging.getLogger(__name__)
@@ -34,6 +35,10 @@ QUEUE_LIMIT = 5000
 QUEUE_BYTES = 64 * 1024 * 1024
 BATCH_LIMIT = 200
 BATCH_BYTES = 4 * 1024 * 1024
+# After the first report the sender waits this long for more before it sends, so a busy site sends about one batch a
+# second instead of one per heartbeat (~3 a second locally); every request costs the observer about the same however
+# many reports it carries. Health changes still reach the observer within this second; a full batch goes at once.
+BATCH_WAIT_SEC = 1.0
 ANSWER_BYTES = 64 * 1024 * 1024
 KEPT_TICKETS = 20000
 SELF_REPORT_SEC = 60
@@ -96,6 +101,7 @@ class ObserverLink:
         self.clock = clock
         config = (getattr(service.plaza, 'raw_config', {}) or {}).get('observability') or {}
         self.timeout = timeout or max(1.0, min(60.0, float(config.get('observer_timeout_sec', 15))))
+        self.batch_wait = max(0.0, min(5.0, float(config.get('observer_batch_wait_sec', BATCH_WAIT_SEC))))
         self.client_factory = client_factory or (lambda: httpx.Client(trust_env=False, follow_redirects=False,
                                                                       timeout=self.timeout))
         self.reports: queue.Queue = queue.Queue(maxsize=QUEUE_LIMIT)
@@ -109,6 +115,7 @@ class ObserverLink:
         self._stopping = threading.Event()
         self._warned_at = 0.0
         self._reported_self = 0.0
+        self._report_client = None  # kept open between batches (the sender thread's own), so each batch reuses it
 
     # -- which observer -----------------------------------------------------------------------------------------
 
@@ -172,11 +179,14 @@ class ObserverLink:
                 self._sender = threading.Thread(target=self._send_loop, name='plaza-observer-reports', daemon=True)
                 self._sender.start()
 
-    def _take(self, first=None) -> list:
+    def _take(self, first=None, wait: float = 0.0) -> list:
+        """What is queued, up to a batch; with `wait`, what else arrives within that many seconds of now too."""
         batch, size = ([first], len(first[1])) if first else ([], 0)
+        deadline = time.monotonic() + wait
         while len(batch) < BATCH_LIMIT and size < BATCH_BYTES:
+            left = deadline - time.monotonic()
             try:
-                item = self.reports.get_nowait()
+                item = self.reports.get(timeout=left) if left > 0 else self.reports.get_nowait()
             except queue.Empty:
                 break
             batch.append(item)
@@ -192,7 +202,11 @@ class ObserverLink:
             observer = self.observer()
             if not observer or not self.reachable(observer):
                 raise ObserverUnavailable('No reachable observer.')
-            answer = self.post(observer, '/api/observer/plaza-reports', body, expect=202)
+            started = time.monotonic()
+            answer = self.post(observer, '/api/observer/plaza-reports', body, expect=202, keep=True)
+            elapsed = (time.monotonic() - started) * 1000
+            if elapsed >= ROUTINE_SLOW_MS:  # successful fast forwards are not logged (observability.ROUTINE_PATHS)
+                LOGGER.info('Passing %d monitoring reports to the observer took %.0f ms.', len(batch), elapsed)
             kept = int(answer.get('accepted', 0)) if isinstance(answer, dict) else 0
             kept = max(0, min(kept, len(batch)))
         except Exception as exc:  # the observer is down or refused: these reports are lost
@@ -236,7 +250,7 @@ class ObserverLink:
                 first = self.reports.get(timeout=0.5)
             except queue.Empty:
                 continue
-            self._send(self._take(first))
+            self._send(self._take(first, self.batch_wait))
 
     def stop(self, timeout: float = 5.0):
         self._stopping.set()
@@ -244,6 +258,15 @@ class ObserverLink:
         if sender is not None and sender is not threading.current_thread():
             sender.join(timeout=timeout)
         self.flush()
+        self._drop_report_client()
+
+    def _drop_report_client(self):
+        client, self._report_client = self._report_client, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
 
     def stats(self) -> dict:
         with self.lock:
@@ -251,17 +274,33 @@ class ObserverLink:
 
     # -- reads --------------------------------------------------------------------------------------------------
 
-    def post(self, observer, path: str, raw: bytes, *, expect: int = 200):
-        """One signed request to the observer; its JSON answer, or ObserverUnavailable."""
+    def post(self, observer, path: str, raw: bytes, *, expect: int = 200, keep: bool = False):
+        """One signed request to the observer; its JSON answer, or ObserverUnavailable.
+
+        `keep` (the report sender only, one thread) reuses one client and its connection from batch to batch; it is
+        dropped after any transport error and rebuilt for the next batch. Reads open a client of their own."""
         state = self.service.attach()
         token = state.current_token_for_agent(observer['agentId']) if state else None
         if not token:
             raise ObserverUnavailable('The observer holds no current Plaza token.')
         headers = {**request_headers(token, observer['agentId'], 'POST', path, raw, clock=self.clock),
                    'Content-Type': 'application/json', 'Accept': 'application/json'}
-        client = self.client_factory()
+        if keep:
+            if self._report_client is None:
+                self._report_client = self.client_factory()
+            client = self._report_client
+        else:
+            client = self.client_factory()
         try:
-            response = client.post(origin_of(observer['address']) + path, content=raw, headers=headers)
+            try:
+                response = client.post(origin_of(observer['address']) + path, content=raw, headers=headers)
+            except httpx.TransportError:
+                if not keep:
+                    raise
+                # A kept connection the observer closed meanwhile (it restarted, say): once more on a new one.
+                self._drop_report_client()
+                client = self._report_client = self.client_factory()
+                response = client.post(origin_of(observer['address']) + path, content=raw, headers=headers)
             if response.status_code in (409, 422):
                 try:
                     detail = response.json().get('detail')
@@ -274,9 +313,12 @@ class ObserverLink:
                 raise ObserverUnavailable("The observer's answer is too large.")
             return response.json()
         except (httpx.HTTPError, ValueError) as exc:
+            if keep:
+                self._drop_report_client()
             raise ObserverUnavailable(f'The observer is unreachable: {type(exc).__name__}.') from None
         finally:
-            client.close()
+            if not keep:
+                client.close()
 
     def read(self, path: str, body: dict) -> dict:
         """A monitoring read answered by the observer; ObserverUnavailable when there is none or it cannot answer."""

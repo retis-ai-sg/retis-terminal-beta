@@ -1,7 +1,7 @@
 /** Opt-in generic Phemacast script host, with no application adapters. */
 import {installAgentViewRenderer} from './agent-view-renderer-adapter.js';
 import {registerRenderer} from './composition-renderers.js';
-import {api,runtime,compositionViewInstance,setCompositionViewParameters} from './connected.js';
+import {api,apiLines,runtime,compositionViewInstance,setCompositionViewParameters} from './connected.js';
 import {otherPanelsFor} from './link-groups.js';
 import {currentDisplayFormat} from './display-format.js';
 import {resolvedLocale} from './i18n.js';
@@ -34,7 +34,7 @@ export function setViewPageOpener(open){pageOpener=typeof open==='function'?open
 export const openViewPage=key=>pageOpener?pageOpener(key):false;
 function timezone(){const selected=runtime.settings?.preferences?.displayTimezone;try{if(typeof selected==='string'){new Intl.DateTimeFormat('en',{timeZone:selected});return selected;}}catch{}return Intl.DateTimeFormat().resolvedOptions().timeZone;}
 installAgentViewRenderer({register:registerRenderer,openPhema:openViewPage,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
- compositionContext:(root,reference)=>({request:api,prefix:compositionViewInstance(root).prefix,instance:()=>compositionViewInstance(root).instance,
+ compositionContext:(root,reference)=>({request:api,lines:apiLines,prefix:compositionViewInstance(root).prefix,instance:()=>compositionViewInstance(root).instance,
   parameters:values=>setCompositionViewParameters(root,values),
   // The other open Phemas, once the viewer allows this Phema to see them (its permission review, ♧).
   panels:{...otherPanelsFor(root.closest('[data-browser]')?.dataset.browser||''),

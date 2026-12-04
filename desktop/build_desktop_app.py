@@ -62,7 +62,7 @@ PUBLIC_LAYOUT = {
     'desktop/build_desktop_app.py': 'scripts/build_desktop_app.py',
     'desktop/python.json': 'config/releases/desktop-python.json',
     'desktop/mac-overrides.lock': 'config/releases/desktop-mac-overrides.lock',
-    'desktop/icon.png': 'apps/phemacast-terminal-ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png',
+    'desktop/icon.png': 'packaging/desktop/icon.png',
     'desktop/agent-view-tools/package.json': 'packaging/data-terminal/agent-view-tools/package.json',
     'desktop/agent-view-tools/package-lock.json': 'packaging/data-terminal/agent-view-tools/package-lock.json',
 }
@@ -87,7 +87,9 @@ PUBLIC_VERSION = re.compile(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')
 # Libraries with no Intel Mac wheel whose compiled modules are optional accelerators of their own Python source:
 # the Mac app installs the arm64 wheel for both architectures and keeps only the Python source.
 MAC_PURE_PYTHON = ('zeroconf',)
-ICON = here('desktop/icon.png', 'apps/phemacast-terminal-ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png')
+# The Retis Terminal icon, the chevron and bars (Alvin, 2026-12-01: "I want to use the ios one"): the same picture as
+# the iPhone app's AppIcon-1024.png and the web app's app-icon-192/512.png. The old three-block mark is retired.
+ICON = here('desktop/icon.png', 'packaging/desktop/icon.png')
 PRODUCT = 'Retis Terminal'
 BUNDLE_ID = 'ai.retis.terminal'
 MAC_MINIMUM = '12.0'
@@ -276,9 +278,10 @@ def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None):
 
 # Components the app ships for the MAS Manager to install (D3, D9): their code only, versioned as the app, each with the
 # notices of the libraries Install downloads. Local AssetStorage, Local RSS with its RSS Viewer, Local LLM and Local
-# Analyst joined Local yfinance and Local OpenStreetMap on 2026-11-27 (Alvin).
+# Analyst joined Local yfinance and Local OpenStreetMap on 2026-11-27 (Alvin). Local Calculator joined on 2026-12-03.
+# Local Trader stays out until a site the app reaches offers Trader View (Alvin, 2026-12-04).
 INCLUDED_COMPONENTS = ('local-yfinance', 'local-openstreetmap', 'local-asset-storage', 'local-rss', 'local-llm',
-                       'local-analyst')
+                       'local-analyst', 'local-calculator')
 # The other kit ships the same components (Alvin, 2026-11-27). This file is published with the app, so it names no
 # audience.
 TESTER_COMPONENTS = INCLUDED_COMPONENTS

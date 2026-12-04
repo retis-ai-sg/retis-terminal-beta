@@ -68,8 +68,7 @@ class ProviderService:
             # Users' keys stay in their own Terminal, which calls the vendor directly.
             raise AccessDenied('This source does not accept user keys. Save your key in your Terminal.')
         return self.vault.mutate(owner,window,body['id'],body['expected_revision'],request_id,
-            secret=body.get('api_key'),changes={k:v for k,v in body.items() if k in ('label','enabled','priority')},
-            policy=self.policy)
+            changes={k:v for k,v in body.items() if k in ('label','enabled','priority')},policy=self.policy)
 
     def _record(self, owner, window, body):
         if body.get('source_id') != self.source_id:

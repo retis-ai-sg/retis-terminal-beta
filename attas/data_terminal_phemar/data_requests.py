@@ -31,7 +31,7 @@ async def source_data(network, store, user, agent_id, pulse, parameters):
     the named source"). When it fails, the same source or model in the next place (service_routes): this device,
     other computers, the user's own key, then Plaza."""
     from . import service_routes
-    agent = await network.agent(agent_id, user['token'])
+    agent = await network.agent(agent_id, user['token'], pulse=pulse, keys=('data_source',))
     await network.require_trusted(agent, user['token'])
     if pulse == service_routes.LLM_CHAT and isinstance(parameters.get('model'), str):
         model, provider = parameters['model'], str(parameters.get('provider') or '')
@@ -51,7 +51,7 @@ async def source_call(network, store, user, item, pulse, parameters):
     agent = item['entry']
     await network.require_trusted(agent, user['token'])
     if item['connection'] == 'own':
-        from .direct_vendor import resolve_own_key
+        from phemacast.core.own_key import resolve_own_key
         result = await resolve_own_key(network, agent, user, parameters, item['own'])
         connection = 'own'
     elif agent.get('localId'):
@@ -87,7 +87,7 @@ async def llm_call(network, store, user, item, parameters, web_fetch=None):
     published endpoint. A program or the site's model is an ordinary model-data call to it."""
     agent = item['entry']
     if item['connection'] == 'own':
-        from .direct_vendor import run_llm
+        from phemacast.core.own_key import run_llm
         from .source_keys import llm_key, llm_provider
         await network.require_trusted(agent, user['token'])
         provider = llm_provider(agent, 'llm.' + item['provider'])
@@ -111,7 +111,7 @@ async def llm_generation(network, store, user, item):
     """One generation with this user's own key for an LLM provider the named agent publishes; when that fails, the same
     model in the next place (service_routes): a program on this device or another computer, then the site's model."""
     from . import service_routes
-    agent = await network.agent(item['agentId'], user['token'])
+    agent = await network.agent(item['agentId'], user['token'], keys=('llm_providers',))
     await network.require_trusted(agent, user['token'])
     first = service_routes.route(agent, 'own', provider=item['provider'])
     parameters = {'messages': item['messages'], 'model': item['model'], 'max_tokens': item.get('maxTokens', 4096)}
@@ -127,12 +127,13 @@ async def llm_generation(network, store, user, item):
 
 async def source_list(network, store, user, models):
     """The sources this user can draw each named model from, with the Data Consultant's mappings."""
-    from .direct_vendor import model_mappings
+    from phemacast.core.own_key import model_mappings
     from .source_keys import route, say, source_of
     mappings = await model_mappings(network, user['token'])
     listed = {s['sourceId']: s for s in mappings['sources'] if isinstance(s, dict) and isinstance(s.get('sourceId'), str)}
     rows = []
-    for agent in await network.directory(user['token']):
+    # The sources Plaza trusts for this account that offer data_fetch, and this computer's own (Network.data_sources).
+    for agent in await network.data_sources(user['token']):
         profile = source_of(agent)
         offered = listed.get(profile.get('source_id'))
         kept = [m for m in (offered or {}).get('models') or [] if isinstance(m, dict) and m.get('schema') in models]
@@ -157,7 +158,17 @@ async def source_list(network, store, user, models):
         # the reason is to add it, not that the source can't serve.
         keyless = bool(own) and not own.get('key') and any(m.get('execution') == 'terminal' for m in kept)
         # A processor offers only the bar sizes, and the history per bar size, the source provides.
-        models_out = [{k: m[k] for k in ('schema', 'modelRef', 'fields', 'intervals', 'defaultInterval', 'historyDays', 'execution', 'delivery') if k in m}
+        # Whether this Terminal can keep the model current for a view (a live request, phemacast:live/1): a mapping it
+        # runs with the user's own key that the Data Consultant delivers as a stream, or a program on this computer
+        # whose card streams the model (network.py keeps `streaming` only when it offers its quotes stream).
+        streamed = set((profile.get('streaming') or {}).get('schemas') or []) if agent.get('localId') else set()
+
+        def streams(model):
+            if model.get('execution') == 'terminal':
+                return bool(own and own.get('key')) and 'stream' in (model.get('delivery') or [])
+            return model.get('schema') in streamed
+        models_out = [{**{k: m[k] for k in ('schema', 'modelRef', 'fields', 'intervals', 'defaultInterval', 'historyDays', 'execution', 'delivery') if k in m},
+                       **({'stream': True} if streams(m) else {})}
                       for m in kept if usable(m)]
         rows.append({'agentId': agent['id'], 'name': agent.get('name') or profile.get('source_name') or agent['id'],
                      'sourceId': profile.get('source_id'), 'credential': credential, 'available': bool(models_out),
@@ -203,13 +214,11 @@ async def local_resources(network, user, pulses):
     `pulses`. Only each one's Terminal id and name: a processor names that id in model-data items, and those calls
     still go through this Terminal's checks."""
     wanted, found = set(pulses), []
-    for entry in await network.directory(user['token']):
-        if not entry.get('localId'):
-            continue
+    for entry in await network.local_entries(user['token']):
         published = {p.get('pulse_name') or p.get('name')
                      for p in (entry.get('meta') or {}).get('supported_pulses') or [] if isinstance(p, dict)}
         if wanted <= published:
-            found.append({'agentId': entry['id'], 'name': str(entry.get('name') or '')[:120]})
+            found.append({'agentId': entry['id'], 'name': str(entry.get('displayName') or entry.get('name') or '')[:120]})
     return sorted(found, key=lambda row: row['agentId'])[:MAX_LOCAL_RESOURCES]
 
 
@@ -243,7 +252,9 @@ async def agents(network, store, user, pulses):
     out a choice that would fail; that yes or no is all an agent learns, never the key."""
     from .source_keys import own_llm_key_ready
     wanted, found = set(pulses), []
-    for entry in await network.trusted_agents(user['token']):
+    # Narrowed to one of the pulses (Plaza's pulses view lists the rest), with each agent's LLM sections.
+    narrowing = {'pulse': sorted(wanted)[0]} if wanted else {}
+    for entry in await network.trusted_agents(user['token'], view='pulses', keys=('llm_providers', 'llm_site'), **narrowing):
         meta = entry.get('meta') if isinstance(entry.get('meta'), dict) else {}
         published = {p.get('pulse_name') or p.get('name') for p in meta.get('supported_pulses') or [] if isinstance(p, dict)}
         if not wanted <= published or not isinstance(entry.get('id'), str):
@@ -251,7 +262,7 @@ async def agents(network, store, user, pulses):
         llm = llm_publication(meta)
         for provider in (llm or {}).get('providers', []):
             provider['ownKey'] = own_llm_key_ready(store, user, entry, provider['id'])
-        found.append({'agentId': entry['id'], 'name': str(entry.get('name') or '')[:120], 'local': bool(entry.get('localId')),
+        found.append({'agentId': entry['id'], 'name': str(entry.get('displayName') or entry.get('name') or '')[:120], 'local': bool(entry.get('localId')),
                       **({'llm': llm} if llm else {})})
     return sorted(found, key=lambda row: (row['name'].casefold(), row['agentId']))[:MAX_AGENTS]
 

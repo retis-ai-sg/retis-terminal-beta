@@ -75,12 +75,20 @@ FIELDS = {
     'relatedHeldShares': ('number','shares','Shares held by the insider\'s spouse and minor children and in other people\'s names, together.'),
     'relatedPledgedShares': ('number','shares','Shares of relatedHeldShares pledged as collateral.'),
     'relatedPledgeRatio': ('number','ratio','relatedPledgedShares to relatedHeldShares, as the filing states it; 0.1 means ten percent.'),
+    # Foreign and mainland investors' holding of a listing at the day's close, as the exchange publishes it
+    # (company.foreign-holding.v1, 2026-12-03).
+    'foreignShares': ('number','shares','Shares foreign and mainland investors held at the date\'s close.'),
+    'foreignPercent': ('number','percent','foreignShares as a share of the listing\'s issued shares, in percentage points.'),
+    'foreignRemainPercent': ('number','percent','Issued shares foreign investors may still buy, in percentage points.'),
+    'foreignLimitPercent': ('number','percent','Most of the issued shares foreign investors may hold, in percentage points.'),
 }
 PROFILES = {
     'market.rankings.v1': ['ticker','nameZh','last','change','changePercent','volume','volumeUnit','turnover','currency','observedAt','rank','method'],
     'market.indices.v1': ['ticker','name','last','change','changePercent','observedAt'],
     'company.institutional.v1': ['ticker','timestamp','investor','buyVolume','sellVolume','netVolume','volumeUnit'],
     'company.margin.v1': ['ticker','timestamp','marginBalance','shortBalance','volumeUnit'],
+    # One row per listing and trading day (2026-12-03).
+    'company.foreign-holding.v1': ['ticker','timestamp','foreignShares','foreignPercent','foreignRemainPercent','foreignLimitPercent'],
     'company.statement-items.v1': ['ticker','period','metric','name','value','unit','periodType'],
     # One statement each, every line item as the issuer reports it: periodType says whether a value covers the quarter,
     # the year to date or the instant at the period's end (2026-11-26).

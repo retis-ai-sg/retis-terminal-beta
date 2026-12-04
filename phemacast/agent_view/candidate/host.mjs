@@ -1,4 +1,5 @@
 /* Isolated adoption candidate. Generic mounting only; never imported by Terminal. */
+import {previewLimits,checkedPreview} from '../confined/preview.mjs';
 const PROTOCOL='phemacast:agent-view-message/1';
 const MAX=300000;
 const INSTANCE_CALLS={'parameters':'parameters','set-parameters':'setParameters','save-snapshot':'saveSnapshot','snapshots':'snapshots','read-snapshot':'readSnapshot',
@@ -16,6 +17,10 @@ const ACTION_WORDS={closed:'The view is not open; open its Browser window first.
  late:'The view did not answer in time; check with describe before repeating.',gone:'The view closed before it answered; check with describe before repeating.',
  input:'Give the action plain JSON input.',large:"The action's input or answer exceeds its limit.",failed:'The view could not take that action.',
  fenced:"An AI app's action can't do that in this view."};
+/* A picture of the open view (`AgentView#preview`), for a container's last-known-good preview. The container keeps
+ * these to itself (it keeps its last picture when a view declines), so they are not translated. */
+const PREVIEW_WORDS={cannot:'This view cannot draw a preview.',busy:'This view is busy.',drawing:'A preview is already being drawn.',
+ late:'This view did not draw a preview in time.',gone:'This view closed.',failed:'This view did not draw a preview.'};
 // While an action runs, the view can't start, stop or drop work unless the action's declared effect is for that.
 const FENCED=['schedule','run-now','stop-run','kept-drop'],UNFENCED=['schedule','delete'];
 /** A link a view asks to open (`openLink`): an absolute http or https address of at most 2,048 characters, with no
@@ -134,8 +139,8 @@ function renderReview(value,root){
  }root.append(list);
 }
 export class AgentView {
- constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},openPhema=null,startTimeoutMs=20000}){this.root=root;this.openPhema=openPhema;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.startTimeoutMs=startTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
-  this.spec=null;this.sourceMode=null;this.running=null;this.actionSequence=0;}
+ constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},onSettled=()=>{},openPhema=null,startTimeoutMs=20000,previewTimeoutMs=10000}){this.root=root;this.openPhema=openPhema;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.onSettled=onSettled;this.startTimeoutMs=startTimeoutMs;this.previewTimeoutMs=previewTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
+  this.spec=null;this.sourceMode=null;this.running=null;this.actionSequence=0;this.previews=new Map();this.previewSequence=0;}
  async mount(spec){
   const epoch=++this.epoch;
   for(const [key,asset] of Object.entries(spec.assets)){if(await sha256(asset.text)!==asset.digest)throw Error('Owner asset integrity mismatch');}
@@ -155,7 +160,7 @@ export class AgentView {
   const frame=document.createElement('iframe');frame.title=spec.title||'Agent view';frame.setAttribute('sandbox','allow-scripts allow-forms');frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('credentialless','');frame.style.cssText='display:block;border:0;width:100%;height:100%;min-height:0;background:transparent';
   if(runtimeText)frame.src=spec.runtime.path.replace(/\/frame\.js$/,'/frame');
   else frame.srcdoc='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+escape(csp)+'">'+(runtimeText?'<main></main>':'<style nonce="'+nonce+'">'+(spec.assets.style?.text||'').replace(/<\/style/gi,'<\\/style')+'</style>'+spec.html)+'<script nonce="'+nonce+'">'+bootstrap.replace(/<\/script/gi,'<\\/script')+'<\/script>';
-  const previous=this.frame,previousMount=this.mountId;this.cleanup?.();this.finishAction(null,Error(ACTION_WORDS.gone));
+  const previous=this.frame,previousMount=this.mountId;this.cleanup?.();this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();
   // The verified mount spec, kept for its declared AI actions (spec.aiActions) and source mode.
   this.spec=spec;this.sourceMode=spec.sourceMode;this.mountId=spec.mountId;this.port?.close();this.port=null;this.frame=frame;
   if(previousMount)this.transport('close',{},previousMount).catch(()=>this.onStatus('Previous view close pending'));
@@ -166,6 +171,8 @@ export class AgentView {
     const data=event.data;
     // An action's answer carries the action's own id (action-N), so it is read before the frame's requests (request-N).
     if(data?.schema===PROTOCOL&&data.type==='action-reply'){if(this.frame===frame&&epoch===this.epoch)this.actionReply(data,frame);return;}
+    // So does a picture's (preview-N).
+    if(data?.schema===PROTOCOL&&data.type==='preview-reply'){if(this.frame===frame&&epoch===this.epoch)this.previewReply(data,frame);return;}
     if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
@@ -223,7 +230,8 @@ export class AgentView {
      if(data.type==='set-mode'){this.onMode(data.value);this.context={...this.context,sourceMode:data.value};this.sourceMode=data.value;}
      response={schema:PROTOCOL,id:data.id,ok:true,value:result};
     }catch(error){response={schema:PROTOCOL,id:data.id,ok:false,error:error.message};}
-    finally{pending.delete(data.id);}
+    // The view's last call answered: a good moment for its container to keep a picture of it.
+    finally{pending.delete(data.id);if(!pending.size&&this.frame===frame&&epoch===this.epoch)this.onSettled();}
     if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
    };this.port.start();frame.contentWindow.postMessage({schema:PROTOCOL,type:'connect',...(runtimeText?{spec}:{}),context:{...this.context,parameters:spec.parameters,sourceMode:spec.sourceMode,
     ...(this.compositionChannel?{operationTimeoutMs:this.compositionChannel.replyTimeoutMs}:{})}},'*',[channel.port2]);
@@ -271,10 +279,38 @@ export class AgentView {
   const text=typeof data.error==='string'?data.error.replace(UNSAFE_ALL,' ').trim().slice(0,500):'';
   this.finishAction(running.id,Error(text||ACTION_WORDS.failed));
  }
+ /** A bounded JPEG the confined frame draws of itself (confined/preview.mjs), as `{image, width, height}` covering the
+  * frame, for its container's last-known-good preview. `limits` is at most {maxWidth: 960, maxHeight: 600,
+  * maxBytes: 240000}, with an optional `background` colour that shows through the view's transparent areas. Only a
+  * confined view draws one. It declines at once while one of its calls or an AI action is under way; the frame itself
+  * declines until the view has started, while it is busy, shows a `role="alert"` or its own code has failed since its
+  * last good call. The answer is checked against the limits before it is returned. One picture at a time. */
+ preview(value={}){
+  let limits;try{limits=previewLimits(value);}catch(error){return Promise.reject(error);}
+  const port=this.port,frame=this.frame;
+  if(!port||!frame||!this.spec?.runtime)return Promise.reject(Error(PREVIEW_WORDS.cannot));
+  if(this.pending.size||this.running)return Promise.reject(Error(PREVIEW_WORDS.busy));
+  if(this.previews.size)return Promise.reject(Error(PREVIEW_WORDS.drawing));
+  const id='preview-'+(++this.previewSequence);
+  return new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{this.previews.delete(id);reject(Error(PREVIEW_WORDS.late));},this.previewTimeoutMs);
+   this.previews.set(id,{frame,limits,timer,resolve,reject});
+   port.postMessage({schema:PROTOCOL,type:'preview',id,value:limits});
+  });
+ }
+ // A picture's answer from the frame that was asked; a late or foreign one changes nothing.
+ previewReply(data,frame){
+  const wait=typeof data.id==='string'?this.previews.get(data.id):null;if(!wait||wait.frame!==frame)return;
+  this.previews.delete(data.id);clearTimeout(wait.timer);
+  if(data.ok===true){try{wait.resolve(checkedPreview(data.value,wait.limits));}catch(error){wait.reject(error);}return;}
+  const text=typeof data.error==='string'?data.error.replace(UNSAFE_ALL,' ').trim().slice(0,200):'';
+  wait.reject(Error(text||PREVIEW_WORDS.failed));
+ }
+ endPreviews(){for(const wait of this.previews.values()){clearTimeout(wait.timer);wait.reject(Error(PREVIEW_WORDS.gone));}this.previews.clear();}
  pushEvent(value){if(this.port&&JSON.stringify(value).length<=MAX&&value?.schema==='phemacast:agent-event/1')this.port.postMessage({schema:PROTOCOL,type:'event',value});}
  // A new theme (or other presentation field) reaches the open view without remounting it.
  updateContext(value){const context=presentationContext(value);this.context={...this.context,...context};this.port?.postMessage({schema:PROTOCOL,type:'context',context});}
- dispose(){this.finishAction(null,Error(ACTION_WORDS.gone));this.spec=null;this.compositionChannel?.close();if(this.mountId)this.transport('close',{},this.mountId).catch(()=>{});this.epoch++;this.cleanup?.();this.port?.close();this.port=null;this.frame?.remove();this.frame=null;this.pending.clear();}
+ dispose(){this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.spec=null;this.compositionChannel?.close();if(this.mountId)this.transport('close',{},this.mountId).catch(()=>{});this.epoch++;this.cleanup?.();this.port?.close();this.port=null;this.frame?.remove();this.frame=null;this.pending.clear();}
 }
 export function confirmationDialog(proposal){return new Promise(resolve=>{
  const dialog=document.createElement('dialog');const title=document.createElement('strong');title.textContent='Approve '+(proposal.label||proposal.operationId);

@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from phemacast.agents.pulser import Pulser
 from prompits.components.installer import https_opener
 from prompits.components.manager import ComponentManager, ManagerError
+from prompits.components.notify import show as show_notification
 from . import devices as D
 from .contracts import DEVICE_OPERATIONS, ENVELOPE, NAME, OWNER_OPERATIONS, SCHEMAS, check, definition
 from .control import expect_key, terminal_report
@@ -33,6 +34,7 @@ JOB_DONE = {'install': 'installed', 'update': 'updated'}
 # A view takes at most 300,000 characters of JSON in one value and one drawing request (phemacast/agent_view/confined),
 # and Local yfinance's notices are about 650 KB, so they go to the page in parts of at most this many JSON characters.
 NOTICES_PAGE = 100_000
+NOTIFY_LIMIT = 20  # desktop notifications a minute, from every program on this computer together
 
 
 def notices_page(component: str, text: str, offset: int = 0) -> dict:
@@ -108,6 +110,10 @@ class MasManager(Pulser):
         # gets time to stop; removing deletes its libraries): until then its row says what is happening.
         self.operations: dict[str, dict] = {}
         self.parts_check = {'checked_at': None, 'error': ''}
+        # Desktop notifications programs here ask for (`mas_notify`): when the latest were shown, for the limit.
+        self.show_notification = show_notification
+        self.notified: list[float] = []
+        self.notify_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.resource = None   # this manager's local-resource listener, once it runs
@@ -234,6 +240,11 @@ class MasManager(Pulser):
 
     def _device_operation(self, device, operation, parameters, door):
         devices, component = self.devices, parameters.get('component')
+        if operation == 'mas_device_push':
+            on = parameters['on'] and parameters.get('token') and parameters.get('grant')
+            if parameters['on'] and not on:
+                raise ManagerError('Send the push token and its grant to turn pushes on.')
+            return devices.set_push(device, parameters.get('token') if on else None, parameters.get('grant') if on else None)
         if operation == 'mas_status':
             status = self.status(parameters.get('language', 'en'))
             visible = {cid for cid in door._installed() if devices.visible(device, cid)}
@@ -382,6 +393,13 @@ class MasManager(Pulser):
                     return self.manager.configure(component, parameters['values'])
             finally:
                 self.operations.pop(component, None)
+        if operation == 'mas_notify':
+            return self.notify(parameters['title'], parameters.get('body', ''), sender=parameters['sender'])
+        if operation == 'mas_device_push':
+            raise ManagerError('A paired device turns its own pushes on or off.')
+        if operation == 'mas_read_plaza':
+            return self.read_plaza(parameters['read'], parameters.get('refs') or [], parameters.get('request'),
+                                   sender=parameters['sender'])
         if operation in RUN_OPERATIONS:
             kind = operation.removeprefix('mas_')
             if component in self.operations:
@@ -395,6 +413,56 @@ class MasManager(Pulser):
             finally:
                 self.operations.pop(component, None)
         raise ManagerError('Unknown operation ' + operation)
+
+    def notify(self, title: str, body: str, *, sender: str = '') -> dict:
+        """A desktop notification for a program on this computer (`mas_notify`), at most NOTIFY_LIMIT a minute from
+        every program together. Nothing of it is kept.
+
+        Each paired phone that turned pushes on and sees the sender also gets Plaza's fixed push, through this
+        computer's Plaza link: nothing of the title or body goes with it; the phone reads them from this computer."""
+        with self.notify_lock:
+            now = time.time()
+            self.notified = [at for at in self.notified if now - at < 60]
+            if len(self.notified) >= NOTIFY_LIMIT:
+                raise ManagerError('Too many notifications this minute; try again shortly.')
+            if not self.show_notification(title, body, 'Retis MAS Manager'):
+                raise ManagerError('This computer has no notifier the Manager can use.')
+            self.notified.append(now)
+        pushed = self.push_devices(sender) if sender else 0
+        return {'status': 'shown', **({'pushed': pushed} if pushed else {})}
+
+    def push_devices(self, sender: str) -> int:
+        """Start the fixed push to each paired device that asked for them and sees `sender`; how many were started.
+        A token Apple no longer knows is forgotten."""
+        devices, link = self.devices, self.plaza_link
+        if devices is None or link is None or not hasattr(link, 'push'):
+            return 0
+        started = 0
+        for device, token, grant in devices.push_targets(sender):
+            def done(status, device=device, token=token):
+                if status == 'gone':
+                    devices.push_gone(device, token)
+            if link.push(token, grant, done):
+                started += 1
+        return started
+
+    def read_plaza(self, kind: str, refs: list, request=None, *, sender: str = '') -> dict:
+        """A read through this computer's Plaza link for a program here (`mas_read_plaza`): the Data Consultants'
+        mappings, model definitions, a plan for a source here, or a calculation over the rows the program sends.
+        Nothing of it is kept here."""
+        if kind == 'models' and not refs:
+            raise ManagerError('Name the models to read.')
+        link = self.plaza_link
+        if link is None:
+            raise ManagerError('Plaza is not available in this Manager.')
+        if kind == 'calculate':
+            # The rows come with the call, so the Calculator answers from them alone, naming the program that sent them.
+            request = {**request, 'result_type': request.get('result_type', 'scalar'),
+                       'data_source': {'agent_id': sender, 'pulse_name': 'supplied-rows'}}
+        try:
+            return link.read(kind, refs, request=request)
+        except (ValueError, RuntimeError) as error:
+            raise ManagerError(str(error)) from error
 
     def status(self, language: str = 'en') -> dict:
         parts = self.manager.state.read().get('parts_list') or {}

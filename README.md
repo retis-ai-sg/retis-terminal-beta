@@ -14,14 +14,14 @@ Retis Terminal 是在您自己電腦上執行的投資研究工具。安裝後�
 
 **系統需求：** macOS 12 以上（Apple 晶片或 Intel），或 Windows 10、11（64 位元）。請只從本儲存庫的 [Releases](https://github.com/retis-ai-sg/retis-terminal-beta/releases) 下載安裝檔。
 
-選單列（Mac）或系統匣（Windows）的 Retis Terminal 圖示可以 **開啟** 或 **結束** Retis Terminal；有新版本時，它的選單也會出現 **有新版本 … → 下載**。遇到問題時，在 Retis Terminal 裡開啟 Retis MAS 管理員，按 **問題回報**，把它存下的檔案附加到 [Issue](https://github.com/retis-ai-sg/retis-terminal-beta/issues/new/choose)；報告不含密碼與金鑰。詳見 [回報問題](docs/zh-TW/report-a-problem.md)。
+選單列（Mac）或系統匣（Windows）的 Retis Terminal 圖示可以 **開啟**、**檢查更新** 或 **結束** Retis Terminal；有新版本時，它的選單也會出現 **有新版本 … → 下載**。遇到問題時，在 Retis Terminal 裡開啟 Retis MAS 管理員，按 **問題回報**，把它存下的檔案附加到 [Issue](https://github.com/retis-ai-sg/retis-terminal-beta/issues/new/choose)；報告不含密碼與金鑰。詳見 [回報問題](docs/zh-TW/report-a-problem.md)。
 
 ## 說明文件
 
 | 繁體中文 | English |
 | --- | --- |
-| [使用指南（PDF）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.1.6-beta/Retis-Terminal-beta-user-guide.zh-TW.pdf) | [User guide (PDF)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.1.6-beta/Retis-Terminal-beta-user-guide.en.pdf) |
-| [策略監看手冊（PDF）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.1.6-beta/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) | [Strategy Monitor handbook (PDF, in Chinese)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.1.6-beta/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) |
+| [使用指南（PDF，2026/11/19）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.1.6-beta/Retis-Terminal-beta-user-guide.zh-TW.pdf) | [User guide (PDF, 2026-11-19)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.1.6-beta/Retis-Terminal-beta-user-guide.en.pdf) |
+| [策略監看手冊（PDF，2026/11/19）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.1.6-beta/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) | [Strategy Monitor handbook (PDF in Chinese, 2026-11-19)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.1.6-beta/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) |
 | [Mac 安裝](docs/zh-TW/install-mac.md) | [Install on Mac](docs/en/install-mac.md) |
 | [Windows 安裝](docs/zh-TW/install-windows.md) | [Install on Windows](docs/en/install-windows.md) |
 | [第一次使用](docs/zh-TW/first-run.md) | [First run](docs/en/first-run.md) |

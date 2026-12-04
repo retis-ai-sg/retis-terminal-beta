@@ -8,6 +8,12 @@ both still match, so it never starts a second copy and never stops a stranger th
 Crash handling: a component that exits while it should be running is restarted after 1, 2, 4, ... seconds
 (capped). A run that lasted `stable_after` seconds resets the count. `max_crashes` crashes within
 `crash_window` seconds stop the restarts and mark the component as crash-looping until someone starts it again.
+
+Ports: no component keeps a fixed port. A run's port options (`--port N`, `--health-port N`: the convention every
+component launcher follows) name only a first try, for components installed before this rule, whose own records still
+hold that number. Each start gives every port option a port the system has free: that first try, else the
+component's last port, else any. The manager records what each start was given and reads the ports from there
+(`ports`, `health_port`), never from the run.
 """
 from __future__ import annotations
 
@@ -22,6 +28,7 @@ from typing import Any, Callable
 from prompits.components import logs
 from prompits.components.parts_list import Component, PartsListError, parse_component
 from prompits.components.state import Layout, State
+from prompits.core.free_ports import free_port
 from prompits.core.process_utils import background_popen_kwargs, pid_is_running, terminate_pid, terminate_process
 
 try:  # psutil gives a reliable process start time on every platform
@@ -33,6 +40,8 @@ except ImportError:  # pragma: no cover - exercised only where psutil is missing
 INHERITED_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "SHELL",
                  "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR")
 CREATE_NO_WINDOW = 0x08000000
+# The options through which a component launcher takes its ports (AGENTS.md: --state, --port and --health-port).
+PORT_OPTIONS = ("--port", "--health-port")
 
 
 class SupervisorError(RuntimeError):
@@ -106,6 +115,8 @@ class Supervisor:
         # written to the records. A manager that restarts no longer has them, and waits to be given them again.
         self._start_env: dict[str, dict[str, str]] = {}
         self._masked: dict[str, int] = {}  # how far each log is checked for credentials (logs.mask_secrets)
+        # Ports the host keeps for itself (a manager's own, its private channel's, its LAN door's): never given out.
+        self.reserved_ports: Callable[[], set[int]] = lambda: set()
 
     # ----- what to run
     def component(self, component_id: str) -> Component:
@@ -146,11 +157,59 @@ class Supervisor:
         return [name for name in (component.run.handover if component.run else ()) if not given.get(name)]
 
     def command_for(self, component: Component) -> tuple[list[str], dict[str, str], Path]:
+        """The run as written, with no port given out yet (`_assign_ports` does that at each start)."""
         if component.run is None:
             raise SupervisorError(f"{component.id} is not a program the manager runs")
         values = self.values_for(component)
         command = [part.format(**values) for part in component.run.command]
         return command, self.environment(component, values), Path(values["component_dir"])
+
+    # ----- ports
+    def ports(self, component_id: str) -> dict[str, int]:
+        """The ports the component's current or last start was given, by option (`--port`, `--health-port`)."""
+        process = self.state.read()["processes"].get(component_id) or {}
+        if process.get("command"):
+            found = _port_options(process["command"])
+            if found:
+                return found
+        record = self.state.read()["components"].get(component_id) or {}
+        return {name: int(port) for name, port in (record.get("ports") or {}).items() if str(port).isdigit()}
+
+    def health_port(self, component_id: str, component: Component) -> int | None:
+        """Where the manager asks the component how it is: the port its health option was given at this start."""
+        if component.run is None or component.run.port is None:
+            return None
+        option = self._health_option(component)
+        return self.ports(component_id).get(option, component.run.port) if option else component.run.port
+
+    def _health_option(self, component: Component) -> str | None:
+        """The port option that carries the run's health port (`run.port`), if the run writes it as one."""
+        if component.run is None or component.run.port is None:
+            return None
+        values = self.values_for(component)
+        written = _port_options(part.format(**values) for part in component.run.command)
+        return next((name for name, port in written.items() if port == component.run.port), None)
+
+    def _ports_in_use(self, component_id: str) -> set[int]:
+        """Ports given to the other running components and the ports the host keeps for itself."""
+        taken = set(self.reserved_ports() or ())
+        for other, process in (self.state.read()["processes"] or {}).items():
+            if other != component_id:
+                taken.update(_port_options(process.get("command") or []).values())
+        return taken
+
+    def _assign_ports(self, component_id: str, component: Component, command: list[str]) -> tuple[list[str], dict[str, int]]:
+        """The command with a free port for each port option: its first try, else the last port, else any."""
+        last = self.ports(component_id)
+        avoid = self._ports_in_use(component_id)
+        given: dict[str, int] = {}
+        command = list(command)
+        for index, part in enumerate(command[:-1]):
+            if part in PORT_OPTIONS and command[index + 1].isdigit():
+                port = free_port(int(command[index + 1]), last.get(part), avoid=avoid | set(given.values()))
+                command[index + 1] = str(port)
+                given[part] = port
+        return command, given
 
     # ----- lifecycle
     def adopt(self) -> dict[str, list[str]]:
@@ -298,6 +357,11 @@ class Supervisor:
         if missing:
             raise AwaitingHandover(f"{component_id} waits until it is started with {', '.join(missing)}")
         command, env, cwd = self.command_for(component)
+        command, given = self._assign_ports(component_id, component, command)
+        option = self._health_option(component)
+        if option in given and component.run.env:  # `{port}` in the run's variables: the port its health check was given
+            values = {**self.values_for(component), "port": str(given[option])}
+            env.update({name: value.format(**values) for name, value in component.run.env.items()})
         log_path = self.layout.log_path(component_id)
         log_path.parent.mkdir(parents=True, exist_ok=True)
         kwargs = background_popen_kwargs()
@@ -321,6 +385,8 @@ class Supervisor:
                 "pid": process.pid, "create_time": process_start_time(process.pid), "command": command,
                 "version": component.version, "started_at": started_at,
             }
+            if given and component_id in data["components"]:
+                data["components"][component_id]["ports"] = dict(given)  # kept while they stay free
         self.state.record_event("started", component_id, version=component.version, pid=process.pid)
 
     def _terminate(self, component_id: str):
@@ -354,3 +420,10 @@ class Supervisor:
         delay = min(self.backoff_base * 2 ** (attempt - 1), self.backoff_cap)
         runtime.next_restart_at = now + delay
         return [self.state.record_event("crashed", component_id, code=code, attempt=attempt, restart_in=delay)]
+
+
+def _port_options(command) -> dict[str, int]:
+    """The port each port option of a command names: {'--port': 51234, '--health-port': 51235}."""
+    parts = [str(part) for part in command]
+    return {part: int(parts[index + 1]) for index, part in enumerate(parts[:-1])
+            if part in PORT_OPTIONS and parts[index + 1].isdigit()}

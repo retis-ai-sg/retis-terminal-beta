@@ -11095,6 +11095,13 @@ export const MESSAGES = {
     "es": "Este panel ya no está abierto en este Terminal. Vuelve a cargar esta pestaña.",
     "fr": "Ce panneau n’est plus ouvert dans ce Terminal. Rechargez cet onglet."
   },
+  "This panel closed when the Terminal restarted. Follow the notice at the top of this tab.": {
+    "zh-Hant": "Terminal 重新啟動後，這個面板已經關閉，請依照此分頁最上方的提示繼續。",
+    "zh-Hans": "Terminal 重新启动后，这个面板已经关闭，请按照此标签页最上方的提示继续。",
+    "ja": "Terminal の再起動でこのパネルは閉じられました。このタブの一番上の案内に従ってください。",
+    "es": "Este panel se cerró al reiniciarse el Terminal. Sigue el aviso de la parte superior de esta pestaña.",
+    "fr": "Ce panneau s’est fermé au redémarrage du Terminal. Suivez l’avis en haut de cet onglet."
+  },
   "Plaza session expired. Sign in again.": {
     "zh-Hant": "Plaza 登入已過期，請重新登入。",
     "zh-Hans": "Plaza 登录已过期，请重新登录。",
@@ -13677,5 +13684,68 @@ export const MESSAGES = {
     "ja": "このウィンドウは Retis Terminal のツールバーです。ここをクリックすると細いバーに戻ります。",
     "es": "Esta ventana es la barra de Retis Terminal. Haz clic aquí para volver a hacerla una barra.",
     "fr": "Cette fenêtre est la barre d’outils de Retis Terminal. Cliquez ici pour la réduire en barre."
+  },
+  "Searching… {0} s": {
+    "zh-Hant": "搜尋中… {0} 秒",
+    "zh-Hans": "搜索中… {0} 秒",
+    "ja": "検索中… {0} 秒",
+    "es": "Buscando… {0} s",
+    "fr": "Recherche… {0} s"
+  },
+  "Type a pulse or publisher name to search Plaza.": {
+    "zh-Hant": "輸入脈衝或發布者名稱以搜尋 Plaza。",
+    "zh-Hans": "输入脉冲或发布者名称以搜索 Plaza。",
+    "ja": "パルス名または発行者名を入力して Plaza を検索します。",
+    "es": "Escribe el nombre de un pulso o de un publicador para buscar en Plaza.",
+    "fr": "Saisissez le nom d’un pulse ou d’un éditeur pour chercher dans Plaza."
+  },
+  "No pulses match this search.": {
+    "zh-Hant": "沒有符合此搜尋的脈衝。",
+    "zh-Hans": "没有匹配此搜索的脉冲。",
+    "ja": "この検索に一致するパルスはありません。",
+    "es": "Ningún pulso coincide con esta búsqueda.",
+    "fr": "Aucun pulse ne correspond à cette recherche."
+  },
+  "More publishers matched than one search shows; narrow your search.": {
+    "zh-Hant": "符合的發布者多於一次搜尋可顯示的數量；請縮小搜尋範圍。",
+    "zh-Hans": "匹配的发布者多于一次搜索可显示的数量；请缩小搜索范围。",
+    "ja": "一度の検索で表示できるより多くの発行者が一致しました。検索を絞り込んでください。",
+    "es": "Coinciden más publicadores de los que muestra una búsqueda; acota la búsqueda.",
+    "fr": "Plus d’éditeurs correspondent qu’une recherche n’en affiche ; affinez votre recherche."
+  },
+  "This pulse could not be read from Plaza. Search again.": {
+    "zh-Hant": "無法從 Plaza 讀取此脈衝。請重新搜尋。",
+    "zh-Hans": "无法从 Plaza 读取此脉冲。请重新搜索。",
+    "ja": "このパルスを Plaza から読み取れませんでした。もう一度検索してください。",
+    "es": "No se pudo leer este pulso desde Plaza. Busca de nuevo.",
+    "fr": "Ce pulse n’a pas pu être lu depuis Plaza. Relancez la recherche."
+  },
+  "This pulse offers no display for a data block.": {
+    "zh-Hant": "此脈衝沒有可用於資料區塊的顯示方式。",
+    "zh-Hans": "此脉冲没有可用于数据块的显示方式。",
+    "ja": "このパルスにはデータブロック用の表示がありません。",
+    "es": "Este pulso no ofrece ninguna vista para un bloque de datos.",
+    "fr": "Ce pulse n’offre aucun affichage pour un bloc de données."
+  },
+  "Reading the pulse…": {
+    "zh-Hant": "正在讀取脈衝…",
+    "zh-Hans": "正在读取脉冲…",
+    "ja": "パルスを読み取り中…",
+    "es": "Leyendo el pulso…",
+    "fr": "Lecture du pulse…"
+  },
+  "This page does not accept the setting “{0}”, so it was not kept.": {
+    "zh-Hant": "這個頁面不接受「{0}」這項設定，所以沒有保存。",
+    "zh-Hans": "这个页面不接受“{0}”这项设置，所以没有保存。",
+    "ja": "このページは設定「{0}」を受け付けないため、保存しませんでした。",
+    "es": "Esta página no acepta el ajuste «{0}», así que no se guardó.",
+    "fr": "Cette page n’accepte pas le réglage « {0} », il n’a donc pas été conservé."
+  },
+  "This page no longer accepts the setting “{0}”, so it was left out.": {
+    "zh-Hant": "這個頁面已不再接受「{0}」這項設定，已將它略過。",
+    "zh-Hans": "这个页面已不再接受“{0}”这项设置，已将它略过。",
+    "ja": "このページは設定「{0}」を受け付けなくなったため、省きました。",
+    "es": "Esta página ya no acepta el ajuste «{0}», así que se omitió.",
+    "fr": "Cette page n’accepte plus le réglage « {0} », il a donc été omis."
   }
 };

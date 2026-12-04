@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
+from . import directory_search
 from .call_grants import CURRENT, binding
 
 
@@ -46,7 +47,7 @@ class ScopedPeerTransport:
         # Compatibility only, for phemacast/agent_view/http_aliases.py. Nothing reads it; it never
         # authorizes a peer (Plaza's current decision does, in trusted_agents() and call_headers()).
         self.trusted_origins=set()
-        self.cache=None;self.expiry=0.;self.limit=asyncio.Semaphore(8)
+        self.cache={};self.limit=asyncio.Semaphore(8)
 
     def require_trusted(self,agent):
         # Legacy synchronous callers use this only to validate a target. The
@@ -63,42 +64,104 @@ class ScopedPeerTransport:
             actor=self.registration.agent_id,peer=agent['id'],origin=agent['address'])
         if not accepted and token and not token.startswith('pc-call-') and token!=self.registration._token:
             from .plaza_directory_trust import PlazaDirectoryTrust
-            await PlazaDirectoryTrust(self.plaza,self.client).require(agent,token)
+            await PlazaDirectoryTrust(self.plaza,self.client,narrowed=True).require(agent,token)
             accepted=True
         if not accepted:raise HTTPException(403,'Plaza did not accept this registered peer connection.')
         return agent
 
-    async def directory(self,token='',force=False):
+    def _viewer(self,token=''):
         if token.startswith('pc-call-'):
             parent=CURRENT.get()
             if not parent or parent.get('token')!=token:raise HTTPException(403,'Discovery requires the verified current call context.')
             token=self.registration._token or ''
-        token=token or self.registration._token or ''
-        scope=hashlib.sha256(token.encode()).hexdigest()
-        if not force and self.cache and self.cache[0]==scope and time.monotonic()<self.expiry:return self.cache[1]
-        token=token or self.registration._token or ''
-        response=await self.client.get(self.plaza+'/api/plazas_status',headers={'Authorization':'Bearer '+token} if token else {},params={'include_supported_pulses':'true','live_only':'1'},timeout=httpx.Timeout(20,connect=5),follow_redirects=False)
-        response.raise_for_status();entries=[]
-        for plaza in response.json().get('plazas',[]):
-            if not plaza.get('online'):continue
-            for record in plaza.get('agents',[]):
-                card=record.get('card') or {};address=card.get('address','').rstrip('/');parsed=urlsplit(address)
-                if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:continue
-                entries.append({'id':record.get('agent_id') or card.get('name'),'name':card.get('name'),'address':address,
-                    'meta':card.get('meta') or {},'card':card,'availability':record.get('availability')})
+        return token or self.registration._token or ''
+
+    @staticmethod
+    def search_params(view='default',**narrowing):
+        """Query for one narrowed directory search; refused here, before Plaza, when nothing narrows it.
+
+        Plaza never lists every agent (AGENTS.md, Plaza directory search)."""
+        ids=narrowing.pop('id',None)
+        ids=[ids] if isinstance(ids,str) else list(ids or [])
+        unknown=set(narrowing)-set(directory_search.NARROWING)-set(directory_search.FLAGS)
+        if unknown:raise ValueError(f'Unknown directory search parameter: {sorted(unknown)[0]}.')
+        params=directory_search.params(ids=list(dict.fromkeys(str(i).strip() for i in ids if str(i or '').strip())),view=view,**narrowing)
+        if len([name for name,_ in params if name=='id'])>directory_search.LIMIT:
+            raise ValueError(f'Look up at most {directory_search.LIMIT} agents by id at once.')
+        if not any(name in directory_search.NARROWING for name,_ in params):
+            raise ValueError('Name at least one of id, q, pit_type, pulse, owner, trusted or address; Plaza never lists every agent.')
+        return params
+
+    async def search(self,token='',view='default',**narrowing):
+        """One narrowed Plaza directory search: at most 50 agents, each in the named view."""
+        token=self._viewer(token);params=self.search_params(view,**narrowing)
+        response=await self.client.get(self.plaza+directory_search.PATH,headers={'Authorization':'Bearer '+token} if token else {},
+                                       params=params,timeout=httpx.Timeout(20,connect=5),follow_redirects=False)
+        response.raise_for_status()
+        return response.json()
+
+    async def directory(self,token='',force=False,**narrowing):
+        """Plaza's current entries and trust decisions for one narrowed search of live agents (trust view, at most 50).
+
+        Narrow by id (one id or a list), q, pit_type, pulse, owner, address or trusted=True. Entries carry identity, address,
+        pit type and Plaza's decision for this viewer; never a card or its meta (published_pulse() reads one pulse)."""
+        token=self._viewer(token);params=self.search_params('trust',**narrowing,live_only=True)
+        scope=hashlib.sha256(json.dumps([token,params]).encode()).hexdigest()
+        hit=self.cache.get(scope)
+        if not force and hit and time.monotonic()<hit[0]:return hit[1]
+        payload=await self.search(token,'trust',**narrowing,live_only=True)
+        types={row.get('agent_id'):row.get('pit_type') for row in payload.get('agents') or [] if isinstance(row,dict)}
         from .plaza_directory_trust import directory_entries
-        decisions={row['id']:row for row in directory_entries(response.json())}
+        entries=directory_entries(payload)
         for entry in entries:
-            decision=decisions.get(entry['id'],{})
-            # Plaza's verified registration owner travels with the decision, never the card's claim.
-            entry.update(_plazaTrusted=decision.get('_plazaTrusted') is True,_plazaOwner=decision.get('_plazaOwner'),_plazaOwnerName=decision.get('_plazaOwnerName'))
-        self.cache,self.expiry=(scope,entries),time.monotonic()+15
+            entry['pit_type']=types.get(entry['id']);entry['card']={**entry['card'],'pit_type':entry['pit_type']}
+        self._keep(scope,entries)
         return entries
 
-    async def trusted_agents(self,token=''):
-        # Catalog filtering uses Plaza's current per-agent decision. Dispatch
-        # still re-verifies the exact peer and origin in call_headers().
-        return [row for row in await self.directory(token,force=True) if row['_plazaTrusted'] is True]
+    def _keep(self,key,value):
+        now=time.monotonic()
+        if len(self.cache)>=64:self.cache={k:v for k,v in self.cache.items() if v[0]>now}
+        self.cache[key]=(now+15,value)
+
+    async def trusted_agents(self,token='',**narrowing):
+        # The agents Plaza trusts for this viewer, narrowed further by pulse, pit_type, q, owner or id when given.
+        # Dispatch still re-verifies the exact peer and origin in call_headers().
+        return [row for row in await self.directory(token,force=True,trusted=True,**narrowing) if row['_plazaTrusted'] is True]
+
+    async def published_pulse(self,agent,name,token=''):
+        """The record of one pulse this exact peer publishes: from the caller's row, else Plaza's pulse view."""
+        listed=next((row for row in (agent.get('meta') or {}).get('supported_pulses',[])
+                     if isinstance(row,dict) and name in directory_search.pulse_names(row)),None)
+        if listed is not None:return listed
+        token=self._viewer(token)
+        key=('pulse',hashlib.sha256(token.encode()).hexdigest(),agent['id'],name)
+        hit=self.cache.get(key)
+        if hit and time.monotonic()<hit[0]:return hit[1]
+        payload=await self.search(token,'pulse',id=agent['id'],pulse=name)
+        row=next((row for row in payload.get('agents') or [] if isinstance(row,dict) and row.get('agent_id')==agent['id']
+                  and str(row.get('address') or '').rstrip('/')==str(agent.get('address') or '').rstrip('/')),None)
+        record=row.get('pulse') if row and isinstance(row.get('pulse'),dict) else None
+        self._keep(key,record)
+        return record
+
+    async def route(self,agent,token=''):
+        """The Pipeline endpoint to call this peer through, or None to call it directly.
+
+        A row that carries its card or meta decides here; a search row (identity, address and trust only) asks Plaza's
+        endpoints view of that exact peer."""
+        card=agent.get('card') or {};meta=agent.get('meta') or card.get('meta') or {}
+        if meta or set(card)-{'address','name','pit_type'}:
+            return pipeline_route(agent)
+        token=self._viewer(token)
+        key=('route',hashlib.sha256(token.encode()).hexdigest(),agent['id'])
+        hit=self.cache.get(key)
+        if hit and time.monotonic()<hit[0]:return hit[1]
+        payload=await self.search(token,'endpoints',id=agent['id'])
+        row=next((row for row in payload.get('agents') or [] if isinstance(row,dict) and row.get('agent_id')==agent['id']),None)
+        found=pipeline_route({'card':{'accepts_inbound_from_plaza':row.get('accepts_inbound_from_plaza')},
+                              'meta':{'endpoints':row.get('endpoints') or []}}) if row else None
+        self._keep(key,found)
+        return found
 
     async def call_headers(self,agent,token,method,path,body=None,query=None,*,operation='',delegates=()):
         self.require_trusted(agent);parent=CURRENT.get()
@@ -117,16 +180,17 @@ class ScopedPeerTransport:
 
     async def pulse(self,agent,name,parameters,token='',*,timeout=40,delegates=(),compile_onward=False,user_id=None):
         self.require_trusted(agent)
-        names={pulse.get('pulse_name') or pulse.get('name') for pulse in agent.get('meta',{}).get('supported_pulses',[])}
-        if name not in names:raise HTTPException(422,'The selected peer does not publish this operation.')
         if not isinstance(parameters,dict) or type(timeout) not in (int,float) or not 0<timeout<=300:raise ValueError('Typed peer parameters and bounded time budget required.')
-        if pipeline_route(agent):
+        record=await self.published_pulse(agent,name,token)
+        if record is None:raise HTTPException(422,'The selected peer does not publish this operation.')
+        if await self.route(agent,token):
             if delegates or compile_onward:raise HTTPException(403,'Onward delegation through Pipeline is not supported yet.')
             return await self.pipeline_pulse(agent,name,parameters,token,timeout=timeout)
         if compile_onward and CURRENT.get() is None:
             from .declared_dependencies import compile_dependencies
             if delegates:raise PermissionError('Use exactly the selected publisher declaration; do not merge ambient authority.')
-            delegates=await compile_dependencies(self,agent,name,parameters,token=token,user_id=user_id)
+            publisher={**agent,'meta':{**(agent.get('meta') or {}),'supported_pulses':[record]}}
+            delegates=await compile_dependencies(self,publisher,name,parameters,token=token,user_id=user_id)
         path='/use_practice/get_pulse_data'
         payload={'sender':self.registration.agent_id,'receiver':agent['id'],'msg_type':'get_pulse_data',
             'content':{'pulse_name':name,'params':parameters},'caller_agent_name':self.registration.agent_name,

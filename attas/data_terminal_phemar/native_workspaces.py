@@ -8,7 +8,11 @@ def entry_phema(agent,user):
     meta=agent.get('meta',{})
     owners=[value for value in (meta.get('owner_user_id'),agent.get('card',{}).get('owner_user_id')) if value]
     if not user:return None
-    owned=bool(owners) and all(value==user['id'] for value in owners)
+    # Plaza's decision that this account registered the agent makes it the owner; an owner its card names must be
+    # this account too.
+    registered=(agent.get('_plazaTrusted') is True and agent.get('_plazaScope')=='owner'
+                and agent.get('_plazaViewer')==user['id'])
+    owned=(registered or bool(owners)) and all(value==user['id'] for value in owners)
     # An entry is one read-only practice call, so Plaza's current decision that this
     # account may call the agent's practices is enough. UI and configuration stay owner-only.
     approved=(agent.get('_plazaTrusted') is True and agent.get('_plazaScope')=='practice'
@@ -36,7 +40,8 @@ def mount_native_workspaces(app,principal,network):
     async def entries(request:Request):
         user=await principal(request)
         rows=[]
-        for agent in await network.trusted_agents(user['token']):
+        # The agents Plaza trusts for this account: each one's entry Phema and the owner its card names, by id.
+        for agent in await network.trusted_agents(user['token'],view='meta',key='native_phema_entry',keys=('owner_user_id',)):
             value=entry_phema(agent,user)
             if value:rows.append((agent,value))
             if len(rows)>=50:break

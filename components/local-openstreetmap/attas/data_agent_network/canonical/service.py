@@ -51,7 +51,9 @@ from .history import history_parameters, history_observations
 # 20.0.0: company.shareholding-distribution.v1 (holders and shares by holding band) and company.insider-holdings.v1
 # (directors' and managers' holdings and pledges); Fugle answers them, company.institutional.v1 and fund.holdings.v1
 # through Terminal projections with the viewer's own key (2026-11-26).
-MAPPING_VERSION = '20.0.0'
+# 21.0.0: company.foreign-holding.v1 (foreign investors' shares and percent of issued shares, each trading day); FinMind
+# answers it, company.institutional.v1 and company.margin.v1 with history through Terminal projections (2026-12-03).
+MAPPING_VERSION = '21.0.0'
 # Models whose rows belong to no listing: a request names no instruments, only how many items and, optionally, which
 # of the source's feed tags to read.
 FEED_MODELS = ('research.news_feed.v1',)

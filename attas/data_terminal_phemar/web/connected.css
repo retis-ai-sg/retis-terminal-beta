@@ -136,6 +136,10 @@
 .layout-tabs>nav,.composer-view-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);flex-shrink:0}
 .layout-tabs [role="tab"],.composer-view-tabs button{padding:5px 12px;font-size:11px;color:var(--muted);border-radius:0;border-bottom:2px solid transparent}
 .layout-tabs [aria-selected="true"],.composer-view-tabs [aria-pressed="true"]{color:var(--accent);border-bottom-color:var(--accent);background:var(--raised)}
+/* Agent tabs (layout-tabs.js agentTabsHTML): the waiting seconds sit at the strip's end; a tab's panel fills the content. */
+.agent-tabs>nav[hidden]{display:none}
+.agent-tabs>nav>.agent-tab-waiting{margin:0 0 0 auto;padding:5px 8px;font-size:11px;color:var(--muted)}
+.agent-tabs>.layout-tab-content>.agent-tab-waiting,.agent-tabs>.layout-tab-content>[data-panel-id="agent-tab-failed"]{grid-column:1/-1;margin:8px}
 .layout-tab-content{display:grid;flex:1;min-height:0;min-width:0;overflow:auto;gap:0;grid-auto-rows:minmax(0,1fr)}
 .layout-tab-content>.template-panel{min-height:0;min-width:0}
 @container(max-width:600px){

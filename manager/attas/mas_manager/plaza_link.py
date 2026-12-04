@@ -60,6 +60,21 @@ SITES = 'sites'
 MAX_SITES = 10
 REFRESH_SECONDS = 60
 MAX_RELAY = 1_100_000
+# What a program on this computer may read through the link (`mas_read_plaza`; Alvin, 2026-12-03: "Yes, add the read"):
+# the Data Consultants' published vendor-to-model mappings and the model definitions they name. Free reads, nothing else.
+MAPPINGS_PULSE = 'data_model_mappings'
+# What each read asks for, and of which agents: those Plaza trusts for this computer that publish the pulse.
+READ_PULSES = {'mappings': MAPPINGS_PULSE, 'plan': 'data_model_plan', 'calculate': 'calculate'}
+NONE_PUBLISHES = {'plan': 'No Data Consultant this computer trusts on Plaza plans data now.',
+                  'calculate': 'No Calculator this computer trusts on Plaza is running now.'}
+# Plaza's fixed push to an account's own phone (prompits/core/device_push.py).
+DEVICE_PUSH_PATH = '/api/device-push/send'
+# Keys that mark an answer as the pulse's own, not an envelope around it.
+ANSWER_KEYS = ('sources', 'calls', 'result_type', 'error', 'schema')
+MAPPINGS_SCHEMA = 'phemacast:model-mappings/1'
+READ_TIMEOUT = 30
+MAX_CONSULTANTS = 4
+MAX_READ = 4_000_000
 INNER_PATH = re.compile(r'^(/(components/[a-z0-9][a-z0-9-]{0,62}|manager)/local/v2/[A-Za-z0-9._/-]{1,400}|/shared)$')
 
 
@@ -100,23 +115,31 @@ def site_key(site: str) -> str:
     return hashlib.sha256(site.encode()).hexdigest()[:16]
 
 
+def _causes(error: BaseException):
+    """`error` and each exception it came from, once each."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        yield error
+        error = error.__cause__ or error.__context__
+
+
 def plain_error(error: BaseException, site: str) -> str:
     """Why connecting to `site` failed, in words the owner can act on (the page translates these)."""
     host = urlsplit(site).hostname or site
-    seen = error
-    while seen is not None:
-        if isinstance(seen, socket.gaierror):
-            return f"Can't find {host}. Check the site's address."
-        if isinstance(seen, ssl.SSLError):
-            return f"{host}'s certificate couldn't be checked."
-        if isinstance(seen, (ConnectionRefusedError, TimeoutError)) or type(seen).__name__ in ('ConnectError', 'ConnectTimeout'):
-            found = seen
-            while found is not None and not isinstance(found, socket.gaierror):
-                found = found.__cause__ or found.__context__
-            if found is None:
-                return f"{host} didn't answer. Check the address, or try again later."
-        seen = seen.__cause__ or seen.__context__
+    chain = list(_causes(error))
+    # A certificate that fails its check comes wrapped in a connect error (httpx.ConnectError from
+    # ssl.SSLCertVerificationError): the site answered, so it is the certificate, not a site that didn't answer.
+    if any(isinstance(seen, ssl.SSLError) for seen in chain):
+        return f"{host}'s certificate couldn't be checked."
+    if any(isinstance(seen, socket.gaierror) for seen in chain):
+        return f"Can't find {host}. Check the site's address."
+    if any(isinstance(seen, (ConnectionRefusedError, TimeoutError)) or type(seen).__name__ in ('ConnectError', 'ConnectTimeout')
+           for seen in chain):
+        return f"{host} didn't answer. Check the address, or try again later."
     text = str(error)
+    if 'CERTIFICATE_VERIFY_FAILED' in text or 'certificate verify failed' in text:
+        return f"{host}'s certificate couldn't be checked."
     if 'nodename nor servname' in text or 'Name or service not known' in text or 'getaddrinfo failed' in text:
         return f"Can't find {host}. Check the site's address."
     return text[:300]
@@ -324,6 +347,114 @@ class PlazaLink:
                 'shared': self.shared()}
 
     # ----- the card
+    # ----- reads for programs on this computer
+    def reading(self) -> bool:
+        agent = self.link_agent
+        return self.phase == 'connected' and agent is not None and bool(agent.plaza_token)
+
+    async def read(self, kind: str, refs=(), request=None) -> dict:
+        """One read on this site as this computer's link, for a program on this computer:
+
+        - `mappings`: each trusted Data Consultant's published mappings (at most MAX_CONSULTANTS, in a stable order);
+        - `models`: the definitions of `refs`;
+        - `plan`: a trusted Data Consultant's plan (`data_model_plan`) for `request`, the vendor calls and mappings that
+          answer one canonical request from a source on this computer;
+        - `calculate`: a trusted Calculator's `calculate` over the rows `request` carries (the rows come with the call;
+          the Calculator fetches nothing).
+
+        Plaza decides which agents this computer may trust, as it does for every agent; each costs no points, and the
+        answer is passed on, never kept here."""
+        import httpx
+        agent = self.link_agent
+        plaza, headers = agent.plaza_url.rstrip('/'), {'Authorization': 'Bearer ' + agent.plaza_token}
+        async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT, connect=5), follow_redirects=False,
+                                     trust_env=False) as client:
+            if kind == 'models':
+                response = await client.post(plaza + '/api/schema-query', headers=headers, json={'refs': list(refs)})
+                response.raise_for_status()
+                if len(response.content) > MAX_READ:
+                    raise ValueError('The model definitions are too large to pass on.')
+                records = response.json().get('records') if isinstance(response.json(), dict) else None
+                return {'records': records if isinstance(records, list) else []}
+            rows = await self._trusted(client, plaza, headers, READ_PULSES[kind])
+        if kind in ('plan', 'calculate'):
+            return await self._first_answer(rows, READ_PULSES[kind], dict(request or {}), kind)
+        consultants = []
+        for row in rows[:MAX_CONSULTANTS]:
+            try:
+                answer = await self._ask(row, MAPPINGS_PULSE, {})
+            except Exception as error:  # one consultant that cannot answer leaves the others
+                LOG.info('A Data Consultant did not answer its mappings: %s', type(error).__name__)
+                continue
+            if isinstance(answer, dict) and answer.get('schema') == MAPPINGS_SCHEMA and isinstance(answer.get('sources'), list):
+                consultants.append({'id': row['id'], 'name': str(row.get('name') or '')[:80], 'mappings': answer})
+        if len(json.dumps(consultants)) > MAX_READ:
+            raise ValueError('The mappings are too large to pass on.')
+        return {'consultants': consultants}
+
+    async def push(self, token: str, grant: str) -> str:
+        """Plaza's fixed push to one paired device, as this computer's link (its own agent token): 'sent' or 'gone'.
+        Plaza sends it only when the grant names this token and this link's account; it carries nothing of ours."""
+        import httpx
+        agent = self.link_agent
+        async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT, connect=5), follow_redirects=False,
+                                     trust_env=False) as client:
+            response = await client.post(agent.plaza_url.rstrip('/') + DEVICE_PUSH_PATH, json={'token': token, 'grant': grant},
+                                         headers={'Authorization': 'Bearer ' + agent.plaza_token})
+        if response.status_code == 403:
+            return 'gone'  # a grant from another Plaza or account, or one that ended: the device sends a new one
+        response.raise_for_status()
+        status = (response.json() or {}).get('status')
+        return status if status in ('sent', 'gone') else 'failed'
+
+    @staticmethod
+    async def _trusted(client, plaza, headers, pulse) -> list[dict]:
+        """The agents Plaza trusts for this computer that publish `pulse`, in a stable order: one narrowed directory
+        search (the trusted agents offering `pulse`, at most 50, in the trust view), never the whole directory."""
+        from prompits.core import directory_search
+        from prompits.core.plaza_directory_trust import directory_entries
+        response = await client.get(plaza + directory_search.PATH, headers=headers,
+                                    params=directory_search.params(trusted=True, pulse=pulse, view='trust'))
+        response.raise_for_status()
+        rows = [row for row in directory_entries(response.json()) if row.get('_plazaTrusted') is True]
+        rows.sort(key=lambda row: (str(row.get('name') or '').casefold(), str(row.get('id') or '')))
+        return rows
+
+    async def _ask(self, row, pulse, params):
+        """One pulse of a trusted agent, as this computer's link; its answer out of the envelope it comes in."""
+        answer = await self.link_agent.UsePracticeAsync('get_pulse_data', {'pulse_name': pulse, 'params': params},
+                                                        pit_address={'agent_id': row['id'], 'address': row['address']},
+                                                        timeout=READ_TIMEOUT)
+        for _ in range(5):
+            if not isinstance(answer, dict) or any(k in answer for k in ANSWER_KEYS):
+                break
+            key = next((k for k in ('result', 'payload', 'output', 'content') if isinstance(answer.get(k), dict)), None)
+            if key is None:
+                break
+            answer = answer[key]
+        return answer
+
+    async def _first_answer(self, rows, pulse, params, kind) -> dict:
+        """The first trusted agent's answer that is not a failure; ValueError with the last reason when none is."""
+        reason = NONE_PUBLISHES[kind]
+        for row in rows[:MAX_CONSULTANTS]:
+            try:
+                answer = await self._ask(row, pulse, params)
+            except Exception as error:
+                LOG.info('An agent did not answer %s: %s', pulse, type(error).__name__)
+                reason = f'{row.get("name") or "The agent"} did not answer.'
+                continue
+            if not isinstance(answer, dict):
+                reason = 'The answer could not be read.'
+                continue
+            if answer.get('error'):
+                reason = str(answer['error'])[:300]
+                continue
+            if len(json.dumps(answer)) > MAX_READ:
+                raise ValueError('The answer is too large to pass on.')
+            return {'agent': {'id': row['id'], 'name': str(row.get('name') or '')[:80]}, kind: answer}
+        raise ValueError(reason)
+
     def permission_groups(self) -> list[dict]:
         groups = []
         for item in self.components_cache:
@@ -638,6 +769,53 @@ class PlazaLinks:
             common['sites'] = [site]
         _write_private(self.folder / LINKS_FILE, {'shared': [], **common})
         single.unlink(missing_ok=True)
+
+    def read(self, kind: str, refs=(), request=None) -> dict:
+        """For a program on this computer (`mas_read_plaza`, from a worker thread): the read on the first connected site
+        that answers, in the order the sites are listed."""
+        loop = self.loop
+        if loop is None or not loop.is_running():
+            raise RuntimeError('The Manager is starting; try again in a moment.')
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:  # never wait on the loop the read itself runs on
+            raise RuntimeError('A Plaza read cannot be waited for here.')
+        with self.lock:
+            links = [self.links[site] for site in self.state.get('sites') or [] if site in self.links and self.links[site].reading()]
+        if not links:
+            raise ValueError('This computer is not connected to a Plaza. Connect it in Retis MAS Manager first.')
+        failed = ''
+        for link in links:
+            try:
+                return asyncio.run_coroutine_threadsafe(link.read(kind, refs, request=request), loop).result(READ_TIMEOUT * (MAX_CONSULTANTS + 1))
+            except Exception as error:
+                failed = plain_error(error, link.state.get('site') or '')
+        raise ValueError(failed or 'No Plaza answered.')
+
+    def push(self, token: str, grant: str, done=None) -> bool:
+        """Start Plaza's fixed device push through the first connected site (Plaza's device push); never waits.
+        `done(status)` hears 'sent', 'gone' (forget this token) or 'failed'. False when no site is connected."""
+        loop = self.loop
+        if loop is None or not loop.is_running():
+            return False
+        with self.lock:
+            links = [self.links[site] for site in self.state.get('sites') or [] if site in self.links and self.links[site].reading()]
+        if not links:
+            return False
+        future = asyncio.run_coroutine_threadsafe(links[0].push(token, grant), loop)
+
+        def finished(result):
+            try:
+                status = result.result()
+            except Exception as error:
+                LOG.info('A device push did not go: %s', type(error).__name__)
+                status = 'failed'
+            if done:
+                done(status)
+        future.add_done_callback(finished)
+        return True
 
     def _link(self, site: str) -> PlazaLink:
         link = PlazaLink(self.agent, self.door, self.folder / SITES / site_key(site), common=self,

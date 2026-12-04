@@ -32,4 +32,6 @@ def install_agent_choice_routes(app, principal, network):
         pulse = request.query_params.get('pulse', '')
         if not PULSE.fullmatch(pulse):
             raise HTTPException(422, 'Name the pulse the agents offer.')
-        return {'pulse': pulse, 'agents': offering(await network.trusted_agents(user.get('token', '')), pulse)}
+        # One narrowed search: the agents Plaza trusts that offer this pulse, in its pulses view, and this computer's.
+        rows = await network.trusted_agents(user.get('token', ''), pulse=pulse, view='pulses')
+        return {'pulse': pulse, 'agents': offering(rows, pulse)}

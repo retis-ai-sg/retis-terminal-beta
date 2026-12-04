@@ -12,7 +12,7 @@ ALLOWED={'application/pdf','text/plain','text/html','image/png','image/jpeg','im
 
 async def read_media(network,user,agent_id,report_id,media_id):
     for value in (agent_id,report_id,media_id):identifier(value)
-    agent=await network.agent(agent_id,user['token']);await network.require_trusted(agent, user['token'])
+    agent=await network.agent(agent_id,user['token'],keys=('phemar_capabilities',));await network.require_trusted(agent, user['token'])
     capability=next((c for c in agent['meta'].get('phemar_capabilities',[]) if c.get('id')=='report-generation'),None)
     if not capability:raise HTTPException(403,'Publisher is not a registered Report Phemar.')
     endpoint=urlsplit(capability.get('feature_endpoint') or '/api/report-phemar/feature')

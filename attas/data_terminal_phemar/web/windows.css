@@ -49,7 +49,7 @@
 @container(max-width:400px){.window-canvas .browser-layout{display:flex;flex-direction:column;overflow:auto}.window-canvas .template-panel{overflow:visible;flex-shrink:0}.window-canvas .browser-chrome{padding:9px 7px}.window-canvas .browser-title{gap:6px}.window-canvas .browser-title strong{font-size:10px}.window-canvas .window-tools{gap:0}.window-canvas .window-tools .icon-button{width:22px}.window-canvas .browser-title small{font-size:8px}.window-canvas .window-icon{display:none}}
 @media(max-width:1250px){.topbar .demo-indicator{display:none}.topbar .top-context{display:none}}
 @media(max-width:900px){.window-hint{display:none}.topbar{gap:10px}.top-actions{gap:7px}.topbar .beta{display:none}}
-@media(max-width:720px){.topbar{padding:0 10px;gap:7px}.topbar .brand strong{font-size:13px}.topbar .brand-mark{width:19px;transform:scale(.8);transform-origin:left center;margin-right:-3px}.topbar .top-actions{gap:4px}.topbar .top-actions>.icon-button{display:none}.topbar .avatar{display:none}.sidebar-toggle{width:27px}.app-body.sidebar-collapsed .sidebar{width:48px;padding-left:5px;padding-right:5px}.sidebar-expanded .sidebar{display:flex;position:fixed;left:0;top:58px;width:206px;padding:25px 14px 14px;z-index:9;box-shadow:16px 0 35px #0007}.sidebar-expanded .sidebar .nav-label{display:block}.sidebar-expanded .sidebar .label-row{display:flex}.sidebar-expanded .sidebar .nav-item{justify-content:flex-start;padding:11px 12px}.sidebar-expanded .sidebar .nav-item>span{display:inline}.sidebar-expanded .sidebar .browser-nav,.sidebar-expanded .sidebar .local-status{display:block}.sidebar-expanded .sidebar .nav-count{margin-left:auto}.sidebar-expanded .main{margin-left:48px}.window-canvas .browser-footer>span{max-width:110px}.workspace-caption{min-height:23px}.window-canvas .browser-chrome{min-height:51px}.window-canvas .browser-layout{height:auto!important}.sidebar-expanded .sidebar-bottom{padding-top:20px}}
+@media(max-width:720px){.topbar{padding:0 10px;gap:7px}.topbar .brand strong{font-size:13px}.topbar .brand .retis-logo{width:20px;height:20px}.topbar .top-actions{gap:4px}.topbar .top-actions>.icon-button{display:none}.topbar .avatar{display:none}.sidebar-toggle{width:27px}.app-body.sidebar-collapsed .sidebar{width:48px;padding-left:5px;padding-right:5px}.sidebar-expanded .sidebar{display:flex;position:fixed;left:0;top:58px;width:206px;padding:25px 14px 14px;z-index:9;box-shadow:16px 0 35px #0007}.sidebar-expanded .sidebar .nav-label{display:block}.sidebar-expanded .sidebar .label-row{display:flex}.sidebar-expanded .sidebar .nav-item{justify-content:flex-start;padding:11px 12px}.sidebar-expanded .sidebar .nav-item>span{display:inline}.sidebar-expanded .sidebar .browser-nav,.sidebar-expanded .sidebar .local-status{display:block}.sidebar-expanded .sidebar .nav-count{margin-left:auto}.sidebar-expanded .main{margin-left:48px}.window-canvas .browser-footer>span{max-width:110px}.workspace-caption{min-height:23px}.window-canvas .browser-chrome{min-height:51px}.window-canvas .browser-layout{height:auto!important}.sidebar-expanded .sidebar-bottom{padding-top:20px}}
 
 /* The workspace is the available viewport, with controls but no information header. */
 html,body{height:100%;overflow:hidden}
@@ -136,7 +136,10 @@ html,body{height:100%;overflow:hidden}
 .retis-row-state{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
 .retis-window-row.is-closed .retis-row-state{color:var(--dim)}
 .retis-empty{color:var(--muted);font-size:12px}
-@media(max-width:980px){.retis-toolbar .toolbar-button>span{display:none}.retis-toolbar .toolbar-button{padding:0 8px}}
+/* The window's name keeps its width; the buttons drop their words first (Alvin, 2026-12-03: the name was squashed
+   under the next button), whenever the one row has no room for them (app.js fitToolbarWords). */
+.retis-toolbar .window-menu{flex:none}
+.retis-toolbar[data-icons-only] .toolbar-button>span{display:none}.retis-toolbar[data-name-hidden] .brand strong{display:none}.retis-toolbar[data-icons-only] .toolbar-button{padding:0 8px}
 /* A small toolbar window shows its strip only. */
 @media(max-height:140px){.retis-toolbar-body{display:none}}
 /* The toolbar as a strip (the Mac app, an installed app) is a toolbar, not a window: only the strip, with its menus
@@ -178,12 +181,17 @@ html,body{height:100%;overflow:hidden}
    toolbar take the title bar's place, next to the system's window buttons, and drag the window. */
 [data-titlebar="overlay"] .retis-body .browser-chrome,[data-titlebar="overlay"] .retis-toolbar{app-region:drag;-webkit-app-region:drag;
   padding-left:calc(env(titlebar-area-x,0px) + 8px);padding-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 8px);min-height:env(titlebar-area-height,36px)}
-[data-titlebar="overlay"] .retis-body .browser-chrome :is(button,a,select,input,form),[data-titlebar="overlay"] .retis-toolbar :is(button,a,select,input,form){app-region:no-drag;-webkit-app-region:no-drag}
+[data-titlebar="overlay"] .retis-body .browser-chrome :is(button,a,select,input,form,details,summary,label,[role=button]),[data-titlebar="overlay"] .retis-toolbar :is(button,a,select,input,form,details,summary,label,[role=button]){app-region:no-drag;-webkit-app-region:no-drag}
+/* One window too: its top bar is the caption, beside the system's buttons and the browser's, and moves the window
+   (Alvin, 2026-12-03: "the window can't be moved by drag the top caption"). */
+[data-titlebar="overlay"] .topbar{app-region:drag;-webkit-app-region:drag;
+  padding-left:calc(env(titlebar-area-x,0px) + 8px);padding-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 8px);min-height:env(titlebar-area-height,36px)}
+[data-titlebar="overlay"] .topbar :is(button,a,select,input,form,details,summary,label,[role=button],.plaza-status-popover,.window-menu-list){app-region:no-drag;-webkit-app-region:no-drag}
 /* In the Retis Terminal app (P7) the window's own buttons sit at the top left of the Phema bar and the toolbar; the
    app moves the window from the bar (retisHost.regions). */
 [data-titlebar="host"] .retis-body .browser-chrome,[data-titlebar="host"] .retis-toolbar{padding-left:80px;min-height:32px;-webkit-user-select:none;user-select:none}
-/* The Retis Terminal toolbar's logo: the app's own icon. */
-.retis-toolbar .retis-logo{width:24px;height:24px;border-radius:6px;flex:none;display:block}
+/* The Retis Terminal logo in either top bar: the app's own icon. */
+.brand .retis-logo{width:24px;height:24px;border-radius:6px;flex:none;display:block}
 /* Terminal settings in a window of their own: Settings fill the window, with no dialog frame around them. */
 :root[data-panel-window] #overlay dialog.modal{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;display:flex;flex-direction:column}
 :root[data-panel-window] #overlay dialog.modal::backdrop{background:transparent;backdrop-filter:none}
@@ -191,5 +199,20 @@ html,body{height:100%;overflow:hidden}
 :root[data-panel-window] .retis-body{visibility:hidden}
 /* An installed app's toolbar window left taller than its strip says what it is, and a click makes it the strip. */
 .retis-strip-note{display:none}
-@media(min-height:110px){:root[data-toolbar-strip]:not([data-host-toolbar]) .retis-strip-note{display:block;margin:18px auto 0;padding:8px 14px;max-width:min(560px,calc(100vw - 32px));font-size:12px;color:var(--muted,#8b98a6);background:none;border:1px dashed var(--line,#2a3442);border-radius:8px;cursor:pointer;text-align:center}}
+@media(min-height:161px){:root[data-toolbar-strip]:not([data-host-toolbar]) .retis-strip-note{display:block;margin:18px auto 0;padding:8px 14px;max-width:min(560px,calc(100vw - 32px));font-size:12px;color:var(--muted,#8b98a6);background:none;border:1px dashed var(--line,#2a3442);border-radius:8px;cursor:pointer;text-align:center}}
 :root[data-toolbar-strip] #app:has(.retis-toolbar :is(.arrange-panel,details[open],[data-window-menu-list]:not([hidden]))) .retis-strip-note{display:none}
+/* Chrome won't make a window shorter than about 100 pt, so an installed app's toolbar window can't be a 60 pt strip
+   (Alvin, 2026-12-03: "the toolbar still have a large blank area below"). There the toolbar is one row of taller
+   buttons, each word under its icon, that fills the window (app.js syncStripFloor); without room for the words the
+   buttons keep only their icons; it never makes a second row ("never display in second row"). A menu that grows the
+   window opens below the same row. */
+:root[data-strip-tall][data-toolbar-strip]:not([data-host-toolbar]) .retis-toolbar{height:var(--strip-floor,100dvh);min-height:0;border-bottom:0;gap:10px}
+:root[data-strip-tall] .retis-toolbar .toolbar-button{flex-direction:column;justify-content:center;height:64px;min-width:64px;padding:6px 12px;gap:5px}
+:root[data-strip-tall] .retis-toolbar .toolbar-button .icon{width:20px;height:20px}
+:root[data-strip-tall] .retis-toolbar .toolbar-button>span{font-size:11px;line-height:1}
+:root[data-strip-tall] .retis-toolbar[data-icons-only] .toolbar-button{min-width:44px;padding:6px 10px}
+:root[data-strip-tall] .retis-toolbar .retis-windows-button{display:grid;grid-template-columns:auto auto;column-gap:4px;row-gap:5px;justify-items:center;align-content:center}
+:root[data-strip-tall] .retis-toolbar .retis-windows-button .icon{grid-column:1/3}
+:root[data-strip-tall] .retis-toolbar .retis-logo{width:34px;height:34px;border-radius:8px}
+:root[data-strip-tall] .retis-toolbar .brand strong{font-size:18px}
+:root[data-strip-tall] .retis-toolbar .avatar{width:38px;height:38px}

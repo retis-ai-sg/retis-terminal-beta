@@ -19,6 +19,26 @@ from .trust import trusted_interface_approval
 
 
 MISSING_LOCAL='The program on this computer that shows this view is not answering.'
+# The meta sections a view's publisher is read with: the views it advertises, and the owner its card names.
+VIEW_KEYS=('phemacast_agent_views','owner_user_id')
+
+
+async def current_publisher(network,token,agent_id,keys=VIEW_KEYS):
+    """The publisher by its exact id, as Plaza lists it for this viewer now, with only the meta sections a view needs:
+    never Plaza's whole directory (AGENTS.md, Plaza directory search). Plaza names a registered publisher's owner: the
+    account it verified at registration, which the trust view carries."""
+    rows=await network.directory(token,force=True,id=agent_id,keys=keys)
+    peer=next((row for row in rows if row.get('id')==agent_id),None)
+    if peer is None or peer.get('localId'):return peer
+    return {**peer,'card':{**(peer.get('card') or {}),'owner_user_id':peer.get('_plazaOwner')}}
+
+
+async def advertises(network,peer,pulse,token):
+    """Whether the publisher offers `pulse` now: as its entry lists it, else Plaza's pulse view of that publisher."""
+    if not isinstance(pulse,str) or not pulse:return False
+    if pulse in {row.get('name') or row.get('pulse_name') for row in peer.get('meta',{}).get('supported_pulses',[])}:return True
+    published=getattr(network,'published_pulse',None)
+    return published is not None and await published(peer,pulse,token) is not None
 
 
 def mount_container(app,*,principal,network,config_path,state_dir,window_context,missing_local=None):
@@ -55,7 +75,7 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
     async def load_view(context,value):
         runtime=hosts.runtime(value.get('hostRelease'))
         configured=json.loads(Path(config_path).read_text(encoding='utf-8')).get('views',[])
-        peers=await network.directory(context['user']['token'],force=True);peer=next((row for row in peers if row['id']==value['publisherAgentId']),None)
+        peer=await current_publisher(network,context['user']['token'],value['publisherAgentId'])
         if not peer and str(value['publisherAgentId']).startswith('local-'):
             # A program on this computer that discovery does not list now: Plaza never lists one, so say what to do.
             raise PermissionError(missing_local(value['publisherAgentId']) if missing_local else MISSING_LOCAL)
@@ -90,8 +110,7 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
             raise PermissionError('A local publisher\'s view may call its agent only through composition references.')
         if manifest['dependencies']:
             compiler=manifest.get('extensions',{}).get('phemacast:dependencyAdmission',{}).get('pulse')
-            names={row.get('name') or row.get('pulse_name') for row in peer.get('meta',{}).get('supported_pulses',[])}
-            if compiler not in names:raise PermissionError('Publisher dependency admission is not advertised.')
+            if not await advertises(network,peer,compiler,context['user']['token']):raise PermissionError('Publisher dependency admission is not advertised.')
         await refresh(context,[binding['ref'] for binding in [*manifest['operations'],*manifest['dependencies']]])
         async def invoke(accepted_origin, wire, grant):
             # Recheck trust and the pinned identity/address for every operation,
@@ -124,8 +143,7 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
         return all(pointer(value,path)==context['reviewParameters'][key] for path,key in bindings.items())
     async def dependency_admission(value):
         context=current[value['actor']]
-        peers=await network.directory(context['user']['token'],force=True)
-        peer=next((row for row in peers if row['id']==value['publisherAgentId']),None)
+        peer=await current_publisher(network,context['user']['token'],value['publisherAgentId'],keys=())
         if not peer:raise PermissionError('Dependency compiler publisher unavailable.')
         # Locate the exact admitted mount. Never take a compiler target or pulse
         # from arbitrary frame input, and never grant its declared effects here.
@@ -133,8 +151,7 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
             and mount['session'].digest==value['manifestDigest']),None)
         if session is None:raise PermissionError('Exact current owner mount required for dependency compilation.')
         pulse=session.manifest.get('extensions',{}).get('phemacast:dependencyAdmission',{}).get('pulse')
-        names={row.get('name') or row.get('pulse_name') for row in peer.get('meta',{}).get('supported_pulses',[])}
-        if pulse not in names:raise PermissionError('Current publisher no longer advertises its compiler.')
+        if not await advertises(network,peer,pulse,context['user']['token']):raise PermissionError('Current publisher no longer advertises its compiler.')
         return await network.pulse(peer,pulse,value,context['user']['token'])
     issuer=VerifiedOperationGrantIssuer(httpx.AsyncClient(base_url=network.plaza,timeout=15,trust_env=False),
         user_context=lambda actor:(actor,{'Authorization':'Bearer '+current[actor]['user']['token']}),

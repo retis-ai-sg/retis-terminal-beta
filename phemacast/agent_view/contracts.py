@@ -33,6 +33,10 @@ AI_ACTION_EFFECTS = ('read','view','edit','run','schedule','delete','send')
 # "changed" note), so a Chinese Terminal never asks to allow an English action name. Every AI action title needs an
 # entry in each of the container's other languages; English is the title itself.
 UI = 'phemacast:ui'
+# A view that takes the live rows its owner's answers name (phemacast:live/1). Only a view that declares it is given a
+# live stream: each one holds a connection for as long as the view is open, and a browser keeps only six per host.
+LIVE_ROWS = 'phemacast:live-rows'
+LIVE_ROWS_DECLARATION = {'version': '1.0.0'}
 AI_TITLE_LANGUAGES = ('zh-Hant','zh-Hans','ja','es','fr')
 LANGUAGE_TAG = re.compile(r'^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$')
 PLACEHOLDER = re.compile(r'\{\d+\}')
@@ -136,6 +140,16 @@ def validate_ai_actions(value):
     return deepcopy(value)
 
 
+def live_rows(manifest):
+    """Whether a reviewed manifest asks for live rows (`phemacast:live-rows`); only such a view is given a live stream."""
+    return (manifest.get('extensions') or {}).get(LIVE_ROWS) == LIVE_ROWS_DECLARATION
+
+
+def live_rows_extension():
+    """The manifest extension a view declares when its owner's answers name live rows."""
+    return {LIVE_ROWS: dict(LIVE_ROWS_DECLARATION)}
+
+
 def ai_actions(manifest):
     """The actions a validated manifest offers to AI apps, as a new list; empty when it offers none."""
     declared=(manifest.get('extensions') or {}).get(AI_ACTIONS)
@@ -233,6 +247,7 @@ def validate_manifest(value, *, allow_local=False):
     if not isinstance(extensions,dict) or len(extensions)>64 or any(not re.fullmatch(r'[a-z][a-z0-9.-]+:[A-Za-z0-9._-]+',k) for k in extensions):raise ValueError('Use namespaced extensions.')
     if AI_ACTIONS in extensions:validate_ai_actions(extensions[AI_ACTIONS])
     if UI in extensions:validate_ui_catalog(extensions[UI])
+    if LIVE_ROWS in extensions and extensions[LIVE_ROWS]!=LIVE_ROWS_DECLARATION:raise ValueError('Declare live rows as {"version": "1.0.0"}.')
     if len(canonical(value).encode())>512_000:raise ValueError('Manifest too large.')
     return deepcopy(value)
 

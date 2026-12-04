@@ -88,11 +88,12 @@ def install_paired_routes(app, network, principal):
     async def listing(request: Request):
         user = await principal(request)
         value = pairings.listing()
-        # One this network can't reach may still answer through Plaza and Pipeline (network.keep_relays, run with this
-        # account's listing, kept 15 seconds): looked at again here, so its row says how it connects now.
+        # One this network can't reach may still answer through Plaza and Pipeline (network.refresh_relays, with the
+        # MAS Manager links Plaza trusts for this account, kept 15 seconds): looked at again here, so its row says how
+        # it connects now.
         if (user or {}).get('token') and any(c.get('state') == 'approved' and c.get('online') is False for c in value['computers']):
             try:
-                await network.directory(user['token'])
+                await network.refresh_relays(user['token'])
             except Exception:  # no Plaza now: the row says offline
                 pass
         now = time.monotonic()
@@ -116,17 +117,21 @@ def install_paired_routes(app, network, principal):
     @app.post('/api/paired-computers/{manager_id}/check')
     async def check(manager_id: str, request: Request):
         await principal(request)
+        # Settings asks every few seconds while a computer's owner decides (local-resources.js): only a decision asks
+        # the paired computers again what they share, so its components list at once.
         try:
             answer = await pairings.check(manager(manager_id))
-            await pairings.refresh()
+            if answer.get('state') != 'pending':
+                await pairings.refresh()
         except (PairingError, ValueError) as error:
             raise refused(error) from error
-        network.expiry = 0  # the directory lists what the computer shares now
+        if answer.get('state') != 'pending':
+            network.forget_cached()  # the next look lists what the computer shares now
         return answer
 
     @app.delete('/api/paired-computers/{manager_id}')
     async def forget(manager_id: str, request: Request):
         await principal(request)
         pairings.forget(manager(manager_id))
-        network.expiry = 0
+        network.forget_cached()
         return pairings.listing()

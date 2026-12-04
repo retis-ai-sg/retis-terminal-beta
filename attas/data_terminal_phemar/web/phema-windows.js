@@ -1,6 +1,9 @@
 /**
  * Where each Phema's window was last placed in this Terminal window, so it opens there again.
  *
+ * On the one-window canvas a place is the window's frame there; in Separate windows it is the screen its own window was
+ * on and where on that screen (`own`). A row keeps either or both, so switching layouts loses neither.
+ *
  * The places are a preference of the window (`phemaWindows`, per account and Terminal window, in the Terminal's store
  * with its other settings), keyed by the Phema's own id: the identity the Terminal already gives an opened Phema
  * (agent workspace entries reuse its window, view-kept results and scheduled runs follow it), and the one every way of
@@ -21,14 +24,40 @@ export function phemaWindowKey(browser){
  return typeof id==='string'&&id.length>0&&id.length<=KEY_LENGTH?id:null;
 }
 
+const within=(value,low)=>finite(value)&&value>=low&&value<=MAX_PIXELS;
+
+/**
+ * The place every new Retis Window was given before 2026-12-03, 420 x 300 at the top left of its screen, which was then
+ * kept as its Phema's own though the person never chose it. It is not a place to open at again (Alvin, 2026-12-03).
+ */
+export const oldDefaultPlace=value=>value.width===420&&value.height>=280&&value.height<=340&&value.x>=0&&value.x<=108&&value.y>=0&&value.y<=108;
+
+/** A Phema's own window in Separate windows: its screen, and its place relative to that screen's usable area. */
+function ownRow(value){
+ const screen=value?.screen;
+ if(!value||typeof value!=='object'||!screen||typeof screen!=='object')return null;
+ if(!within(value.x,-MAX_PIXELS)||!within(value.y,-MAX_PIXELS)||!within(value.width,1)||!within(value.height,1))return null;
+ if(oldDefaultPlace(value))return null;
+ if(!within(screen.left,-MAX_PIXELS)||!within(screen.top,-MAX_PIXELS)||!within(screen.width,1)||!within(screen.height,1))return null;
+ const label=typeof screen.label==='string'?screen.label.slice(0,120):'';
+ return {screen:{label,left:Math.round(screen.left),top:Math.round(screen.top),width:Math.round(screen.width),height:Math.round(screen.height),primary:screen.primary===true},
+  x:Math.round(value.x),y:Math.round(value.y),width:Math.round(value.width),height:Math.round(value.height)};
+}
+
+/** A row has the window's frame on the one-window canvas, its own window's place (`own`), or both. */
 function row(value){
  if(!value||typeof value!=='object'||typeof value.phema!=='string'||!value.phema||value.phema.length>KEY_LENGTH)return null;
- const sizes=['x','y','width','height'].map(name=>value[name]);
- if(!sizes.every(finite)||value.x<0||value.y<0||value.width<1||value.height<1||sizes.some(n=>n>MAX_PIXELS))return null;
  if(!Number.isInteger(value.at)||value.at<=0)return null;
+ const sizes=['x','y','width','height'].map(name=>value[name]);
+ const canvas=sizes.every(finite)&&value.x>=0&&value.y>=0&&value.width>=1&&value.height>=1&&!sizes.some(n=>n>MAX_PIXELS);
+ const own=value.own?ownRow(value.own):null;
+ if(!canvas&&!own)return null;
  const [x,y,width,height]=sizes.map(Math.round);
- return {phema:value.phema,x,y,width,height,maximized:value.maximized===true,at:value.at};
+ return {phema:value.phema,...(canvas?{x,y,width,height,maximized:value.maximized===true}:{}),...(own?{own}:{}),at:value.at};
 }
+
+/** Whether a kept row has a frame on the one-window canvas (a Phema only used in Separate windows has none). */
+export const hasCanvasPlace=item=>!!item&&finite(item.width);
 
 /** The kept places as the store holds them: valid rows only, one per Phema, newest first, at most the limit. */
 export function normalizePhemaWindows(value){
@@ -70,20 +99,32 @@ export function createPhemaWindows({read,write,now=()=>Date.now()}){
   }
   saving=null;
  }
+ function save(previous,fields){
+  const value=row({...fields,at:Math.max(now(),(previous?.at||0)+1)});
+  if(!value)return null;
+  pending=normalizePhemaWindows([value,...list().filter(item=>item.phema!==value.phema)]);
+  if(!saving)saving=flush();
+  return value;
+ }
  return {
   /** The saved place of a Phema's window, or null. */
   get(key){return key?list().find(item=>item.phema===key)||null:null;},
-  /** Keep a Phema's window place; a part left out (frame or maximized) stays as it was saved. */
+  /** Keep a Phema's window place on the canvas; a part left out (frame or maximized) stays as it was saved. */
   remember(key,{frame,maximized}={}){
    if(!key)return null;
-   const previous=list().find(item=>item.phema===key)||null,place=frame||previous;
+   const previous=list().find(item=>item.phema===key)||null,place=frame||(hasCanvasPlace(previous)?previous:null);
    if(!place)return null;
-   const value=row({phema:key,x:place.x,y:place.y,width:place.width,height:place.height,
-    maximized:typeof maximized==='boolean'?maximized:previous?.maximized===true,at:Math.max(now(),(previous?.at||0)+1)});
-   if(!value)return null;
-   pending=normalizePhemaWindows([value,...list().filter(item=>item.phema!==key)]);
-   if(!saving)saving=flush();
-   return value;
+   return save(previous,{phema:key,x:place.x,y:place.y,width:place.width,height:place.height,
+    maximized:typeof maximized==='boolean'?maximized:previous?.maximized===true,...(previous?.own?{own:previous.own}:{})});
+  },
+  /** Keep where a Phema's own window is in Separate windows: its screen and place there (a Retis Window's placement). */
+  rememberOwn(key,{screen,rect}={}){
+   if(!key||!screen||!rect)return null;
+   const previous=list().find(item=>item.phema===key)||null,own=ownRow({screen,...rect});
+   if(!own)return null;
+   if(previous?.own&&JSON.stringify(previous.own)===JSON.stringify(own))return previous;
+   const canvas=hasCanvasPlace(previous)?{x:previous.x,y:previous.y,width:previous.width,height:previous.height,maximized:previous.maximized}:{};
+   return save(previous,{phema:key,...canvas,own});
   },
   /** Resolves once every change so far is saved (or failed to save). */
   settled(){return saving||Promise.resolve();},

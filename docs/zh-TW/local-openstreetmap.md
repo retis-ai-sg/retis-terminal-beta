@@ -12,7 +12,7 @@
 需要比 0.1.5-beta 更新、Retis MAS 管理員裡有 **本機 OpenStreetMap** 的 Retis Terminal，以及網路連線。只需要做一次。
 
 1. 更新 Retis Terminal：[Mac](install-mac.md)、[Windows](install-windows.md)。Retis MAS 管理員隨附在內，會自己啟動。
-2. 在 Retis Terminal 側邊欄按 **新增資料瀏覽器**。在最上方的 **這台電腦** 下選 **Retis MAS Manager**，按 **開啟 Retis MAS Manager**，就會開啟「Retis MAS 管理員」。
+2. 在 Retis Terminal 側邊欄按 **新增資料瀏覽器**，在 **搜尋 Phema** 輸入 `MAS`，選標示 **本機** 的 **Retis MAS 管理員**（Retis MAS Manager），按 **開啟**，就會開啟「Retis MAS 管理員」。
 3. 在 **本機 OpenStreetMap** 那一列按 **安裝**。
 4. 閱讀下方的說明。同意的話，按 **同意並安裝**。
 5. 等這一列顯示 **執行中**。通常不到一分鐘。
@@ -45,7 +45,7 @@ Retis MAS 管理員在安裝前會顯示 **請先同意以下條款：**，以�
 ## 確認安裝結果
 
 1. 開啟左下角的 **終端設定** → **連線**。
-2. 在 **這台電腦** 下，**Local OpenStreetMap** 顯示 **執行中**。如果還沒出現，按 **探索**。
+2. 在 **這台設備** 下，**Local OpenStreetMap** 顯示 **執行中**。如果還沒出現，按 **探索**。
 
 ## 在地球檢視加入地圖
 
@@ -67,7 +67,7 @@ Retis MAS 管理員在安裝前會顯示 **請先同意以下條款：**，以�
 
 ## 停止或移除
 
-開啟 **Retis MAS 管理員**（**新增資料瀏覽器** → **這台電腦**），在 **本機 OpenStreetMap** 那一列：
+開啟 **Retis MAS 管理員**（在 **新增資料瀏覽器** 選標示 **本機** 的 Retis MAS 管理員），在 **本機 OpenStreetMap** 那一列：
 
 - **停止**：停止執行，直到您按 **啟動**。
 - **移除**：解除安裝。除非您取消勾選 **保留資料**，它的資料（包括保存的圖磚）會保留。勾選 **保留資料** 時，重新安裝不必再同意一次同樣的說明。

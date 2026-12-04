@@ -18,6 +18,11 @@ components the owner switched on for it; the components themselves still serve o
 
 This module is the protocol both sides share, the Manager's advert, and the device's side: finding Managers on the
 LAN, pairing, and the rows a Terminal lists for a paired computer's resources.
+
+Pushes (Plaza's device push, prompits/core/device_push.py): the phone app writes its push token to PUSH_FILE. When a
+window signs in to its Plaza, the device asks that Plaza for a grant for its token with the window's own session, and
+hands the token and grant to each computer it paired with (`mas_device_push`). The computer's Manager then has Plaza
+send a fixed push when a program there notifies, and the phone reads the details from the computer.
 """
 from __future__ import annotations
 
@@ -256,6 +261,11 @@ class ManagerAdvert:
 # The iPhone app browses for Managers itself (python-zeroconf needs Apple's multicast entitlement there) and writes
 # what it finds to this file; a Terminal that runs zeroconf browses on its own.
 MANAGERS_FILE = 'PHEMACAST_LAN_MANAGERS_FILE'
+# The phone app writes its push token here ({"token", "environment", "on"}); a Terminal without one never pushes.
+PUSH_FILE = 'PHEMACAST_PUSH_TOKEN_FILE'
+PUSH_TOKEN = re.compile(r'^[0-9a-f]{64,200}$')
+GRANT_AGAIN = 30 * 86400   # a grant is asked again this long before it ends
+PUSH_LOOK = 600            # seconds between two looks at the token for one signed-in account
 REFRESH_SECONDS = 30
 # How long a call waits to connect to a paired computer on this network before it gives up on that route.
 CONNECT_SECONDS = 5
@@ -413,7 +423,8 @@ class Pairings:
     `details` is what this device tells about itself when it asks to pair (`device_details`' model, system and
     app_version), or a function that answers it then; without it, the model and system this device reports."""
 
-    def __init__(self, load, save, *, platform_name=None, details=None, browse=True, managers_file=None, clock=time.time):
+    def __init__(self, load, save, *, platform_name=None, details=None, browse=True, managers_file=None, push_file=None,
+                 grant=None, clock=time.time):
         import sys
         self._load, self._save = load, save
         self.platform = (platform_name or sys.platform)[:80]
@@ -424,7 +435,15 @@ class Pairings:
         self.sessions: dict[str, PairedSession] = {}
         self.current: list[dict] = []
         self.online: dict[str, bool] = {}
+        # Called when what paired computers share with this device, or whether they answer, changes (a computer
+        # approved this device, was forgotten, came back or went away), so whatever lists them can look again.
+        self.on_change = None
         self.task = self.zc = self.browser = None
+        # Pushes: the file the phone app writes, and `grant(token, environment, access_token)`, which asks this
+        # Terminal's Plaza for a grant with a signed-in window's session.
+        self.push_file, self.grant = push_file, grant
+        self.push_looked: dict[str, float] = {}
+        self.push_task = None
 
     # ----- records
     def state(self) -> dict:
@@ -542,7 +561,105 @@ class Pairings:
         state['computers'].pop(manager_id, None)
         self._save(state)
         self.sessions.pop(manager_id, None)
-        self.current = [row for row in self.current if row.get('paired') != manager_id]
+        self.online.pop(manager_id, None)
+        self._set_current([row for row in self.current if row.get('paired') != manager_id], dict(self.online))
+
+    # ----- telling what lists them
+    @staticmethod
+    def _shape(rows) -> list:
+        return sorted((str(row.get('paired')), str(row.get('id')), str(row.get('url'))) for row in rows)
+
+    def _set_current(self, rows: list[dict], online_before: dict):
+        changed = self._shape(rows) != self._shape(self.current) or self.online != online_before
+        self.current = rows
+        if changed and callable(self.on_change):
+            try:
+                self.on_change()
+            except Exception:  # a listener's trouble never stops pairing
+                pass
+
+    # ----- pushes
+    def push_token(self) -> dict | None:
+        """What the phone app wrote: {token, environment, on}; None without a file or a valid token."""
+        if not self.push_file:
+            return None
+        try:
+            told = json.loads(open(self.push_file, encoding='utf-8').read())
+        except (OSError, ValueError):
+            return None
+        token = told.get('token') if isinstance(told, dict) else None
+        if not isinstance(token, str) or not PUSH_TOKEN.fullmatch(token):
+            return None
+        return {'token': token, 'environment': 'sandbox' if told.get('environment') == 'sandbox' else 'production',
+                'on': told.get('on') is not False}
+
+    def signed_in(self, account: str, access_token: str):
+        """A window signed in to its Plaza as `account`: get a grant for the push token, if one is needed, and hand
+        it to the paired computers, in the background, at most once in PUSH_LOOK for an account."""
+        if not self.push_file or self.grant is None or not account or not access_token:
+            return
+        now = time.monotonic()
+        if now - self.push_looked.get(account, float('-inf')) < PUSH_LOOK or (self.push_task and not self.push_task.done()):
+            return
+        self.push_looked[account] = now
+        self.push_task = asyncio.ensure_future(self._push(account, access_token))
+
+    async def _push(self, account, access_token):
+        try:
+            await self.push_grant(account, access_token)
+            await self.push_send()
+        except Exception:  # tried again when a window next signs in, or at the next refresh
+            pass
+
+    async def push_grant(self, account: str, access_token: str):
+        """Ask Plaza for a grant when the token, the account or the environment changed, or the grant ends soon."""
+        told = self.push_token()
+        if told is None or not told['on']:
+            return
+        state = self.state()
+        kept = state.get('push') if isinstance(state.get('push'), dict) else {}
+        same = (kept.get('token_hash') == _hash(told['token']) and kept.get('account') == account
+                and kept.get('environment') == told['environment'])
+        if same and float(kept.get('expires_at') or 0) - self.clock() > GRANT_AGAIN:
+            return
+        answer = await self.grant(told['token'], told['environment'], access_token)
+        grant = answer.get('grant') if isinstance(answer, dict) else None
+        if not isinstance(grant, str):
+            return
+        state['push'] = {'token_hash': _hash(told['token']), 'grant': grant, 'account': account,
+                         'environment': told['environment'], 'expires_at': float(answer.get('expires_at') or 0)}
+        self._save(state)
+
+    async def push_send(self):
+        """Hand the token and grant to each approved computer that does not have them yet (or turn pushes off there
+        when the person did)."""
+        told = self.push_token()
+        if told is None:
+            return
+        state = self.state()
+        kept = state.get('push') if isinstance(state.get('push'), dict) else {}
+        on = told['on'] and kept.get('token_hash') == _hash(told['token']) and isinstance(kept.get('grant'), str)
+        if told['on'] and not on:
+            return  # no grant for this token yet: it comes when a window signs in
+        parameters = {'on': True, 'token': told['token'], 'grant': kept['grant']} if on else {'on': False}
+        mark = _hash(json.dumps(parameters, sort_keys=True))
+        changed = False
+        for computer in list(state['computers'].values()):
+            if computer.get('state') != 'approved' or computer.get('push_sent') == mark:
+                continue
+            try:
+                session = await self._session(computer)
+                answer = await session.send('POST', '/manager/local/v2/call', {
+                    'operation': 'mas_manager_dispatch', 'parameters': {
+                        'operation': 'mas_device_push', 'parameters': parameters,
+                        'request_key': 'push-' + secrets.token_hex(8)}})
+            except Exception:
+                continue  # not on this network now: tried at the next refresh
+            if isinstance(answer, dict) and not answer.get('error'):
+                computer['push_sent'] = mark
+                changed = True
+        if changed:
+            self._save(state)
 
     # ----- what paired computers share
     def rows(self) -> list[dict]:
@@ -551,6 +668,7 @@ class Pairings:
     async def refresh(self) -> list[dict]:
         """Ask each paired computer what it shares with this device now (and each waiting one whether it decided)."""
         state = self.state()
+        online_before = dict(self.online)
         moved = False
         for computer in state['computers'].values():
             seen = next((row for row in self.found() if row['id'] == computer['id'] and row['pin'] == computer['pin']), None)
@@ -574,7 +692,12 @@ class Pairings:
                 continue
             self.online[computer['id']] = True
             rows.extend(shared_rows(computer, session, shared))
-        self.current = rows
+        self._set_current(rows, online_before)
+        if self.push_file:
+            try:
+                await self.push_send()  # a computer approved since, or back on this network
+            except Exception:
+                pass
         return rows
 
     async def start(self):
@@ -627,6 +750,10 @@ class Pairings:
         if self.zc:
             await self.zc.async_close()
         self.task = self.browser = self.zc = None
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha256(('push:' + text).encode()).hexdigest()[:24]
 
 
 def shared_rows(computer: dict, session: PairedSession, shared: dict) -> list[dict]:

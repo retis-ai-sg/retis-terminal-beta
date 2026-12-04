@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import os
 import time
@@ -46,13 +47,182 @@ def pulse_title(record):
                 and all(isinstance(lang, str) and isinstance(text, str) and 0 < len(text) <= 200 for lang, text in values.items())}
     return {**result, 'ui': {'version': 1, 'defaultLocale': bundle['defaultLocale'], 'messages': messages}} if messages else result
 
+LOCAL = 'local-'  # a program on this computer, or one another computer shares with it: never on Plaza
+SEARCH_TTL = 15   # seconds a directory search's answer is kept for its viewer
+FORCED_TTL = 10   # a forced read takes an answer at most this old
+SEARCH_CACHE = 256
+SEARCH_LIMIT = 50  # Plaza answers at most 50 agents a search, and looks up at most 50 ids at once
+PLAZA_ONLY = ('owner', 'address', 'role', 'practice', 'party')  # what only Plaza's records say, never a local program's
+# An agent id as Plaza holds one (prompits.core.directory_search): any other id names no agent on Plaza.
+AGENT_ID = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9._:@-]{0,126}[A-Za-z0-9])?$')
 
 
+def search_params(view, key, narrowing):
+    """One directory search's query, checked here as Plaza checks it (prompits.core.directory_search): narrowed, at most
+    50 ids, in one named view."""
+    from prompits.core import directory_search
+    narrowing = dict(narrowing)
+    ids = narrowing.pop('id', None)
+    ids = [ids] if isinstance(ids, str) else list(ids or [])
+    unknown = set(narrowing) - set(directory_search.NARROWING)
+    if unknown:
+        raise HTTPException(422, f'Unknown directory search parameter: {sorted(unknown)[0]}.')
+    params = directory_search.params(ids=list(dict.fromkeys(str(item) for item in ids if item)), view=view,
+                                     **narrowing, **({'key': key} if key else {}))
+    try:
+        directory_search.parse(params)
+    except directory_search.SearchRefused as exc:
+        raise HTTPException(422, str(exc)) from None
+    return params
 
 
+def entries_of(payload, view, key=None, pulse=None):
+    """One directory search's answer as Terminal entries: identity, address and the view's own fields, never a card or a
+    whole meta (AGENTS.md, Plaza directory search). `_views` names what an entry carries, so a later need asks Plaza only
+    for the rest (Network.published_pulse, Network.route)."""
+    from prompits.core.plaza_directory_trust import directory_entries
+    rows = [row for row in payload.get('agents') or [] if isinstance(row, dict) and isinstance(row.get('agent_id'), str) and row['agent_id']]
+    # The name people read, when the card gives one (a source's name without "DataSource"); lookups keep `name`.
+    shown = {row['agent_id']: row['display_name'].strip()[:120] for row in rows
+             if isinstance(row.get('display_name'), str) and row['display_name'].strip()}
+    if view == 'trust':
+        types = {row['agent_id']: row.get('pit_type') for row in rows}
+        entries = directory_entries(payload)
+        for entry in entries:
+            entry['pit_type'] = types.get(entry['id'])
+            entry['card'] = {**entry['card'], 'pit_type': entry['pit_type']}
+            entry['_views'] = ['trust']
+            if entry['id'] in shown:
+                entry['displayName'] = shown[entry['id']]
+        return entries
+    label = 'pulse:' + str(pulse) if view == 'pulse' else 'meta:' + str(key) if view == 'meta' else view
+    entries = []
+    for row in rows:
+        address = str(row.get('address') or '').rstrip('/')
+        card = {'name': row.get('name'), 'pit_type': row.get('pit_type'), **({'address': address} if address else {})}
+        meta = {}
+        if view == 'pulses':
+            meta['supported_pulses'] = [record for record in row.get('pulses') or [] if isinstance(record, dict)]
+        elif view == 'pulse':
+            meta['supported_pulses'] = [row['pulse']] if isinstance(row.get('pulse'), dict) else []
+        elif view == 'endpoints':
+            meta['network_endpoints'] = row.get('network_endpoints') or []
+            meta['endpoints'] = row.get('endpoints') or []
+            card.update({name: row[name] for name in ('connectivity_mode', 'accepts_direct_call', 'accepts_inbound_from_plaza')
+                         if row.get(name) is not None})
+        elif view == 'meta':
+            section = row['meta'].get(key) if isinstance(row.get('meta'), dict) else None
+            if section is not None:
+                meta[key] = section
+        elif view == 'practices':
+            card.update(practices=[item for item in row.get('practices') or [] if isinstance(item, dict)],
+                        role=row.get('role'), party=row.get('party'))
+        entries.append({'id': row['agent_id'], 'name': row.get('name'), 'pit_type': row.get('pit_type'), 'address': address,
+                        **({'displayName': shown[row['agent_id']]} if row['agent_id'] in shown else {}),
+                        'availability': row.get('availability'), 'card': card, 'meta': meta, '_views': [label]})
+    return entries
 
 
+def pulse_key(record):
+    return record.get('pulse_name') or record.get('name') or record.get('pulse_id')
 
+
+def merge(entries, more):
+    """Add another view of the same agents to `entries`, by id: a fuller pulse record replaces its summary."""
+    found = {entry['id']: entry for entry in more}
+    for entry in entries:
+        extra = found.get(entry['id'])
+        if extra is None:
+            continue
+        pulses = extra['meta'].get('supported_pulses')
+        entry['meta'] = {**entry['meta'], **{k: v for k, v in extra['meta'].items() if k != 'supported_pulses'}}
+        if pulses is not None:
+            kept = {pulse_key(record): record for record in entry['meta'].get('supported_pulses') or []}
+            for record in pulses:
+                kept[pulse_key(record)] = {**kept.get(pulse_key(record), {}), **record}
+            entry['meta']['supported_pulses'] = list(kept.values())
+        entry['card'] = {**entry['card'], **{k: v for k, v in extra['card'].items() if v is not None}}
+        for name, value in extra.items():
+            if name.startswith('_plaza') or name not in ('meta', 'card', '_views') and value not in (None, ''):
+                entry[name] = value
+        entry['_views'] = [*entry['_views'], *(view for view in extra['_views'] if view not in entry['_views'])]
+    return entries
+
+
+def pulse_names(entry):
+    return {name for record in (entry.get('meta') or {}).get('supported_pulses') or [] if isinstance(record, dict)
+            for name in (record.get('pulse_name'), record.get('name'), record.get('pulse_id')) if name}
+
+
+def pulse_records(entry, text=''):
+    """The pulse records an entry offers; with `text`, only those whose name, title or description holds it (as Plaza's
+    pulse_q narrows)."""
+    from prompits.core.directory_search import pulse_text_matches
+    return [record for record in (entry.get('meta') or {}).get('supported_pulses') or []
+            if isinstance(record, dict) and (not text or pulse_text_matches(record, text))]
+
+
+CATALOG_SUMMARY = ('name', 'description', 'mode', 'category')
+
+
+def catalog_listing(agents, *, only=None, summary=False, keep=None):
+    """Publishers and their pulses as the Terminal's catalog lists them. A summary (a search's answer) carries no
+    schemas, fields or templates: a picker reads the chosen pulse by its id. `keep(agent, record)` picks records."""
+    publishers, pulses = [], []
+    for agent in agents:
+        if only is not None and agent['id'] != only:
+            continue
+        publishers.append({'id': agent['id'], 'name': agent['name'],
+                           'type': agent.get('pit_type', 'agent'), 'activity': agent.get('availability', 'unknown')})
+        advertised = [*agent.get('meta', {}).get('supported_pulses', []), *agent.get('card', {}).get('supported_pulses', [])]
+        seen = set()
+        for record in advertised:
+            if not isinstance(record, dict):
+                continue
+            name = record.get('pulse_name') or record.get('name')
+            if not name or name in seen or (keep and not keep(agent, record)):
+                continue
+            seen.add(name)
+            row = {'id': agent['id'] + ':' + name, 'name': record.get('name') or name,
+                   'description': record.get('description', ''), 'publisherId': agent['id'],
+                   'operation': name, 'provenance': {'agentId': agent['id'], 'endpointId': name},
+                   'mode': record.get('mode', 'snapshot'), 'category': record.get('category', 'Pulse'),
+                   'executionKind': 'pulse',
+                   # The owner's readable name and its translations, as a Phema names itself (phemacast:ui).
+                   **pulse_title(record)}
+            if summary:
+                row['summary'] = True
+            else:
+                row.update({'inputSchema': record.get('input_schema', {}), 'outputSchema': record.get('output_schema', {}),
+                            'fields': record.get('fields', []), 'schema': record.get('schema', ''),
+                            'templates': record.get('templates', [])})
+            pulses.append(row)
+    return publishers, pulses
+
+
+def local_match(entry, narrowing):
+    """Whether a program on this computer fits a search: by id, name, pulse or type; a trusted search includes it (being on
+    this computer is its trust). Owner, address, role, practice and party are Plaza's records, which never list one."""
+    for name, value in narrowing.items():
+        if name == 'id':
+            if entry['id'] not in ({value} if isinstance(value, str) else set(value)):
+                return False
+        elif name == 'q':
+            text = str(value).lower()
+            if text not in entry['id'].lower() and text not in str(entry.get('name') or '').lower():
+                return False
+        elif name == 'pulse':
+            if value not in pulse_names(entry):
+                return False
+        elif name == 'pulse_q':
+            if not pulse_records(entry, str(value).lower()):
+                return False
+        elif name == 'pit_type':
+            if value not in (entry.get('pit_type'), (entry.get('meta') or {}).get('pit_type')):
+                return False
+        elif name in PLAZA_ONLY:
+            return False
+    return True
 
 
 class Network:
@@ -86,16 +256,19 @@ class Network:
         # The signed-in account behind each recent token, for calls that must name it (owner-limited delegation).
         self.token_accounts = {}
         self.local_only = False
-        self.cache = None
-        self.expiry = 0
-        self.fetched = 0
+        # Narrowed directory searches, kept per viewer and search ({scope: (when, entries)}), and the ones on their way.
+        self.searches = {}
         self.directory_pending = {}
+        # When each account last looked at what other computers share through Plaza (refresh_relays).
+        self.relays_checked = {}
+        self.relay_pending = {}
         self.limit = asyncio.Semaphore(6)
         self.payment_locks = {}
         self.public_transport = getattr(client, 'public_network', None)
         from prompits.core.plaza_directory_trust import PlazaDirectoryTrust
-        # Reuse each account's Plaza trust answer for 10 seconds; Plaza stays the authority.
-        self.plaza_trust = PlazaDirectoryTrust(plaza, client, ttl=10)
+        # Reuse each account's Plaza trust answer for 10 seconds; Plaza stays the authority. Every answer is about one
+        # agent, by its id (AGENTS.md, Plaza directory search).
+        self.plaza_trust = PlazaDirectoryTrust(plaza, client, ttl=10, narrowed=True)
         from .local_transport import local_source_origins
         self.local_source_origins = local_source_origins(plaza_url=self.plaza)
         # Agents come from this window's Plaza alone: no deployment manifest adds Plazas, origins or source lists.
@@ -124,13 +297,9 @@ class Network:
             return agent
         return await self.plaza_trust.require(agent, token)
 
-    async def trusted_agents(self, token=''):
-        # Discovery caches never grant connection authority. Execution performs
-        # a fresh Plaza lookup even when a caller holds an older directory row.
-        return [row for row in await self.directory(token, force=True)
-                if row.get('_plazaTrusted') is True or row.get('localId')]
-
-    async def directory(self, token='', force=False):
+    def viewer(self, token=''):
+        """The token a directory search goes out with: the window's own, or this agent's own while it serves a verified
+        call (a call grant is audience-bound to this agent, not a Plaza login)."""
         from .account_access import CURRENT, NotApproved, NOT_APPROVED
         if isinstance(CURRENT.get(), NotApproved):
             # An account that has not approved this Terminal calls no agent: not even to list them.
@@ -140,69 +309,184 @@ class Network:
             parent = CURRENT.get()
             if not parent or parent.get('token') != token:
                 raise HTTPException(403, 'Directory lookup requires a verified call context.')
-            # A call grant is audience-bound to this agent, not a Plaza login.
             # Discovery uses the agent identity; source calls still require a
             # child grant constrained by the verified parent authorization.
             token = self.registration._token or ''
             if not token:
                 raise HTTPException(503, 'Agent Plaza connection is unavailable for source discovery.')
-        # Cache is scoped by authenticated viewer; private metadata must not leak.
-        scope = hashlib.sha256(token.encode()).hexdigest()
-        now = time.monotonic()
-        if self.cache and self.cache[0] == scope and (now < self.expiry if not force else now - self.fetched < 10):
-            return self.cache[1]  # a forced read accepts an answer at most 10 seconds old
-        # Lookups for the same viewer at the same time share one Plaza request.
+        return token
+
+    async def trusted_agents(self, token='', *, view='trust', key=None, keys=(), also=(), local=True, **narrowing):
+        """The agents Plaza trusts for this account now, narrowed further by what the caller needs (a pulse, a type, an
+        owner, ids), at most 50, with this computer's own programs. Discovery caches never grant connection authority:
+        execution performs a fresh Plaza lookup even when a caller holds an older row."""
+        rows = await self.directory(token, True, view=view, key=key, keys=keys, also=('trust', *also), local=local,
+                                    trusted=True, **narrowing)
+        return [row for row in rows if row.get('_plazaTrusted') is True or row.get('localId')]
+
+    async def directory(self, token='', force=False, *, view='trust', key=None, keys=(), also=(), local=True, **narrowing):
+        """The agents one need names, from one narrowed Plaza search in the view it reads, and this computer's programs
+        that fit it. Plaza is never asked for every agent (AGENTS.md, Plaza directory search): narrow by id (one or a list),
+        q, pit_type, pulse, owner, trusted, address, role, practice, party or has (a meta section the card carries). `keys`
+        adds those meta sections of the agents found, and `also` other views of them ('trust', 'pulses', 'endpoints',
+        'practices'), each asked by their ids.
+        Answers are kept per viewer and search for 15 seconds; a forced read takes one at most 10 seconds old."""
+        token = self.viewer(token)
+        narrowing = {name: value for name, value in narrowing.items() if value not in (None, False, '', (), [])}
+        if not narrowing:
+            raise HTTPException(422, 'Name what to look up: Plaza never lists every agent.')
+        ids = narrowing.get('id')
+        if ids is not None:
+            ids = list(dict.fromkeys(str(item) for item in ([ids] if isinstance(ids, str) else ids) if item))
+            narrowing['id'] = ids
+        listed = []
+        plaza_ids = [item for item in ids if not item.startswith(LOCAL) and AGENT_ID.fullmatch(item)] if ids is not None else None
+        if not self.local_only and (plaza_ids is None or plaza_ids):
+            try:
+                for chunk in ([plaza_ids[i:i + SEARCH_LIMIT] for i in range(0, len(plaza_ids), SEARCH_LIMIT)]
+                              if plaza_ids is not None else [None]):
+                    asked = {**narrowing, **({'id': chunk} if chunk is not None else {})}
+                    listed.extend(await self.looked_up(token, force, view, key, keys, also, asked))
+            except httpx.HTTPError:
+                # Plaza is down: this computer's own resources still work.
+                if not (local and self.local_clients and self.local_clients.discovery.resources()):
+                    raise
+                listed = []
+        if local and self.local_clients:
+            listed.extend(entry for entry in await self.local_entries(token) if local_match(entry, narrowing))
+        return listed
+
+    async def looked_up(self, token, force, view, key, keys, also, narrowing):
+        """One search, then the other views and meta sections of exactly the agents it found, by their ids."""
+        found = await self.find(token, view=view, key=key, force=force, **narrowing)
+        extra = [(name, None) for name in dict.fromkeys(also) if name != view]
+        extra += [('meta', section) for section in dict.fromkeys(keys) if not (view == 'meta' and section == key)]
+        if not found or not extra:
+            return found
+        ids = [entry['id'] for entry in found]
+        answers = await asyncio.gather(*(self.find(token, view=name, key=section, force=force, id=ids) for name, section in extra))
+        for (name, _), more in zip(extra, answers):
+            merge(found, more)
+            if name == 'trust':
+                # Plaza's decision for this viewer, and an address it accepts, or the agent is left out.
+                decided = {entry['id'] for entry in more}
+                found = [entry for entry in found if entry['id'] in decided]
+        return found
+
+    async def find(self, token='', *, view='default', key=None, force=False, **narrowing):
+        """One narrowed Plaza directory search in one view (`/api/directory/search`): at most 50 agents, as Terminal entries.
+
+        Kept per viewer and search for 15 seconds (10 for a forced read); searches for the same viewer at the same time
+        share one request. Never filled by walking the directory."""
+        token = self.viewer(token)
+        if self.local_only:
+            return []
+        params = search_params(view, key, narrowing)
+        scope = hashlib.sha256(json.dumps([token, params]).encode()).hexdigest()
+        hit = self.searches.get(scope)
+        if hit and time.monotonic() - hit[0] < (FORCED_TTL if force else SEARCH_TTL):
+            return copy.deepcopy(hit[1])
         loop = asyncio.get_running_loop()
         task = self.directory_pending.get((scope, id(loop)))
         if task is None:
-            task = self.directory_pending[(scope, id(loop))] = loop.create_task(self.fetch_directory(token, scope))
+            task = self.directory_pending[(scope, id(loop))] = loop.create_task(self.search(token, params, view, key, narrowing.get('pulse'), scope))
             task.add_done_callback(lambda done, key=(scope, id(loop)): self.directory_pending.pop(key, None))
-        return await asyncio.shield(task)
+        return copy.deepcopy(await asyncio.shield(task))
 
-    async def fetch_directory(self, token, scope):
-        plazas = []
-        primary = {}
-        if not self.local_only:
-            try:
-                # Entries read meta from each card (directory_entries); Plaza need not send it a second time beside
-                # the card, which was half of each listing. A Plaza without the option sends both; that reads the same.
-                response = await self.client.get(self.plaza + '/api/plazas_status', headers={'Authorization': f'Bearer {token}'} if token else {},
-                                                 params={'card_meta_only': 'true'}, timeout=httpx.Timeout(20, connect=5), follow_redirects=False)
-                response.raise_for_status()
-                primary = response.json()
-                plazas = primary.get('plazas', [])
-            except httpx.HTTPError:
-                # Plaza is down: this computer's own resources still work.
-                if not self.local_clients or not self.local_clients.discovery.resources():raise
-        from prompits.core.plaza_directory_trust import directory_entries
-        # Additional discovery Plazas are metadata only; connection authority
-        # always comes from the active authenticated Plaza at invocation.
-        entries = directory_entries({**primary, 'plazas': plazas})
-        if self.public_transport:
+    async def search(self, token, params, view, key, pulse, scope):
+        from prompits.core import directory_search
+        response = await self.client.get(self.plaza + directory_search.PATH, headers={'Authorization': f'Bearer {token}'} if token else {},
+                                         params=params, timeout=httpx.Timeout(20, connect=5), follow_redirects=False)
+        response.raise_for_status()
+        entries = entries_of(response.json(), view, key, pulse)
+        if self.public_transport and view == 'endpoints':
             for entry in entries:
                 self.public_transport.update_endpoints(entry['address'], entry['id'], entry['meta'].get('network_endpoints', []))
-        if self.local_clients:
-            await self.keep_relays(entries, token)
-            # Programs on this computer, found by Bonjour: listed for every account and window, free, no pairing.
-            # Then what this account may use of other computers' components through Plaza (keep_relays).
-            for row in await self.local_clients.all_described():
-                id = 'local-' + row['id']
-                address = 'phemacast-local://' + row['id']
-                meta = row['resource'].get('meta', {})
-                if meta.get('data_source'):
-                    source = dict(meta['data_source'])
-                    if 'data_fetch' not in row['operations']:source['modelSupport'] = []
-                    if 'quotes' not in row.get('streams', []):source.pop('streaming', None)
-                    meta = {**meta, 'data_source':source, 'supported_pulses': [{**p, 'cost': 0} for p in meta.get('supported_pulses', []) if (p.get('pulse_name') or p.get('name')) in row['operations']]}
-                entries.append({'id': id, 'localId': row['id'], 'local': True, 'name': row['name'], 'address': address,
-                                'meta': meta, 'card': {'meta': meta}, 'phemas': row.get('phemas', []), 'availability': 'available',
-                                # Shared with this device by a paired computer (its Manager decides each call), not on this one.
-                                **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {}),
-                                # Reached through Plaza and Pipeline: that computer's Manager and Plaza decide each call.
-                                **({'relay': row['relay'], 'computer': row.get('computer', ''), 'location': row.get('location', ''),
-                                    **({'manager': row['manager']} if row.get('manager') else {})} if row.get('relay') else {})})
-        self.cache, self.expiry, self.fetched = (scope, entries), time.monotonic() + 15, time.monotonic()
+        now = time.monotonic()
+        if len(self.searches) >= SEARCH_CACHE:
+            self.searches = {k: v for k, v in self.searches.items() if now - v[0] < SEARCH_TTL}
+            while len(self.searches) >= SEARCH_CACHE:
+                self.searches.pop(next(iter(self.searches)))
+        self.searches[scope] = (now, entries)
         return entries
+
+    def forget_cached(self):
+        """Look again at the next need: after a rescan, or a pairing that changed what another computer shares."""
+        self.searches.clear()
+        self.relays_checked.clear()
+
+    async def local_entries(self, token=''):
+        """Programs on this computer, found by Bonjour: listed for every account and window, free, no pairing. Then what
+        this account may use of other computers' components through Plaza (refresh_relays) or pairing. Plaza never
+        lists any of them."""
+        token = self.viewer(token)
+        if not self.local_clients:
+            return []
+        if token:
+            await self.refresh_relays(token)
+        entries = []
+        for row in await self.local_clients.all_described():
+            id = LOCAL + row['id']
+            address = 'phemacast-local://' + row['id']
+            meta = row['resource'].get('meta', {})
+            if meta.get('data_source'):
+                source = dict(meta['data_source'])
+                if 'data_fetch' not in row['operations']:source['modelSupport'] = []
+                if 'quotes' not in row.get('streams', []):source.pop('streaming', None)
+                meta = {**meta, 'data_source':source, 'supported_pulses': [{**p, 'cost': 0} for p in meta.get('supported_pulses', []) if (p.get('pulse_name') or p.get('name')) in row['operations']]}
+            entries.append({'id': id, 'localId': row['id'], 'local': True, 'name': row['name'], 'address': address,
+                            **({'displayName': str(row['display_name'])[:120]} if isinstance(row.get('display_name'), str) and row['display_name'].strip() else {}),
+                            'meta': meta, 'card': {'meta': meta}, 'phemas': row.get('phemas', []), 'availability': 'available',
+                            # Shared with this device by a paired computer (its Manager decides each call), not on this one.
+                            **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {}),
+                            # Reached through Plaza and Pipeline: that computer's Manager and Plaza decide each call.
+                            **({'relay': row['relay'], 'computer': row.get('computer', ''), 'location': row.get('location', ''),
+                                **({'manager': row['manager']} if row.get('manager') else {})} if row.get('relay') else {})})
+        return entries
+
+    async def data_sources(self, token=''):
+        """The data sources this account may draw from: those Plaza trusts that offer `data_fetch`, each with that pulse's
+        record, its `data_source` section and Plaza's decision, and this computer's programs that offer it."""
+        return await self.directory(token, pulse='data_fetch', trusted=True, view='pulse', keys=('data_source',), also=('trust',))
+
+    async def manager_links(self, token, *, endpoints=False):
+        """The Retis MAS Manager links Plaza trusts for this account (one search of their `mas_manager` section), then by
+        their ids each one's `computer` section and, to call through it, Plaza's decision and its Pipeline route."""
+        from phemacast.network.relay import link_card
+        found = await self.find(token, view='meta', key='mas_manager', trusted=True, role='manager')
+        ids = [entry['id'] for entry in found if link_card(entry)]
+        if not ids:
+            return []
+        links = await self.directory(token, view='trust' if endpoints else 'meta', key=None if endpoints else 'computer',
+                                     keys=('mas_manager', 'computer'), also=('endpoints',) if endpoints else (), local=False, id=ids)
+        return [entry for entry in links if link_card(entry)]
+
+    async def refresh_relays(self, token, force=False):
+        """What other computers' Managers share with this account through Plaza (keep_relays), looked at again at most
+        every 15 seconds per account; requests made at the same time share one look."""
+        key = self.relay_key()
+        if not key or not token or not self.local_clients:
+            return
+        scope = (key, hashlib.sha256(token.encode()).hexdigest())
+        checked = self.relays_checked.get(scope)
+        if not force and checked is not None and time.monotonic() - checked < SEARCH_TTL:
+            return
+        loop = asyncio.get_running_loop()
+        task = self.relay_pending.get((scope, id(loop)))
+        if task is None:
+            task = self.relay_pending[(scope, id(loop))] = loop.create_task(self.look_at_relays(token, scope))
+            task.add_done_callback(lambda done, key=(scope, id(loop)): self.relay_pending.pop(key, None))
+        await asyncio.shield(task)
+
+    async def look_at_relays(self, token, scope):
+        try:
+            links = [] if self.local_only else await self.manager_links(token, endpoints=True)
+        except (httpx.HTTPError, HTTPException):
+            links = []  # Plaza is down: no relay until it answers again
+        await self.keep_relays(links, token)
+        self.relays_checked[scope] = time.monotonic()
+        while len(self.relays_checked) > 64:
+            self.relays_checked.pop(next(iter(self.relays_checked)))
 
     def relay_key(self):
         """The registration the current request acts for: its account's own, or the installation's."""
@@ -218,8 +502,9 @@ class Network:
         return list(self.relay_rows.get(key) or ()) if key else []
 
     async def keep_relays(self, entries, token):
-        """From this account's Plaza listing: the components other computers' Retis MAS Managers share through Plaza
-        (each link's card), used through Pipeline under Plaza's grant for this account; and for a computer this device
+        """From the MAS Manager links Plaza trusts for this account (manager_links): the components other computers'
+        Retis MAS Managers share through Plaza (each link's `mas_manager` section), used through Pipeline under Plaza's
+        grant for this account; and for a computer this device
         paired with, what it shares with this device, through the same link with the device's signature (its role
         decides). A component this Terminal reaches directly always wins; its relay rows stay behind it as the route a
         call takes when the direct one does not answer (phemacast.network.client)."""
@@ -287,12 +572,70 @@ class Network:
                 rows.append({**row, 'relay': link['agent'], 'location': link['location']})
         return rows
 
-    async def agent(self, id, token=''):
-        entries = await self.directory(token)
-        result = next((a for a in entries if a['id'] == id or a['meta'].get('data_terminal', {}).get('id') == id), None)
+    async def agent(self, id, token='', *, pulse=None, keys=(), practices=False):
+        """One agent by its exact id, with Plaza's decision for this account and only what the caller reads: the record
+        of `pulse`, the meta sections in `keys`, its practices. A program on this computer comes from discovery. An id
+        Plaza does not know may be a consultant's own logical id (`data_terminal.id`), looked for among the agents
+        this account trusts."""
+        if not isinstance(id, str) or not id:
+            raise HTTPException(404, 'Agent is not available in Plaza.')
+        if id.startswith(LOCAL):
+            result = next((entry for entry in await self.local_entries(token) if entry['id'] == id), None)
+            if not result:
+                raise HTTPException(404, 'Agent is not available in Plaza.')
+            return result
+        also = ('practices',) if practices else ()
+        try:
+            found = await self.directory(token, id=id, keys=keys, also=also, local=False)
+        except HTTPException as error:
+            if error.status_code != 422:
+                raise
+            found = []  # not an id Plaza could hold
+        result = next((entry for entry in found if entry['id'] == id), None)
+        if result is None:
+            # Only the trusted agents whose card carries a `data_terminal` section: a trusted search stops at 50 by name.
+            named = await self.directory(token, trusted=True, has='data_terminal', view='meta', key='data_terminal', local=False)
+            logical = next((entry['id'] for entry in named if (entry['meta'].get('data_terminal') or {}).get('id') == id), None)
+            if logical:
+                found = await self.directory(token, id=logical, keys=('data_terminal', *keys), also=also, local=False)
+                result = next((entry for entry in found if entry['id'] == logical), None)
         if not result:
             raise HTTPException(404, 'Agent is not available in Plaza.')
+        if pulse:
+            merge([result], await self.directory(token, id=result['id'], view='pulse', pulse=pulse, local=False))
         return result
+
+    async def published_pulse(self, agent, name, token=''):
+        """The record of one pulse this exact agent publishes, schemas included: from its own entry when that carries it
+        whole (a program on this computer, or a pulse view of it), else Plaza's pulse view of that agent alone."""
+        views = agent.get('_views')
+        listed = next((record for record in (agent.get('meta') or {}).get('supported_pulses') or []
+                       if isinstance(record, dict) and name in {record.get('pulse_name'), record.get('name'), record.get('pulse_id')}), None)
+        if agent.get('localId') or views is None or 'pulse:' + name in views:
+            return listed
+        found = await self.directory(token, id=agent['id'], view='pulse', pulse=name, local=False)
+        row = next((entry for entry in found if entry['id'] == agent['id']
+                    and entry['address'] == str(agent.get('address') or '').rstrip('/')), None)
+        return next(iter(row['meta'].get('supported_pulses') or []), None) if row else None
+
+    async def listed_pulse(self, agent, name, token=''):
+        """A pulse's listing (name, cost and the like) as an entry carries it, else as Plaza publishes it now."""
+        listed = next((record for record in (agent.get('meta') or {}).get('supported_pulses') or []
+                       if isinstance(record, dict) and (record.get('pulse_name') or record.get('name')) == name), None)
+        if listed is not None or agent.get('localId') or agent.get('_views') is None:
+            return listed
+        return await self.published_pulse(agent, name, token)
+
+    async def route(self, agent, token=''):
+        """The Pipeline endpoint to call an agent through (one that takes no inbound connections), or None to call it
+        directly: from its entry when that carries its endpoints, else Plaza's endpoints view of that agent alone."""
+        from prompits.core.peer_transport import pipeline_route
+        views = agent.get('_views')
+        if agent.get('localId') or views is None or 'endpoints' in views:
+            return pipeline_route(agent)
+        found = await self.directory(token, id=agent['id'], view='endpoints', local=False)
+        row = next((entry for entry in found if entry['id'] == agent['id']), None)
+        return pipeline_route(row) if row else None
 
 
     async def call_headers(self, agent, token, method, path, body=None, query=None, *, operation='', compile_onward=True):
@@ -306,32 +649,32 @@ class Network:
         allowed={'data_fetch','historical_prices','llm_chat',
                  'resolve_symbols','resolve','symbol_convert','channel_content','articles_comment'}
         parent=CURRENT.get()
-        declaration=next((p.get('extensions',{}).get('prompits:call_dependency_compiler')
-            for p in agent.get('meta',{}).get('supported_pulses',[])
-            if (p.get('pulse_name') or p.get('name'))==operation),None)
+        # The operation's own record, as this exact publisher publishes it now (Plaza's pulse view of it alone).
+        record=await self.published_pulse(agent,operation,token) if operation and not parent and token and compile_onward else None
+        declaration=((record or {}).get('extensions') or {}).get('prompits:call_dependency_compiler')
         if not parent and token and compile_onward and declaration:
             from prompits.core.declared_dependencies import compile_dependencies
             content=(body or {}).get('content',{})
+            publisher={**agent,'meta':{**(agent.get('meta') or {}),'supported_pulses':[record]}}
             try:
-                delegates=await compile_dependencies(self,agent,operation,content.get('params',{}),
+                delegates=await compile_dependencies(self,publisher,operation,content.get('params',{}),
                     token=token,user_id=self.account_of(token))
             except PermissionError as exc:
                 raise HTTPException(403,'Publisher dependencies do not match this account and request.') from exc
-            peers={p['id']:p for p in await self.directory(token)}
+            named=sorted({dependency['agentId'] for dependency in delegates})
+            peers={p['id']:p for p in await self.directory(token,id=named)} if named else {}
             for dependency in delegates:
                 peer=peers.get(dependency['agentId'])
                 if peer is None:raise HTTPException(403,'Declared dependency is unavailable.')
                 await self.require_trusted(peer, token)
-        elif not parent and token and compile_onward:
-            for candidate in await self.trusted_agents(token):
-                meta=candidate.get('meta',{})
-                owner=meta.get('owner_user_id') or candidate.get('card',{}).get('owner_user_id')
-                # Transitive calls are limited to the signed-in owner's agents.
-                # A selected third-party source gets this one call, not general
-                # authority to forward its inputs to other recipients.
-                if not owner or owner != self.account_of(token):
+        elif not parent and token and compile_onward and self.account_of(token):
+            # Transitive calls are limited to the signed-in owner's agents (owner narrows the search to them), and
+            # only those Plaza trusts for this account. A selected third-party source gets this one call, not general
+            # authority to forward its inputs to other recipients. Plaza checks the owner again at issuance.
+            for candidate in await self.directory(token,owner=self.account_of(token),view='pulses',also=('trust',),local=False):
+                if candidate.get('_plazaTrusted') is not True:
                     continue
-                for pulse in meta.get('supported_pulses',[]):
+                for pulse in candidate['meta'].get('supported_pulses',[]):
                     name=pulse.get('pulse_name') or pulse.get('name')
                     if name in allowed:
                         delegates.append({'agentId':candidate['id'],'operation':name})
@@ -373,11 +716,11 @@ class Network:
             return await self.local_call(agent, name, parameters, token)
         # 'strategy_consultation' is the Strategy Consultant's consultation pulse (strategy_consultant.contracts).
         # 'llm_chat' is an LLM agent's model call: it may read and search pages before it answers, and the
-        # viewer's own-key calls already wait up to 120 s (direct_vendor.LLM_TIMEOUT).
+        # viewer's own-key calls already wait up to 120 s (phemacast.core.own_key.LLM_TIMEOUT).
         execution_timeouts = {'strategy_consultation': 250, 'historical_prices': 90, 'llm_chat': 120}
         timeout = execution_timeouts.get(name, 40) if practice == 'get_pulse_data' else 40
-        from prompits.core.peer_transport import ScopedPeerTransport, pipeline_route
-        if pipeline_route(agent):
+        from prompits.core.peer_transport import ScopedPeerTransport
+        if await self.route(agent, token):
             # An agent that takes no inbound connections (someone's own agent on another computer) is reached through
             # its Pipeline node, with Plaza's connection grant for this account; the site's gateway has no route to it.
             return await ScopedPeerTransport(self.plaza, self.registration, self.client).pipeline_pulse(
@@ -419,10 +762,11 @@ class Network:
         # A published zero-cost operation does not need the account payment
         # queue. The existing free transport still validates its current exact
         # quote, trust, scoped authorization and zero-cost ceiling before use.
-        pulses = agent.get('meta', {}).get('supported_pulses', [])
-        if any((pulse.get('pulse_name') or pulse.get('name')) == name
-               and type(pulse.get('cost')) is int and pulse['cost'] == 0
-               for pulse in pulses if isinstance(pulse, dict)):
+        try:
+            listed = await self.listed_pulse(agent, name, user['token'])
+        except httpx.HTTPError:
+            listed = None  # Plaza could not say now: the priced path asks for its quote
+        if isinstance(listed, dict) and type(listed.get('cost')) is int and listed['cost'] == 0:
             try:
                 return await self.execute_free(agent, name, parameters, user, store)
             except PricedRequest:
@@ -438,45 +782,96 @@ class Network:
 
 
     async def consultants(self, token=''):
-        def matching(entries):
-            return [a for a in entries if a['meta'].get('data_terminal', {}).get('kind') == 'app-consultant']
-        agents = matching(await self.trusted_agents(token))
+        agents = await self.data_terminal_agents(token, 'app-consultant')
         # Do not keep an empty startup directory cached after consultants have
         # registered. Revalidate once; preserve account scope and origin checks.
         if not agents:
-            agents = matching(await self.trusted_agents(token))
+            agents = await self.data_terminal_agents(token, 'app-consultant')
         return agents
 
+    async def data_terminal_agents(self, token, *kinds):
+        """The agents of these kinds this account trusts now (App Consultants, Terminals): one trusted search of each
+        agent's `data_terminal` section, of only the agents that carry one (a trusted search stops at 50 by name), then
+        by id Plaza's decision and the feature name a consultant shows."""
+        listed = await self.directory(token, True, trusted=True, has='data_terminal', view='meta', key='data_terminal', local=False)
+        ids = [entry['id'] for entry in listed if (entry['meta'].get('data_terminal') or {}).get('kind') in kinds]
+        if not ids:
+            return []
+        rows = await self.trusted_agents(token, id=ids, keys=('data_terminal', 'phemar_feature_descriptor'), local=False)
+        return [row for row in rows if (row['meta'].get('data_terminal') or {}).get('kind') in kinds]
 
+    async def pulse_catalog(self, agent, token='', *, pulse=None):
+        return await self.catalog(token, agent_id=agent['id'], pulse=pulse)
 
-    async def pulse_catalog(self, agent, token=''):
-        return await self.catalog(token, agent_id=agent['id'])
+    async def catalog(self, token='', *, agent_id=None, pulse=None, query='', ids=()):
+        """The pulses a window asks for, never every agent's (AGENTS.md, Plaza directory search).
 
-    async def catalog(self, token='', *, agent_id=None):
-        agents = await self.directory(token, force=True)
-        publishers, pulses = [], []
-        for agent in agents:
-            if agent_id is not None and agent['id'] != agent_id: continue
-            publishers.append({'id':agent['id'], 'name':agent['name'],
-                'type':agent.get('pit_type','agent'), 'activity':agent.get('availability','unknown')})
-            advertised = [*agent.get('meta',{}).get('supported_pulses',[]),
-                          *agent.get('card',{}).get('supported_pulses',[])]
-            seen = set()
-            for record in advertised:
-                if not isinstance(record, dict): continue
-                name = record.get('pulse_name') or record.get('name')
-                if not name or name in seen: continue
-                seen.add(name)
-                pulses.append({'id':agent['id']+':'+name, 'name':record.get('name') or name,
-                    'description':record.get('description',''), 'publisherId':agent['id'],
-                    'operation':name, 'provenance':{'agentId':agent['id'], 'endpointId':name},
-                    'inputSchema':record.get('input_schema',{}), 'outputSchema':record.get('output_schema',{}),
-                    'fields':record.get('fields',[]), 'mode':record.get('mode','snapshot'),
-                    'category':record.get('category','Pulse'), 'schema':record.get('schema',''),
-                    'executionKind':'pulse', 'templates':record.get('templates',[]),
-                    # The owner's readable name and its translations, as a Phema names itself (phemacast:ui).
-                    **pulse_title(record)})
-        return {'publishers':publishers, 'pulses':pulses, 'warnings':[]}
+        - `agent_id`: that agent's pulses, from Plaza's pulses view of it (with `pulse`, that pulse's whole record).
+        - `ids`: whole pulse records by their catalog ids (`<agent id>:<pulse name>`), at most 50: one pulse-view
+          search per pulse name, of the agents named with it.
+        - `query`: what a picker searches as the person types. Its longest word names two narrowed searches of at most
+          50 agents each (agents whose name holds it, and pulses that hold it), answered as summaries; every word must
+          then appear in the pulse or its publisher. The picker reads the chosen pulse by its id.
+        With none of them nothing is read and the catalog is empty."""
+        if agent_id is not None:
+            if str(agent_id).startswith(LOCAL):
+                agents = [entry for entry in await self.local_entries(token) if entry['id'] == agent_id]
+            else:
+                agents = await self.directory(token, True, id=agent_id, view='pulse' if pulse else 'pulses', pulse=pulse, local=False)
+            publishers, pulses = catalog_listing(agents, only=agent_id)
+            return {'publishers': publishers, 'pulses': pulses, 'warnings': []}
+        if ids:
+            return await self.pulse_records_by_id(token, ids)
+        terms = str(query or '').lower().split()
+        if not terms:
+            return {'publishers': [], 'pulses': [], 'warnings': [], 'searchRequired': True}
+        word = max(terms, key=len)[:128]
+        named, offering = await asyncio.gather(self.directory(token, view='pulses', q=word),
+                                               self.directory(token, view='pulses', pulse_q=word))
+        from prompits.core.directory_search import pulse_text_matches
+        agents = {entry['id']: entry for entry in offering}
+        for entry in named:
+            agents[entry['id']] = entry
+        named_ids = {entry['id'] for entry in named}
+
+        def keep(agent, record):
+            # Agents found by name list every pulse; agents found by a pulse list the pulses that hold the word.
+            if agent['id'] not in named_ids and not pulse_text_matches(record, word):
+                return False
+            text = ' '.join(str(value or '') for value in (record.get('pulse_name'), record.get('name'), record.get('title'),
+                            record.get('description'), record.get('category'), agent.get('name'), agent['id'])).lower()
+            return all(term in text for term in terms)
+
+        publishers, pulses = catalog_listing(agents.values(), summary=True, keep=keep)
+        offered = {row['publisherId'] for row in pulses}
+        truncated = any(len([entry for entry in found if not entry.get('local')]) >= SEARCH_LIMIT for found in (named, offering))
+        return {'publishers': [row for row in publishers if row['id'] in offered], 'pulses': pulses, 'warnings': [],
+                'truncated': truncated}
+
+    async def pulse_records_by_id(self, token, ids):
+        """Whole pulse records by catalog id (`<agent id>:<pulse name>`): one pulse-view search per pulse name."""
+        wanted = {}
+        for item in list(dict.fromkeys(str(item) for item in ids if item))[:SEARCH_LIMIT]:
+            agent_id, _, name = item.partition(':')
+            if agent_id and name and AGENT_ID.fullmatch(agent_id):
+                wanted.setdefault(name, []).append(agent_id)
+        names = list(wanted)
+        local = await self.local_entries(token) if any(
+            agent.startswith(LOCAL) for agents in wanted.values() for agent in agents) else []
+        found = await asyncio.gather(*(self.directory(token, True, id=[agent for agent in wanted[name] if not agent.startswith(LOCAL)],
+                                                      view='pulse', pulse=name, local=False)
+                                       if any(not agent.startswith(LOCAL) for agent in wanted[name]) else asyncio.sleep(0, [])
+                                       for name in names))
+        publishers, pulses, seen = [], [], set()
+        for name, agents in zip(names, found):
+            agents = [*agents, *(entry for entry in local if entry['id'] in wanted[name])]
+            rows, records = catalog_listing(agents, keep=lambda agent, record, name=name: (record.get('pulse_name') or record.get('name')) == name)
+            for row in rows:
+                if row['id'] not in seen:
+                    seen.add(row['id'])
+                    publishers.append(row)
+            pulses.extend(row for row in records if row['publisherId'] in wanted[name])
+        return {'publishers': publishers, 'pulses': pulses, 'warnings': []}
 
 
     async def schema_query(self, request, token=''):
@@ -489,8 +884,7 @@ class Network:
                 if not self.local_clients:raise
         if self.local_clients:
             index = {(r['ref']['id'], r['ref']['version']): r for r in result.get('records', [])}
-            for agent in await self.directory(token):
-                if not agent.get('localId'):continue
+            for agent in await self.local_entries(token):
                 try:
                     extra = await self.local_call(agent, 'schema_query', request, token)
                 except (HTTPException, httpx.HTTPError):continue

@@ -146,6 +146,8 @@ class BrowserProcesses:
         self.refresh_user=None
         self.auth_interval=30
         self.broker=NetworkBroker(store,network)
+        # Tabs that follow the agent a window's Phema names, by that window's Browser (agent_view_tabs.py).
+        self.agent_tabs={}
 
     def authority(self):
         r=self.network.registration
@@ -191,6 +193,33 @@ class BrowserProcesses:
                 if not child.subscribers and time.time()>child.lease_until:
                     self.instances.pop(id,None);await child.close()
 
+    async def start(self,body,user,epoch):
+        """Start one Browser process for an accepted Phema in this window and answer its first snapshot. `epoch` is the
+        window's when the request began: a window closed meanwhile starts nothing."""
+        window_key=self.window_key(user)
+        child=None
+        reserved=False
+        try:
+            async with self.limit:
+                if epoch!=self.epochs.get(window_key,0):raise HTTPException(409,'Terminal session closed during Browser creation.')
+                if len(self.instances)+self.pending_slots>=self.max_processes:raise HTTPException(429,'Terminal supports at most 32 active Browser processes.')
+                self.pending_slots+=1;reserved=True
+                env={**os.environ,'PYTHONPATH':os.pathsep.join(p for p in sys.path if p),'PYTHONUNBUFFERED':'1'}
+                # Resolve modules from the running release, not an unrelated
+                # current checkout (which may contain cloud-only source files).
+                process=await asyncio.create_subprocess_exec(sys.executable,'-m','attas.data_terminal_phemar.browser.worker',stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,env=env,cwd=str(Path(__file__).resolve().parents[3]),limit=16_000_000)
+                child=Child(process,user,self.broker);child.phema=body['phema'];self.starting.add(child)
+                result=await self.invoke(child,'POST',body=body,initialize=True)
+                if epoch!=self.epochs.get(window_key,0):raise HTTPException(409,'Terminal session closed during Browser creation.')
+                self.instances[result['id']]=child
+                return result
+        except BaseException:
+            if child:await child.close()
+            raise
+        finally:
+            if child:self.starting.discard(child)
+            if reserved:self.pending_slots-=1
+
     async def route(self,rest,request,user):
         parts=rest.strip('/').split('/') if rest.strip('/') else []
         if not parts:
@@ -215,33 +244,16 @@ class BrowserProcesses:
             body['phema'], body['entry'] = await accept(body)
             identifier(body.get('workspaceId'))
             if body.get('range','1M') not in ('1D','1W','1M','3M','1Y'):raise HTTPException(422,'Unsupported chart range.')
-            child=None
-            reserved=False
-            try:
-                async with self.limit:
-                    if epoch!=self.epochs.get(window_key,0):raise HTTPException(409,'Terminal session closed during Browser creation.')
-                    if len(self.instances)+self.pending_slots>=self.max_processes:raise HTTPException(429,'Terminal supports at most 32 active Browser processes.')
-                    self.pending_slots+=1;reserved=True
-                    env={**os.environ,'PYTHONPATH':os.pathsep.join(p for p in sys.path if p),'PYTHONUNBUFFERED':'1'}
-                    # Resolve modules from the running release, not an unrelated
-                    # current checkout (which may contain cloud-only source files).
-                    process=await asyncio.create_subprocess_exec(sys.executable,'-m','attas.data_terminal_phemar.browser.worker',stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,env=env,cwd=str(Path(__file__).resolve().parents[3]),limit=16_000_000)
-                    child=Child(process,user,self.broker);child.phema=body['phema'];self.starting.add(child)
-                    result=await self.invoke(child,'POST',body=body,initialize=True)
-                    if epoch!=self.epochs.get(window_key,0):raise HTTPException(409,'Terminal session closed during Browser creation.')
-                    self.instances[result['id']]=child
-                    return result
-            except BaseException:
-                if child:await child.close()
-                raise
-            finally:
-                if child:self.starting.discard(child)
-                if reserved:self.pending_slots-=1
+            return await self.start(body,user,epoch)
         id=identifier(parts[0]);child=self.instances.get(id)
         if not child or not self.belongs(child,user):raise HTTPException(404,'Browser unavailable in this Terminal window.')
         child.user.update(user);child.lease_until=time.time()+90
         if len(parts)==1 and request.method=='DELETE':
-            self.instances.pop(id,None);await child.close();return {'status':'closed'}
+            from .agent_view_tabs import close as close_tabs
+            self.instances.pop(id,None);await child.close();await close_tabs(self,id);return {'status':'closed'}
+        if len(parts)>=2 and parts[1]=='agent-tabs':
+            from .agent_view_tabs import route as agent_tabs
+            return await agent_tabs(self,id,child,parts[2:],request,user)
         if len(parts)==2 and parts[1]=='events' and request.method=='GET':
             async def events():
                 child.subscribers+=1

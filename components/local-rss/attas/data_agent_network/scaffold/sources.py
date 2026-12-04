@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from attas.data_agent_network.timezones import timezone_fetch
+from attas.data_agent_network.source_names import display_name
 
 from abc import ABC, abstractmethod
 from dataclasses import asdict
@@ -16,7 +17,7 @@ import os
 from pathlib import Path
 import threading
 import time
-from typing import Any, Callable, Dict, Mapping, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Tuple
 from urllib.parse import quote
 
 from phemacast.agents.pulser import ConfigInput, _read_config
@@ -536,6 +537,8 @@ class AbstractDataSource(DataAgentPulser, ABC):
         return dict(configured) if isinstance(configured, Mapping) else None
 
     def _source_owned_credential_configured(self, source_id: str, env_name: str = "") -> bool:
+        if not self._operator_key_allowed():
+            return False
         normalized_source = str(source_id or "").strip().lower()
         if self._credential_store is not None and normalized_source:
             try:
@@ -553,6 +556,8 @@ class AbstractDataSource(DataAgentPulser, ABC):
         env_name: str = "",
         connection_resolver: Callable[[str], Mapping[str, Any] | None] | None = None,
     ) -> str:
+        if not self._operator_key_allowed():
+            return ""
         normalized_source = str(source_id or "").strip().lower()
         connection: Mapping[str, Any] | None = None
         connection_id = str(auth_context.get("connection_id") or "").strip()
@@ -609,10 +614,7 @@ class AbstractDataSource(DataAgentPulser, ABC):
         profile['historical_inputs'] = canonical_history(profile) + historical_advertisements(self) + endpoint_history_inputs(self)
         from ..timezones import TIMEZONE_SUPPORT
         profile['timezoneSupport'] = copy.deepcopy(TIMEZONE_SUPPORT)
-        from .direct_access import summary
-        endpoints = self.spec_snapshot.endpoints if self.spec_snapshot else ()
-        profile['directAccess'] = summary((e.transport, self._published_authentication(e), {**dict(e.extensions), **self._direct_extensions(e)})
-                                          for e in endpoints)
+        profile['directAccess'] = self._direct_access()
         # Only a source whose operator owns the data it serves may use the operator's own key.
         profile['operatorOwnedData'] = self._operator_owned_data()
         terms = self._ai_apps_terms()
@@ -628,13 +630,37 @@ class AbstractDataSource(DataAgentPulser, ABC):
                 raise ValueError(f"AI app terms name aiApps or aiAppsDerived as allowed or forbidden, not {key}={value!r}.")
         return terms
 
+    def _direct_access(self) -> Dict[str, Any]:
+        from .direct_access import summary
+        endpoints = self.spec_snapshot.endpoints if self.spec_snapshot else ()
+        return summary((e.transport, self._published_authentication(e), {**dict(e.extensions), **self._direct_extensions(e)})
+                       for e in endpoints)
+
     def _operator_owned_data(self) -> bool:
         return self._config_data.get("operator_owned_data") is True
+
+    def _operator_key_allowed(self) -> bool:
+        # A vendor's data belongs to the vendor. Users bring their own keys in
+        # their Terminal, which calls the vendor directly; a source uses its
+        # operator's key (credential store or environment) only when that
+        # operator owns the data it serves. This gate covers every source that
+        # reads its key through the two helpers above.
+        return self._operator_owned_data()
+
+    def _missing_credential_reason(self) -> str:
+        if self._operator_key_allowed():
+            return "A source-owned provider credential is required before Data Source pulse access can fetch data."
+        if self._direct_access()["credential"] != "none":
+            return "Save your own key for this provider in your Terminal; it calls the provider directly."
+        return ("Not available with your own key yet: this source publishes no direct call for your Terminal, "
+                "and its operator's key serves only data the operator owns.")
 
     def _apply_source_card(self) -> None:
         card = dict(self.agent_card or {})
         profile = self._profile_with_data_access()
         card["name"] = self.name
+        # What people see: the name without its class suffix (source_names.py). Plaza and every lookup keep `name`.
+        card["display_name"] = display_name(self.name)
         card["role"] = "pulser"
         card["party"] = DATA_SOURCE_PARTY
         card["pit_type"] = DATA_SOURCE_PIT_TYPE
@@ -1151,16 +1177,30 @@ class AbstractDataSource(DataAgentPulser, ABC):
         if cached and cached[0] > time.monotonic():
             return cached[1]
         address = ""
-        for entry in self._search_plaza_directory() or []:
-            card = entry.get("card") if isinstance(entry, Mapping) and isinstance(entry.get("card"), Mapping) else {}
-            pulses = (card.get("meta") or {}).get("supported_pulses") if isinstance(card.get("meta"), Mapping) else None
-            if any(isinstance(p, Mapping) and (p.get("pulse_name") or p.get("name")) == self.CALL_PLAN_PULSE
-                   for p in pulses or []):
-                address = str(card.get("address") or entry.get("address") or "")
-                if address:
-                    break
+        # The live agents offering the plan pulse, in the endpoints view: one narrowed search, never the whole
+        # directory (AGENTS.md, Plaza directory search).
+        for entry in self._consultant_candidates():
+            address = str(entry.get("address") or "") if isinstance(entry, Mapping) else ""
+            if address:
+                break
         self._consultant_address_cache = (time.monotonic() + (600 if address else 60), address)
         return address
+
+    def _consultant_candidates(self) -> List[Mapping[str, Any]]:
+        """The live agents offering the plan pulse (endpoints view, at most 50); none when Plaza can't answer."""
+        from prompits.core import directory_search
+        if not getattr(self, "plaza_url", None):
+            return []
+        try:
+            headers = self._ensure_token_valid() or {}
+            if not headers.get("Authorization"):
+                return []
+            response = self._plaza_get(directory_search.PATH, headers=headers, params=directory_search.params(
+                pulse=self.CALL_PLAN_PULSE, view="endpoints", live_only=True))
+            rows = response.json().get("agents") if response.status_code == 200 else None
+        except Exception:
+            return []
+        return [row for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else []
 
     def consultant_plan(self, request: Mapping[str, Any], failed: Mapping[str, Any] | None = None) -> Dict[str, Any] | None:
         """The Data Consultant's plan for one canonical history request on this source; None when it cannot be reached.
@@ -1416,7 +1456,7 @@ class TaiwanProviderDataSource(AbstractDataSource):
         if configured is not None:
             return self._normalized_data_access(configured)
         required = bool(TAIWAN_SOURCE_DEFINITIONS[self.VENDOR_ID].get("authentication_required"))
-        credential_configured = self._operator_key_allowed() and self._source_owned_credential_configured(self.VENDOR_ID, self.ENV_NAME)
+        credential_configured = self._source_owned_credential_configured(self.VENDOR_ID, self.ENV_NAME)
         return self._normalized_data_access(
             fetch_ready=not required,
             attempt_ready=not required or credential_configured,
@@ -1428,15 +1468,9 @@ class TaiwanProviderDataSource(AbstractDataSource):
                 if not required
                 else "A source-owned credential is configured; a live request is still required to verify the entitlement."
                 if credential_configured
-                else "Each user calls this provider from their own Terminal with their own key."
+                else self._missing_credential_reason()
             ),
         )
-
-    def _operator_key_allowed(self) -> bool:
-        # Fugle and FinMind data belong to their vendors. Users bring their own
-        # keys in their Terminal; this source uses an operator key only when its
-        # operator owns the data it serves.
-        return not getattr(self, "ENV_NAME", "") or self._operator_owned_data()
 
     def is_endpoint_executable(self, endpoint: EndpointSpec) -> bool:
         if endpoint.transport == "websocket" and self.VENDOR_ID == "fugle":
@@ -1471,7 +1505,7 @@ class TaiwanProviderDataSource(AbstractDataSource):
             auth_context,
             env_name=self.ENV_NAME,
             connection_resolver=self._connection_resolver,
-        ) if self._operator_key_allowed() else ""
+        )
         if endpoint.transport == "websocket" and self.VENDOR_ID == "fugle":
             return execute_fugle_websocket_endpoint(
                 endpoint,
@@ -1763,7 +1797,7 @@ class FinancialProviderDataSource(AbstractDataSource):
         elif credential_configured:
             reason = "A source-owned credential is configured; a successful live fetch is still required to verify access."
         else:
-            reason = "A source-owned provider credential is required before Data Source pulse access can fetch data."
+            reason = self._missing_credential_reason()
         return self._normalized_data_access(
             fetch_ready=not credential_required,
             attempt_ready=not credential_required or credential_configured,
@@ -2002,6 +2036,11 @@ class LicensedWorkflowDataSource(FinancialProviderDataSource):
 
     def is_endpoint_executable(self,endpoint):
         return endpoint.executable and (endpoint.operation=='local:resume' or provider_endpoint_is_executable(self.VENDOR_ID,endpoint.operation))
+
+    def _operator_key_allowed(self):
+        # Licensed sessions keep their operator's credentials until the owner
+        # decides them separately (2026-10-23); the gate covers API-key sources.
+        return True
 
     def _catalog_entries(self,snapshot):
         entries=super()._catalog_entries(snapshot)
@@ -2401,7 +2440,7 @@ class AlphaVantageDataSource(AbstractDataSource):
             reason=(
                 "A source-owned Alpha Vantage credential is configured; a successful live fetch is still required to verify access."
                 if credential_configured
-                else "A source-owned Alpha Vantage credential is required before Data Source pulse access can fetch data."
+                else self._missing_credential_reason()
             ),
         )
 
@@ -2539,7 +2578,7 @@ class FinnhubDataSource(AbstractDataSource):
             reason=(
                 "A source-owned Finnhub credential is configured; a successful live fetch is still required to verify access."
                 if credential_configured
-                else "A source-owned Finnhub credential is required before Data Source pulse access can fetch data."
+                else self._missing_credential_reason()
             ),
         )
 
@@ -2707,6 +2746,11 @@ class EnterpriseProductDataSource(FinancialProviderDataSource):
 
     def is_endpoint_executable(self,e):
         return bool(e.executable)
+
+    def _operator_key_allowed(self):
+        # Licensed deliveries keep their operator's credentials until the owner
+        # decides them separately (2026-10-23); the gate covers API-key sources.
+        return True
 
     def source_credential(self,auth_context):
         if set(auth_context)-{'connection_id'}: raise ValueError('Only connection_id is accepted.')

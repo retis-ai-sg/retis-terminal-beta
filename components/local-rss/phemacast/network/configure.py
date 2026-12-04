@@ -22,8 +22,19 @@ def write(path, value):
     temp.chmod(0o600); temp.replace(path)
 
 
-def configure(path, *, port, name, kind, execute=False, pulses=()):
-    """Write the `local_network` block for a program at `path` (its config document) and return its endpoint."""
+def use_port(config, port=None):
+    """Set the port this start listens on and return it: the one given (whoever starts the program found it free),
+    else the last one while it stays free, else one the system has free. No local resource keeps a fixed port; the
+    Terminal finds it by Bonjour, and a manager by the port it gave."""
+    from prompits.core.free_ports import free_port
+    config['port'] = int(port) if port else free_port(config.get('port'))
+    endpoint(config)  # refuses a privileged port
+    return config['port']
+
+
+def configure(path, *, port=None, name, kind, execute=False, pulses=()):
+    """Write the `local_network` block for a program at `path` (its config document) and return its endpoint.
+    Without a port it takes one the system has free (`use_port`)."""
     path = Path(path).resolve()
     document = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     if document.get('local_network'):raise ValueError('Already configured; use settings to change acceptance or discovery.')
@@ -32,9 +43,9 @@ def configure(path, *, port, name, kind, execute=False, pulses=()):
         raise ValueError('Provide valid shared pulse names.')
     resource_id = 'resource-' + secrets.token_hex(12)
     config = {'acceptLocalConnections': True, 'advertiseBonjour': True, 'allowExecution': execute,
-              'port': int(port), 'name': name, 'kind': kind, 'resourceId': resource_id,
+              'port': None, 'name': name, 'kind': kind, 'resourceId': resource_id,
               'configurationFile': str(path), 'stateDir': str(path.parent / (resource_id + '-local'))}
-    endpoint(config)  # refuses a privileged port
+    use_port(config, port)
     Path(config['stateDir']).mkdir(parents=True, exist_ok=True, mode=0o700)
     if pulses:config['pulses'] = sorted(set(pulses))
     document['local_network'] = config
@@ -54,7 +65,7 @@ def main():
     parser.add_argument('--config', type=Path, required=True)
     sub = parser.add_subparsers(dest='action', required=True)
     setup = sub.add_parser('setup')
-    setup.add_argument('--port', type=int, required=True)
+    setup.add_argument('--port', type=int, help='Default: a port this computer has free.')
     setup.add_argument('--name', required=True)
     setup.add_argument('--kind', choices=KINDS, required=True)
     setup.add_argument('--pulse', action='append', default=[], help='Pulser operation to share; repeat for each allowed pulse.')

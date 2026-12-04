@@ -1,10 +1,9 @@
-import {api,esc,browserState,applyBrowserPhemaEdit,loadCatalog} from './connected.js';
+import {api,esc,browserState,applyBrowserPhemaEdit,searchPulses,loadPulses} from './connected.js';
 import {ui as html,label,attribute,applyUI,setUIText,clearUIText} from './i18n.js';
 import {entryToPhema} from './phema-transfer.js';
 import {editableCopy,compatibleDisplays,updateDisplay,deleteComponent,updateTabs,browserSettings} from './browser-phema-model.js';
 import {setTemplatePosition,setGridSnapping,addPulseTemplate} from './layout-composition.js';
 import {layoutScope,templateStyle,TEMPLATE_LABELS} from './layout-presentation.js';
-import {PLAZA_PULSES} from './plaza-pulses.js';
 import {openPhemaEditor} from './phema-editor.js';
 
 let controls;const busy=new Set();let gesture;
@@ -39,11 +38,36 @@ function configure(b,id){
  });
 }
 async function addData(b){
- await loadCatalog();const pulses=PLAZA_PULSES.filter(p=>p.templates?.some(k=>!['discussion','pulse-chat'].includes(k)));
- const d=dialog(b,'Add data block',html`<label>${label('Search pulses')}<input name="search" type="search" autocomplete="off"></label><div class="phema-edit-fields"><label>${label('Pulse')}<select name="pulse" required></select></label><label>${label('Display template')}<select name="template" required></select></label></div>`),f=d.querySelector('form').elements;
- const templates=()=>{const p=pulses.find(p=>p.id===f.pulse.value);f.template.innerHTML=(p?.templates||[]).filter(k=>!['discussion','pulse-chat'].includes(k)).map(k=>html`<option value="${esc(k)}">${label(TEMPLATE_LABELS[k]||k)}</option>`).join('');applyUI(d);};
- const search=()=>{const q=f.search.value.toLowerCase();f.pulse.innerHTML=pulses.filter(p=>[p.name,p.schema,p.publisherId].some(v=>String(v).toLowerCase().includes(q))).map(p=>html`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.schema)}</option>`).join('');templates();};f.search.oninput=search;f.pulse.onchange=templates;search();
- submit(d,async()=>{const entry=working(b),next=addPulseTemplate(entry,f.pulse.value,f.template.value);if(JSON.stringify(next)===JSON.stringify(entry))throw new Error('No free canvas space.');await apply(b,next);});
+ // A search as the person types (summaries of at most 50 publishers), then the chosen pulse's record read by its id
+ // (AGENTS.md, Plaza directory search): never every agent's pulses.
+ const d=dialog(b,'Add data block',html`<label>${label('Search pulses')}<input name="search" type="search" autocomplete="off"></label><p class="panel-note" data-pulse-search role="status"></p><div class="phema-edit-fields"><label>${label('Pulse')}<select name="pulse" required></select></label><label>${label('Display template')}<select name="template" required></select></label></div>`),f=d.querySelector('form').elements,note=d.querySelector('[data-pulse-search]');
+ const displays=p=>(p?.templates||[]).filter(k=>!['discussion','pulse-chat'].includes(k));
+ let searched=0,chosen=0,timer;
+ const templates=async()=>{
+  const id=f.pulse.value,mine=++chosen;f.template.innerHTML='';if(!id)return;
+  let pulse;try{[pulse]=await loadPulses([id]);}catch(error){if(mine===chosen)note.textContent=error.message;return;}
+  if(mine!==chosen||!d.isConnected)return;
+  f.template.innerHTML=displays(pulse).map(k=>html`<option value="${esc(k)}">${label(TEMPLATE_LABELS[k]||k)}</option>`).join('');
+  if(!pulse)setUIText(note,'This pulse could not be read from Plaza. Search again.');else if(!displays(pulse).length)setUIText(note,'This pulse offers no display for a data block.');
+  applyUI(d);
+ };
+ const search=async()=>{
+  const text=f.search.value.trim(),mine=++searched;chosen++;
+  if(!text){f.pulse.innerHTML='';f.template.innerHTML='';setUIText(note,'Type a pulse or publisher name to search Plaza.');applyUI(d);return;}
+  const started=Date.now(),tick=()=>{setUIText(note,'Searching… {0} s',Math.floor((Date.now()-started)/1000));applyUI(d);};tick();const waiting=setInterval(tick,1000);
+  try{
+   const result=await searchPulses(text);if(mine!==searched||!d.isConnected)return;
+   const publisher=id=>result.publishers.find(p=>p.id===id)?.name||id;
+   f.pulse.innerHTML=result.pulses.map(p=>html`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(publisher(p.publisherId))}</option>`).join('');
+   if(!result.pulses.length)setUIText(note,'No pulses match this search.');
+   else if(result.truncated)setUIText(note,'More publishers matched than one search shows; narrow your search.');
+   else setUIText(note,'{0} matching pulses',result.pulses.length);
+   applyUI(d);await templates();
+  }catch(error){if(mine===searched)note.textContent=error.message;}
+  finally{clearInterval(waiting);}
+ };
+ f.search.oninput=()=>{clearTimeout(timer);timer=setTimeout(search,300);};f.pulse.onchange=templates;search();
+ submit(d,async()=>{const [pulse]=await loadPulses([f.pulse.value]);if(!pulse)throw new Error('This pulse could not be read from Plaza. Search again.');const entry=working(b),next=addPulseTemplate(entry,pulse.id,f.template.value);if(JSON.stringify(next)===JSON.stringify(entry))throw new Error('No free canvas space.');await apply(b,next);});
 }
 async function library(b,mode){
  const d=dialog(b,mode==='save'?'Save Phema':'Load Phema',html`<div class="phema-edit-fields"><label>${label('Location')}<select name="location"><option value="local">${label('On this device')}</option></select></label><label>${label('Saved Phema')}<select name="record"><option value="">${label('New copy')}</option></select></label>${mode==='save'?html`<label>${label('Name')}<input name="name" value="${esc(working(b).name)}" maxlength="80" required></label>`:''}</div><small>${label('Private to your signed-in account. Browser source mappings are saved separately.')}</small>`),f=d.querySelector('form').elements;

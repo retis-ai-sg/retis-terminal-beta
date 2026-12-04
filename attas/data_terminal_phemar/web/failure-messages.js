@@ -1,5 +1,6 @@
 /** The closed failure categories a panel reports (phemacast/core/composition_resolution.py), as plain sentences. */
 import {t} from './i18n.js';
+import {terminalPresence} from './terminal-presence.js';
 const MESSAGES={
  'source-failed':'The data source could not answer. Try ↻ again later.',
  'local-source-unreachable':'Your local data source is not responding. Start it again in Retis MAS Manager, or choose another source for this panel.',
@@ -46,13 +47,26 @@ export function failureText(reason,message){
 export const NOT_APPROVED='This account has not approved this Terminal yet. Open Terminal settings → Plaza account and choose Request access.';
 const WRONG_ACCOUNT='Another account requested access for this window. Sign in to Plaza as this window’s account, then request access again.';
 const KIT_ACCESS='Open this Terminal from the address that "python3 terminal.py up" printed, or run "python3 terminal.py open".';
+// A page value the page doesn't take, named by the Terminal (browser/nested.py REFUSED).
+const REFUSED_SETTING=/^This page does not accept the setting “(.{1,120})”, so it was not kept\.$/;
+/** The setting a refused page value was for, or null for any other answer. */
+export function refusedSetting(detail){const found=typeof detail==='string'&&REFUSED_SETTING.exec(detail);return found?found[1]:null;}
+/** The settings a window left out when it opened, because its page no longer takes them. */
+export function leftOutText(names){return t('This page no longer accepts the setting “{0}”, so it was left out.',names.join(', '));}
 export function requestFailure(detail){
   // A Terminal answer with its own plain sentence above (a snapshot that no longer matches its layout) reads as that
   // sentence, in the window's language; the window title and the Browser showed the raw answer.
   const known=failureMessage(detail);if(known)return t(known);
+  const setting=refusedSetting(detail);if(setting)return t('This page does not accept the setting “{0}”, so it was not kept.',setting);
   if(detail==='Registered upstream is unavailable.')return t('An agent or Plaza is temporarily unreachable. Try again in a moment; the Plaza status at the top shows whether Plaza itself is connected.');
   // A panel the Terminal no longer has, usually because the Terminal restarted under this tab.
-  if(detail==='Browser unavailable in this Terminal window.')return t('This panel is no longer open in this Terminal. Reload this tab.');
+  // A panel the Terminal no longer has. Once this tab has seen its Terminal stop or restart, the notice at the top of the
+  // tab says what to do next (reload here, or continue in the tab the app opened), so the panel points there rather than
+  // saying something else. A panel keeps the text it got when its request failed, so it has to stay true when the notice
+  // changes. Otherwise, such as after a long sleep, reloading this tab opens the panel again.
+  if(detail==='Browser unavailable in this Terminal window.')return terminalPresence()==='up'
+   ?t('This panel is no longer open in this Terminal. Reload this tab.')
+   :t('This panel closed when the Terminal restarted. Follow the notice at the top of this tab.');
   const app=typeof detail==='string'&&/^Open this Terminal from the (.{1,60}) icon's menu: choose Open\.$/.exec(detail);
   if(app)return t('To sign in, open this Terminal from the {0} icon\'s menu: choose Open.',app[1]);
   // A program on this computer that shows a view and no longer answers, by its name (local_resources.not_answering).

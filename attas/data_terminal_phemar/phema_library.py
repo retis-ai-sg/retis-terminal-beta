@@ -185,9 +185,7 @@ async def local_offers(network, token, kept=frozenset(), removed=frozenset()):
     if not clients:
         return []
     offers, seen = [], set()
-    for entry in await network.directory(token):
-        if not entry.get('localId'):
-            continue
+    for entry in await network.local_entries(token):
         for item in entry.get('phemas') or []:
             phema_id = item.get('id')
             if not isinstance(phema_id, str):

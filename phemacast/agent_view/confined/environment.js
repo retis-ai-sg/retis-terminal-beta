@@ -19,6 +19,8 @@
   focus(){crossing('focus',[this.__id]);}
   // A canvas draws pictures the view put, each stretched over a grid of points (raster.mjs).
   drawMesh(spec){return crossing('drawMesh',[this.__id,spec]);}
+  // A chart's grid and series as class-tagged paths and texts, every panel in one call (paths.mjs); each frame's canvas goes as its id.
+  drawPaths(frames){return crossing('drawPaths',[this.__id,(Array.isArray(frames)?frames:[]).map(f=>({...f,canvas:f?.canvas?.__id??null}))]);}
   addEventListener(type,fn){const id='event-'+(++next);handlers.set(id,{fn,node:this,type});crossing('listen',[this.__id,type,id]);}
   removeEventListener(type,fn){for(const [id,h]of handlers)if(h.node===this&&h.type===type&&h.fn===fn){crossing('unlisten',[this.__id,type,id]);handlers.delete(id);}}
  }
@@ -38,6 +40,10 @@
  // A presentation change (such as the container's theme) updates context and tells the view on document.
  let context=JSON.parse(__context());
  globalThis.__deliverContext=value=>{context={...context,...value};document.dispatchEvent(new CustomEvent('phemacast:context',{detail:context}));};
+ // Agent events the container pushes (phemacast:agent-event/1, such as rows it keeps current for a reference): each
+ // handler the view gave onEvent runs; one that throws doesn't stop the others, and its error is reported after them.
+ const agentHandlers=new Set();
+ globalThis.__deliverAgentEvent=value=>{let failure=null;for(const fn of [...agentHandlers]){try{fn(value);}catch(e){failure=failure||e;}}if(failure)throw failure;};
  // Actions the container asks the view to take (actions.handle). The view's own function runs each one, and its answer
  // leaves as bounded JSON through __actionReply (frame.mjs).
  const actions=new Map();
@@ -48,7 +54,8 @@
   Promise.resolve().then(()=>fn(input,{by})).then(value=>actionReply(id,{ok:true,value:value===undefined?null:value}),
    error=>actionReply(id,{ok:false,error:String(error&&error.message||error||'The view could not take that action.')}));
  };
- globalThis.phemacastAgentView=Object.freeze({get context(){return context;},requestKey:()=>__random(),invoke:value=>__operation('invoke',JSON.stringify(value)),pickImage:options=>__operation('pick-image',JSON.stringify(options&&typeof options==='object'?{maxEdge:options.maxEdge}:{})),pickTextFile:()=>__operation('pick-text-file','{}'),setMode:value=>__operation('set-mode',JSON.stringify(value)),status:value=>__operation('status',JSON.stringify(value)),setPresentation:value=>__operation('presentation',JSON.stringify(value)),
+ globalThis.phemacastAgentView=Object.freeze({get context(){return context;},requestKey:()=>__random(),
+  onEvent:fn=>{if(typeof fn!=='function')throw Error('Give onEvent a function');agentHandlers.add(fn);return ()=>{agentHandlers.delete(fn);};},invoke:value=>__operation('invoke',JSON.stringify(value)),pickImage:options=>__operation('pick-image',JSON.stringify(options&&typeof options==='object'?{maxEdge:options.maxEdge}:{})),pickTextFile:()=>__operation('pick-text-file','{}'),setMode:value=>__operation('set-mode',JSON.stringify(value)),status:value=>__operation('status',JSON.stringify(value)),setPresentation:value=>__operation('presentation',JSON.stringify(value)),
   parameters:()=>__operation('parameters','{}'),setParameters:value=>__operation('set-parameters',JSON.stringify(value)),
   panels:()=>__operation('panels','{}'),openLink:url=>__operation('open-link',JSON.stringify({url:String(url??'')})),openPhema:key=>__operation('open-phema',JSON.stringify({key:String(key??'')})),panelParameters:panel=>__operation('panel-parameters',JSON.stringify({panel})),setPanelParameters:(panel,values)=>__operation('set-panel-parameters',JSON.stringify({panel,values})),
   saveSnapshot:value=>__operation('save-snapshot',JSON.stringify(value)),snapshots:()=>__operation('snapshots','{}'),readSnapshot:id=>__operation('read-snapshot',JSON.stringify({id})),

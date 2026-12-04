@@ -58,22 +58,24 @@ def agent_row(row, registration, user=None):
 
 
 async def link_entries(network, token):
-    """Each listed MAS Manager link by its agent id, from the full listing this Terminal's pickers read
-    (Network.directory, kept 15 seconds). Plaza's trust listing is its compact one, which keeps no card meta, so it
-    never names what a Manager shares. A listing that can't be read now leaves the agents list as it was."""
+    """Each MAS Manager link this account trusts, by its agent id: one trusted search of the links' `mas_manager`
+    sections, then by their ids each one's `computer` section (Network.manager_links, kept 15 seconds). Plaza's trust
+    view carries no card meta, so it never names what a Manager shares. Links that can't be read now leave the agents
+    list as it was."""
     from phemacast.network.relay import link_card
-    directory = getattr(network, 'directory', None)
-    if directory is None:
+    links = getattr(network, 'manager_links', None)
+    if links is None:
         return {}
     try:
-        entries = await directory(token)
+        entries = await links(token)
     except Exception:
         return {}
     return {str(entry['id']): entry for entry in entries if entry.get('id') and link_card(entry)}
 
 
 async def trusted(network, user):
-    rows = await network.plaza_trust.entries(user['token'])
+    # The agents Plaza trusts for this account: one narrowed search in the trust view, at most 50 agents.
+    rows = await network.plaza_trust.trusted_entries(user['token'])
     registration = getattr(network, 'registration', None)
     trusted_rows = [row for row in rows if row.get('_plazaTrusted') is True and row.get('_plazaViewer') == user['id']]
     agents = [agent_row(row, registration, user) for row in trusted_rows]

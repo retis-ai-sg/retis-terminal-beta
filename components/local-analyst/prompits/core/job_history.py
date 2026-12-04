@@ -100,16 +100,21 @@ class JobHistory:
         db.execute('INSERT OR REPLACE INTO job_history VALUES(?,?,?,?,?)',
                    (identity, agent, category(safe), at, json.dumps(safe)))
 
-    def ingest(self, db, agent, instance, jobs, events, received):
+    def ingest(self, db, agent, instance, jobs, events, received, *, prune=True):
         active = {str(j.get('id')): j for j in jobs if j.get('id')}
         for event in events:
             self.capture(db, agent, instance, event, active, received)
-        self.prune(db, agent)
+        if prune:  # the caller may apply the limits once for a whole batch instead (ObservationStore.ingest_many)
+            self.prune(db, agent)
 
-    def prune(self, db, agent=None):
+    def prune_expired(self, db):
         cutoff = self.store.clock() - RETENTION_SEC
         db.execute('DELETE FROM job_history WHERE at<?', (cutoff,))
         db.execute('DELETE FROM job_links WHERE at<?', (cutoff,))
+
+    def prune(self, db, agent=None, *, expired=True):
+        if expired:
+            self.prune_expired(db)
         agents = [agent] if agent else [r['agent'] for r in db.execute('SELECT agent FROM job_history UNION SELECT agent FROM job_links')]
         for identity in agents:
             for kind in ('work', 'requests'):

@@ -172,6 +172,7 @@ def model_requirement(requirement):
                 'company.shareholding-distribution.v1':['ticker','timestamp','holdingBand'],
                 'company.insider-holdings.v1':['ticker','period','filingOrder'],
                 'company.margin.v1':['ticker','timestamp'],
+                'company.foreign-holding.v1':['ticker','timestamp'],
                 'company.statement-items.v1':['ticker','period','metric'],
                 'company.income-statement.v1':['ticker','period','metric'],
                 'company.balance-sheet.v1':['ticker','period','metric'],

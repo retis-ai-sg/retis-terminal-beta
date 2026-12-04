@@ -79,17 +79,49 @@ export function connectionsCSV(rows){
  return '﻿'+lines.join('\r\n');
 }
 
+async function content(){
+ const [overview,recent]=await Promise.all([api('/api/agent-trust/overview'),api('/api/agent-trust/history?limit=10')]);
+ return trustedHTML(overview)+uiHTML`<div class="points-recent-head"><h3>Connection history</h3><button type="button" class="button" data-agent-trust-action="history">Open history</button></div>`
+  +(recent.entries.length?connectionRowsHTML(recent.entries):uiHTML`<p>No connections yet.</p>`)
+  +uiHTML`<small>${label('Plaza keeps {0} days of connections.',recent.keptDays||90)}</small>`;
+}
+
 async function load(){
  const nodes=[...document.querySelectorAll('[data-agent-trust]:not([data-loading])')];
  if(!nodes.length||!api)return;
  nodes.forEach(node=>node.dataset.loading='1');
  try{
-  const [overview,recent]=await Promise.all([api('/api/agent-trust/overview'),api('/api/agent-trust/history?limit=10')]);
-  const html=trustedHTML(overview)+uiHTML`<div class="points-recent-head"><h3>Connection history</h3><button type="button" class="button" data-agent-trust-action="history">Open history</button></div>`
-   +(recent.entries.length?connectionRowsHTML(recent.entries):uiHTML`<p>No connections yet.</p>`)
-   +uiHTML`<small>${label('Plaza keeps {0} days of connections.',recent.keptDays||90)}</small>`;
+  const html=await content();
   nodes.forEach(node=>{node.innerHTML=html;});
  }catch(error){nodes.forEach(node=>{delete node.dataset.loading;const status=node.querySelector('[data-agent-trust-status]');if(status)status.textContent=error.message;});}
+}
+
+// A computer paired with this device that approved it, was forgotten, came back or went away changes the agents this
+// account uses (local-resources.js tells): the list loads again at once (Alvin, 2026-12-03: "when paired, the agent
+// list not refresh"). The list shown stays, under a line counting the seconds, until the new one comes.
+let reloading=null;
+async function reload(){
+ if(reloading){reloading.again=true;return;}
+ const nodes=[...document.querySelectorAll('[data-agent-trust][data-loading]')];
+ if(!nodes.length||!api)return;
+ reloading={again:false};
+ const started=Date.now(),lines=nodes.map(node=>{
+  const line=document.createElement('p');line.dataset.agentTrustWaiting='';line.setAttribute('role','status');
+  const heading=node.querySelector('h3');if(heading)heading.after(line);else node.prepend(line);return line;
+ });
+ const tick=()=>lines.forEach(line=>setUIText(line,'Loading… {0} s',Math.floor((Date.now()-started)/1000)));
+ tick();const counter=setInterval(tick,1000);
+ try{
+  const html=await content();
+  for(const node of nodes){
+   if(!node.isConnected)continue;
+   // Someone typing in the filter keeps typing there.
+   const typing=document.activeElement?.matches?.('[data-agent-trust-filter]')&&node.contains(document.activeElement);
+   node.innerHTML=html;
+   if(typing){const filter=node.querySelector('[data-agent-trust-filter]');if(filter){filter.focus();filter.setSelectionRange?.(filter.value.length,filter.value.length);}}
+  }
+ }catch(error){lines.forEach(line=>{line.textContent=error.message;});}
+ finally{clearInterval(counter);const again=reloading.again;reloading=null;if(again)reload();}
 }
 
 export function openConnectionHistory(request=api){
@@ -159,6 +191,7 @@ export function agentDetail(a){
 function openRow(row){const a=drawnRows[Number(row.dataset.agentTrustRow)];if(a)openAgentDetail(agentDetail(a),api);}
 export function installAgentTrust(deps){
  api=deps.api;
+ document.addEventListener('phemacast:agents-changed',()=>reload());
  document.addEventListener('click',event=>{
   if(event.target.closest('[data-agent-trust-action="history"]'))openConnectionHistory();
   const row=event.target.closest?.('[data-agent-trust-row]');if(row)openRow(row);

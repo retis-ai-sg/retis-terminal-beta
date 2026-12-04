@@ -44,8 +44,11 @@ def log_to_terminal(stream=None):
 class TerminalNetwork(Network):
     def __init__(self,plaza,registration,client,rpc):
         super().__init__(plaza,registration,client);self.rpc=rpc
-    async def directory(self,token='',force=False):
-        return await self.rpc('directory',{})
+    async def directory(self,token='',force=False,**options):
+        # One narrowed lookup, made by the Terminal under this window's account (browser/broker.py).
+        return await self.rpc('directory',{'force':bool(force),**options})
+    async def local_entries(self,token=''):
+        return await self.rpc('local_entries',{})
     async def schema_query(self,request,token=''):
         return await self.rpc('schema_query',{'request':request})
     async def execute(self, agent, name, parameters, user, store):

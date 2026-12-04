@@ -5,7 +5,7 @@ import {openPhemaPermissions} from './phema-permissions.js';
 import {localResourcesHTML} from './local-resources.js';
 import {chatForm,selectTarget,parseArguments,targetKey} from './pulse-chat.js';
 import {normalizeContentOverrides} from './content-policies.js';
-import {requestFailure,NOT_APPROVED,NOT_ANSWERING} from './failure-messages.js';
+import {requestFailure,NOT_APPROVED,NOT_ANSWERING,refusedSetting,leftOutText} from './failure-messages.js';
 import {noteSignedOut,clearSignedOut} from './window-signed-out.js';
 import {installRendererModules} from './composition-renderers.js';
 import {ui as uiHTML,label,message,t,configureLocale,languageSettingsHTML,setUIText,clearUIText,attribute,setUIAttribute,validLocale,applyUI,currentLocale} from './i18n.js';
@@ -24,7 +24,7 @@ import {terminalHeaders,terminalWindow,terminalURL,allowWindowHandover,onWindowH
 import {watchBrowserInstance} from './browser-updates.js';
 import {openingLoad,permissionReferences} from './open-refresh.js';
 import {normalizeMessages,normalizeDiscussionDrafts,normalizeInteractionDrafts} from './workspace-storage.js';
-import {setPulseCatalog,setCatalogError} from './plaza-pulses.js';
+import {setPulseCatalog,setCatalogError,rememberPulses,PLAZA_PULSES,PLAZA_PUBLISHERS,CATALOG_STATUS} from './plaza-pulses.js';
 import {sourceSettingsHTML,installSourceSettings} from './source-settings.js';
 import {pointsRowsHTML,openPointsHistory,spendingRows} from './points-history.js';
 import {operationNamer} from './operation-names.js';
@@ -71,6 +71,21 @@ export async function api(path, options={}) {
   if(response.status===401&&requestedBy&&runtime.user?.id===requestedBy){runtime.user=null;noteSignedOut(body.detail);location.reload();}
   if(!response.ok){const detail=typeof body.detail==='string'?body.detail:body.detail?.message||JSON.stringify(body.detail||body);const error=new Error(requestFailure(detail));error.status=response.status;error.detail=detail;throw error;}
   return hydratePhemaPayload(body);
+}
+
+/** A Terminal route that answers in JSON lines (an open view's live rows, browser/live.py): each line to `onLine` until
+ * the answer ends or `signal` aborts. Resolves when it ends; a refused or failed request rejects as api() does. */
+export async function apiLines(path,{signal,onLine}={}){
+  if(terminalPresence()==='moved'){const error=new Error(movedText(runtime.launcherApp));error.status=0;error.windowMoved=true;throw error;}
+  let response;
+  try{response=await fetch(path,{credentials:'same-origin',signal,headers:terminalHeaders({'Accept':'application/x-ndjson'})});}
+  catch(error){if(error?.name!=='AbortError'&&unreachable(error))throw terminalStopped(error);throw error;}
+  if(!response.ok){let detail='';try{const body=await response.json();detail=typeof body.detail==='string'?body.detail:'';}catch{}
+   const error=new Error(requestFailure(detail||String(response.status)));error.status=response.status;throw error;}
+  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
+  for(;;){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});
+   let end;while((end=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,end).trim();buffer=buffer.slice(end+1);
+    if(line.length>400000)throw Error('A live line exceeds its limit.');if(line)onLine?.(JSON.parse(line));}}
 }
 
 // Sign-in needs this computer's user: the printed address carries the proof (terminal-session.js).
@@ -192,17 +207,52 @@ onWindowHandedOver(windowMoved);
 async function refreshDiscovery(){
  try{Object.assign(runtime,await api('/api/discovery'));document.dispatchEvent(new CustomEvent('plaza:discovery'));}catch{}
 }
+// Pulses come from narrowed Plaza searches only (AGENTS.md, Plaza directory search): a picker searches as the person
+// types (searchPulses, summaries of at most 50 publishers a search) and reads the pulses it uses by id (loadPulses).
+// runtime.catalog holds what this window has read; nothing lists every agent's pulses.
+const pulseReads=new Map(),unreadPulses=new Set(),failedPulses=new Map();
+function catalogChanged(warnings=CATALOG_STATUS.warnings){
+ runtime.catalog={publishers:[...PLAZA_PUBLISHERS],pulses:[...PLAZA_PULSES],warnings};runtime.catalogError='';
+ document.dispatchEvent(new CustomEvent('catalog:updated'));
+}
+async function readPulses(ids){
+ const records={publishers:[],pulses:[],warnings:[]};
+ for(let i=0;i<ids.length;i+=50){const part=await api('/api/catalog?pulse='+ids.slice(i,i+50).map(encodeURIComponent).join(','));records.publishers.push(...part.publishers);records.pulses.push(...part.pulses);records.warnings.push(...(part.warnings||[]));}
+ return records;
+}
+/** At start, sign-in and Refresh: read again, for this account, the pulses this window already uses. */
 export async function loadCatalog() {
  try {
-  let offset=0,pulses=[],result;
-  do {
-    result=await api('/api/catalog?offset='+offset+'&limit=500'+(result?.snapshot?'&snapshot='+encodeURIComponent(result.snapshot):''));pulses.push(...result.pulses);offset+=result.pulses.length;
-  } while(offset<result.total && result.pulses.length);
-  runtime.catalog={...result,pulses};setPulseCatalog(runtime.catalog);
-  runtime.catalogError='';document.dispatchEvent(new CustomEvent('catalog:updated'));
+  const ids=PLAZA_PULSES.map(p=>p.id);unreadPulses.clear();failedPulses.clear();pulseReads.clear();
+  const result=ids.length?await readPulses(ids):await api('/api/catalog');
+  setPulseCatalog({...result,pulses:result.pulses||[]});catalogChanged(result.warnings||[]);
   return runtime.catalog;
  } catch(error) {setCatalogError(error.message);runtime.catalogError=error.message;document.dispatchEvent(new CustomEvent('catalog:updated'));throw error;}
 }
+/** One picker search: pulse summaries (no schemas) of at most 50 publishers each way, and whether more matched. */
+export async function searchPulses(query,{signal}={}){
+ const text=String(query||'').trim();
+ if(!text)return {pulses:[],publishers:[],truncated:false,searchRequired:true};
+ const result=await api('/api/catalog?q='+encodeURIComponent(text.slice(0,200)),signal?{signal}:{});
+ rememberPulses({publishers:result.publishers});
+ return {pulses:result.pulses||[],publishers:result.publishers||[],truncated:!!result.truncated};
+}
+/** The whole records of these pulses (catalog ids), read by id once each; resolves to the ones Plaza returned. */
+export async function loadPulses(ids){
+ const wanted=[...new Set((ids||[]).filter(Boolean))];
+ // A pulse Plaza did not return is not asked again until Refresh; a failed read waits 15 seconds before the next.
+ const missing=wanted.filter(id=>!PLAZA_PULSES.some(p=>p.id===id)&&!pulseReads.has(id)&&!unreadPulses.has(id)&&!(Date.now()-(failedPulses.get(id)||0)<15000));
+ if(missing.length){
+  const read=readPulses(missing).then(result=>{rememberPulses(result);for(const id of missing)if(!result.pulses.some(p=>p.id===id))unreadPulses.add(id);catalogChanged();},
+   error=>{for(const id of missing)failedPulses.set(id,Date.now());throw error;})
+   .finally(()=>{for(const id of missing)pulseReads.delete(id);});
+  for(const id of missing)pulseReads.set(id,read);
+ }
+ await Promise.all(wanted.map(id=>pulseReads.get(id)).filter(Boolean));
+ return wanted.map(id=>PLAZA_PULSES.find(p=>p.id===id)).filter(Boolean);
+}
+/** Ask for pulses a drawing needs without waiting; catalog:updated draws again when they arrive. */
+export function wantPulses(ids){loadPulses(ids).catch(()=>{});}
 document.addEventListener('catalog:refresh',()=>loadCatalog().catch(()=>{}));
 export function scopedStorage(storage=sessionStorage) {
   const scope='retis-terminal:'+new URL(runtime.plaza.url||location.origin).origin+':'+(runtime.user?.id||'guest')+':'+terminalWindow()+':';
@@ -301,6 +351,8 @@ export function statusHTML() {
   return uiHTML`<details class="plaza-status ${runtime.plaza.registered?'is-demo-connected':''}"><summary aria-label="Plaza connection status" title="${esc(runtime.plaza.url||'')}"><span class="plaza-status-dot"></span><span class="plaza-status-label">${host?`<span class="plaza-status-name" data-plaza-name>${esc(host)}</span>`:'Plaza'} <span class="plaza-status-separator" aria-hidden="true">/</span> <span class="plaza-status-state" data-plaza-state><strong>${label(runtime.plaza.registered?'Connected':host?'Connecting':'Not connected')}</strong>${pointsHTML()}</span></span></summary><section class="plaza-status-popover"><h3>${label(runtime.user?'Signed in':'Guest')}</h3><p>${runtime.user?.name?esc(runtime.user.name):label('Sign in to retrieve data and save consultant layouts.')}</p><dl class="plaza-status-facts">${host?uiHTML`<div><dt>Plaza address</dt><dd title="${esc(runtime.plaza.url)}">${esc(host)}</dd></div>`:''}<div><dt title="This Terminal's registration in the Plaza directory">Plaza directory</dt><dd>${label(REGISTRY_STATES[runtime.plaza.state]||runtime.plaza.state||'Not registered')}</dd></div><div><dt title="App Consultants this Terminal found on Plaza. They provide the layouts you can open.">Connected App Consultants</dt><dd>${runtime.consultants.length}</dd></div>${runtime.user?uiHTML`<div><dt>Available Plaza points</dt><dd data-plaza-points ${pointsTitle()}>${esc(pointsCell())}</dd></div>`:''}</dl><button data-action="plaza">Account settings ↗</button>${runtime.user?uiHTML`<p><a href="./account.html#transactions" target="_blank" rel="noopener">Transaction history ↗</a></p>`:''}</section></details>`;
 }
 const publisherName=id=>runtime.catalog.publishers.find(p=>p.id===id)?.name||'';
+// Spending rows name their agents and operations from those pulses' records, read by id (no catalog of every agent).
+const spentPulses=rows=>wantPulses((rows||[]).map(row=>row?.agentId&&row?.pulse?row.agentId+':'+row.pulse:''));
 // An operation shows by the name its agent publishes in the catalog, in this window's language (operation-names.js).
 let namer={catalog:null,name:null};
 const operationName=row=>{if(namer.catalog!==runtime.catalog)namer={catalog:runtime.catalog,name:operationNamer(runtime.catalog)};return namer.name(row);};
@@ -329,6 +381,7 @@ function pointsSpendingHTML(){
  if(!spending.loading&&!fresh())loadSpending().catch(()=>{});
  const balance=Number.isInteger(spending.balance)?uiHTML`<p class="points-balance"><span>Available Plaza points</span> <strong>${esc(spending.balance.toLocaleString())}</strong></p>`:'';
  const all=spending.rows||runtime.settings.billing||[],rows=all.slice(0,10),total=spending.rows?all.length:(runtime.settings.billingTotal??rows.length);
+ spentPulses(rows);
  const older=(runtime.settings.billingToReconcile||0)-rows.filter(row=>row.canReconcile).length;
  const note=!spending.rows?(spending.error&&fresh()?uiHTML`<p class="points-warning" title="${esc(spending.error)}">Points spending could not be read. Open settings again in a moment.</p>`:uiHTML`<p class="points-note" role="status">Reading Plaza charges…</p>`):spending.error?uiHTML`<p class="points-warning" title="${esc(spending.error)}">Plaza charges could not be read; only this Terminal’s own payments are listed.</p>`:'';
  if(!total)return spending.rows?uiHTML`${balance}${note}<p>No points spent yet.</p>`:uiHTML`${balance}${note}`;
@@ -397,7 +450,7 @@ document.addEventListener('click',async event=>{
  const button=event.target.closest('[data-connected-action]');if(!button)return;
  try {
   if(button.dataset.connectedAction==='signout'){await api('/api/auth/signout',{method:'POST',body:{}});clearSignedOut();location.reload();}
-  if(button.dataset.connectedAction==='points-history'){openPointsHistory({load:async()=>({rows:await loadSpending()}),agentName:publisherName,operationName});return;}
+  if(button.dataset.connectedAction==='points-history'){openPointsHistory({load:async()=>{const rows=await loadSpending();spentPulses(rows);return {rows};},agentName:publisherName,operationName});return;}
   if(button.dataset.connectedAction==='reconcile'){await api('/api/billing/'+button.dataset.id+'/reconcile',{method:'POST',body:{}});runtime.settings=await api('/api/settings');spending.at=0;document.dispatchEvent(new CustomEvent('connected:settings'));return;}
  }catch(error){const f=document.querySelector('[data-connected-feedback]');if(f)f.textContent=error.message;}
 });
@@ -421,7 +474,7 @@ export function syncBrowsers(browsers,workspaceId,onUpdate) {
  observeLinks(browsers);
  if(!runtime.user)return;
  const ids=new Set(browsers.map(b=>b.id));
- for(const [id,entry] of nodes)if(!ids.has(id)){entry.cancelled=true;entry.events?.close();if(entry.remoteId)api('/api/instances/'+entry.remoteId,{method:'DELETE'}).catch(()=>{});nodes.delete(id);}
+ for(const [id,entry] of nodes)if(!ids.has(id)&&!(entry.tabOf&&ids.has(entry.tabOf))){entry.cancelled=true;entry.events?.close();if(entry.remoteId)api('/api/instances/'+entry.remoteId,{method:'DELETE'}).catch(()=>{});nodes.delete(id);}
  for(const b of browsers){
   const design=browserDesign(b.design,b.instrumentOverrides);
   b.fieldBindings=normalizeFieldBindings(b.fieldBindings,browserState(b).entry?.design.dataRequirements||design.dataRequirements);
@@ -440,8 +493,12 @@ export function syncBrowsers(browsers,workspaceId,onUpdate) {
     entry.signature=signature;
     // Kept so a control's runReference runs only once the instance has its new page values. The values sent and the
     // sequence that answered them let a slower read of the instance be told apart from a newer one (keptValues).
-    entry.sentValues=JSON.stringify(b.parameterValues||{});entry.inflight=(entry.inflight||0)+1;
-    entry.update=api('/api/instances/'+entry.remoteId,{method:'PUT',body:{entry:{...b.customLayout,design},layoutTabs:b.layoutTabs,parameterValues:b.parameterValues,instrumentOverrides:b.instrumentOverrides}}).then(remote=>{entry.putSequence=Math.max(entry.putSequence??-1,remote?.sequence??-1);entry.state=remote;rendering();}).catch(error=>{entry.state.error=error.message;rendering();}).finally(()=>{entry.inflight-=1;});continue;
+    const sent=entry.sentValues=JSON.stringify(b.parameterValues||{});entry.inflight=(entry.inflight||0)+1;
+    entry.update=api('/api/instances/'+entry.remoteId,{method:'PUT',body:{entry:{...b.customLayout,design},layoutTabs:b.layoutTabs,parameterValues:b.parameterValues,instrumentOverrides:b.instrumentOverrides}}).then(remote=>{entry.putSequence=Math.max(entry.putSequence??-1,remote?.sequence??-1);entry.state=remote;
+      followAgent(b,entry);if(remote?.leftOutSettings?.length&&keepAccepted(b,entry,remote.parameterValues,sent))notice(leftOutText(remote.leftOutSettings));rendering();}).catch(error=>{
+      // A value the page refused is taken back and named; the window keeps working with what the page accepted.
+      if(refusedSetting(error.detail)){keepAccepted(b,entry,entry.state?.parameterValues,sent);notice(error.message);rendering();return;}
+      entry.state.error=error.message;rendering();}).finally(()=>{entry.inflight-=1;});continue;
   }
   if(entry){entry.cancelled=true;entry.events?.close();if(entry.remoteId)released=api('/api/instances/'+entry.remoteId,{method:'DELETE'}).catch(()=>{});}
   entry={signature,designSignature:JSON.stringify(design),range:b.range,state:{status:'loading',results:{}},sentValues:JSON.stringify(b.parameterValues||{}),inflight:0};nodes.set(b.id,entry);
@@ -452,7 +509,10 @@ export function syncBrowsers(browsers,workspaceId,onUpdate) {
   const adopt=typeof b.adoptRemote==='string'&&b.adoptRemote?b.adoptRemote:null;delete b.adoptRemote;
   entry.ready=released.then(()=>adopt?api('/api/instances/'+encodeURIComponent(adopt)).then(found=>found?.id===adopt?found:null,()=>null):null).then(found=>found||api('/api/instances',{method:'POST',body:{workspaceId,layoutTabs:b.layoutTabs,parameterValues:b.parameterValues,instrumentOverrides:b.instrumentOverrides,sourceMode:b.sourceMode||'parameters',snapshotId:b.contentSnapshotId,uiLanguage:b.uiLanguage||null,fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),range:b.range,command:b.command,messages:normalizeMessages(b.messages),entry:{...layout,design}}})).then(async remote=>{
     if(entry.cancelled){await api('/api/instances/'+remote.id,{method:'DELETE'});return;}
-    entry.remoteId=remote.id;entry.state=remote;loadPanelSources(b,entry);if((b.uiLanguage||null)!==(remote.uiLanguage||null))await api('/api/instances/'+remote.id,{method:'PUT',body:{uiLanguage:b.uiLanguage||null}});if(entry.range!==b.range)syncBrowsers(latest,currentWorkspace,rendering);
+    entry.remoteId=remote.id;entry.state=remote;loadPanelSources(b,entry);
+    // A value this window kept that its page no longer takes was left out, so the window opened: it says which, and
+    // keeps what the page took.
+    if(remote.leftOutSettings?.length){keepAccepted(b,entry,remote.parameterValues,entry.sentValues);notice(leftOutText(remote.leftOutSettings));}if((b.uiLanguage||null)!==(remote.uiLanguage||null))await api('/api/instances/'+remote.id,{method:'PUT',body:{uiLanguage:b.uiLanguage||null}});if(entry.range!==b.range)syncBrowsers(latest,currentWorkspace,rendering);
     entry.events=watchBrowserInstance(api,'/api/instances/'+remote.id,state=>{entry.state=state;retryUnconfirmedTrust(b,state);noticeFailedRefresh(b.id,entry,state);
       if(state.phema){const current=phemaToEntry(state.phema);if(JSON.stringify(current)!==JSON.stringify(b.customLayout)){
         b.customLayout=current;b.design=browserDesign(current.design,state.instrumentOverrides);b.layoutId=layoutKind(current.baseLayoutId);
@@ -467,10 +527,20 @@ const contentChanged=b.sourceMode!==(entry.state.sourceMode||'parameters')||(ent
       if(entry.cancelled)return;entry.state.transport='Reconnecting';
       if(error.status===404){entry.signature=null;entry.designSignature=null;syncBrowsers(latest,currentWorkspace,rendering);return;}
       if(error.status===401){noteSignedOut(error.detail);location.reload();}else rendering();
-    },{initial:remote});loadOpenedPanels(entry,b);rendering();
+    },{initial:remote});loadOpenedPanels(entry,b);followAgent(b,entry);rendering();
   }).catch(error=>{entry.state={status:'unavailable',error:error.message,results:{}};
     entry.notApproved=error.status===403&&error.detail===NOT_APPROVED;if(entry.notApproved)watchApproval();rendering();});
  }
+}
+/** The page values the Terminal accepted become this window's again: a value its page refused
+ * is not kept, and the workspace saves what the page took. Only when the window still holds the values it sent;
+ * otherwise a newer value is on its way, and its own answer decides. */
+function keepAccepted(b,entry,values,sent){
+ if(JSON.stringify(b.parameterValues||{})!==sent)return false;
+ b.parameterValues=structuredClone(values||{});entry.sentValues=JSON.stringify(b.parameterValues);
+ entry.signature=JSON.stringify([browserDesign(b.design,b.instrumentOverrides),b.customLayout?.composition,b.instrumentOverrides,b.parameterValues,b.layoutTabs]);
+ document.dispatchEvent(new CustomEvent('browser:interaction'));
+ return true;
 }
 /** Whether this window's page values are newer than an instance read that also brings a changed Phema: an update
  * of its own is still on the way, values it set are not sent yet, or the read is older than its last answered update.
@@ -521,6 +591,7 @@ export async function applyBrowserPhemaEdit(b,next,settings){
  b.customLayout=next;b.layoutId=layoutKind(next.baseLayoutId);b.design=browserDesign(next.design,remote.instrumentOverrides);b.command=remote.command;b.commandDraft=remote.command;b.ticker=remote.entry.design.params.ticker?.default||remote.entry.design.params.portfolioId?.default||'';b.tickers=remote.entry.design.params.tickers?.default||[];
  for(const key of ['fieldBindings','refreshOverrides','contentOverrides','instrumentOverrides','parameterValues','layoutTabs','range','uiLanguage'])b[key]=remote[key]??(key==='range'?'1M':key==='uiLanguage'?null:{});
  delete b.layoutConflict;delete b.layoutPublication;delete b.consultantId;
+ if(remote.leftOutSettings?.length)notice(leftOutText(remote.leftOutSettings));
  node.state=remote;node.events?.accept(remote);const design=browserDesign(b.design,b.instrumentOverrides);
  node.designSignature=JSON.stringify(design);node.signature=JSON.stringify([design,next.composition,b.instrumentOverrides,b.parameterValues,b.layoutTabs]);node.range=b.range;
  document.dispatchEvent(new CustomEvent('browser:interaction'));rendering();return remote;
@@ -671,7 +742,39 @@ function rememberChat(form){
  b.interactionDrafts=normalizeInteractionDrafts({...b.interactionDrafts,[nodeId]:{...active,targets:{...prior.targets,[targetKey(active.agentId,active.pulseId)]:active}}});
  document.dispatchEvent(new CustomEvent('browser:interaction'));
 }
-document.addEventListener('input',event=>{const form=event.target.closest('[data-conversation]');if(form&&!['agentId','pulseId'].includes(event.target.name))rememberChat(form);});
+document.addEventListener('input',event=>{const form=event.target.closest('[data-conversation]');if(form&&!['agentId','pulseId','pulseSearch'].includes(event.target.name))rememberChat(form);});
+// A Pulse chat whose target may change searches pulses as the person types (searchPulses); what it found stays with that
+// chat in this window only, and a chosen pulse is read by id before it runs.
+const chatSearches=new Map();
+const chatKey=(browserId,nodeId)=>browserId+'\n'+nodeId;
+function chatCatalog(b,child){
+ const found=(chatSearches.get(chatKey(b.id,child.id))?.pulses||[]).filter(p=>!PLAZA_PULSES.some(k=>k.id===p.id));
+ return {publishers:runtime.catalog.publishers,pulses:[...runtime.catalog.pulses,...found]};
+}
+function redrawChat(browserId,nodeId,{focusSearch=false}={}){
+ const form=[...document.querySelectorAll('form[data-conversation]')].find(f=>f.dataset.conversation===browserId&&f.elements.nodeId?.value===nodeId);
+ const b=latest.find(b=>b.id===browserId);if(!form||!b||form.dataset.pending)return;
+ const active=form.elements.pulseSearch,caret=active&&document.activeElement===active?[active.selectionStart,active.selectionEnd]:null;
+ const surface=form.closest('dialog')||form.parentElement.parentElement;form.parentElement.outerHTML=discussionHTML(b,nodeId);applyUI(surface);
+ const again=[...surface.querySelectorAll('form[data-conversation]')].find(f=>f.dataset.conversation===browserId&&f.elements.nodeId?.value===nodeId)?.elements.pulseSearch;
+ if(again&&(caret||focusSearch)){again.focus({preventScroll:true});if(caret)try{again.setSelectionRange(caret[0],caret[1]);}catch{}}
+}
+document.addEventListener('input',event=>{
+ if(event.target.name!=='pulseSearch')return;const form=event.target.closest('[data-conversation]');if(!form)return;
+ const browserId=form.dataset.conversation,nodeId=form.elements.nodeId.value,key=chatKey(browserId,nodeId),text=event.target.value;
+ const entry=chatSearches.get(key)||{pulses:[],note:'',ticket:0};chatSearches.set(key,entry);
+ entry.text=text;clearTimeout(entry.timer);clearInterval(entry.waiting);
+ entry.timer=setTimeout(async()=>{
+  const ticket=++entry.ticket,started=Date.now(),status=()=>[...document.querySelectorAll('form[data-conversation]')].find(f=>f.dataset.conversation===browserId&&f.elements.nodeId?.value===nodeId)?.querySelector('[data-chat-search-status]');
+  if(!text.trim()){entry.pulses=[];entry.note='';redrawChat(browserId,nodeId);return;}
+  const tick=()=>{entry.note=label('Searching… {0} s',Math.floor((Date.now()-started)/1000));const node=status();if(node)node.innerHTML=entry.note;};tick();entry.waiting=setInterval(tick,1000);
+  try{
+   const result=await searchPulses(text);if(ticket!==entry.ticket)return;
+   entry.pulses=result.pulses;entry.note=!result.pulses.length?label('No pulses match this search.'):result.truncated?label('More publishers matched than one search shows; narrow your search.'):label('{0} matching pulses',result.pulses.length);
+  }catch(error){if(ticket===entry.ticket)entry.note=esc(error.message);}
+  finally{if(ticket===entry.ticket){clearInterval(entry.waiting);redrawChat(browserId,nodeId);}}
+ },300);
+});
 document.addEventListener('change',event=>{
  const form=event.target.closest('[data-conversation]');if(!form||!['agentId','pulseId'].includes(event.target.name)||form.dataset.pending)return;
  const b=latest.find(b=>b.id===form.dataset.conversation);if(!b)return;
@@ -683,9 +786,13 @@ document.addEventListener('change',event=>{
 export function discussionHTML(b,nodeId='') {
  const child=browserPanels(b).find(n=>n.id===nodeId)||browserPanels(b).find(n=>n.type==='phemar'||n.template==='pulse-chat');
  if(!child)return uiHTML`<p>No Pulse chat in this layout.</p>`;
- const saved=b.interactionDrafts?.[child.id]||{},target=selectTarget(runtime.catalog,child,saved),requirement=browserRequirements(b).find(r=>r.id===child.requirementId);
+ const saved=b.interactionDrafts?.[child.id]||{},catalog=chatCatalog(b,child),target=selectTarget(catalog,child,saved),requirement=browserRequirements(b).find(r=>r.id===child.requirementId);
+ // The pinned, configured and chosen pulses are read by id; catalog:updated draws the chat again when they arrive.
+ const configured=child.media?.target?.agentId&&child.media?.target?.pulse?child.media.target.agentId+':'+child.media.target.pulse:'';
+ wantPulses([child.pulseId,configured,saved.pulseId,target.pulse?.summary?target.pulse.id:'']);
+ const search=chatSearches.get(chatKey(b.id,child.id));
  const history=(browserState(b).messages||b.messages||[]).filter(m=>m.nodeId===child.id&&(!m.agentId||m.agentId===target.agentId)&&(!m.pulseId||m.pulseId===target.pulse?.id));
- return uiHTML`<div class="settings-body pulse-chat"><h2>${esc(child.title||'Pulse chat')}</h2>${chatForm({catalog:runtime.catalog,child,saved,arguments:requirement?.arguments||{},draft:b.discussionDrafts?.[child.id]||'',browserId:b.id,snapshot:(browserState(b).sourceMode||b.sourceMode)==='snapshot',label})}<div class="conversation-history" data-conversation-result>${renderMessages(history)}</div></div>`;
+ return uiHTML`<div class="settings-body pulse-chat"><h2>${esc(child.title||'Pulse chat')}</h2>${chatForm({catalog,child,saved,arguments:requirement?.arguments||{},draft:b.discussionDrafts?.[child.id]||'',browserId:b.id,snapshot:(browserState(b).sourceMode||b.sourceMode)==='snapshot',label,search:{text:search?.text||'',note:search?.note||''}})}<div class="conversation-history" data-conversation-result>${renderMessages(history)}</div></div>`;
 }
 document.addEventListener('submit',async e=>{
  const f=e.target.closest('[data-conversation]');if(!f)return;e.preventDefault();e.stopImmediatePropagation();if(f.dataset.pending)return;
@@ -783,6 +890,80 @@ function mountProtectedContent(){
 // keeps the place it was mounted in. Walk of 2026-11-18: a view still starting up looked up its
 // instance in that moment, found none and said "This view lost its Phema connection".
 const viewPlaces=new WeakMap();
+// Tabs that follow the agent a Phema names (phemacast:agent-tabs; browser/agent_view_tabs.py). For each window Browser,
+// the tabs that agent offers now. Each tab opened is a Browser of its own, opened by the Terminal from a Phema built
+// from the view's manifest: `nodes` keeps it under `<window id>::<tab id>`, with its record as `entry.browser`, so its
+// panel, approval note and ♧ work as any Browser's. The window's own Phema and instance never change with its tabs.
+const AGENT_TABS='phemacast:agent-tabs';
+const agentTabs=new Map();
+/** The agent tabs this Browser's Phema declares ({panel, parameter, exclude}); null when it declares none. */
+export function agentTabsDeclaration(b){
+ const value=b?.customLayout?.composition?.extensions?.[AGENT_TABS];
+ return value&&typeof value==='object'&&typeof value.panel==='string'&&typeof value.parameter==='string'?value:null;
+}
+/** The tabs the agent this Browser names offers now ({tabs, loading, since, error}); null when it declares none. */
+export function agentTabsOf(b){
+ if(!agentTabsDeclaration(b))return null;
+ return agentTabs.get(b.id)||{tabs:[],loading:!!runtime.user,since:Date.now()};
+}
+function dropAgentTabs(browserId,keep=new Set()){
+ for(const [key,entry] of nodes)if(entry.tabOf===browserId&&!keep.has(entry.tab)){entry.cancelled=true;entry.events?.close();nodes.delete(key);}
+}
+// Read the tabs again when the page names another agent, or the window's instance is a new one.
+function followAgent(b,entry){
+ const declared=agentTabsDeclaration(b);if(!declared||!entry?.remoteId||entry.cancelled)return;
+ const agent=String(b.parameterValues?.[declared.parameter]??''),known=agentTabs.get(b.id);
+ if(known&&known.agent===agent&&known.remoteId===entry.remoteId)return;
+ if(known&&(known.agent!==agent||known.remoteId!==entry.remoteId))dropAgentTabs(b.id);
+ const state={agent,remoteId:entry.remoteId,tabs:known?.agent===agent?known.tabs:[],loading:true,since:Date.now()};agentTabs.set(b.id,state);
+ api('/api/instances/'+entry.remoteId+'/agent-tabs').then(answer=>{
+  if(agentTabs.get(b.id)!==state)return;
+  state.tabs=(Array.isArray(answer?.tabs)?answer.tabs:[]).filter(tab=>tab&&typeof tab.id==='string'&&typeof tab.title==='string').slice(0,11);
+  dropAgentTabs(b.id,new Set(state.tabs.map(tab=>tab.id)));
+ }).catch(error=>{if(agentTabs.get(b.id)===state){state.tabs=[];state.error=error.message;}})
+  .finally(()=>{if(agentTabs.get(b.id)===state){state.loading=false;rendering();}});
+}
+/** Tab `tabId` of window Browser `b`: its Browser record once its instance is open, else {id, pending} while it opens
+ * (the first call opens it) or {id, failed} when it could not; null while the window's own instance opens. */
+export function agentTabBrowser(b,tabId){
+ const key=b.id+'::'+tabId;let entry=nodes.get(key);
+ if(entry)return entry.browser||{id:key,pending:!entry.failed,failed:entry.failed?entry.state.error:null,since:entry.since};
+ const parent=nodes.get(b.id);if(!parent?.remoteId)return null;
+ entry={tabOf:b.id,tab:tabId,since:Date.now(),state:{status:'loading',results:{}}};nodes.set(key,entry);
+ entry.ready=api('/api/instances/'+parent.remoteId+'/agent-tabs/'+encodeURIComponent(tabId),{method:'POST',body:{parameterValues:b.agentTabValues?.[tabId]||{},uiLanguage:b.uiLanguage||null}}).then(remote=>{
+  if(entry.cancelled||nodes.get(key)!==entry){if(remote?.id)api('/api/instances/'+remote.id,{method:'DELETE'}).catch(()=>{});return;}
+  const layout=phemaToEntry(remote.phema);
+  entry.remoteId=remote.id;entry.state=remote;
+  entry.browser={id:key,tabOf:b.id,tab:tabId,customLayout:layout,design:browserDesign(layout.design,{}),parameterValues:remote.parameterValues||{},
+   instrumentOverrides:{},layoutTabs:{},sourceMode:'parameters',uiLanguage:b.uiLanguage||null};
+  entry.events=watchBrowserInstance(api,'/api/instances/'+remote.id,state=>{entry.state=state;if(entry.browser&&!entry.writing)entry.browser.parameterValues=state.parameterValues||{};rendering();},error=>{
+   if(entry.cancelled)return;entry.state.transport='Reconnecting';
+   // The tab's Browser closed (its view is gone, or the window's instance was opened again): it opens anew when shown.
+   if(error.status===404){entry.cancelled=true;entry.events?.close();if(nodes.get(key)===entry)nodes.delete(key);}
+   rendering();
+  },{initial:remote});
+  rendering();
+ }).catch(error=>{if(nodes.get(key)===entry){entry.failed=true;entry.state={status:'unavailable',error:error.message,results:{}};rendering();}});
+ return {id:key,pending:true,failed:null,since:entry.since};
+}
+// A tab that could not open opens again from its Try again button.
+document.addEventListener('click',event=>{
+ const button=event.target.closest?.('[data-agent-tab-retry]');if(!button)return;
+ const entry=nodes.get(button.dataset.agentTabRetry);if(entry?.failed)nodes.delete(button.dataset.agentTabRetry);rendering();
+});
+// A tab's page values (a view's own, such as the item it last opened) stay on the tab's instance while the window is open.
+function setTabParameters(entry,values){
+ const tb=entry.browser;if(!tb||!entry.remoteId)throw new Error('This view is not open in a Browser.');
+ const next={...(tb.parameterValues||{})};
+ for(const [key,value] of Object.entries(values)){if(value===null)delete next[key];else next[key]=structuredClone(value);}
+ tb.parameterValues=next;entry.writing=(entry.writing||0)+1;
+ const parent=latest.find(item=>item.id===entry.tabOf);if(parent)parent.agentTabValues={...(parent.agentTabValues||{}),[entry.tab]:structuredClone(next)};
+ api('/api/instances/'+entry.remoteId,{method:'PUT',body:{entry:{...tb.customLayout,design:tb.design},layoutTabs:{},parameterValues:next,instrumentOverrides:{}}})
+  .then(remote=>{if(!entry.cancelled){entry.state=remote;entry.events?.accept(remote);rendering();}})
+  .catch(error=>{if(!entry.cancelled){entry.state={...entry.state,error:error.message};rendering();}})
+  .finally(()=>{entry.writing-=1;});
+ return structuredClone(next);
+}
 function viewPlace(root){
  const surface=root.closest('[data-content-interaction]');
  if(!surface)return viewPlaces.get(root)||{browserId:'',prefix:''};
@@ -797,6 +978,7 @@ export function compositionViewInstance(root){
 // let the ordinary sync re-run the instance with them. Null removes a value.
 export function setCompositionViewParameters(root,values){
  const {browserId}=viewPlace(root);
+ const tab=nodes.get(browserId);if(tab?.tabOf)return setTabParameters(tab,values);
  const b=latest.find(item=>item.id===browserId);if(!b)throw new Error('This view is not open in a Browser.');
  const next={...(b.parameterValues||{})};
  for(const [key,value] of Object.entries(values)){if(value===null)delete next[key];else next[key]=structuredClone(value);}

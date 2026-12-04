@@ -100,7 +100,7 @@ FUGLE_STREAM_CAPABILITY: Mapping[str, Any] = {
     "fields": ["symbol", "last", "changePercent", "volume", "observedAt", "currency"],
     "replay": False,
     "license": "Fugle market-data terms and exchange entitlements",
-    "maxSymbols": 5,
+    "maxSymbols": 300,  # A Fugle Developer key (fugle_direct.MAX_SYMBOLS).
     "credentialRequired": True,
     "credentialTransport": "user-terminal-direct",
 }

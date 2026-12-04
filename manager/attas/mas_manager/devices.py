@@ -286,6 +286,35 @@ class Devices:
                 self.saved_seen[device] = now
                 self._write()
 
+    # ----- a device's push token (Plaza's device push): kept here only, with the grant its Plaza signed for it
+    def set_push(self, device: str, token: str | None, grant: str | None) -> dict:
+        """A paired device turns pushes on (its token and grant) or off (none). Only this record keeps them; the
+        device's page never shows them back."""
+        with self.lock:
+            entry = self.data['devices'].get(device)
+            if entry is None:
+                raise DeviceError('That device is not paired with this computer.')
+            if token and grant:
+                entry['push'] = {'token': token, 'grant': grant, 'since': self.clock()}
+            else:
+                entry.pop('push', None)
+            self._write()
+        return {'push': bool(token and grant)}
+
+    def push_targets(self, component: str) -> list[tuple[str, str, str]]:
+        """(device, token, grant) of each paired device that turned pushes on and sees `component`."""
+        with self.lock:
+            entries = [(device, dict(d['push'])) for device, d in self.data['devices'].items() if isinstance(d.get('push'), dict)]
+        return [(device, push['token'], push['grant']) for device, push in entries if self.visible(device, component)]
+
+    def push_gone(self, device: str, token: str):
+        """Apple says this token no longer reaches the device: forget it until the device sends a new one."""
+        with self.lock:
+            entry = self.data['devices'].get(device)
+            if entry and (entry.get('push') or {}).get('token') == token:
+                entry.pop('push', None)
+                self._write()
+
     # ----- the owner's decisions (the Manager's page on this computer)
     def listing(self) -> dict:
         with self.lock:
@@ -294,7 +323,7 @@ class Devices:
                         'code': r.get('code'), **_details(r)} for device, r in self.data['requests'].items()]
             devices = [{'device': device, 'name': d['name'], 'platform': d['platform'], 'role': d['role'],
                         'approved': d['approved'], 'last_seen': d.get('last_seen'), **_details(d),
-                        **{key: d[key] for key in ('last_via', 'last_address') if d.get(key)},
+                        **{key: d[key] for key in ('last_via', 'last_address') if d.get(key)}, 'push': bool(d.get('push')),
                         **({'reported_name': d['reported_name']} if d.get('reported_name', d['name']) != d['name'] else {})}
                        for device, d in self.data['devices'].items()]
         return {'sharing': self.sharing, 'roles': list(ROLES), 'requests': sorted(waiting, key=lambda r: r['created']),

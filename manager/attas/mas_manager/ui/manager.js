@@ -103,6 +103,8 @@ Object.assign(MESSAGES,{'Plaza: name this computer, check the sites it links to,
  '{0} didn\'t answer. Check the address, or try again later.':'{0} 沒有回應，請檢查網址或稍後再試。',
  'Waiting for the site\'s Pipeline…':'等待站台的 Pipeline…','Approve this computer at {0}.':'請在 {0} 核准這台電腦。',
  'Waiting for the site owner to approve this computer.':'等待站台擁有者核准這台電腦。','Connecting to {0}…':'正在連線至 {0}…',
+ 'Registering with the site has not worked yet: it refused with status {0}: {1}':'尚未在站台註冊成功：站台拒絕（狀態 {0}）：{1}',
+ 'Registering with the site has not worked yet: {0}':'尚未在站台註冊成功：{0}','Renewing the site session failed: {0}':'更新站台工作階段失敗：{0}',
  'Open':'開啟',
  'Connect to share the components you switch on with your other devices and the people you give a role.':
   '連線後，你開啟的元件可供你的其他裝置及你授予角色的人使用。',
@@ -118,7 +120,7 @@ Object.assign(MESSAGES,{'Local devices':'本地裝置','Share through Plaza':'�
 // A paired device's details, and the owner's own name for it (devices.py: an iPhone tells only "localhost").
 Object.assign(MESSAGES,{'Rename':'重新命名','Rename {0}':'重新命名 {0}','Name':'名稱','Name it gave':'裝置提供的名稱',
  'Model':'型號','System':'系統','App version':'App 版本','Connection':'連線','Paired':'配對時間','Paired first':'最早配對優先',
- 'Connected through':'連線方式','This network':'這個網路','Pipeline, through Plaza':'Pipeline，經由 Plaza','Address':'位址',
+ 'Connected through':'連線方式','This network':'這個網路','Pipeline, through Plaza':'Pipeline，經由 Plaza','Address':'位址','Alert pushes':'警示推播','On, from this device':'開啟（由此裝置設定）','Off':'關閉',
  'Not seen for {0} days':'{0} 天未連線','Not seen for {0} days. Revoke it if this device is no longer used.':'已 {0} 天未連線。如果不再使用這台裝置，可以撤銷。',
  'A name you will recognise, such as Kitchen iPad.':'取一個認得出的名稱，例如「客廳 iPad」。','Give a name.':'請輸入名稱。'});
 // A component's settings (its parts list declares them; their names and notes come in the viewer's language).
@@ -155,7 +157,12 @@ Object.assign(MESSAGES,{'{0}: {1}':'{0}：{1}','at most {0} entries':'最多 {0}
 const PLAZA_WORDS=[[/^Can't find (.+)\. Check the site's address\.$/,"Can't find {0}. Check the site's address."],
  [/^(.+)'s certificate couldn't be checked\.$/,"{0}'s certificate couldn't be checked."],
  [/^(.+) didn't answer\. Check the address, or try again later\.$/,"{0} didn't answer. Check the address, or try again later."],
- [/^This computer links to at most (\d+) Plazas\.$/,'This computer links to at most {0} Plazas.']];
+ [/^This computer links to at most (\d+) Plazas\.$/,'This computer links to at most {0} Plazas.'],
+ // Why a link still connecting hasn't registered (plaza_link.py _run): Plaza's refusal keeps its status and its own reason.
+ [/^Registering with the site has not worked yet: registration failed with status (\d+): (.+)$/s,
+  'Registering with the site has not worked yet: it refused with status {0}: {1}'],
+ [/^Registering with the site has not worked yet: (.+)$/s,'Registering with the site has not worked yet: {0}'],
+ [/^Renewing the site session failed: (.+)$/s,'Renewing the site session failed: {0}']];
 Object.assign(MESSAGES,{'How to connect: {0}':'如何連線：{0}',
  'Components run on this computer. Install one, then start it.':'元件在這台電腦上執行。先安裝，再啟動。',
  'This computer\'s Retis Terminal finds each running component by itself and uses it at once: no sign-in, pairing or Plaza.':'這台電腦的 Retis Terminal 會自動找到執行中的元件並立即使用，不需登入、配對或 Plaza。',
@@ -879,6 +886,8 @@ function mount(root,bridge){
      Promise.resolve(typeof bridge.openLink==='function'?bridge.openLink(waiting.url):null).catch(error=>say(error.message));},'mm-primary');
     open.title=waiting.url;state.append(open);
    }
+   // Still connecting, but the site refused or something failed on the way (plaza_link.py status error): say why.
+   if(link.error)state.append(el('small','mm-error mm-plaza-reason',spoken(link.error)));
   }else state.append(el('small','mm-error',spoken(link.error||'')),button('Try again',()=>decide('mas_plaza_connect',{site})));
   return row;
  }
@@ -914,7 +923,8 @@ function mount(root,bridge){
    {label:t('Device'),fields:[{label:t('Name it gave'),value:row.reported_name||''},...told,{label:t('Role'),value:t(row.role||'Viewer')}]},
    {label:t('Connection'),fields:[{label:t('Paired'),value:row.approved?when(row.approved):''},
     {label:t('Last seen'),value:row.last_seen?when(row.last_seen):t('Never connected')},{label:t('Connected through'),value:via},
-    {label:t('Address'),value:row.last_via==='network'&&row.last_address||''}]},
+    {label:t('Address'),value:row.last_via==='network'&&row.last_address||''},
+    {label:t('Alert pushes'),value:t(row.push?'On, from this device':'Off')}]},
    {label:t('Can use'),fields:[{label:t('Can use'),markup:shared.length?kit.readableMarkup(shared):e(t('No component is shared.'))}]}],{locale:context.locale});
   const revoke=button('Revoke',()=>confirmBox(t('Revoke {0}?',row.name),[button('Revoke',()=>{closeDialog();decide('mas_device_revoke',{device:row.device});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger');
   line.append(roleSelect(row.role,role=>decide('mas_device_role',{device:row.device,role})),button('Rename',()=>renameDevice(row)),revoke);
@@ -1117,6 +1127,7 @@ function mount(root,bridge){
      platform:short(device.platform,40),model:short(device.model,80),system:short(device.system,80),app_version:short(device.app_version,80),
      role:device.role||'Viewer',paired:iso(device.approved),last_seen:iso(device.last_seen)||'never connected',
      connected_through:{network:'this network',pipeline:'Pipeline, through Plaza'}[device.last_via],
+     alert_pushes:device.push?'on':'off',
      not_seen_for_days:idleDays(device)>=STALE_DAYS?idleDays(device):undefined}));
     // Sharing's Plaza section (plaza_link.py status) as plainly as it shows: this computer's name, each Plaza offered
     // (the Terminal's and this computer's links) with its state, and the components switched on for Plaza. Approval
@@ -1130,7 +1141,7 @@ function mount(root,bridge){
        state:!item?'not linked':connected?'linked':linking?(step?'waiting for approval':'connecting'):'failed',
        waiting_for:linking?(step==='signin'?'the person to approve this computer at the site, in a browser on this computer'
         :step==='trust'?'the site owner to approve this computer':undefined):connected&&!item.pipeline?'the site\'s Pipeline':undefined,
-       error:item&&!connected&&!linking?short(item.error,300):undefined});}),
+       error:item&&!connected?short(item.error,300):undefined});}),
      shared_on_plaza:onPlaza.slice(0,most).map(item=>nameOf(item.component))}):undefined;
     return clean({sharing:!!view.sharing,pairing,
      requests:{total:requests.length,items:requests.slice(0,most)},devices:{total:paired.length,items:paired.slice(0,most)},

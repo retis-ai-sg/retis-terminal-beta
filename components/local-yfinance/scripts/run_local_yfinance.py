@@ -14,15 +14,14 @@ from prompits.components import logs as component_logs  # noqa: E402  every star
 
 
 def prepare(directory, port):
-    from phemacast.network.configure import configure, upgrade, write
+    from phemacast.network.configure import configure, upgrade, write, use_port
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = directory/'source.json'
     if not path.exists():
         configure(path, port=port, name='Local yfinance', kind='data-source', execute=True)
     document = json.loads(path.read_text())
-    if document['local_network']['port'] != port:
-        raise ValueError('The existing local source uses another port. Stop it before changing configuration.')
+    use_port(document['local_network'], port)  # the port given, else its last while free, else any
     # A source set up before local resources dropped pairing keeps its id; its TLS and pairing settings go.
     upgrade(document['local_network'])
     write(path, document)
@@ -132,7 +131,7 @@ if __name__ == '__main__':
     parser.add_argument('--config', type=Path, help='A prepared source.json.')
     # How a component manager runs it: a state folder it prepares once, and the component health check.
     parser.add_argument('--state', type=Path, help='Prepare source.json in this folder (first run) and use it.')
-    parser.add_argument('--port', type=int, default=28490, help='With --state: the port to listen on (127.0.0.1).')
+    parser.add_argument('--port', type=int, help='The port to listen on (127.0.0.1); default: its last port while free, else any free port.')
     parser.add_argument('--health-port', type=int, help='Answer the component health check on 127.0.0.1 at this port.')
     args=parser.parse_args()
     if (args.config is None) == (args.state is None):

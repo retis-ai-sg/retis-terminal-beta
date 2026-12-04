@@ -1,4 +1,8 @@
-"""Own-key requests, sent by this Terminal straight to the vendor.
+"""Own-key requests, sent by the person's own program straight to the vendor.
+
+The caller is the person's Terminal, or a program on their own computer that AGENTS.md allows a key. Each runs in
+its own process and names itself in what this module says once, at start, by updating `WORDS` and `EXECUTION`; the
+defaults are the Terminal's own words.
 
 The source agent publishes the vendor's API spec and stream protocol; the Data
 Consultant publishes the declarative mappings from vendor replies to canonical
@@ -28,6 +32,11 @@ from prompits.core.capabilities import digest
 from phemacast.core.llm_content import answer_text, web_fetch_tool, wire_content
 from prompits.core.pulse_mapping import execute_mapping, path_value
 
+# How the messages below name the caller and where its key is added; each process sets them once at start.
+WORDS = {'key_home': 'Terminal settings → Data sources', 'yours': 'your Terminal', 'here': 'this Terminal'}
+# The lineage stamp a result carries: which kind of program fetched it with the person's key.
+EXECUTION = {'stamp': 'terminal-direct-vendor'}
+
 STREAM = 'phemacast:stream'
 MAPPINGS_PULSE = 'data_model_mappings'
 MAPPINGS_SCHEMA = 'phemacast:model-mappings/1'
@@ -39,7 +48,7 @@ OPERATION = re.compile(r'/[A-Za-z0-9/_.~{}-]{0,300}')
 RESERVED = {'host', 'cookie', 'origin', 'connection', 'content-length', 'content-type', 'transfer-encoding', 'proxy-authorization'}
 INPUTS = {'endpoint_id', 'dataset_id', 'parameters', 'target_model', 'model_request', 'mapping_ref', 'mapping_chain'}
 CREDENTIAL = '{credential}'
-# Files an endpoint may publish as its media type (`attas.media_type`), passed on as base64 with that type instead of
+# Files an endpoint may publish as its media type (`<namespace>.media_type`), passed on as base64 with that type instead of
 # JSON: pictures, checked by their first bytes, and vector tiles (protobuf, which has no signature).
 BINARY_TYPES = {'image/png': b'\x89PNG', 'image/jpeg': b'\xff\xd8\xff', 'image/webp': b'RIFF',
                 'application/vnd.mapbox-vector-tile': b'', 'application/x-protobuf': b''}
@@ -94,7 +103,7 @@ def scrub(text, key, limit=200):
 
 
 # What a failed planned call tells the Data Consultant: a kind from this set and allowlisted numbers, never
-# vendor text. The vendor's own words stay in this Terminal.
+# vendor text. The vendor's own words stay with the caller.
 FAILURE_KINDS = {
     'vendor_http_error': 'The vendor refused the planned call',
     'vendor_not_json': 'The vendor did not answer the planned call with JSON',
@@ -168,10 +177,18 @@ def checked(specs, parameters):
     return parameters
 
 
+def extension(extensions, name):
+    """An endpoint's `<namespace>.<name>` extension. The namespace is the publishing application's own, which this layer
+    does not name; a spec that gives two different values under two namespaces gives none."""
+    values = {repr(value): value for key, value in extensions.items()
+              if isinstance(key, str) and key.rpartition('.')[2] == name and key.count('.') == 1}
+    return next(iter(values.values())) if len(values) == 1 else None
+
+
 def rest_request(endpoint, parameters, key, hosts):
     """The exact request the published spec describes, with the key in its slot."""
     extensions = endpoint.get('extensions') if isinstance(endpoint.get('extensions'), dict) else {}
-    base, method = extensions.get('attas.base_url'), str(extensions.get('attas.http_method') or 'GET').upper()
+    base, method = extension(extensions, 'base_url'), str(extension(extensions, 'http_method') or 'GET').upper()
     operation = endpoint.get('operation')
     if endpoint.get('transport') != 'https' or not isinstance(base, str) or method not in ('GET', 'POST'):
         raise HTTPException(409, 'The source does not publish a direct HTTPS request for this endpoint.')
@@ -195,7 +212,7 @@ def rest_request(endpoint, parameters, key, hosts):
             raise HTTPException(422, 'Unsupported parameter location.')
     if re.search(r'\{[^}]*\}', path):
         raise HTTPException(422, 'A required path parameter is missing.')
-    media = extensions.get('attas.media_type')
+    media = extension(extensions, 'media_type')
     headers = {'Accept': media if media in BINARY_TYPES else 'application/json'}
     if key and slot:
         if slot['in'] == 'header':
@@ -203,7 +220,7 @@ def rest_request(endpoint, parameters, key, hosts):
         else:
             query[slot['name']] = key
     elif key_required(endpoint):
-        raise HTTPException(409, 'Add your key for this source in Terminal settings → Data sources.')
+        raise HTTPException(409, f"Add your key for this source in {WORDS['key_home']}.")
     return method, base.rstrip('/') + path, query, headers, body
 
 
@@ -256,7 +273,7 @@ async def send(method, url, query, headers, body, key, endpoint_id, *, transport
     return redact({'status': 'completed', 'endpoint_id': endpoint_id, 'data': data}, key)
 
 
-# An LLM provider's endpoint, as an agent publishes it (meta.llm_providers): the Terminal fills a body template
+# An LLM provider's endpoint, as an agent publishes it (meta.llm_providers): the caller fills a body template
 # with the messages and calls the provider with the user's own key. No vendor is named here.
 LLM_TIMEOUT = 120
 LLM_PLACEHOLDERS = ('$model', '$max_tokens', '$system', '$messages', '$messages_with_system')
@@ -267,17 +284,17 @@ def llm_request(provider, model, messages, max_tokens, key, hosts, web_fetch=Non
     """The exact request a published LLM endpoint describes, with the key in its slot.
 
     Pictures and a page to read are written with the templates the endpoint publishes (`parts`, `webFetch`); the
-    Terminal knows no vendor's format."""
+    caller knows no vendor's format."""
     endpoint = provider.get('endpoint') if isinstance(provider.get('endpoint'), dict) else {}
     url, body = endpoint.get('url'), endpoint.get('body')
     if endpoint.get('method', 'POST') != 'POST' or not isinstance(url, str) or not isinstance(body, dict) or len(body) > 20:
-        raise HTTPException(409, 'The agent does not publish an LLM endpoint your Terminal can call.')
+        raise HTTPException(409, f"The agent does not publish an LLM endpoint {WORDS['yours']} can call.")
     if model not in {m.get('id') for m in provider.get('models') or [] if isinstance(m, dict)}:
         raise HTTPException(422, 'Choose one of the models this provider offers.')
     pinned(url, hosts, 'https')
     slot = key_slot(endpoint)
     if not key or slot is None or slot['in'] != 'header':
-        raise HTTPException(409, 'The LLM endpoint takes no key in a header your Terminal can fill.')
+        raise HTTPException(409, f"The LLM endpoint takes no key in a header {WORDS['yours']} can fill.")
     headers = {'Accept': 'application/json', slot['name']: slot['prefix'] + key}
     for name, value in (endpoint.get('headers') or {}).items():
         if (not isinstance(name, str) or not HEADER.fullmatch(name) or name.lower() in RESERVED | CREDENTIAL_HEADERS
@@ -388,8 +405,10 @@ def publishes(agent, pulse):
 
 async def data_consultants(network, token, pulse):
     """Every Data Consultant Plaza trusts for this account that publishes `pulse`, in a stable order; all are in use at
-    once. Plaza's trust decides, never the directory listing alone; each pulse call checks it with Plaza again."""
-    return sorted((agent for agent in await network.directory(token) if agent.get('_plazaTrusted') is True and publishes(agent, pulse)),
+    once. Plaza's trust decides, never the directory listing alone; each pulse call checks it with Plaza again. One
+    narrowed search of the agents Plaza trusts that offer `pulse`, in its pulse view."""
+    rows = await network.trusted_agents(token, pulse=pulse, view='pulse', local=False)
+    return sorted((agent for agent in rows if agent.get('_plazaTrusted') is True and publishes(agent, pulse)),
                   key=lambda agent: (str(agent.get('name') or '').casefold(), str(agent.get('id') or '')))
 
 
@@ -466,7 +485,7 @@ async def mapped_endpoints(network, agent, token, source_id, target_model, trans
             try:
                 validate_execution((projection.get('mapping') or {}).get('execution'))
             except (ValueError, TypeError, KeyError):
-                raise HTTPException(502, 'The Data Consultant published a mapping this Terminal cannot run.') from None
+                raise HTTPException(502, f"The Data Consultant published a mapping {WORDS['here']} cannot run.") from None
             choices.append((endpoint, projection))
     return choices
 
@@ -607,7 +626,7 @@ def model_result(inputs, model, used, source_id, rows, lineage, issues, received
     canonical = {'schema': 'canonical-result/1', 'modelRef': reference(model), 'mappingRefs': mappings, 'payload': rows,
                  'lineage': lineage, 'missingFields': missing, 'issues': issues, 'receivedAt': received,
                  'endpointIds': list(dict.fromkeys(e.get('endpoint_id') for e, _ in used)), 'verification': 'declared',
-                 'sourceId': source_id, 'execution': 'terminal-direct-vendor'}
+                 'sourceId': source_id, 'execution': EXECUTION['stamp']}
     return {'status': 'completed' if rows else 'failed', 'dataset_id': 'model:' + str(model.get('id')),
             'data': {'items': rows}, 'canonical_data': {'items': rows}, 'canonical_result': canonical,
             'warnings': [i.get('reason', '') for i in issues],
@@ -674,7 +693,7 @@ async def fetch_planned(call, key, hosts, *, transport=None):
     if (call.get('transport') != 'https' or call.get('method') != 'GET' or query is None or len(query) > 32
             or any(not NAME.fullmatch(str(k)) or isinstance(v, (dict, list)) or v is None for k, v in query.items())
             or credential.get('in') not in ('header', 'query') or not NAME.fullmatch(str(credential.get('name') or ''))):
-        raise HTTPException(409, 'The Data Consultant planned a call your Terminal cannot run. Your key was not sent anywhere.')
+        raise HTTPException(409, f"The Data Consultant planned a call {WORDS['yours']} cannot run. Your key was not sent anywhere.")
     url = pinned(call.get('url'), hosts, 'https')
     query = {k: ('true' if v else 'false') if isinstance(v, bool) else v for k, v in query.items()}
     headers = {'Accept': 'application/json'}
@@ -697,7 +716,7 @@ def plan_projections(mappings, source_id, target_model):
                     try:
                         validate_execution((projection.get('mapping') or {}).get('execution'))
                     except (ValueError, TypeError, KeyError):
-                        raise HTTPException(502, 'The Data Consultant published a mapping this Terminal cannot run.') from None
+                        raise HTTPException(502, f"The Data Consultant published a mapping {WORDS['here']} cannot run.") from None
                     projections.setdefault(projection['endpointId'], projection)
     return projections
 
@@ -705,7 +724,7 @@ def plan_projections(mappings, source_id, target_model):
 async def fetch_plan(network, agent, user, inputs, own, model, records, source_id, *, transport=None):
     """A dated history request answered by running the Data Consultant's plan; None leaves it to the older path.
 
-    The Terminal knows nothing of the vendor: the plan names each call, the Consultant's mapping reads each
+    The caller knows nothing of the vendor: the plan names each call, the Consultant's mapping reads each
     reply. Each (ticker, time) is kept once; a ticker whose later window failed is left out, not shown with
     a gap. A generated plan that failed is reported once and the reviewed recipe's plan runs instead.
     """
@@ -729,7 +748,7 @@ async def fetch_plan(network, agent, user, inputs, own, model, records, source_i
             raise HTTPException(422, str(planned['error'])[:300])
         calls = planned.get('calls') if isinstance(planned.get('calls'), list) else []
         if not calls or len(calls) > MAX_PLANNED_CALLS:
-            raise HTTPException(502, 'The Data Consultant returned a plan your Terminal cannot run.')
+            raise HTTPException(502, f"The Data Consultant returned a plan {WORDS['yours']} cannot run.")
         by_ticker, lineage, issues, used, received, first_failure = {}, [], [], [], time.time(), None
         for call in calls:
             ticker = str(call.get('instrument') or '')
@@ -759,7 +778,7 @@ async def fetch_plan(network, agent, user, inputs, own, model, records, source_i
             issues.extend({'ticker': ticker, **problem} for problem in problems)
         generated = (planned.get('recipe') or {}).get('kind') == 'generated'
         if attempt == 0 and generated and first_failure:
-            # Only allowlisted fields go to the Consultant; the vendor's words never leave this Terminal.
+            # Only allowlisted fields go to the Consultant; the vendor's words never leave the caller.
             retry = await call_plan(network, agent, user['token'], request, consultant_id=planner,
                                     failed=failure_report((planned.get('recipe') or {}).get('hash'), first_failure))
             if retry is not None:
@@ -806,7 +825,7 @@ async def resolve_own_key(network, agent, user, inputs, own, *, transport=None):
             return stamp(planned)
         choices = await mapped_endpoints(network, agent, user['token'], source_id, inputs['target_model'], 'https')
         if not choices:
-            raise HTTPException(409, 'The Data Consultant publishes no mapping your Terminal can run for this source and model. Your key was not sent anywhere.')
+            raise HTTPException(409, f"The Data Consultant publishes no mapping {WORDS['yours']} can run for this source and model. Your key was not sent anywhere.")
         return stamp(await fetch_model(choices, inputs, own, model, records, source_id, transport=transport))
     endpoint_id = inputs.get('endpoint_id') or inputs.get('dataset_id')
     if not isinstance(endpoint_id, str) or not endpoint_id:
@@ -852,7 +871,8 @@ def stream_protocol(endpoint, hosts):
         raise HTTPException(409, 'The published stream protocol may place the key only in its authentication message.')
     each = (protocol.get('subscribe') or {}).get('each')
     limit = protocol.get('maxSymbols', 1)
-    if not isinstance(each, str) or not NAME.fullmatch(each) or type(limit) is not int or not 1 <= limit <= 50:
+    # The source's published allowance is the only symbol limit (Alvin, 2026-12-03: "no default limit").
+    if not isinstance(each, str) or not NAME.fullmatch(each) or type(limit) is not int or limit < 1:
         raise HTTPException(409, 'The published stream protocol is incomplete.')
     return protocol
 
@@ -883,7 +903,7 @@ async def stream_events(endpoint, parameters, key, hosts, *, connect=connector):
     if set(values) - specs:
         raise HTTPException(422, 'Unsupported parameters for this vendor stream.')
     if key_required(endpoint) and not key:
-        raise HTTPException(409, 'Add your key for this source in Terminal settings → Data sources.')
+        raise HTTPException(409, f"Add your key for this source in {WORDS['key_home']}.")
     size = protocol.get('maxMessageBytes', 500_000)
     size = size if type(size) is int and 1_000 <= size <= 4_000_000 else 500_000
     data = protocol.get('data') or {}
@@ -932,7 +952,7 @@ async def live_values(network, agent, user, inputs, own, *, connect=connector):
     if inputs.get('target_model'):
         choices = await mapped_endpoints(network, agent, user['token'], own['source'], inputs['target_model'], 'websocket')
         if not choices:
-            raise HTTPException(409, 'The Data Consultant publishes no live mapping your Terminal can run for this source and model.')
+            raise HTTPException(409, f"The Data Consultant publishes no live mapping {WORDS['yours']} can run for this source and model.")
         model, records = await model_resource(network, inputs['target_model'], user['token'])
         query, tickers, fields = requested_model(inputs, model)
         # One connection serves one mapping: the first that covers every streamed ticker.

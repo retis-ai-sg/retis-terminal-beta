@@ -433,6 +433,8 @@ class ComponentManager:
             return row
         runtime = self.supervisor.runtime(component_id)
         row["process"] = runtime
+        # Where this start listens: no component has a fixed port, so a client that needs one reads it here.
+        row["ports"] = self.supervisor.ports(component_id) if runtime.get("running") else {}
         row["resources"] = self.usage.sample(runtime.get("pid")) if runtime.get("running") else None
         row["data_job"] = self.data_jobs.view(component_id)
         # Programs change only on install or update; downloaded data grows while a download runs, so it is re-read sooner.
@@ -452,7 +454,7 @@ class ComponentManager:
         elif entry is None or entry.run is None or entry.run.port is None or not probe:
             row["state"] = "running"
         else:
-            report = self.probe(entry.run.port, entry.run.health_path)
+            report = self.probe(self.supervisor.health_port(component_id, entry), entry.run.health_path)
             row["health"] = report.as_dict()
             row.update(self._health_state(report, runtime, language))
         return row

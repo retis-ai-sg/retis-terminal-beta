@@ -685,14 +685,35 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             raise ToolFailure('This AI app is no longer approved; approve it again in the Terminal.')
         return target[1]
 
-    async def directory(user):
+    async def directory(user, lookup=None, **narrowing):
+        """One narrowed lookup (Network.directory, or `lookup`): never Plaza's whole directory."""
         try:
-            return await network.directory(user.get('token', ''))
+            return await (lookup or network.directory)(user.get('token', ''), **narrowing)
         except Exception:  # discovery down: tools still answer from this Terminal's own state
             return []
 
-    async def source_terms(user):
-        rows = await directory(user)
+    def drawn_ids(results):
+        """The agents these results came from: each one's source, and the sources a processor drew it from."""
+        ids = set()
+        for result in results:
+            provenance = result.get('provenance') if isinstance(result, dict) else None
+            if not isinstance(provenance, dict):
+                continue
+            for agent in (provenance.get('agentId'), *(entry.get('agentId') for entry in provenance.get('drawnFrom') or []
+                                                       if isinstance(entry, dict))):
+                if isinstance(agent, str) and agent:
+                    ids.add(agent)
+        return sorted(ids)
+
+    def results_of(*children):
+        return [result for child in children
+                for result in ((child.snapshot.get('content') if isinstance(child.snapshot.get('content'), dict) else {})
+                               .get('results') or {}).values()]
+
+    async def source_terms(user, results=()):
+        """The terms and names of exactly the sources these results came from, each by its id."""
+        ids = drawn_ids(results)
+        rows = await directory(user, id=ids, view='meta', key='data_source') if ids else []
         terms = {row['id']: ((row.get('meta') or {}).get('data_source') or {}).get('terms') or {}
                  for row in rows if isinstance(row, dict) and row.get('id')}
         names = {row['id']: row.get('name') or row['id'] for row in rows if isinstance(row, dict) and row.get('id')}
@@ -822,9 +843,9 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
     async def read_window(arguments):
         user = await caller()
         snapshot = await browser(user, arguments['window'])
-        terms, names = await source_terms(user)
         content = snapshot.get('content') if isinstance(snapshot.get('content'), dict) else {}
         results = content.get('results') if isinstance(content.get('results'), dict) else {}
+        terms, names = await source_terms(user, list(results.values())[:MAX_ITEMS])
         phema = snapshot.get('phema') if isinstance(snapshot.get('phema'), dict) else {}
         return {'id': snapshot.get('id'), 'title': phema.get('name') or phema.get('title'), 'status': snapshot.get('status'),
                 'parameters': _brief(snapshot.get('parameterValues') or {}), 'updatedAt': snapshot.get('updatedAt'),
@@ -837,7 +858,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         results = content.get('results') if isinstance(content.get('results'), dict) else {}
         if arguments['panel'] not in results:
             raise ToolFailure('That Browser window has no such panel; read_window lists its panels.')
-        terms, names = await source_terms(user)
+        terms, names = await source_terms(user, [results[arguments['panel']]])
         return _panel(arguments['panel'], results[arguments['panel']], terms, names)
 
     async def search_phemas(arguments):
@@ -883,7 +904,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         user = await caller()
         pulse = arguments.get('pulse')
         listed = []
-        for row in await directory(user):
+        # The agents Plaza trusts for this account (narrowed to the pulse when one is named), with their pulse names
+        # and where they run, and this computer's programs.
+        for row in await directory(user, network.trusted_agents, view='pulses', keys=('computer',),
+                                   **({'pulse': pulse} if pulse else {})):
             if not isinstance(row, dict) or not (row.get('_plazaTrusted') is True or row.get('localId')):
                 continue
             meta = row.get('meta') or {}
@@ -895,7 +919,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             where = meta.get('computer') if isinstance(meta.get('computer'), dict) else {}
             computer = row.get('computer') if row.get('paired') or row.get('relay') else where.get('name')
             location = row.get('location') if row.get('relay') else where.get('location')
-            listed.append({'agentId': row['id'], 'name': row.get('name') or row['id'], 'local': bool(row.get('localId')),
+            listed.append({'agentId': row['id'], 'name': row.get('displayName') or row.get('name') or row['id'], 'local': bool(row.get('localId')),
                            **({'computer': str(computer)[:80]} if isinstance(computer, str) and computer else {}),
                            **({'location': str(location)[:40]} if isinstance(location, str) and location else {}),
                            'pulses': pulses[:20]})
@@ -929,7 +953,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             raise ToolFailure(str(exc.detail))
         if not value.get('available'):
             return {'phemas': [], 'roles': [], 'note': "This window's Plaza keeps no Phema lists."}
-        names = {row.get('id'): row.get('name') for row in await directory(user) if isinstance(row, dict)}
+        # The names of exactly the agents that keep these Phemas, by their ids.
+        agent_ids = sorted({row['agentId'] for row in value.get('phemas') or [] if isinstance(row.get('agentId'), str)})
+        names = {row.get('id'): row.get('name') for row in (await directory(user, id=agent_ids, view='default') if agent_ids else [])
+                 if isinstance(row, dict)}
         wanted = str(arguments.get('phema') or '').strip().casefold()
         phemas = [{'phema': row['name'] or row['key'], 'agent': names.get(row['agentId']) or row['agentId'],
                    'rights': {right: {'mode': item['mode'], **({'roles': [r['name'] or r['id'] for r in item['roles']]} if item['roles'] else {})}
@@ -1027,8 +1054,13 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         user = await caller()
         from .source_keys import row, saved, sources_of
         from .window_sessions import preferences
+        from .source_keys import publishers
         grouped = {}
-        for agent in await directory(user):
+        try:
+            agents = await publishers(network, user.get('token', ''))
+        except Exception:  # discovery down: the keys saved in this Terminal still list
+            agents = []
+        for agent in agents:
             for source in sources_of(agent) if isinstance(agent, dict) else ():
                 grouped.setdefault(source, []).append(agent)
         policy = preferences(store, user)
@@ -1138,7 +1170,9 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             raise ToolFailure('That Browser window has no such panel; read_window lists its panels.')
         target = reference.get('target') if isinstance(reference.get('target'), dict) else {}
         agent_id, pulse = target.get('agentId'), target.get('pulse')
-        row = next((r for r in await directory(user) if isinstance(r, dict) and r.get('id') == agent_id), {})
+        # That agent alone, with that pulse's listing (Plaza's pulse view of it).
+        found = await directory(user, id=agent_id, view='pulse', pulse=pulse) if isinstance(agent_id, str) and agent_id and isinstance(pulse, str) and pulse else []
+        row = next((r for r in found if isinstance(r, dict) and r.get('id') == agent_id), {})
         listed = next((p for p in (row.get('meta') or {}).get('supported_pulses') or []
                        if isinstance(p, dict) and (p.get('name') or p.get('pulse_name')) == pulse), {})
         cost = listed.get('cost_points', listed.get('cost'))
@@ -1203,8 +1237,8 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                     child.user.pop(key, None)
                 else:
                     child.user[key] = value
-        terms, names = await source_terms(user)
         content = snapshot.get('content') if isinstance(snapshot.get('content'), dict) else {}
+        terms, names = await source_terms(user, [(content.get('results') or {}).get(panel)])
         result = _panel(panel, (content.get('results') or {}).get(panel), terms, names)
         result.update(aiPointsPerDay=budget, aiPointsSpentToday=ai_spent_today(user['id']))
         if result.get('status') != 'ready':
@@ -1220,7 +1254,8 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
     async def ask(arguments):
         user = await caller()
         wanted = str(arguments['persona']).strip()
-        personas = [r for r in await directory(user) if isinstance(r, dict) and r.get('id')
+        # The agents Plaza trusts for this account that answer questions, and this computer's.
+        personas = [r for r in await directory(user, network.trusted_agents, pulse=ASK, view='pulses') if isinstance(r, dict) and r.get('id')
                     and (r.get('_plazaTrusted') is True or r.get('localId')) and offers(r, ASK)]
         agent = (next((r for r in personas if r['id'] == wanted), None)
                  or next((r for r in personas if str(r.get('name') or '').casefold() == wanted.casefold()), None))
@@ -1321,7 +1356,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         if wanted.casefold() != 'automatic':
             options = (by_panel[panel].get('sources') or []) if panel else (sources.get('sources') or [])
             match = (next((o for o in options if o.get('id') == wanted), None)
-                     or next((o for o in options if str(o.get('name') or '').casefold() == wanted.casefold()), None))
+                     or next((o for o in options if wanted.casefold() in (str(o.get('name') or '').casefold(), str(o.get('agentName') or '').casefold())), None))
             if match is None:
                 raise ToolFailure("That source can't serve " + ('this panel' if panel else "this window's data panels")
                                   + '; call choose_source without `source` to list the choices.')
@@ -1331,7 +1366,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
     async def capture_window(arguments):
         user = await caller()
         # A Browser window showing data an AI app may not see is drawn as an empty box (its source's terms).
-        terms, names = await source_terms(user)
+        terms, names = await source_terms(user, results_of(*browsers_of(user)))
         hide, left_out = [], []
         for child in browsers_of(user):
             content = child.snapshot.get('content') if isinstance(child.snapshot.get('content'), dict) else {}
@@ -1441,7 +1476,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         elif action.get('effect') == 'edit':
             reply['undo'] = "The window offers no Undo for this change."
         # A view that drew from a source whose terms keep its data from AI apps answers without the values.
-        terms, names = await source_terms(user)
+        terms, names = await source_terms(user, results_of(child))
         content = child.snapshot.get('content') if isinstance(child.snapshot.get('content'), dict) else {}
         blocked = sorted({withheld((r or {}).get('provenance'), terms, names)
                           for r in (content.get('results') or {}).values() if isinstance(r, dict)} - {None})
@@ -1464,7 +1499,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         if not listed.get('panels'):
             raise ToolFailure('That Browser window draws no declarative controls; read_window gives its panels.')
         child, _ = await child_for(user, listed.pop('remoteId', None) or arguments['window'])
-        terms, names = await source_terms(user)
+        terms, names = await source_terms(user, results_of(child))
         blocked = withhold_from(child, terms, names)
         if blocked:  # values a source's terms keep from AI apps stay out; the controls can still be named and used
             for panel in listed['panels']:
@@ -1497,7 +1532,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                     child.user.pop(key, None)
                 else:
                     child.user[key] = value
-        terms, names = await source_terms(user)
+        terms, names = await source_terms(user, results_of(child))
         blocked = withhold_from(child, terms, names)
         if blocked and isinstance(done.get('result'), dict):
             for key in ('value', 'row', 'rows'):

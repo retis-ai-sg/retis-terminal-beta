@@ -43,6 +43,10 @@ ROUTINE_PATHS = frozenset({
     '/api/owner-records/verify',
     '/api/call-grants',
     '/api/call-grants/consume',
+    # Monitoring reports into the observer: every agent's heartbeat, a few times a second on a site. Three INFO
+    # lines each were all of the observer's log (~90 MiB a day locally) and all but a few lines of Plaza's.
+    '/api/observer/reports',
+    '/api/observer/plaza-reports',
 })
 ROUTINE_SLOW_MS = 1000.0
 
@@ -53,6 +57,11 @@ def is_routine_path(path):
 TRACE_TIMING = contextvars.ContextVar('prompits_observation_timing', default=None)
 SECRET_KEY = re.compile(r'password|secret|token|authorization|cookie|api[_-]?key|credential', re.I)
 SECRET_VALUE = re.compile(r'(?i)(Bearer\s+)\S+|((?:password|secret|token|api[_-]?key|cookie)\s*[=:]\s*)[^\s,;]+')
+SECRET_QUOTED = re.compile(r'''(?i)(["'](?:password|secret|access_token|refresh_token|api_key|token|cookie)["']\s*:\s*)["'][^"']*["']''')
+URL_CREDENTIALS = re.compile(r'(https?://)[^/\s@]+:[^/\s@]+@')
+URL_QUERY = re.compile(r'(https?://[^\s?#]+)\?[^\s]+')
+# Every string any of the four patterns above can change contains one of these (case-insensitive).
+SECRET_HINT = re.compile(r'(?i)password|secret|token|api[_-]?key|cookie|bearer|https?://')
 INTERACTION_RETENTION_SEC = 7 * 86400
 INTERACTION_LIMIT_PER_AGENT = 10000
 
@@ -66,11 +75,15 @@ def redact(value, depth=0):
     if isinstance(value, (list, tuple)):
         return [redact(v, depth + 1) for v in value[:200]]
     if isinstance(value, str):
-        value = re.sub(r'''(?i)(["'](?:password|secret|access_token|refresh_token|api_key|token|cookie)["']\s*:\s*)["'][^"']*["']''', r'\1"[redacted]"', value)
+        # Most strings in a report (names, labels, states) hold nothing the patterns below change; one search finds
+        # the few that might, so a report is not run through four substitutions per string.
+        if not SECRET_HINT.search(value):
+            return value[:4000]
+        value = SECRET_QUOTED.sub(r'\1"[redacted]"', value)
         value = SECRET_VALUE.sub(lambda m: (m.group(1) or m.group(2) or '') + '[redacted]', value)
         # URLs may embed credentials or arbitrary query secrets.
-        value = re.sub(r'(https?://)[^/\s@]+:[^/\s@]+@', r'\1[redacted]@', value)
-        value = re.sub(r'(https?://[^\s?#]+)\?[^\s]+', r'\1?[redacted]', value)
+        value = URL_CREDENTIALS.sub(r'\1[redacted]@', value)
+        value = URL_QUERY.sub(r'\1?[redacted]', value)
         return value[:4000]
     if value is None or isinstance(value, (bool, int)):
         return value
@@ -98,6 +111,8 @@ class ObservationStore:
         # row has not been rewritten yet (see SNAPSHOT_REFRESH_SEC). Ordering checks and readers use it; only the
         # disk write waits. Guarded by _connection_lock, which every connect() holds.
         self._pending = {}
+        # The agents `ingest_many` wrote for in its open batch, pruned once at its end; None outside a batch.
+        self._batch_agents = None
         with self.connect() as db:
             # A new file frees its unused pages as it goes (an existing one changes only through a VACUUM, which
             # scripts/compact_sqlite_stores.py runs while its agent is stopped).
@@ -199,8 +214,9 @@ class ObservationStore:
         return bool(db.execute('INSERT OR IGNORE INTO interaction_history VALUES(?,?,?,?,?,?,?)',
                     (identity, agent, peer, origin.rstrip('/'), at, str(event.get('status') or ''), duration)).rowcount)
 
-    def _prune_interactions(self, db, agent):
-        db.execute('DELETE FROM interaction_history WHERE at<?', (self.clock() - INTERACTION_RETENTION_SEC,))
+    def _prune_interactions(self, db, agent, *, expired=True):
+        if expired:
+            db.execute('DELETE FROM interaction_history WHERE at<?', (self.clock() - INTERACTION_RETENTION_SEC,))
         # A noisy agent must not displace another agent's quieter relationships.
         db.execute('''DELETE FROM interaction_history WHERE id IN
             (SELECT id FROM interaction_history WHERE agent=? ORDER BY at DESC,id DESC LIMIT -1 OFFSET ?)''',
@@ -294,13 +310,33 @@ class ObservationStore:
             db.execute('INSERT OR IGNORE INTO events VALUES(?,?,?,?,?)',
                        (identity, agent, str(event.get('trace_id', ''))[:100], now, json.dumps(event)))
             self._record_interaction(db, identity, agent, event, now)
-        self._prune_interactions(db, agent)
-        self.job_history.ingest(db, agent, instance, report.get('jobs', []), events[:200], now)
+        self.job_history.ingest(db, agent, instance, report.get('jobs', []), events[:200], now, prune=False)
+        self._prune_agent(db, agent)
         if deferred:
             self._pending[agent] = deferred
         else:
             self._pending.pop(agent, None)
         return True
+
+    def _prune_agent(self, db, agent):
+        """Apply one agent's history limits now, or once at the end of the batch `ingest_many` is writing."""
+        if self._batch_agents is not None:
+            self._batch_agents.add(agent)
+            return
+        self._prune_interactions(db, agent)
+        self.job_history.prune(db, agent)
+
+    def _prune_batch(self, db):
+        """The limits of every agent a batch wrote for, each applied once: the time limits for the whole store, then
+        each agent's row caps. Before, every report applied them all again (a fifth of an observer's write time)."""
+        agents, self._batch_agents = self._batch_agents or set(), None
+        if not agents:
+            return
+        db.execute('DELETE FROM interaction_history WHERE at<?', (self.clock() - INTERACTION_RETENTION_SEC,))
+        self.job_history.prune_expired(db)
+        for agent in sorted(agents):
+            self._prune_interactions(db, agent, expired=False)
+            self.job_history.prune(db, agent, expired=False)
 
     # An agent sends its report with every heartbeat, every few seconds, and rewriting its snapshot row each time was
     # most of what a busy Plaza wrote to disk. A report that changes nothing but its counters and clocks is stored at
@@ -358,15 +394,19 @@ class ObservationStore:
         now, stored = self.clock(), 0
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            for agent, report in checked:
-                db.execute('SAVEPOINT observation_report')
-                try:
-                    written = self._store_report(db, agent, report, now)
-                except (sqlite3.Error, ValueError, TypeError, OverflowError, KeyError):
-                    db.execute('ROLLBACK TO observation_report')
-                    written = False
-                db.execute('RELEASE observation_report')
-                stored += written
+            self._batch_agents = set()
+            try:
+                for agent, report in checked:
+                    db.execute('SAVEPOINT observation_report')
+                    try:
+                        written = self._store_report(db, agent, report, now)
+                    except (sqlite3.Error, ValueError, TypeError, OverflowError, KeyError):
+                        db.execute('ROLLBACK TO observation_report')
+                        written = False
+                    db.execute('RELEASE observation_report')
+                    stored += written
+            finally:
+                self._prune_batch(db)
             if stored:
                 self._trim(db, now)
         return stored

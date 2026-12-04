@@ -155,7 +155,7 @@ async def content_route(engine, instance, request, user):
         refs=reference_paths(instance['phema']);entry=None;path=body.get('reference')
         if path is not None and not isinstance(path,str):raise HTTPException(422,'Name one data panel.')
         if body.get('source') is not None:
-            directory=await engine.network.directory(user.get('token',''))
+            directory=await engine.network.data_sources(user.get('token',''))
             listed={row['id'] for row in (by_panel(directory,refs,{}).get(path,{}).get('sources',[]) if path else candidates(directory,refs)['sources'])}
             entry=next((e for e in directory if isinstance(e,dict) and e.get('id')==body['source']),None)
             if entry is None or body['source'] not in listed:raise HTTPException(422,'Choose one of the listed data sources.')
@@ -311,7 +311,7 @@ async def panel_sources(engine, instance, user):
         return {}
     network = getattr(engine, 'network', None)
     try:
-        directory = await network.directory(user.get('token', '')) if network else []
+        directory = await network.data_sources(user.get('token', '')) if network else []
     except HTTPException:
         directory = []  # The menus fill in when the Terminal can reach its directory again.
     return by_panel(directory, refs, instance.get('contentOverrides', {}))
@@ -323,7 +323,7 @@ async def data_sources(engine, instance, user):
     refs = reference_paths(instance['phema']) if instance.get('phema') else {}
     network = getattr(engine, 'network', None)
     try:
-        directory = await network.directory(user.get('token', '')) if refs and network else []
+        directory = await network.data_sources(user.get('token', '')) if refs and network else []
     except HTTPException:
         directory = []  # Sources are listed again when the Terminal can reach its directory.
     from ..source_choice import by_panel

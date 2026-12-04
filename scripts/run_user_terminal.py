@@ -122,6 +122,22 @@ def address_available(host,port):
     return True
 
 
+def last_port(record):
+    """The port this Terminal listened on last (its process record), while that port is free."""
+    try:port=urlsplit(record.get('url') or '').port
+    except ValueError:return None
+    return port if port and 1024<=port<=65535 and port_available(port) else None
+
+
+def free_loopback_port():
+    """A port the system has free on 127.0.0.1."""
+    for _ in range(16):
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+        if port>=1024 and port_available(port):return port
+    raise SystemExit('This computer has no free port for the Terminal.')
+
+
 def port_available(port):
     """Whether the Terminal can listen on this loopback port, as uvicorn binds it (address reuse on).
 
@@ -253,7 +269,8 @@ def main():
     parser.add_argument('--local-only',action='store_true',help='Use owner-approved local resources without any Plaza connection.')
     parser.add_argument('--plaza',help='Public Plaza HTTPS origin; no AWS access or SSH key required.')
     parser.add_argument('--state-dir',type=Path)
-    parser.add_argument('--port',type=int,default=28410)
+    parser.add_argument('--port',type=int,help='Listen on this port (127.0.0.1). Default: the port this Terminal used last '
+                        'while it is free, else one this computer has free; up prints the address.')
     parser.add_argument('--forget',action='store_true',help='With down: this Terminal is being removed, so it also leaves its Plaza\'s directory.')
     parser.add_argument('--local-source-origin',action='append',default=[])
     # Under a component manager: stay attached to the Terminal so the manager sees it stop, and stop it on a signal.
@@ -302,9 +319,13 @@ def main():
     from attas.data_terminal_phemar.store import missing_key
     if missing_key():raise SystemExit(missing_key())
     if running():raise SystemExit('This Terminal is already running.')
+    if args.port is None:
+        # No fixed port: its sign-in cookie names the port, so it keeps the last one while that is free, else it takes
+        # one the system has free. Nothing needs the number: up prints the address, and How to connect shows /mcp's.
+        args.port=last_port(record) or free_loopback_port()
     if not 1024<=args.port<=65535:parser.error('Choose an unprivileged local port.')
     if not port_available(args.port):
-        raise SystemExit(f'Port {args.port} is in use. Stop the other Terminal, or choose another port with --port.')
+        raise SystemExit(f'Port {args.port} is in use. Stop the other Terminal, or leave out --port to take a free one.')
     host_state=state
     from attas.data_terminal_phemar.trusted_plazas import TrustedPlazas, plaza_key
     registry=TrustedPlazas(host_state/'trusted-plazas.json')

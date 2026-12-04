@@ -29,7 +29,7 @@
 
 *图 1-1　创建前核对两个指数代码、后缀和数据源。*
 
-> **如果找不到 Local yfinance**，从侧栏的「新增数据浏览器」打开「这台电脑」下的 Retis MAS Manager。安装本机 yfinance，等它运行后再回到策略监看。也可以用支持这两个指数历史数据的其他兼容来源。[本机 yfinance 安装说明（繁体中文）](../../../../docs/zh-TW/local-yfinance.md)
+> **如果找不到 Local yfinance**，从侧栏的「新建数据浏览器」搜索 `MAS`，打开标示「本机」的 Retis MAS Manager。安装本机 yfinance，等它运行后再回到策略监看。也可以用支持这两个指数历史数据的其他兼容来源。[本机 yfinance 安装说明（繁体中文）](../../../../docs/zh-TW/local-yfinance.md)
 
 ## 读懂监看总览
 

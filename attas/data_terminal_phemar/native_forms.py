@@ -90,9 +90,8 @@ class NativeForms:
             return await issuer(**kwargs)
         async def transport(context,resource,wire,grant):
             user=await self.user(self.sdk.request_scope.get());pub=resource['publisher']['agentId']
-            headers={'Authorization':'Bearer '+user['token']}
-            r=await network.client.get(network.plaza+'/api/directory/entries',params={'q':pub,'limit':500},headers=headers);r.raise_for_status()
-            rows=[x for x in r.json()['entries'] if x['agent_id']==pub]
+            # The publisher alone, by its exact id, in Plaza's trust view (AGENTS.md, Plaza directory search).
+            rows=[x for x in await network.plaza_trust.entries(user['token'],agent_id=pub) if x['id']==pub]
             if len(rows)!=1:raise PermissionError('Current publisher registration unavailable.')
             target={'id':pub,'address':rows[0]['address'].rstrip('/')}
             await network.require_trusted(target, user['token'])

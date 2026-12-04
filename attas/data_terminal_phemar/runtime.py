@@ -188,8 +188,19 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             from .paired_computers import device_details, pairing_records
             listed = os.environ.get('PHEMACAST_LAN_MANAGERS_FILE') or None
             # It tells the computer its model, system and this Terminal's version as it asks (device_details).
+            # The phone app's push token (PHEMACAST_PUSH_TOKEN_FILE): a grant for it from this Terminal's Plaza, asked
+            # with a signed-in window's session, goes with it to each paired computer (paired.py, Pushes).
+            async def push_grant(token, environment, access_token):
+                response = await client.post(plaza_url + '/api/device-push/grant', json={'token': token, 'environment': environment},
+                                             headers={'Authorization': 'Bearer ' + access_token})
+                return response.json() if response.is_success else None
             network.pairings = Pairings(*pairing_records(store), details=lambda: device_details(VERSION), managers_file=listed,
-                                        browse=not listed)
+                                        browse=not listed, push_file=os.environ.get('PHEMACAST_PUSH_TOKEN_FILE') or None,
+                                        grant=push_grant)
+            # A computer that approves this device, is forgotten, comes back or goes away changes the agents this
+            # window can use: the next directory read lists them as they are now, not 15 seconds late (Alvin,
+            # 2026-12-03: "it should refresh once the device paired local computer").
+            network.pairings.on_change = lambda: setattr(network, 'expiry', 0)
             discovery = PairedDiscovery(Discovery(), network.pairings)
         # Then what other computers' Managers share through Plaza with the account a request acts for (relay.py).
         from phemacast.network.discovery import Discovery
@@ -416,6 +427,8 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                         if not accounts.approved(str(id)):
                             from .local_access import own_origin
                             accounts.ensure_soon(str(id), token, own_origin(request))
+                    if window and getattr(network, 'pairings', None) is not None:
+                        network.pairings.signed_in(str(id), token)  # the phone's push grant, when it needs one
                     scope=window_scope(terminal_scope,window)
                     # A read creates or extends no window login (#9): sign-in routes bind them. Only a hosted gateway's
                     # delegated token, which has no Terminal session, is kept as this Terminal's login.
@@ -667,7 +680,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
 
     async def discover(user):
         try:
-            entries = await network.trusted_agents((user or {}).get('token', ''))
+            # The App Consultants and Terminals this account trusts: one trusted search of each agent's
+            # `data_terminal` section, then those agents by id (Network.data_terminal_agents).
+            entries = await network.data_terminal_agents((user or {}).get('token', ''), 'app-consultant', 'data-terminal')
         except httpx.HTTPError:
             entries = []
         consultants = [a for a in entries if a['meta'].get('data_terminal', {}).get('kind') == 'app-consultant']
@@ -832,29 +847,37 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
 
     @app.get('/api/catalog')
     async def catalog(request: Request):
+        """Pulses a window asks for: a picker's search (`q`, answered as summaries) or whole records by catalog id
+        (`pulse`, comma-separated, at most 50). Never every agent's pulses (AGENTS.md, Plaza directory search): with
+        neither, the catalog is empty."""
         user = await principal(request, False)
         scope=hashlib.sha256((user or {}).get('token','').encode()).hexdigest()
         snapshot_id=request.query_params.get('snapshot')
+        query=request.query_params.get('q','').strip()
+        ids=[item.strip() for item in request.query_params.get('pulse','').split(',') if item.strip()]
+        if len(query)>200:raise HTTPException(422,'Keep a pulse search to 200 characters.')
+        if len(ids)>50:raise HTTPException(422,'Read at most 50 pulses by id at once.')
         if snapshot_id:
             snapshot=catalog_snapshots.get(snapshot_id)
             if not snapshot or snapshot['scope']!=scope or snapshot['expires']<time.monotonic():
                 raise HTTPException(409,'Catalog snapshot expired or belongs to another session. Refresh the catalog.')
             result={**snapshot['result']}
         else:
-            try:result = await network.catalog((user or {}).get('token', ''))
+            asked={**({'query':query} if query else {}),**({'ids':ids} if ids else {})}
+            try:result = await network.catalog((user or {}).get('token', ''),**asked)
             except HTTPException as exc:
                 # Plaza turns away a window that has not signed in; say so instead of a gateway error.
                 if not user and exc.status_code>=500:raise HTTPException(401,'Sign in to load layouts.') from exc
                 raise
+            except httpx.HTTPError as exc:
+                if not user:raise HTTPException(401,'Sign in to load layouts.') from exc
+                raise HTTPException(502,'Plaza did not answer the pulse search. Try again.') from exc
             snapshot_id=secrets.token_hex(16)
             for key in list(catalog_snapshots):
                 if catalog_snapshots[key]['expires']<time.monotonic():catalog_snapshots.pop(key)
             while len(catalog_snapshots)>=8:catalog_snapshots.pop(next(iter(catalog_snapshots)))
             catalog_snapshots[snapshot_id]={'scope':scope,'expires':time.monotonic()+120,'result':result}
         result['snapshot']=snapshot_id
-        query = request.query_params.get('q', '').lower()
-        if query:
-            result['pulses'] = [p for p in result['pulses'] if query in json.dumps(p).lower()]
         offset = max(0, int(request.query_params.get('offset', 0)))
         limit = max(1, min(500, int(request.query_params.get('limit', 500))))
         result['total'] = len(result['pulses'])
@@ -902,7 +925,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     @app.get('/api/reference-sources')
     async def reference_sources(request: Request):
         user = await principal(request)
-        return {'sources': [{'id': a['id'], 'name': a['name'], 'availability': a.get('availability', 'unknown'), 'pulses':[{'name':p.get('name') or p.get('pulse_name'),'description':p.get('description',''),'inputSchema':p.get('input_schema',{})} for p in a.get('meta',{}).get('supported_pulses',[]) if isinstance(p,dict)]} for a in await network.trusted_agents(user['token'])]}
+        return {'sources': [{'id': a['id'], 'name': a['name'], 'availability': a.get('availability', 'unknown'), 'pulses':[{'name':p.get('name') or p.get('pulse_name'),'description':p.get('description',''),'inputSchema':p.get('input_schema',{})} for p in a.get('meta',{}).get('supported_pulses',[]) if isinstance(p,dict)]} for a in await network.trusted_agents(user['token'],view='pulses')]}
 
     @app.get('/api/reference-sources/{source}/snapshots')
     async def reference_snapshots(source: str, request: Request):
@@ -1394,6 +1417,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if len(parts) == 2 and parts[1] == 'kept':
             from .view_kept import instance_route as kept_route
             return await kept_route(engine, store, identifier(parts[0]), request, user)
+        if len(parts) == 2 and parts[1] == 'live' and request.method == 'GET':
+            from .browser.live import instance_route as live_route
+            return await live_route(engine, identifier(parts[0]), request, user)
         return await engine.route(rest, request, user)
 
     @app.api_route('/api/scheduled-runs{rest:path}', methods=['GET', 'POST'])

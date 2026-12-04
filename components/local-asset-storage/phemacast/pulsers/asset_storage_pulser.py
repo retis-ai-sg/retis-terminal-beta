@@ -44,6 +44,7 @@ from fastapi import HTTPException
 
 from phemacast.agents.pulser import ConfigInput, Pulser, _read_config
 from phemacast.asset_storage.contracts import OPERATIONS, PULSE as CONSOLE
+from prompits.core import directory_search
 from prompits.core.asset_collections import COLLECTIONS
 from prompits.core.asset_store import (PART_BYTES, TYPES, AssetError, AssetStore, Limits, Owner, Principal, decode,
                                        encode, public_view)
@@ -230,18 +231,29 @@ class AssetStoragePulser(Pulser):
                 return known[0]
         account = ''
         try:
-            response = self._plaza_request('get', '/api/directory/entries', timeout=5, retries=0,
-                                           params={'q': agent_id, 'limit': 2, 'include_persisted': False})
-            if response.status_code == 200:
+            # The owner Plaza stamped at registration, from two meta-view searches of that exact id: never the
+            # agent's record (AGENTS.md, Plaza directory search).
+            source = self._agent_meta_section(agent_id, 'owner_source')
+            if source is not None:
                 from prompits.core.agent_suspension import verified_owner
-                rows = [row for row in (response.json().get('entries') or []) if row.get('agent_id') == agent_id]
-                if len(rows) == 1:
-                    account = verified_owner(rows[0].get('card') or {}) or ''
+                owner = self._agent_meta_section(agent_id, 'owner_user_id')
+                account = verified_owner({'meta': {'owner_source': source, 'owner_user_id': owner}}) or ''
         except Exception as exc:  # Plaza unreachable: the caller simply has no account here
             self.logger.debug(f'Owner account of {agent_id} unavailable: {exc}')
         with self._accounts_lock:
             self._accounts[agent_id] = (account, now + ACCOUNT_SECONDS)
         return account
+
+    def _agent_meta_section(self, agent_id: str, key: str) -> Any:
+        """One meta section of exactly this agent, from Plaza's meta view; None when Plaza shows no such agent."""
+        response = self._plaza_request('get', directory_search.PATH, timeout=5, retries=0,
+                                       params=directory_search.params(ids=[agent_id], view='meta', key=key, limit=1))
+        if response.status_code != 200:
+            return None
+        rows = [row for row in (response.json().get('agents') or [])
+                if isinstance(row, dict) and row.get('agent_id') == agent_id]
+        meta = rows[0].get('meta') if len(rows) == 1 and isinstance(rows[0].get('meta'), dict) else {}
+        return meta.get(key) if rows else None
 
     def _principal(self, caller: Any) -> Principal:
         if self.asset_mode == 'local':

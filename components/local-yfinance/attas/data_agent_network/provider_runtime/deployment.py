@@ -1,7 +1,8 @@
 """Install provider operations in their existing DataSource, never in a client.
 
 Activation is explicit. The source keeps its identity, registration, canonical
-routes and lifespan. Credentials and stream leases use a source-owned vault.
+routes and lifespan. Execution receipts and stream leases use a source-owned
+vault, which holds no keys: users keep theirs in their own Terminal.
 """
 from pathlib import Path
 

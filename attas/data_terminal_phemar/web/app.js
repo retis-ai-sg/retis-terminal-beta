@@ -72,7 +72,7 @@ import {WorkspacePreviews} from './workspace-previews.js';
 
 
 import {hydratePhemaPayload,phemaToEntry} from './phema-transfer.js';
-import {terminalURL,terminalWindow,handOverNextRequest,windowHandedOver} from './terminal-session.js';
+import {terminalURL,terminalWindow,handOverNextRequest,windowHandedOver,onWindowHandedOver} from './terminal-session.js';
 import {retisKey,retisHeld,createBus,openRetisWindows,retisURL,retisName,closedWindows} from './window-bus.js';
 import {onWindowSignIn} from './window-signin.js';
 let workspaceClient=new WorkspaceClient(api,scopedStorage());
@@ -81,7 +81,7 @@ import { sessionNameTagHTML, applySessionName, sessionNameSettingsHTML, windowAc
 
 import { renderPlazaStatus, closePlazaStatus } from './plaza-status.js';
 import { normalizeFrame, moveFrame, resizeFrame, tileFrames, cascadeFrame, openingFrame } from './window-geometry.js';
-import { phemaWindowKey, restoredFrame, createPhemaWindows } from './phema-windows.js';
+import { phemaWindowKey, restoredFrame, createPhemaWindows, hasCanvasPlace } from './phema-windows.js';
 import { readWorkspaceStore, STORAGE_KEY, normalizeMessages, normalizeDiscussionDrafts, normalizeInteractionDrafts, normalizeDocument } from './workspace-storage.js';
 import { normalizeLayoutEntry, bindLayoutEntry, layoutKind } from './layout-library.js';
 
@@ -175,6 +175,14 @@ let retisOpen=new Set(),frontKey=null,settingsOrigin=null;
 // Phemas closed with their window's × (Recently closed), the screens the browser lets the page list, and windows
 // placed away from a screen that is missing, with where this page put them.
 const seenOpen=new Set(),closingByUs=new Set(),awayFrom=new Map(),expectPlace=new Map();
+// Windows opened at their Phema's kept place, by key: the outer place they must have. window.open sizes a window's page,
+// not its frame, so the first place it reports is set right once, and it never grows by its title bar on each reopen.
+const fitOnce=new Map();
+// Windows at a place the Terminal chose, not the person, by key: that place, or 'first' for the place a window that
+// was choosing its Phema first says it is at. It is kept as the window's place in this workspace, but never as its
+// Phema's (rememberOwnPlace) until the person moves or resizes it. New windows still choosing their Phema, by key:
+// where they opened. A New window that chose a Phema with a last size takes that size when it first says where it is.
+const untouched=new Map(),chooserAt=new Map(),sizeOnReport=new Map();
 let recentlyClosed=[],screenList=null,screenDetails=null;
 // Installed as an app with its title bar hidden (window-controls-overlay, manifest.json): the page's own bar, the
 // Retis Window's Phema bar or the toolbar, takes the title bar's place.
@@ -220,8 +228,42 @@ function syncHostToolbar(){
   const strip=!RETIS&&(STRIP||HOST)&&SEPARATE();
   document.documentElement.toggleAttribute('data-toolbar-strip',strip);
   document.documentElement.toggleAttribute('data-host-toolbar',strip&&!!HOST);
+  syncStripFloor();
   if(!HOST||RETIS)return;const on=SEPARATE();if(on===hostToolbar)return;hostToolbar=on;HOST.toolbar(on?'on':'off');
 }
+// The toolbar is one row, never two: its buttons keep their words while the row has room for them, and show only
+// their icons when it hasn't (Alvin, 2026-12-03: "never display in second row, if space not enough, keep icon only").
+// Still without room, the Terminal's name beside its logo goes too.
+function fitToolbarWords(){
+  const bar=document.querySelector('.retis-toolbar');if(!bar)return;
+  bar.removeAttribute('data-icons-only');bar.removeAttribute('data-name-hidden');
+  const tight=()=>{
+    const actions=bar.querySelector(':scope>.top-actions'),before=actions?.previousElementSibling;
+    const room=actions&&before?actions.getBoundingClientRect().left-before.getBoundingClientRect().right:Infinity;
+    return bar.scrollWidth>bar.clientWidth+1||room<16;
+  };
+  if(!tight())return;
+  bar.setAttribute('data-icons-only','');
+  if(tight())bar.setAttribute('data-name-hidden','');
+}
+// Chrome keeps a window at least about 100 pt tall, so an installed app's toolbar window can't be a 60 pt strip
+// (Alvin, 2026-12-03: "the toolbar still have a large blank area below"). While no menu has grown it, a toolbar window
+// that stays between 84 px and STRIP_ROOM is that tall strip: one row of taller buttons, each word under its icon,
+// fills it (windows.css data-strip-tall), and a menu that grows the window opens below the same row.
+// Up to STRIP_ROOM the toolbar's one row of taller buttons is its whole window; only a window taller than this says
+// it is the toolbar.
+const STRIP_ROOM=160;
+let stripFloor=0,stripGrown=0;
+function syncStripFloor(){
+  if(!STRIP||HOST)return;
+  if(!SEPARATE())stripFloor=0;
+  else if(!stripGrown)stripFloor=innerHeight>=84&&innerHeight<=STRIP_ROOM?innerHeight:0;
+  document.documentElement.toggleAttribute('data-strip-tall',!!stripFloor);
+  if(stripFloor)document.documentElement.style.setProperty('--strip-floor',stripFloor+'px');
+  else document.documentElement.style.removeProperty('--strip-floor');
+}
+addEventListener('resize',()=>{syncStripFloor();fitToolbarWords();});
+document.fonts?.ready.then(fitToolbarWords).catch(()=>{});
 const narrowViewport=matchMedia('(max-width:720px)');
 let narrowSidebarOpen=false;
 const sidebarIsCollapsed=()=>narrowViewport.matches?!narrowSidebarOpen:ui.sidebarCollapsed;
@@ -460,11 +502,13 @@ function canvasBounds() {
 // Phones fill the screen with each window, so there a window's place is neither kept nor used.
 const keepsPlaces=()=>!narrowViewport.matches;
 /** Where the viewer last left this window's Phema, or null. */
-const keptPlace=browser=>keepsPlaces()?phemaWindows.get(phemaWindowKey(browser)):null;
-/** A new window of a Phema with a kept place goes there, clear of its copies already open; returns that place. */
+const keptPlace=browser=>{const saved=keepsPlaces()?phemaWindows.get(phemaWindowKey(browser)):null;return hasCanvasPlace(saved)?saved:null;};
+// Whether this page draws the canvas: in Separate windows it draws the toolbar only, and a window there has no frame.
+const canvasDrawn=()=>!!$('.window-canvas')?.clientWidth;
+/** A new window of a Phema with a kept place goes there, clear of the windows already open there; returns that place. */
 function placeRemembered(browser){
-  const saved=keptPlace(browser),key=phemaWindowKey(browser);
-  if(saved)browser.frame=restoredFrame(saved,ui.browsers.filter(b=>b!==browser&&phemaWindowKey(b)===key).map(b=>b.frame),canvasBounds());
+  const saved=keptPlace(browser);
+  if(saved&&canvasDrawn())browser.frame=restoredFrame(saved,ui.browsers.filter(b=>b!==browser).map(b=>b.frame),canvasBounds());
   return saved;
 }
 /** Keep where the viewer moved or resized a window. Arranging, tiling and fitting a smaller canvas keep nothing. */
@@ -645,7 +689,7 @@ function render() {
   document.documentElement.dataset.density = ui.density;
   keepMounted($('#app'));
   $('#app').innerHTML = RETIS ? retisMarkup() : SEPARATE() ? toolbarMarkup() : uiHTML`
-    <header class="topbar"><button class="icon-button sidebar-toggle" data-action="toggle-sidebar" ${attribute("aria-label",sidebarCollapsed?"Expand sidebar":"Collapse sidebar")} aria-expanded="${!sidebarCollapsed}" aria-controls="terminal-sidebar">${icon('sidebar')}</button><a class="brand" href="#" aria-label="${esc((runtime.product||'Retis Terminal')+' home')}"><span class="brand-mark"><i></i><i></i><i></i></span><strong>${esc(runtime.product||'Retis Terminal')}</strong><span class="beta">${esc(runtime.version)}${runtime.channel&&runtime.channel!=='dev'?' · '+esc(runtime.channel):''}</span></a>${sessionNameTagHTML()}
+    <header class="topbar"><button class="icon-button sidebar-toggle" data-action="toggle-sidebar" ${attribute("aria-label",sidebarCollapsed?"Expand sidebar":"Collapse sidebar")} aria-expanded="${!sidebarCollapsed}" aria-controls="terminal-sidebar">${icon('sidebar')}</button><a class="brand" href="#" aria-label="${esc((runtime.product||'Retis Terminal')+' home')}"><img class="retis-logo" src="./app-icon-192.png" alt="" width="24" height="24"><strong>${esc(runtime.product||'Retis Terminal')}</strong><span class="beta">${esc(runtime.version)}${runtime.channel&&runtime.channel!=='dev'?' · '+esc(runtime.channel):''}</span></a>${sessionNameTagHTML()}
       <div class="top-actions">${statusHTML()}<span class="demo-indicator"><i></i> Beta</span><span class="workspace-control"><button class="icon-button workspace-toggle" data-action="workspaces" aria-label="Workspaces" aria-haspopup="dialog" title="Workspaces · ${esc(workspaceName(currentWorkspace()))}">${icon('layers')}</button></span>${renderTerminalCommands()}<button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
     </header>
     <div class="app-body ${sidebarCollapsed?'sidebar-collapsed':'sidebar-expanded'}"><aside class="sidebar" id="terminal-sidebar"><div class="sidebar-top"><span class="nav-label">WORKSPACE</span><button class="nav-item selected workspace-nav" data-action="workspaces" aria-label="${esc(workspaceName(currentWorkspace()))}" aria-haspopup="dialog" title="Switch workspace · ${esc(workspaceName(currentWorkspace()))}">${icon('grid')}<span>${esc(workspaceName(currentWorkspace()))}</span><span class="nav-count">${ui.browsers.length}</span></button><button class="nav-item" data-action="agent-workspaces" aria-label="Agent workspaces">${icon('agents')}<span>Agent workspaces</span></button></div>
@@ -660,6 +704,7 @@ function render() {
   if(RETIS)applyRetisTitle();
   else if(SEPARATE())applyToolbarTitle();
   syncHostToolbar();
+  fitToolbarWords();
   for(const b of ui.browsers){
     const node=document.querySelector(`[data-browser="${CSS.escape(b.id)}"]`);if(!node)continue;
     const scope=JSON.stringify([b.customLayout?.id,b.customLayout?.revision,b.customLayout?.composition,b.layoutId]);
@@ -673,7 +718,7 @@ function render() {
   persist();
   syncHere(ui.browsers.filter(b=>!b.unsupportedLayout));
   previews.schedule();
-  if(SEPARATE())openPendingWindows();
+  if(SEPARATE()||ui.browsers.some(b=>b.openWindow))openPendingWindows();
 }
 
 document.addEventListener('focusout',event=>{if(event.target.matches?.('[data-requirement-source],[data-source-type]'))setTimeout(renderData,0);});
@@ -691,6 +736,8 @@ function renderPhemaBrowser(b){
  const layout=node.querySelector('.browser-layout');layout.style.cssText=browserLayoutStyle(b);layout.className='browser-layout layout-'+layoutKind(b.layoutId)+(b.design.layout.columns===12?' composed-browser-layout':'')+(usesFreePlacement(b.design.layout)?' free-placement':'');
  renderData();persist();syncHere(ui.browsers);
 }
+// An agent view whose calls have all answered is a good moment to keep its picture (workspace-previews.js).
+document.addEventListener('phemacast:agent-view-settled',()=>previews.schedule());
 document.addEventListener('browser:phema-edited',event=>{const b=ui.browsers.find(b=>b.id===event.detail?.id);if(b)renderPhemaBrowser(b);});
 function renderData() {
   previews.schedule();
@@ -813,7 +860,16 @@ function applyToolbarTitle(){
 function separateAction(action,b,el){
   if(action==='arrange-menu'){ui.arrangeOpen=!ui.arrangeOpen;ui.recentOpen=false;ui.windowsOpen=false;render();return true;}
   if(action==='recent-menu'){ui.recentOpen=!ui.recentOpen;ui.arrangeOpen=false;ui.windowsOpen=false;render();return true;}
-  if(action==='fit-strip'){fitStrip({move:true});return true;}
+  // An installed app's window may refuse to size itself, even after a click (Chrome, Alvin 2026-12-03: "current terminal
+  // still not a toolbar"): then a strip-sized window of its own takes this Terminal window over, as Make the toolbar
+  // small does; a page may size a window it opens.
+  // The strip window itself only sizes itself: it is already the smallest a browser allows, and handing over to a
+  // window of its own name would open it again (Alvin, 2026-12-03: "the toolbar is gone").
+  if(action==='fit-strip'){
+    const before=outerHeight;fitStrip({move:true});
+    if(APP_WINDOW)setTimeout(()=>{if(SEPARATE()&&outerHeight>=before-4&&innerHeight>STRIP_ROOM)makeToolbarSmall();},400);
+    return true;
+  }
   if(action==='windows-menu'){ui.windowsOpen=!ui.windowsOpen;ui.arrangeOpen=false;ui.recentOpen=false;render();return true;}
   if(action==='open-all-windows')ui.windowsOpen=false;
   if(action==='reopen-closed'){ui.recentOpen=false;reopenClosed(Number(el.dataset.index));return true;}
@@ -855,19 +911,76 @@ function frontWindow(){
   const b=ui.browsers.find(x=>x.previewId===frontKey);
   return b&&retisOpen.has(b.previewId)?b:null;
 }
-// Open Browser b in a Retis Window of its own: where it last was on this screen, else cascaded from the top left.
+// A frame the canvas drew (a window can't be smaller than 360 x 280 there); the toolbar page draws no canvas.
+const drawnFrame=frame=>frame&&frame.width>=360&&frame.height>=280?frame:null;
+// The size a Phema was last left at: its own window's in Separate windows, else its window's on the canvas.
+function lastSize(b){
+  const saved=keepsPlaces()?phemaWindows.get(phemaWindowKey(b)):null,size=saved?.own||(hasCanvasPlace(saved)?saved:null);
+  return size?{width:size.width,height:size.height}:null;
+}
+// A new Retis Window's size: what its window has on the canvas, else its Phema's last size, else 900 x 640, within
+// the screen (Alvin, 2026-12-03: "the size should fit the same phema's last size").
+function newWindowSize(b){
+  const size=drawnFrame(b.frame)||lastSize(b)||{width:900,height:640},on=thisScreen();
+  return {width:Math.round(Math.max(420,Math.min(size.width,on.availWidth-40))),height:Math.round(Math.max(300,Math.min(size.height,on.availHeight-60)))};
+}
+// Where the windows open on a screen are, relative to its usable area: this workspace's Retis Windows and the New
+// windows still choosing their Phema.
+function takenOn(on,except){
+  const rects=[];
+  for(const x of ui.browsers){
+    const p=x.placement;
+    if(x!==except&&retisOpen.has(x.previewId)&&p?.rect&&sameScreen(p.screen,on))rects.push(p.rect);
+  }
+  for(const [key,p] of chooserAt)if(choosing.has(key)&&sameScreen(p.screen,on))rects.push(p.rect);
+  return rects;
+}
+// Where a new window with no place of its own opens on this screen: 80 px in from the top left, below the toolbar's
+// strip, moved 28 px down and right past each window already open there (Alvin, 2026-12-03: "make it in a different
+// location if there is already one").
+function newSpot(size,except){
+  const on=thisScreen(),bottom=stripBottom(),top=bottom==null?0:Math.max(0,Math.min(on.availHeight-240,bottom+6-on.availTop));
+  const area={width:on.availWidth,height:on.availHeight-top};
+  const taken=takenOn(on,except).map(r=>({...r,y:r.y-top}));
+  const rect=restoredFrame({x:80,y:Math.max(0,80-top),width:Math.min(size.width,area.width),height:Math.min(size.height,area.height)},taken,area);
+  return {left:on.availLeft+rect.x,top:on.availTop+top+rect.y,width:rect.width,height:rect.height,screen:on,rect:{...rect,y:rect.y+top}};
+}
+// Open Browser b in a Retis Window of its own: where it last was on this screen, else where the viewer last left its
+// Phema's own window, else at the next free place (newSpot), at its Phema's last size.
 function openOwnWindow(b,index=0){
   const win=terminalWindow();if(!win||!b?.previewId)return false;
-  const availWidth=screen.availWidth||1280,availHeight=screen.availHeight||800;
-  const width=Math.round(Math.max(420,Math.min(b.frame?.width||900,availWidth-80))),height=Math.round(Math.max(300,Math.min(b.frame?.height||640,availHeight-120)));
-  const place=belowStrip(b.openAt?{...b.openAt,width,height}:placeFor(b,index,{width,height}));
+  const {width,height}=newWindowSize(b);
+  // Its own place: the one it had when its Terminal window last closed (reopenLastWindows), else the one its Phema's
+  // window was last left at. The viewer put it there, so it may sit over the toolbar's strip as it did.
+  const restored=!b.openAt&&!!b.placement?.rect,kept=restored||!b.openAt&&placeKeptOwn(b);
+  const place=b.openAt?belowStrip({...b.openAt,width,height}):kept?placeFor(b,index,{width,height}):newSpot({width,height},b);
   delete b.openAt;
   const handle=window.open(retisURL(win,b.previewId),retisName(win,b.previewId),`popup,width=${Math.round(place.width)},height=${Math.round(place.height)},left=${Math.round(place.left)},top=${Math.round(place.top)}`);
   if(!handle){b.windowBlocked=true;return false;}
-  b.windowBlocked=false;b.placement={...(b.placement||{}),open:true};retisHandles.set(b.previewId,handle);missingSince.set(b.previewId,Date.now()+8000);
+  b.windowBlocked=false;retisHandles.set(b.previewId,handle);missingSince.set(b.previewId,Date.now()+8000);
+  // Where it opens, until it says where it is, so the next new window opens clear of it.
+  b.placement=place.rect?{...(b.placement||{}),open:true,screen:{...place.screen},rect:{...place.rect}}:{...(b.placement||{}),open:true};
   // Opened away from its own screen, which is missing: its saved place stays until the person moves the window.
   if(place.away)expectPlace.set(b.previewId,place);else{expectPlace.delete(b.previewId);awayFrom.delete(b.previewId);}
+  // window.open sizes the page: its frame is set to this place once it is up. The Terminal chose this place, so it is
+  // not kept as its Phema's until the person moves or resizes the window (untouched).
+  if(!place.away){const fit={x:Math.round(place.left),y:Math.round(place.top),width:Math.round(place.width),height:Math.round(place.height)};fitOnce.set(b.previewId,fit);untouched.set(b.previewId,fit);}
   return true;
+}
+// A new window of a Phema (no place of its own yet) takes the place the viewer last left that Phema's own window at:
+// on its screen, or on this one at the same place when that screen is missing (placeFor), clear of the windows open
+// there. A restored workspace, Recently closed and Open all bring their own place. Nothing else moves (Alvin, 2026-11-27).
+function placeKeptOwn(b){
+  if(b.placement?.rect||!keepsPlaces())return false;
+  const key=phemaWindowKey(b),own=phemaWindows.get(key)?.own;if(!own)return false;
+  const on=matchScreen(own.screen)||thisScreen();
+  const rect=restoredFrame(own,takenOn(own.screen,b),{width:on.availWidth,height:on.availHeight});
+  b.placement={...(b.placement||{}),open:true,screen:{...own.screen},rect};
+  return true;
+}
+// Keep where a Phema's own window is, for its next new window (placeKeptOwn): never a place the Terminal chose.
+function rememberOwnPlace(b){
+  if(b?.placement?.rect&&b.placement.screen&&keepsPlaces()&&!untouched.has(b.previewId))phemaWindows.rememberOwn(phemaWindowKey(b),b.placement);
 }
 // The windows an open, Separate windows or Open all asked for. The browser opens one per click unless pop-ups are
 // allowed for this address; the others stay closed in the toolbar, and one line says how to allow them (decision 5).
@@ -875,8 +988,21 @@ function openPendingWindows(){
   const pending=ui.browsers.filter(b=>b.openWindow);if(!pending.length)return;
   let blocked=0;
   pending.forEach((b,i)=>{b.openWindow=false;if(openOwnWindow(b,i))retisOpen.add(b.previewId);else blocked++;});
-  if(blocked)toast(t('Your browser blocked {0} windows. Allow pop-ups for {1}, then open them from the toolbar.',String(blocked),location.host));
+  // In One window a Phema whose window was blocked comes back onto the canvas (watchRetisWindows says so).
+  if(blocked&&SEPARATE())toast(t('Your browser blocked {0} windows. Allow pop-ups for {1}, then open them from the toolbar.',String(blocked),location.host));
   if(blocked<pending.length){persist();setTimeout(()=>render(),0);}
+}
+// The Phemas of this Terminal window that were in windows of their own when it last closed open in them again, where
+// they were: each Phema in Separate windows, and each one popped out of the canvas in One window (Alvin, 2026-12-03:
+// "terminal close and reopen doesn't keep last opened windows"; decision 3 had a browser wait for Restore). A window
+// still open (the page only reloaded, or its toolbar took the window over) stays as it is. A browser that blocks
+// pop-ups opens none without a click: Separate windows keeps them closed in the toolbar, with Restore, and One window
+// puts them back on the canvas. A phone shows one window.
+async function reopenLastWindows(){
+  if(RETIS||PHONE||!terminalWindow()||windowHandedOver())return;
+  const wanted=ui.browsers.filter(b=>b.placement?.open===true);if(!wanted.length)return;
+  const open=SEPARATE()?retisOpen:await openRetisWindows(terminalWindow());if(!open)return;
+  for(const b of wanted)if(!open.has(b.previewId))b.openWindow=true;
 }
 // An AI app's open in Separate windows fails when the browser blocks its window (decision 8): the Phema is taken out
 // again and the app is told how to let it open.
@@ -889,11 +1015,11 @@ function aiWindowOpened(b){
 function openChooserWindow(){
   if(ui.browsers.length>=12){toast(t('Close a browser before opening another.'));return true;}
   const win=terminalWindow(),key=crypto.randomUUID();if(!win)return false;
-  const step=28*(ui.browsers.length%8),url=retisURL(win,key)+'&choose=1&workspace='+encodeURIComponent(ui.workspaceId||'');
-  const at=belowStrip({left:(screen.availLeft||0)+80+step,top:(screen.availTop||0)+80+step,width:Math.min(1000,(screen.availWidth||1280)-80),height:Math.min(720,(screen.availHeight||800)-120)});
+  const url=retisURL(win,key)+'&choose=1&workspace='+encodeURIComponent(ui.workspaceId||''),on=thisScreen();
+  const at=newSpot({width:Math.min(1000,on.availWidth-80),height:Math.min(720,on.availHeight-120)});
   const handle=window.open(url,retisName(win,key),`popup,width=${Math.round(at.width)},height=${Math.round(at.height)},left=${Math.round(at.left)},top=${Math.round(at.top)}`);
   if(!handle)return false;
-  retisHandles.set(key,handle);choosing.set(key,Date.now());
+  retisHandles.set(key,handle);choosing.set(key,Date.now());chooserAt.set(key,{screen:at.screen,rect:at.rect});
   return true;
 }
 // The Phema a new Retis Window chose joins this workspace as its Browser.
@@ -901,7 +1027,9 @@ function addChosen(key,snapshot,remoteId){
   const next=normalizedBrowser(snapshot);if(!next)return;
   if(ui.browsers.length>=12){bus.send('close',{key});toast(t('Close a browser before opening another.'));return;}
   const b=workspaceFromSaved({id:ui.workspaceId,name:'',browsers:[next],activeIndex:0}).browsers[0];
-  b.previewId=key;b.placement={open:true};choosing.delete(key);retisOpen.add(key);frontKey=key;
+  b.previewId=key;b.placement={open:true};choosing.delete(key);chooserAt.delete(key);retisOpen.add(key);frontKey=key;
+  // It takes its Phema's last size where it is, once it says where that is; the Terminal chose that size, not the person.
+  const size=lastSize(b);if(size)sizeOnReport.set(key,size);untouched.set(key,'first');
   if(typeof remoteId==='string')retisRemote.set(key,remoteId);
   ui.browsers.push(b);ui.activeId=b.id;
   bus.send('adopted',{key});render();persist();
@@ -915,12 +1043,16 @@ function tileWindows(on=thisScreen(),open=ui.browsers.filter(b=>retisOpen.has(b.
   open.forEach((b,i)=>placeRetisWindow(b,{x:on.availLeft+frames[i].x,y:on.availTop+reserve+frames[i].y,width:frames[i].width,height:frames[i].height}));
 }
 // Make the toolbar small: a small window of its own takes this Terminal window over, and this tab says it may close.
+// An installed app's window that handed its Terminal window to a strip-sized toolbar window closes itself.
+let closeAfterHandover=false;
+onWindowHandedOver(()=>{if(closeAfterHandover)setTimeout(()=>{try{window.close();}catch{}},300);});
 function makeToolbarSmall(){
   const win=terminalWindow();if(!win)return;
+  closeAfterHandover=APP_WINDOW;
   handOverNextRequest(true);
   const url=new URL(location.href);url.search='';url.hash='';url.searchParams.set('terminalWindow',win);url.searchParams.set('toolbar','small');
   const handle=window.open(url.href,'retis-toolbar-'+win,`popup,width=${Math.min(1180,(screen.availWidth||1280)-40)},height=${TOOLBAR_HEIGHT},left=${Math.round((screen.availLeft||0)+20)},top=${Math.round(screen.availTop||0)}`);
-  if(!handle){handOverNextRequest(false);toast(t('Your browser blocked the window. Allow pop-ups for {0}, then try again.',location.host));}
+  if(!handle){closeAfterHandover=false;handOverNextRequest(false);toast(t('Your browser blocked the window. Allow pop-ups for {0}, then try again.',location.host));}
 }
 const TOOLBAR_HEIGHT=60;
 // Where the toolbar strip ends, to open windows below it so it stays in sight (a browser can't keep it on top): where
@@ -959,15 +1091,14 @@ if(STRIP&&!HOST)document.addEventListener('pointerdown',event=>{
 },true);
 // The toolbar strip grows while a dialog is open in it, and shrinks back after; so does the app's.
 if(STRIP||HOST&&!RETIS){
-  let grown=0;
   new MutationObserver(()=>{
-    if(!SEPARATE()){grown=0;return;}
+    if(!SEPARATE()){stripGrown=0;return;}
     // A dialog: room for it; a toolbar menu (Windows, Arrange, Recently closed, the window's name): down to the menu's
     // last row.
     const menus=[...document.querySelectorAll('.retis-toolbar :is(.arrange-panel,[data-window-menu-list]:not([hidden]),details[open]>:not(summary))')];
     const want=document.querySelector('dialog[open]')?Math.min(760,(screen.availHeight||800)-20)
       :menus.length?Math.min((screen.availHeight||800)-20,Math.ceil(Math.max(...menus.map(m=>m.getBoundingClientRect().bottom)))+12):0;
-    if(want===grown)return;grown=want;
+    if(want===stripGrown)return;stripGrown=want;
     if(HOST){HOST.toolbar(want?'grown':'on',want);return;}
     try{resizeTo(outerWidth,(want||TOOLBAR_HEIGHT)+Math.max(0,outerHeight-innerHeight));}catch{}
   }).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden']});
@@ -1071,6 +1202,7 @@ function putBack(){
 // A Phema whose window the person closed: out of the workspace, first in Recently closed (newest 10).
 function closeToRecent(b){
   const w=currentWorkspace(),index=ui.browsers.indexOf(b);if(index<0)return;
+  rememberOwnPlace(b);
   captureWorkspace();
   const snapshot=workspaceSnapshot(w).browsers[index];
   recentlyClosed=[{snapshot,title:b.design?.title||'Browser',ticker:b.ticker||''},...recentlyClosed].slice(0,10);
@@ -1405,11 +1537,10 @@ reloadLinks();
 // Separate windows: the toolbar's first draw already knows which of its Retis Windows are open.
 if(SEPARATE()){
   retisOpen=await openRetisWindows(terminalWindow())||new Set();await loadScreens();
-  // The app opens the windows that were open when it last closed (decision 3); a browser waits for Restore.
-  if(HOST)for(const b of ui.browsers)if(b.placement?.open===true&&!retisOpen.has(b.previewId))b.openWindow=true;
   // The installed app opens as the toolbar strip, where its window was.
   if(APP_WINDOW&&innerHeight>TOOLBAR_HEIGHT+40)fitStrip();
 }
+await reopenLastWindows();
 
 render();
 if(location.hash==='#plaza'){ui.settingsTab='plaza';openModal('settings');history.replaceState({},'',location.pathname+location.search);}
@@ -1872,7 +2003,7 @@ async function watchRetisWindows(){
   const open=await openRetisWindows(win);if(!open)return;
   const own=ui.browsers.filter(ownWindow),keys=own.map(b=>b.previewId);
   for(const key of open)if(!keys.includes(key)&&!choosing.has(key))bus.send('close',{key});
-  for(const [key,at] of choosing)if(!open.has(key)&&Date.now()-at>8000)choosing.delete(key);
+  for(const [key,at] of choosing)if(!open.has(key)&&Date.now()-at>8000){choosing.delete(key);chooserAt.delete(key);}
   if(SEPARATE()){
     // A window the person closed with its × takes its Phema out of the workspace, into Recently closed (decision 4).
     // Its lock stays free for 2 s first, so a reload isn't a close; a quit takes this page too, which then removes
@@ -2009,17 +2140,38 @@ if(RETIS){
   bus.on('focused',({key})=>{if(ui.browsers.some(b=>b.previewId===key))frontKey=key;});
   // Where a Retis Window is, on which screen: kept as its Browser's place, unless it is still where this page put it
   // away from its own missing screen.
-  let placeTimer=0;
+  let placeTimer=0;const movedKeys=new Set();
   bus.on('moved',({key,placement})=>{
     if(windowHandedOver())return;
     const b=ownBrowser(key);if(!b||!placement)return;
+    const fit=fitOnce.get(key),r=placement.rect;
+    if(fit&&placement.at&&r){
+      fitOnce.delete(key);
+      // Where it opened, give or take its title bar: its frame is set right. Anywhere else, the person moved it first.
+      const off=[r.width-fit.width,r.height-fit.height,placement.at.x-fit.x,placement.at.y-fit.y];
+      if(off.some(d=>Math.abs(d)>2)&&Math.abs(off[0])<=2&&Math.abs(off[2])<=2&&Math.abs(off[3])<=48&&Math.abs(off[1])<=80){bus.send('place',{key,rect:fit});return;}
+    }
     const expected=expectPlace.get(key);
     if(expected&&placement.at&&Math.abs(placement.at.x-expected.left)<=8&&Math.abs(placement.at.y-expected.top)<=48)return;
     expectPlace.delete(key);awayFrom.delete(key);
+    // A New window that chose a Phema with a last size: that size where it is, inside its screen.
+    const size=sizeOnReport.get(key),at=placement.at;
+    if(size&&at&&r){
+      sizeOnReport.delete(key);
+      const on=matchScreen(placement.screen)||thisScreen(),width=Math.min(size.width,on.availWidth),height=Math.min(size.height,on.availHeight);
+      const rect={x:Math.round(Math.min(Math.max(at.x,on.availLeft),on.availLeft+on.availWidth-width)),y:Math.round(Math.min(Math.max(at.y,on.availTop),on.availTop+on.availHeight-height)),width:Math.round(width),height:Math.round(height)};
+      if([rect.x-at.x,rect.y-at.y,rect.width-r.width,rect.height-r.height].some(d=>Math.abs(d)>2)){untouched.set(key,rect);bus.send('place',{key,rect});return;}
+    }
+    // Still where the Terminal put it, or moved or resized by the person, which ends that.
+    const mine=untouched.get(key);
+    if(mine==='first'&&at&&r)untouched.set(key,{x:at.x,y:at.y,width:r.width,height:r.height});
+    else if(mine&&mine!=='first'&&(!at||!r||[at.x-mine.x,at.y-mine.y,r.width-mine.width,r.height-mine.height].some(d=>Math.abs(d)>2)))untouched.delete(key);
     const kept=normalizedBrowser({command:'CONTENT',previewId:key,placement:{...placement,open:true}})?.placement;
     if(!kept)return;
-    b.placement=kept;
-    clearTimeout(placeTimer);placeTimer=setTimeout(()=>{persist();if(SEPARATE())refreshMap();},600);
+    b.placement=kept;if(!untouched.has(key))movedKeys.add(key);
+    // The place it was moved or resized to is also where its Phema's next new window opens (placeKeptOwn).
+    clearTimeout(placeTimer);placeTimer=setTimeout(()=>{persist();if(SEPARATE())refreshMap();
+      for(const moved of movedKeys){const x=ownBrowser(moved);if(x)rememberOwnPlace(x);}movedKeys.clear();},600);
   });
   bus.on('settings-saved',({key})=>{if(!windowHandedOver())settingsSavedIn(key).catch(()=>{});});
   // Theme, language and display settings the Retis Windows draw with: when this page applies a change, they redraw.
@@ -2098,7 +2250,11 @@ async function openSelectedPhema({phema,sourceMode,target,snapshotId=null,select
   if(kept)ui.arrange=false;
   else if(arrange===true)ui.arrange=true;
   else if(frame){browser.frame={...frame};ui.arrange=false;}
-  else browser.frame=openingFrame(ui.browsers.map(x=>x.frame),canvasBounds());
+  // On the canvas it takes its Phema's last size from its own window when it has none here, clear of the windows open.
+  else if(canvasDrawn()){
+   const frames=ui.browsers.map(x=>x.frame),opening=openingFrame(frames,canvasBounds()),size=lastSize(browser);
+   browser.frame=size?restoredFrame({...opening,...size},frames,canvasBounds()):opening;
+  }
   ui.browsers.push(browser);
   // Separate windows: it opens in a Retis Window of its own once drawn (openPendingWindows).
   if(SEPARATE())browser.openWindow=true;

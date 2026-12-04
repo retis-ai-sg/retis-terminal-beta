@@ -1,5 +1,6 @@
 /** Closed DOM surface. Every return is JSON; browser objects never enter the VM. */
 import {ImageStore,drawMesh} from './raster.mjs';
+import {drawPaths} from './paths.mjs';
 const tags=new Set('template main section header footer article aside nav div span p strong em small b i label input select option optgroup button details summary figure figcaption table thead tbody tfoot tr th td dl dt dd ul ol li h1 h2 h3 h4 form fieldset legend textarea pre code svg g path circle line polyline polygon rect text tspan defs marker title desc canvas'.split(' '));
 const readable=new Set('textContent innerHTML id className lang title value type checked selected disabled hidden open required multiple tabIndex min max step name placeholder pattern maxLength rows cols clientWidth clientHeight offsetWidth offsetHeight scrollHeight scrollWidth scrollLeft scrollTop tagName nodeName isConnected selectionStart selectionEnd'.split(' '));
 const writable=new Set('textContent id className lang title value type checked selected disabled hidden open required multiple tabIndex min max step name placeholder pattern maxLength rows cols scrollLeft scrollTop'.split(' '));
@@ -96,6 +97,9 @@ export class DrawingSurface {
    case 'rect':{const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,top:r.top,right:r.right,bottom:r.bottom,left:r.left};}
    case 'matrix':{const m=node.getScreenCTM?.();return m?{a:m.a,b:m.b,c:m.c,d:m.d,e:m.e,f:m.f}:null;}
    case 'drawMesh':if(node.localName!=='canvas')throw Error('Pictures are drawn on a canvas');return drawMesh(node,rest[0],this.images);
+   // A chart's panels in one call: each frame names its own canvas, which must be one of this view's (paths.mjs).
+   case 'drawPaths':if(node.localName!=='canvas')throw Error('Paths are drawn on a canvas');
+    return drawPaths(rest[0],id=>{const canvas=this.node(id);if(canvas.localName!=='canvas'||!this.root.contains(canvas))throw Error('Paths are drawn on a canvas');return canvas;});
    case 'focus':node.focus?.({preventScroll:true});return null;
    case 'listen':{const [type,handler]=rest;if(typeof type!=='string'||!/^(?:click|change|input|submit|toggle|keydown|keyup|pointerdown|pointermove|pointerleave|pointerup|pointercancel|wheel|focus|blur)$/.test(type)||typeof handler!=='string')throw Error('Event is unavailable');
     if(this.listeners.length>1000)this.sleep();

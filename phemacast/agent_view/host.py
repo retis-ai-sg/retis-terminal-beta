@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 
 from prompits.core.capabilities import digest, negotiate
 from .broker import AgentViewSession
-from .contracts import ai_action_titles, ai_actions, check, exact, manifest_digest, resolve_contracts, validate_manifest, verify_assets
+from .contracts import ai_action_titles, ai_actions, check, exact, live_rows, manifest_digest, resolve_contracts, validate_manifest, verify_assets
 
 
 async def result(value):
@@ -124,7 +124,9 @@ class AgentViewHost:
             'html':manifest['html'],'parameters':review['parameters'],'sourceMode':session.source_mode,
             'assets':{key:{'text':data.decode(),'digest':manifest['assets'][key]['digest']} for key,data in plan['assets'].items()},
             **({'runtime':plan['runtime']} if plan.get('runtime') else {}),
-            **({'hostRelease':plan['hostRelease']} if plan.get('hostRelease') else {})}
+            **({'hostRelease':plan['hostRelease']} if plan.get('hostRelease') else {}),
+            # Only a release that declares live rows is given a live stream (contracts.LIVE_ROWS).
+            **({'live':True} if live_rows(manifest) else {})}
 
     def create_session(self,context,review,mount_id,value):
         manifest,plan=review['manifest'],review['plan']

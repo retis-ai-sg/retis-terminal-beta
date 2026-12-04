@@ -23,6 +23,7 @@ import requests
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+from prompits.core import directory_search
 from prompits.core.message import Message
 from prompits.core.practice import Practice
 
@@ -559,8 +560,8 @@ def build_sub_phemar_spec(overrides: Optional[Mapping[str, Any]] = None) -> dict
             "required": True,
             "source": "plaza",
             "mode": "explicit-server-verification",
-            "status_path": "/api/plazas_status",
-            "status_query": {"pit_type": "Phemar", "live_only": 1, "trusted_only": 1},
+            "status_path": directory_search.PATH,
+            "status_query": {"view": "trust", "pit_type": "Phemar", "live_only": 1, "id": "<provider agent id>"},
             "requirements": ["trusted", "live", "requestable", "matching_agent_identity"],
             "client_assertions_accepted": False,
             "host_admin_approval": {
@@ -764,6 +765,25 @@ def _slug(value: Any) -> str:
 
 def _mapping(value: Any) -> dict[str, Any]:
     return _copy(dict(value)) if isinstance(value, Mapping) else {}
+
+
+class _PlazaPhemarDirectory(dict):
+    """Live Phemars by provider id, looked up in Plaza by exact id the first time each is needed."""
+
+    def __init__(self, known: Mapping[str, list[dict[str, Any]]], fetch: Callable[[str], Mapping[str, Any]]):
+        super().__init__(known)
+        self._fetch = fetch
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        if key not in self:
+            try:
+                fetched = self._fetch(str(key or "")) if str(key or "").strip() else {}
+            except Exception:
+                fetched = {}  # An unavailable lookup leaves the descendant unresolved, never trusted.
+            for agent_id, rows in dict(fetched or {}).items():
+                self.setdefault(agent_id, rows)
+            self.setdefault(key, [])
+        return super().get(key, default)
 
 
 def _list_of_mappings(value: Any) -> list[dict[str, Any]]:
@@ -2400,6 +2420,73 @@ class SubPhemarHostRegistry:
             "transient": True,
         }
 
+    @staticmethod
+    def _status_row_from_views(row: Mapping[str, Any], capabilities: Any) -> dict[str, Any]:
+        """One Phemar's status from its trust view and its `phemar_capabilities` meta view, never its card.
+
+        Plaza's decision for this viewer says whether it is trusted. Plaza's availability says the rest: `online` is
+        live and callable now; `offline` is reachable only through store-and-forward, so requestable but not live.
+        """
+        availability = str(row.get("availability") or "").strip().lower()
+        decision = _mapping(row.get("connection_decision"))
+        evaluated = row.get("trust_evaluated") is True
+        trust_level = str(row.get("trust_level") or "").strip().lower() if evaluated else "unknown"
+        return {
+            "agent_id": str(row.get("agent_id") or ""),
+            "name": str(row.get("name") or ""),
+            "pit_type": str(row.get("pit_type") or ""),
+            "address": str(row.get("address") or ""),
+            "availability": availability,
+            "trust_level": trust_level,
+            "trusted": decision.get("accepted") is True or (evaluated and trust_level in {"trusted", "approved"}),
+            "live": availability == "online",
+            "remote_practice_available": availability in {"online", "offline"},
+            "meta": {"phemar_capabilities": _list_of_mappings(capabilities)},
+        }
+
+    def _plaza_phemar_status(
+        self,
+        plaza_get: Callable[..., Any],
+        headers: Mapping[str, Any],
+        plaza_url: str,
+        agent_ids: list[str],
+        *,
+        timeout: Any = 10,
+    ) -> dict[str, Any]:
+        """Live Phemars by exact id, in the status shape this verifier reads.
+
+        Two narrowed searches of at most 50 agents (AGENTS.md, Plaza directory search): the trust view (identity,
+        address, availability and Plaza's trust decision for this viewer) and the meta view of `phemar_capabilities`.
+        """
+        ids = [str(agent_id).strip() for agent_id in dict.fromkeys(agent_ids) if str(agent_id or "").strip()]
+        ids = ids[: directory_search.LIMIT]
+        if not ids:
+            return {"plazas": [{"url": plaza_url, "agents": []}]}
+
+        def search(view: str, **params: Any) -> list[Mapping[str, Any]]:
+            query = directory_search.params(ids=ids, view=view, pit_type="Phemar", live_only=True, **params)
+            directory_search.parse(query)
+            response = plaza_get(
+                directory_search.PATH,
+                params=query,
+                headers=dict(headers),
+                timeout=timeout,
+                retries=0,
+            )
+            status_code = int(getattr(response, "status_code", 500) or 500)
+            answer = response.json() if getattr(response, "content", True) else {}
+            if status_code >= 400 or not isinstance(answer, Mapping):
+                raise RuntimeError(f"Plaza directory search returned HTTP {status_code}")
+            return [row for row in answer.get("agents") or [] if isinstance(row, Mapping)]
+
+        rows = search("trust")
+        capabilities = {
+            str(row.get("agent_id") or ""): _mapping(row.get("meta")).get("phemar_capabilities")
+            for row in (search("meta", key="phemar_capabilities") if rows else [])
+        }
+        agents = [self._status_row_from_views(row, capabilities.get(str(row.get("agent_id") or ""))) for row in rows]
+        return {"plazas": [{"url": plaza_url, "agents": agents}]}
+
     def _trusted_status_directory(
         self,
         payload: Mapping[str, Any],
@@ -2621,11 +2708,19 @@ class SubPhemarHostRegistry:
         payload: Mapping[str, Any],
         *,
         require_current_trust: bool = True,
+        lookup: Optional[Callable[[list[str]], Mapping[str, Any]]] = None,
     ) -> dict[str, Any]:
-        """Verify the live descendant DAG through Plaza-observed fixed origins."""
-        directory = self._trusted_status_directory(
-            payload,
-            require_current_trust=require_current_trust,
+        """Verify the live descendant DAG through Plaza-observed fixed origins.
+
+        Each descendant is looked up in Plaza by its exact id when the walk reaches it (``lookup``); Plaza never
+        lists every agent (AGENTS.md, Plaza directory search).
+        """
+        directory = _PlazaPhemarDirectory(
+            self._trusted_status_directory(payload, require_current_trust=require_current_trust),
+            lambda agent_id: self._trusted_status_directory(
+                lookup([agent_id]) if lookup is not None else {"plazas": []},
+                require_current_trust=require_current_trust,
+            ),
         )
         safety = _mapping(self.spec.get("safety"))
         max_nodes = int(safety.get("topology_max_nodes") or DEFAULT_SUB_PHEMAR_TOPOLOGY_MAX_NODES)
@@ -2846,20 +2941,12 @@ class SubPhemarHostRegistry:
             authorization = str(headers.get("Authorization") or headers.get("authorization") or "") if isinstance(headers, Mapping) else ""
             if not authorization.lower().startswith("bearer "):
                 raise RuntimeError("Authenticated host Plaza viewer context is unavailable")
-            status_params: dict[str, Any] = {"pit_type": "Phemar", "live_only": 1}
-            if require_current_trust:
-                status_params["trusted_only"] = 1
-            response = plaza_get(
-                "/api/plazas_status",
-                params=status_params,
-                headers=dict(headers),
-                timeout=getattr(self.service, "PLAZA_CONNECTION_REQUEST_TIMEOUT", 10),
-                retries=0,
-            )
-            status_code = int(getattr(response, "status_code", 500) or 500)
-            payload = response.json() if getattr(response, "content", True) else {}
-            if status_code >= 400 or not isinstance(payload, Mapping):
-                raise RuntimeError(f"Plaza status returned HTTP {status_code}")
+            timeout = getattr(self.service, "PLAZA_CONNECTION_REQUEST_TIMEOUT", 10)
+
+            def lookup(agent_ids: list[str]) -> dict[str, Any]:
+                return self._plaza_phemar_status(plaza_get, dict(headers), plaza_url, agent_ids, timeout=timeout)
+
+            payload = lookup([registry_agent_id])
         except Exception as exc:
             _issue(issues, "plaza_verification_failed", "$.trust", f"Server-side Plaza verification failed: {exc}")
             return {"trusted": False, "issues": issues, "trust": None}
@@ -2956,6 +3043,7 @@ class SubPhemarHostRegistry:
             },
             payload,
             require_current_trust=require_current_trust,
+            lookup=lookup,
         )
         if topology_validation.get("verified") is not True:
             return {

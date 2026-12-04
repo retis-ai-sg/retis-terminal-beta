@@ -6,7 +6,7 @@ servers with no key. Those servers are donated, so they run on users' own comput
 as OpenStreetMap's Tile Usage Policy asks: only the tiles a map shows, kept in `<state>/tile-cache` while their HTTP
 caching headers allow (seven days when a server sends none), revalidated when they expire, and never fetched in bulk.
 
-    python3 scripts/run_local_openstreetmap.py --state <folder> --port 28510 [--health-port 28511]
+    python3 scripts/run_local_openstreetmap.py --state <folder> [--port N] [--health-port N]
 
 Its log (Retis MAS Manager → Logs) has a time on every line: when it started, became ready and stopped, and one line
 per map-tile request with its outcome and time, never the tile's address or anything about the viewer.
@@ -32,7 +32,7 @@ def configure_logging():
 
 
 def prepare(state, port):
-    from phemacast.network.configure import configure, upgrade, write
+    from phemacast.network.configure import configure, upgrade, write, use_port
     state = Path(state).expanduser().resolve()
     if state.is_relative_to(ROOT):
         raise ValueError('Keep runtime state outside the source checkout.')
@@ -41,8 +41,7 @@ def prepare(state, port):
     if not path.exists():
         configure(path, port=port, name=NAME, kind='data-source', execute=True)
     document = json.loads(path.read_text())
-    if document['local_network']['port'] != port:
-        raise ValueError('The local OpenStreetMap source already uses another port. Stop it before changing its configuration.')
+    use_port(document['local_network'], port)  # the port given, else its last while free, else any
     # A source set up before local resources dropped pairing keeps its id; its TLS and pairing settings go.
     upgrade(document['local_network'])
     write(path, document)
@@ -120,7 +119,7 @@ async def serve(path, health_port=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--state', type=Path, required=True)
-    parser.add_argument('--port', type=int, default=28510)
+    parser.add_argument('--port', type=int, help='The port to listen on (127.0.0.1); default: its last port while free, else any free port.')
     parser.add_argument('--health-port', type=int, help='Answer the component health check on 127.0.0.1 at this port.')
     args = parser.parse_args()
     configure_logging()

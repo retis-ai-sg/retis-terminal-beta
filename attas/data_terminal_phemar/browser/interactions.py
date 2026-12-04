@@ -31,17 +31,22 @@ async def submit(engine, instance, user, body):
             config = validate_config(child.get('media'))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        agent = await engine.network.agent(body.get('agentId'), user['token'])
+        # The publisher by its id, with its practices (Plaza's practices view of it).
+        agent = await engine.network.agent(body.get('agentId'), user['token'], practices=True)
         await engine.network.require_trusted(agent, user['token'])
         if agent.get('availability') in ('offline', 'unavailable'):
             raise HTTPException(409, 'This Pulser is unavailable.')
-        catalog = await engine.network.pulse_catalog(agent, user['token']) if hasattr(engine.network, 'pulse_catalog') else await engine.network.catalog(user['token'])
         # Preserve a deliberately pinned legacy contract; new Pulse chat is selectable by default.
         pinned = child.get('pulseId') if child.get('type') == 'phemar' else None
         pulse_id = pinned or body.get('pulseId') or child.get('pulseId')
         pulse_name = body.get('pulseName') or config.get('target', {}).get('pulse')
         if not pulse_id and not pulse_name:
             raise HTTPException(422, 'Select the publisher and Pulse before sending a message.')
+        # Only the pulse asked for, whole: Plaza's pulse view of this publisher.
+        prefix = agent['id'] + ':'
+        wanted = pulse_id[len(prefix):] if isinstance(pulse_id, str) and pulse_id.startswith(prefix) else pulse_name
+        wanted = wanted if isinstance(wanted, str) and wanted else None
+        catalog = await engine.network.pulse_catalog(agent, user['token'], pulse=wanted) if hasattr(engine.network, 'pulse_catalog') else await engine.network.catalog(user['token'])
         selected = next((p for p in catalog['pulses'] if p['publisherId'] == agent['id'] and
                          (p['id'] == pulse_id if pulse_id else p.get('provenance', {}).get('endpointId') == pulse_name)), None)
         if not selected or selected.get('executable') is False or selected.get('activity') == 'inactive':

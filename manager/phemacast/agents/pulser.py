@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Union
 from fastapi import HTTPException
 from fastapi.staticfiles import StaticFiles
 from prompits.agents.standby import StandbyAgent
+from prompits.core import directory_search
 from prompits.core.message import Message
 from prompits.core.pit import PitAddress
 
@@ -324,6 +325,7 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
         self.raw_config = dict(config_data)
         self._shared_pulse_cards_by_id: Dict[str, Dict[str, Any]] = {}
         self._shared_pulse_cards_by_name: Dict[str, Dict[str, Any]] = {}
+        self._shared_pulse_misses: Dict[str, float] = {}
         self._runtime_lock = threading.RLock()
         self._runtime_working: Dict[str, Dict[str, Any]] = {}
         self._runtime_status_message = ""
@@ -733,25 +735,84 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
             return left_address.pit_id == right_address.pit_id
         return str(left or "").strip() == str(right or "").strip()
 
-    def _search_plaza_directory(self, **params: Any) -> Optional[List[Dict[str, Any]]]:
-        """Internal helper to search the Plaza directory."""
+    # A pulse Plaza did not list is asked about again only after this many seconds.
+    SHARED_PULSE_MISS_TTL_SEC = 300.0
+
+    def _plaza_search_rows(self, view: str = "default", *, ids: Any = (), **narrowing: Any) -> Optional[List[Dict[str, Any]]]:
+        """One narrowed Plaza directory search signed as this agent (AGENTS.md, Plaza directory search).
+
+        Returns at most 50 rows in the named view, or None when Plaza can't be asked: no Plaza, not signed in yet, a
+        search Plaza would refuse, or no answer."""
         if not self.plaza_url:
+            return None
+        search = directory_search.params(ids=[str(item) for item in ids or () if item], view=view, **narrowing)
+        try:
+            directory_search.parse(search)
+        except directory_search.SearchRefused:
             return None
         try:
             headers = self._ensure_token_valid() or {}
             if not headers.get("Authorization"):
                 return None
-            response = self._plaza_get("/search", params=params, headers=headers)
+            response = self._plaza_get(directory_search.PATH, params=search, headers=headers)
             if response.status_code == 401:
                 self.register()
                 headers = self._ensure_token_valid() or {}
-                response = self._plaza_get("/search", params=params, headers=headers)
+                if not headers.get("Authorization"):
+                    return None
+                response = self._plaza_get(directory_search.PATH, params=search, headers=headers)
             if response.status_code != 200:
                 return None
             payload = response.json()
-            return payload if isinstance(payload, list) else []
         except Exception:
             return None
+        rows = payload.get("agents") if isinstance(payload, Mapping) else None
+        return [dict(row) for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else []
+
+    def _registry_definition_rows(self, pit_type: str, *, ids: Any = (), q: Any = None) -> Optional[List[Dict[str, Any]]]:
+        """Registry records (Pulse, Schema, Phema, AgentConfig) in Plaza's definition view, shaped as directory rows.
+
+        Each row carries the record's definition as its `card` (Plaza leaves private owner fields out). Narrowed by
+        exact pit ids, by id or name text, or by the type alone (at most 50)."""
+        text = str(q or "").strip()[:128] or None
+        rows = self._plaza_search_rows("definition", ids=ids, pit_type=pit_type, q=text)
+        if rows is None:
+            return None
+        shaped: List[Dict[str, Any]] = []
+        for row in rows:
+            card = dict(row.get("definition")) if isinstance(row.get("definition"), Mapping) else {}
+            agent_id = str(row.get("agent_id") or "").strip()
+            card.setdefault("name", row.get("name"))
+            if agent_id and not PitAddress.from_value(card.get("pit_address")).pit_id:
+                card["pit_address"] = PitAddress(pit_id=agent_id, plazas=[self.plaza_url]).to_dict()
+            meta = card.get("meta") if isinstance(card.get("meta"), Mapping) else {}
+            shaped.append({
+                "agent_id": agent_id,
+                "name": card.get("name") or row.get("name"),
+                "pit_type": row.get("pit_type") or pit_type,
+                "type": row.get("pit_type") or pit_type,
+                "description": card.get("description") or meta.get("description") or "",
+                "card": card,
+            })
+        return shaped
+
+    def _search_plaza_directory(self, **params: Any) -> Optional[List[Dict[str, Any]]]:
+        """Registry records by type and name or id, through Plaza's definition view.
+
+        Kept for callers that list shared Pulse records by name (`pit_type="Pulse", name=...`): `name` is id or name
+        text, `agent_id`/`pit_id` an exact id. Plaza's directory is never read whole and agents' full records never
+        come back (AGENTS.md, Plaza directory search), so any other search returns None: use `_plaza_search_rows`
+        with the view it needs."""
+        pit_type = str(params.get("pit_type") or params.get("type") or "").strip()
+        if pit_type not in directory_search.REGISTRY_TYPES:
+            self.logger.warning("Directory search for %s refused: use a narrowed search in a named view.", pit_type or "every agent")
+            return None
+        unknown = sorted(key for key, value in params.items() if value and key not in {"pit_type", "type", "name", "agent_id", "pit_id"})
+        if unknown:
+            self.logger.warning("Directory search by %s isn't offered for %s records.", ", ".join(unknown), pit_type)
+            return None
+        identity = str(params.get("agent_id") or params.get("pit_id") or "").strip()
+        return self._registry_definition_rows(pit_type, ids=[identity] if identity else (), q=params.get("name"))
 
     def _cache_shared_pulse_card(self, card: Mapping[str, Any]) -> None:
         """Internal helper to return the cache shared pulse card."""
@@ -770,32 +831,100 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
             self._shared_pulse_cards_by_name[card_name] = normalized
 
     def _prime_shared_pulse_cache(self) -> None:
-        """Internal helper for prime shared pulse cache."""
-        matches = self._search_plaza_directory(pit_type="Pulse")
-        if matches is None:
-            return
+        """Start a configuration with empty shared pulse caches.
+
+        Shared Pulse records are no longer read all at once: `_resolve_shared_pulse_card` asks Plaza for each one by
+        its pit id or exact name when a pulse is enriched, and caches the answer (AGENTS.md, Plaza directory search)."""
         self._shared_pulse_cards_by_id = {}
         self._shared_pulse_cards_by_name = {}
-        for match in matches:
-            if not isinstance(match, Mapping):
+        self._shared_pulse_misses = {}
+
+    @staticmethod
+    def _searchable_pit_id(value: Any) -> str:
+        """The pit id in a pulse address when Plaza's search takes it as an exact id, else ""."""
+        if not value or (isinstance(value, Mapping) and not (value.get("pit_id") or value.get("agent_id"))):
+            return ""
+        pit_id = str(PitAddress.from_value(value).pit_id or "").strip()
+        if not pit_id:
+            return ""
+        try:
+            directory_search.parse([("id", pit_id)])
+        except directory_search.SearchRefused:
+            return ""
+        return pit_id
+
+    def _prefetch_shared_pulse_cards(self, pulse_definitions: List[Mapping[str, Any]]) -> None:
+        """Ask Plaza once for the shared Pulse records these pulses name by pit id, at most 50 ids a search, so
+        enriching them needs no search each. Pulses named only by name are looked up when enriched."""
+        pending: List[str] = []
+        for pulse in pulse_definitions or []:
+            if not isinstance(pulse, Mapping):
                 continue
-            card = match.get("card") if isinstance(match.get("card"), Mapping) else match
-            self._cache_shared_pulse_card(card)
+            pit_id = self._searchable_pit_id(pulse.get("pulse_address") or pulse.get("pit_address")
+                                             or pulse.get("pulse_pit_address") or pulse.get("shared_pulse_address"))
+            if pit_id and pit_id not in pending and pit_id not in self._shared_pulse_cards_by_id:
+                pending.append(pit_id)
+        misses = getattr(self, "_shared_pulse_misses", None)
+        if misses is None:
+            misses = self._shared_pulse_misses = {}
+        for start in range(0, len(pending), directory_search.LIMIT):
+            batch = pending[start:start + directory_search.LIMIT]
+            rows = self._registry_definition_rows("Pulse", ids=batch)
+            if rows is None:
+                return  # Not signed in yet, or no answer: enriching asks again later.
+            found = set()
+            for row in rows:
+                if row.get("agent_id") in batch:
+                    found.add(row["agent_id"])
+                    self._cache_shared_pulse_card(row["card"])
+            for pit_id in batch:
+                if pit_id not in found:
+                    misses[f"id:{pit_id}"] = time.time()
+
+    def _lookup_shared_pulse_card(self, *, pit_id: str = "", pulse_name: str = "") -> Optional[Dict[str, Any]]:
+        """Ask Plaza for one shared Pulse record by exact pit id, else by exact name, and cache what it answers."""
+        misses = getattr(self, "_shared_pulse_misses", None)
+        if misses is None:
+            misses = self._shared_pulse_misses = {}
+        key = f"id:{pit_id}" if pit_id else f"name:{pulse_name}"
+        if time.time() - misses.get(key, float("-inf")) < self.SHARED_PULSE_MISS_TTL_SEC:
+            return None
+        if pit_id:
+            rows = self._registry_definition_rows("Pulse", ids=[pit_id])
+            found = next((row["card"] for row in rows or [] if row.get("agent_id") == pit_id), None)
+        else:
+            rows = self._registry_definition_rows("Pulse", q=pulse_name)
+            found = next((row["card"] for row in rows or [] if str(row.get("name") or "").strip() == pulse_name), None)
+        if rows is None:
+            return None  # Plaza couldn't be asked (not signed in yet, or no answer): ask again next time.
+        if found is None:
+            misses[key] = time.time()
+            return None
+        self._cache_shared_pulse_card(found)
+        return dict(found)
 
     def _resolve_shared_pulse_card(self, pulse_definition: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-        """Internal helper to resolve the shared pulse card."""
+        """The shared Pulse record a pulse names, by its pulse address's pit id or by its exact name, from the cache or
+        from one narrowed Plaza search."""
         pulse_address = pulse_definition.get("pulse_address")
-        pit_address = PitAddress.from_value(pulse_address)
-        if pit_address.pit_id:
-            cached = self._shared_pulse_cards_by_id.get(str(pit_address.pit_id))
+        pit_id = self._searchable_pit_id(pulse_address)
+        pulse_name = str(pulse_definition.get("pulse_name") or pulse_definition.get("name") or "").strip()
+        if pit_id:
+            cached = self._shared_pulse_cards_by_id.get(pit_id)
             if cached:
                 return dict(cached)
-
-        pulse_name = pulse_definition.get("pulse_name") or pulse_definition.get("name")
         if pulse_name:
-            cached = self._shared_pulse_cards_by_name.get(str(pulse_name))
+            cached = self._shared_pulse_cards_by_name.get(pulse_name)
             if cached:
                 return dict(cached)
+        if not self.plaza_url:
+            return None
+        if pit_id:
+            found = self._lookup_shared_pulse_card(pit_id=pit_id)
+            if found:
+                return found
+        if pulse_name and pulse_name != "default_pulse":
+            return self._lookup_shared_pulse_card(pulse_name=pulse_name)
         return None
 
     def _enrich_pulse_definition(self, pulse_definition: Dict[str, Any]) -> Dict[str, Any]:
@@ -856,6 +985,7 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
 
         if self.plaza_url:
             self._prime_shared_pulse_cache()
+            self._prefetch_shared_pulse_cards(pulse_definitions)
         self.supported_pulses = [self._enrich_pulse_definition(pulse) for pulse in pulse_definitions]
         primary_pulse = self.supported_pulses[0]
         self.pulse_address = primary_pulse.get("pulse_address")

@@ -122,6 +122,8 @@
 .mm-plaza-choice{display:flex;flex-direction:column;gap:2px;min-width:0}
 .mm-plaza-choice .mm-share{display:flex;gap:6px;align-items:center;min-width:0}
 .mm-plaza-choice>.mm-share-row{padding-left:22px}
+.mm .mm-plaza-choice .mm-error{color:var(--bad,#c0392b);overflow-wrap:anywhere}
+.mm-plaza-choice .mm-plaza-reason{flex-basis:100%}
 .mm-plaza-site{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .mm-tag{flex:none;padding:0 6px;border:1px solid var(--line,#c9d4de);border-radius:8px;color:var(--muted,#50697e)}
 .mm-link{overflow-wrap:anywhere;color:var(--muted,#50697e)}

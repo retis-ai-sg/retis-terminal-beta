@@ -143,11 +143,11 @@ class BrowserEngine:
     async def local_names(self,user,phema):
         """The programs running on this computer that the Phema's links call, by the name each announces (empty when
         it announces none). None of them is on Plaza: the permissions dialog says the inputs stay on this computer.
-        The Terminal's directory lists them (a browser process reads it from the Terminal); a Plaza agent's address is
+        The Terminal's discovery lists them (a browser process reads it from the Terminal); a Plaza agent's address is
         always http(s), never this computer's own `phemacast-local://`."""
         wanted=self.called(phema)
         if not wanted:return {}
-        try:entries=await self.network.directory(user.get('token',''))
+        try:entries=await self.network.local_entries(user.get('token',''))
         except Exception:return {}
         name=lambda entry:entry['name'].strip() if isinstance(entry.get('name'),str) else ''
         return {entry['id']:name(entry) for entry in entries if isinstance(entry,dict) and entry.get('id') in wanted
@@ -158,17 +158,17 @@ class BrowserEngine:
         the permissions dialog says the inputs go to that computer, not that they stay on this one."""
         wanted=self.called(phema)
         if not wanted:return {}
-        try:entries=await self.network.directory(user.get('token',''))
+        try:entries=await self.network.local_entries(user.get('token',''))
         except Exception:return {}
         return {entry['id']:str(entry.get('computer') or '').strip()[:80] for entry in entries if isinstance(entry,dict)
                 and entry.get('id') in wanted and entry.get('local') is True and entry.get('paired')}
 
     async def agent_names(self,user,phema):
-        """Plaza's listed name for each agent the Phema's links call; an agent Plaza does not list stays unnamed."""
-        wanted=self.called(phema)
-        authority=getattr(self.network,'plaza_trust',None)
-        if not wanted or not authority or not user.get('token'):return {}
-        try:rows=await authority.answer(user['token'])
+        """Plaza's listed name for each agent the Phema's links call; an agent Plaza does not list stays unnamed. Those
+        agents alone, by their ids (at most 50), in Plaza's default view."""
+        wanted=sorted(a for a in self.called(phema) if not a.startswith('local-'))[:50]
+        if not wanted or not user.get('token'):return {}
+        try:rows=await self.network.directory(user['token'],id=wanted,view='default',local=False)
         except Exception:return {}
         return {row['id']:row['name'] for row in rows if row.get('id') in wanted and isinstance(row.get('name'),str) and row['name'].strip()}
 
@@ -232,8 +232,11 @@ class BrowserEngine:
             body = await request.json()
             from ..phema_transfer import accept
             phema, entry = await accept(body)
-            from .nested import project
-            entry, nested_layouts, nested_interactions = project(phema, body.get('instrumentOverrides'), body.get('parameterValues'))
+            from .nested import project, accepted_parameters
+            # A value the window kept that this page no longer takes is left out and named, so the window still opens
+            # (otherwise one refused value would keep a designer window from ever opening again).
+            values, left_out = accepted_parameters(phema, body.get('parameterValues'))
+            entry, nested_layouts, nested_interactions = project(phema, body.get('instrumentOverrides'), values)
             id = secrets.token_hex(16)
             range = body.get('range', '1M')
             if range not in ('1D', '1W', '1M', '3M', '1Y'):
@@ -246,7 +249,8 @@ class BrowserEngine:
             # What the client sent, before any revision is authored from it: sending the same page again is no edit.
             from prompits.core.capabilities import digest
             instance['_acceptedDigest'] = digest(phema)
-            instance['parameterValues'] = copy.deepcopy(body.get('parameterValues') or {})
+            instance['parameterValues'] = copy.deepcopy(values or {})
+            if left_out: instance['leftOutSettings'] = left_out
             instance['instrumentOverrides'] = copy.deepcopy(body.get('instrumentOverrides') or {})
             from ..content_policy import validate_overrides
             instance['contentOverrides']=validate_overrides(phema,body.get('contentOverrides',{}))
@@ -358,7 +362,7 @@ class BrowserEngine:
                     if not callback:raise HTTPException(409,'Browser is still initializing. Try again shortly.')
                     await callback(overrides,rid)
                     return self.public(instance)
-                accepted=None
+                accepted=None;left_out=[]
                 if 'entry' in body or 'phema' in body:
                     from ..phema_transfer import accept
                     from prompits.core.capabilities import digest
@@ -377,10 +381,13 @@ class BrowserEngine:
                         from ..phema_security import upgrade
                         updated_phema = upgrade(updated_phema)
                     updated_entry = to_entry(updated_phema)
-                    from .nested import project
+                    from .nested import project, accepted_parameters
                     same_layout=updated_entry['id']==instance['entry']['id']
                     parameters=body.get('parameterValues',instance.get('parameterValues') if same_layout else None)
                     instruments=body.get('instrumentOverrides',instance.get('instrumentOverrides') if same_layout else None)
+                    # A value set just now that the page refuses is refused by name, and nothing changes; one kept from
+                    # before that a replaced page no longer takes is left out and named.
+                    parameters,left_out=accepted_parameters(updated_phema,parameters,instance.get('parameterValues') or {})
                     updated_entry, nested_layouts, nested_interactions = project(updated_phema, instruments, parameters)
                 else:
                     updated_phema, updated_entry = instance.get('phema'), instance['entry']
@@ -423,6 +430,7 @@ class BrowserEngine:
                     old_refresh=instance.get('refreshOverrides',{})
                     old_content_overrides=instance.get('contentOverrides',{})
                     instance.update({k:v for k,v in settings.items() if k!='refreshOverrides'})
+                    self.note_left_out(instance,left_out)
                     if not same_requirements:
                         contract_changes={r['id'] for r in updated_entry['design']['dataRequirements'] if previous_requirements.get(r['id'])!=r}
                         binding_changes-=contract_changes
@@ -450,7 +458,7 @@ class BrowserEngine:
                 valid={r['id']:r for r in updated_entry['design']['dataRequirements'] if r.get('mode')!='interactive'}
                 instance['fieldBindings']={rid:{**binding,'fields':{f:v for f,v in binding['fields'].items() if f in valid[rid]['fields'] or f in binding['joinKeys']}} for rid,binding in instance.get('fieldBindings',{}).items() if rid in valid}
                 instance['layoutTabs']=tabs
-                if settings:instance.update(settings)
+                if settings:instance.update(settings);self.note_left_out(instance,left_out)
                 instance['range'] = updated_range
                 instance['command'] = str(body.get('command', instance['command']))[:499]
                 instance['generation'] += 1
@@ -485,6 +493,12 @@ class BrowserEngine:
             from .interactions import submit
             return await submit(self, instance, user, await request.json())
         raise HTTPException(404)
+
+    @staticmethod
+    def note_left_out(instance, left_out):
+        """The settings the page last left out, by name, for the window to say so; none after a page that took them all."""
+        if left_out:instance['leftOutSettings']=list(left_out)
+        else:instance.pop('leftOutSettings',None)
 
     @staticmethod
     def validate_refresh_overrides(value, entry):

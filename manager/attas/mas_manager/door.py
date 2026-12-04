@@ -1,8 +1,10 @@
 """The Manager's LAN door for paired devices (Alvin, 2026-11-27): the only way another device reaches this computer's
 components, and only while the owner has sharing on.
 
-It listens with HTTPS on this computer's private LAN addresses (port 28462), with a certificate kept in the Manager's
-state for ten years, and Bonjour announces it with that certificate's SHA-256 (`phemacast.network.paired`). Every
+It listens with HTTPS on this computer's private LAN addresses, with a certificate kept in the Manager's state for ten
+years, and Bonjour announces it with that certificate's SHA-256 (`phemacast.network.paired`). It has no fixed port:
+it keeps its last one (`door.json`) while that is free on every address, else takes one the system has free, and
+paired devices follow the port Bonjour announces. Every
 request is signed by a device's key; pairing requests wait for the owner (`devices.py`), and everything else needs an
 approved device and the owner's attachments for its role. The components themselves still serve only 127.0.0.1: the
 door forwards an allowed request there exactly as it was signed, with `Host: 127.0.0.1:<port>` and no `Origin`, and
@@ -40,7 +42,7 @@ from phemacast.network.discovery import PROTOCOL as LOCAL_PROTOCOL
 from . import devices as D
 
 LOG = logging.getLogger(__name__)
-PORT = 28462
+PORT_FILE = 'door.json'  # the port the door used last, kept while it stays free
 MAX_BODY = 1_000_000
 MAX_ANSWER = 16_000_000
 CALLS_AT_ONCE = 2
@@ -146,11 +148,11 @@ class Limits:
 
 
 class Door:
-    def __init__(self, agent, devices: D.Devices, folder, *, port: int = PORT, addresses=None, advertise=True,
+    def __init__(self, agent, devices: D.Devices, folder, *, port: int | None = None, addresses=None, advertise=True,
                  clock=time.time):
         self.agent, self.devices, self.folder = agent, devices, Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.port = int(port)
+        self.port = int(port) if port else self._last_port()  # 0 until the door first opens
         self.fixed_addresses = list(addresses) if addresses is not None else None  # tests: 127.0.0.1
         self.advertise, self.clock = advertise, clock
         self.cert_path, self.key_path, self.pin = certificate(self.folder)
@@ -185,15 +187,73 @@ class Door:
             entry = manager.supervisor.component(component)
         except SupervisorError as error:
             raise HTTPException(404, 'No such component on this computer.') from error
-        command = [str(part).format(**manager.supervisor.values_for(entry)) for part in (entry.run.command if entry.run else ())]
-        try:
-            port = int(command[command.index('--port') + 1])
-        except (ValueError, IndexError):
-            raise HTTPException(404, 'That component has no service to share.') from None
+        # The port this start of the component was given (the manager gives each start a free one), never the run's.
+        port = manager.supervisor.ports(component).get('--port') if entry.run else None
+        if not port:
+            raise HTTPException(404, 'That component has no service to share.')
         own = {self.port, int(self.agent.resource.config['port']), *self._control_port()}
         if not 1024 <= port <= 65535 or port in own:
             raise HTTPException(403, 'That program is not shared with devices.')
         return port
+
+    def _last_port(self) -> int:
+        try:
+            port = int(json.loads((self.folder / PORT_FILE).read_text(encoding='utf-8'))['port'])
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0
+        return port if 1024 <= port <= 65535 else 0
+
+    def _keep_port(self, port: int):
+        if port != self._last_port():
+            path = self.folder / PORT_FILE
+            temp = path.with_suffix('.tmp')
+            temp.write_text(json.dumps({'port': port}) + '\n', encoding='utf-8', newline='\n')
+            temp.replace(path)
+
+    def _taken_ports(self) -> set[int]:
+        """The Manager's own port, its private channel's and its components': the door takes none of them."""
+        taken = set(self._control_port())
+        try:
+            taken.add(int(self.agent.resource.config['port']))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass
+        supervisor = getattr(getattr(self.agent, 'manager', None), 'supervisor', None)
+        processes = getattr(getattr(self.agent, 'manager', None), 'state', None)
+        try:
+            for component in (processes.read().get('processes') or {}) if processes else ():
+                taken.update(supervisor.ports(component).values())
+        except Exception:  # a record being written: the door's own check below still refuses a clash
+            pass
+        return taken
+
+    def _bind(self, addresses) -> tuple[int, list]:
+        """One socket per address, all on one port: the last port while it is free on every address, else one the
+        system gives on the first address, tried on the rest."""
+        taken = self._taken_ports()
+        tries = [self.port] if self.port and self.port not in taken else []
+        tries += [0] * 8
+        error = OSError('No port is free on every address.')
+        for port in tries:
+            sockets = []
+            try:
+                for address in addresses:
+                    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    try:
+                        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                        sock.bind((address, port))
+                    except OSError:
+                        sock.close()
+                        raise
+                    port = sock.getsockname()[1]  # what the system gave the first address, for the others
+                    sockets.append(sock)
+                if port in taken:
+                    raise OSError(f'Port {port} belongs to the Manager or a component.')
+                return port, sockets
+            except OSError as failure:
+                error = failure
+                for sock in sockets:
+                    sock.close()
+        raise error
 
     def _control_port(self):
         try:
@@ -633,19 +693,16 @@ class Door:
         if not addresses:
             self.state = 'no-network'
             return
-        sockets = []
         try:
-            for address in addresses:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                sock.bind((address, self.port))
-                sockets.append(sock)
+            port, sockets = self._bind(addresses)
         except OSError as error:
-            for sock in sockets:
-                sock.close()
             self.state = 'port-busy'
-            LOG.warning('The paired-device door cannot listen on %s: %s', self.port, error)
+            LOG.warning('The paired-device door found no port to listen on: %s', error)
             return
+        if port != self.port:
+            LOG.info('The paired-device door listens on port %s; paired devices find it by Bonjour', port)
+        self.port = port
+        self._keep_port(port)
         self.addresses = list(addresses)
         self.networks = attached_networks() if self.fixed_addresses is None else []
         config = uvicorn.Config(self.app, log_level='warning', access_log=False, ssl_certfile=str(self.cert_path),

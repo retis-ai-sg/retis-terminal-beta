@@ -1,7 +1,7 @@
 """Run Retis MAS Manager in the background, with its state outside the checkout.
 
     python3 -m attas.mas_manager --state ~/Library/Application\\ Support/Retis/mas-manager \\
-        --port 28460 --parts-list-url https://.../parts-list.json --parts-list-key retis-2026=<base64 key>
+        --parts-list-url https://.../parts-list.json --parts-list-key retis-2026=<base64 key>
 
 A desktop app that ships components passes --included-components (a folder of components, each with its
 component.json `offer`) and --pip-folder (the folder holding the pip package it keeps outside its Python's import
@@ -9,18 +9,42 @@ path): its components install from that folder, their libraries from the package
 
 The first run writes `manager.json`: a local resource on 127.0.0.1 that Bonjour announces, used by this computer's
 Terminal with no pairing. Later runs reuse it; the parts list options update it.
+
+It has no fixed port: each start keeps its last port while that stays free, else takes one the system has free.
+The Terminal finds it by Bonjour and the desktop app through its private channel (`control.json`), so nothing needs
+the number. One manager runs per state folder (`manager.lock`); a second one started for the same folder stops.
 """
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = 'Retis MAS Manager'
 
 
-def prepare(state, port, *, parts_url=None, parts_file=None, keys=(), package_folder=None, included=None, pip_folder=None):
-    from phemacast.network.configure import configure, upgrade, write
+def hold(state):
+    """Take this state folder for one manager, for the life of the process; a second manager for it stops here.
+
+    A port no longer stops a second copy (none is fixed), so this lock does: two managers on one folder would both
+    run the components it records."""
+    from prompits.core.file_lock import try_exclusive
+    state = Path(state).expanduser().resolve()
+    if state.is_relative_to(ROOT):
+        raise ValueError('Keep runtime state outside the source checkout.')
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    handle = os.open(state / 'manager.lock', os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try_exclusive(handle)
+    except BlockingIOError:
+        os.close(handle)
+        raise SystemExit(f'{NAME} already runs for {state}.') from None
+    return handle
+
+
+def prepare(state, port=None, *, parts_url=None, parts_file=None, keys=(), package_folder=None, included=None, pip_folder=None):
+    from phemacast.network.configure import configure, upgrade, use_port, write
     from .contracts import NAME as PULSE
     state = Path(state).expanduser().resolve()
     if state.is_relative_to(ROOT):
@@ -30,8 +54,7 @@ def prepare(state, port, *, parts_url=None, parts_file=None, keys=(), package_fo
     if not path.exists():
         configure(path, port=port, name=NAME, kind='manager', execute=True, pulses=[PULSE])
     document = json.loads(path.read_text(encoding='utf-8'))
-    if document['local_network']['port'] != port:
-        raise ValueError('The manager already uses another port. Stop it before changing its configuration.')
+    use_port(document['local_network'], port)  # the port given, else its last while free, else any
     # A manager set up before local resources dropped pairing keeps its id; its TLS and pairing settings go.
     upgrade(document['local_network'])
     document.setdefault('name', NAME)
@@ -89,6 +112,8 @@ async def serve(path, runtime=None):
     agent.state_folder = state
     agent.devices = Devices(state / 'devices', resource.config['resourceId'], record=agent.manager.state.record_event)
     agent.door = door = Door(agent, agent.devices, state / 'devices')
+    # Ports the Manager keeps for itself (its own, its LAN door's, its private channel's) are never given to a component.
+    agent.manager.supervisor.reserved_ports = lambda: {int(resource.config['port']), door.port, *door._control_port()} - {0}
     # This computer on its Plazas: the components the owner switches on, used through Pipeline (plaza_link.py).
     from .plaza_link import PlazaLinks
     agent.plaza_link = link = PlazaLinks(agent, door, state / 'plaza')
@@ -115,7 +140,8 @@ async def serve(path, runtime=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=NAME)
     parser.add_argument('--state', type=Path, required=True, help='Folder for the manager\'s records and components.')
-    parser.add_argument('--port', type=int, default=28460)
+    parser.add_argument('--port', type=int, help='Listen on this port (127.0.0.1). Default: the last port while it is '
+                        'free, else one this computer has free; the Terminal finds it by Bonjour.')
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--parts-list-url', help='HTTPS address of the signed parts list.')
     source.add_argument('--parts-list-file', help='A signed parts list file (development).')
@@ -126,6 +152,7 @@ def main(argv=None):
                         help='Components the app ships (each a folder with its component.json), offered with no parts list.')
     parser.add_argument('--pip-folder', type=Path, help='The folder holding the pip package the app keeps for the manager.')
     args = parser.parse_args(argv)
+    hold(args.state)  # kept until the process ends
     path = prepare(args.state, args.port, parts_url=args.parts_list_url, parts_file=args.parts_list_file,
                    keys=args.parts_list_key, package_folder=args.package_folder, included=args.included_components,
                    pip_folder=args.pip_folder)

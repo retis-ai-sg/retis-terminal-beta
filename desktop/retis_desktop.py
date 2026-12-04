@@ -40,6 +40,7 @@ import ssl
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 KIT = Path(__file__).resolve().parent
@@ -49,17 +50,19 @@ MANAGER = KIT / 'manager'
 # Components the app ships for the manager to install (their code only), and the pip it installs their libraries with.
 COMPONENTS = KIT / 'components'
 PIP = KIT.parent / 'pip'
-MANAGER_PORT = 28460
 LOGIN_LABEL = 'ai.retis.mas-manager'
 RUN_KEY = r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'  # the Windows login item's place
 LAUNCHER = RUNTIME / 'scripts' / 'run_user_terminal.py'
 PRODUCT = 'Retis Terminal'
-# Its own port, so it can run beside another Terminal on this computer. The Terminal's sign-in cookie names its port,
-# so the app keeps the port it last used and moves only when that one is taken.
-DEFAULT_PORT = 28430
-PORTS = range(DEFAULT_PORT, DEFAULT_PORT + 10)
-UPDATE_INTERVAL = 24 * 3600
+# No port is fixed, so the app runs beside any other program on this computer. The Terminal's sign-in cookie names its
+# port, so the app keeps the port it last used and moves only when that one is taken, to a port the system has free.
+# A feed answer is reused for 12 hours, and both shells ask every hour, so a release is announced within 13 hours
+# (a release once waited 24 h 6 min when answers lasted a day and the shells asked every 6 hours).
+UPDATE_INTERVAL = 12 * 3600
 FEED_LIMIT = 65536
+# The feed's notes and install guides come in the app's languages; the New version window shows its own one.
+LANGUAGES = ('zh-Hant', 'zh-Hans', 'en')
+NOTES_LIMIT = 600
 VERSION = re.compile(r'^(\d+)\.(\d+)\.(\d+)(?:-beta(?:\.(\d+))?)?$')
 # How long a start or stop waits for another one in progress: longer than the launcher's own health wait.
 BUSY_WAIT = 120
@@ -188,12 +191,32 @@ def port_free(port):
     return port_available(port)
 
 
+def system_port():
+    """A port the system picks as free on 127.0.0.1 right now."""
+    import socket
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
 def choose_port(settings):
-    preferred = settings.get('port') if settings.get('port') in PORTS else DEFAULT_PORT
-    for port in (preferred, *[p for p in PORTS if p != preferred]):
-        if port_free(port):
+    """The Terminal's port: the one it used last while that is free, else one the system has free."""
+    last = settings.get('port')
+    if type(last) is int and 1024 <= last <= 65535 and port_free(last):
+        return last
+    for _ in range(16):
+        port = system_port()
+        if port >= 1024 and port_free(port):
             return port
-    raise Failure(f'Ports {PORTS.start}-{PORTS.stop - 1} are all in use. Close the program using them and try again.')
+    raise Failure('This computer has no free port for the Terminal. Close a program and try again.')
+
+
+def url_port(url, default):
+    """The port in the Terminal's address, as it reports it."""
+    try:
+        return urllib.parse.urlsplit(url).port or default
+    except ValueError:
+        return default
 
 
 def address():
@@ -329,8 +352,9 @@ def manager_state():
 
 
 def manager_command():
-    command = [sys.executable, '-m', 'attas.mas_manager', '--state', str(manager_state()), '--port', str(MANAGER_PORT),
-               '--terminal-runtime', str(RUNTIME)]
+    # No --port: the manager keeps its last port while free, else takes one the system has free. The app reaches it
+    # through its private channel (control.json in its state folder) and the Terminal finds it by Bonjour.
+    command = [sys.executable, '-m', 'attas.mas_manager', '--state', str(manager_state()), '--terminal-runtime', str(RUNTIME)]
     if COMPONENTS.is_dir():
         command += ['--included-components', str(COMPONENTS)]
     if (PIP / 'pip' / '__main__.py').is_file():
@@ -407,9 +431,9 @@ def managed_start():
     deadline = time.monotonic() + BUSY_WAIT
     while time.monotonic() < deadline:
         if status().get('running'):
-            settings['port'] = port
-            save_settings(settings)
             value = address()
+            settings['port'] = url_port(value['url'], port)  # where it listens, should the manager have moved it
+            save_settings(settings)
             log(f'started on {value["url"]} by the MAS Manager')
             return value
         time.sleep(0.5)
@@ -460,7 +484,7 @@ def start():
             message = problem(result)
             log('start failed: ' + message)
             raise Failure(message)
-        settings['port'] = port
+        settings['port'] = url_port(record['url'], port)
         save_settings(settings)
         log(f'started on {record["url"]}')
         return {'open': record['open'], 'url': record['url']}
@@ -544,12 +568,26 @@ def compare(feed, current, where=None):
     link = downloads.get(where or platform_key()) or feed.get('url') or ''
     if not str(link).startswith('https://'):
         link = ''
+    guides = feed.get('guides') if isinstance(feed.get('guides'), dict) else {}
+    guide = guides.get(where or platform_key()) if isinstance(guides.get(where or platform_key()), dict) else {}
+    if not guide and str(feed.get('url') or '').startswith('https://'):
+        guide = {'en': feed['url']}  # a feed from before the guides: its Release page links them
     return {'current': current, 'latest': latest, 'minimumVersion': minimum, 'updateAvailable': newer or unsupported,
-            'required': unsupported, 'download': link, 'notes': str(feed.get('notes') or '')[:2000]}
+            'required': unsupported, 'download': link, 'notes': by_language(feed.get('notes'), NOTES_LIMIT),
+            'guide': {language: address for language, address in by_language(guide, 2000).items()
+                      if address.startswith('https://')}}
+
+
+def by_language(value, limit):
+    """{language: text} for the app's languages, each one cut to `limit`; the app shows English where one is missing."""
+    if not isinstance(value, dict):
+        return {}
+    return {language: value[language].strip()[:limit] for language in LANGUAGES
+            if isinstance(value.get(language), str) and value[language].strip()}
 
 
 def check_update(force=False, *, now=time.time, fetch=fetch_feed):
-    """At most once a day unless forced; nothing is downloaded or installed, the app only shows the result."""
+    """At most every 12 hours unless forced; nothing is downloaded or installed, the app only shows the result."""
     kit = manifest()
     settings = load_settings()
     last = settings.get('updateCheck') or {}
@@ -595,12 +633,16 @@ def doctor(kit, *, fetch=None):
     checks = [('App version', bool(kit.get('version')), f'{kit.get("version") or "unknown"} ({channel(kit) or "no channel"})'),
               ('macOS or Windows', platform.system() in ('Darwin', 'Windows'), platform.system()),
               ('App files', LAUNCHER.is_file(), 'present' if LAUNCHER.is_file() else 'the Terminal is missing; reinstall the app')]
-    port = load_settings().get('port') or DEFAULT_PORT
-    try:
-        free = port_free(port)
-        checks.append((f'Port {port}', True, 'free' if free else 'in use (fine if your Terminal is already running)'))
-    except Exception as exc:
-        checks.append((f'Port {port}', False, type(exc).__name__))
+    port = load_settings().get('port')
+    if not port:
+        checks.append(('Port', True, 'chosen when the Terminal first starts'))
+    else:
+        try:
+            free = port_free(port)
+            checks.append((f'Port {port}', True, 'free' if free else 'in use (fine if your Terminal is already running; '
+                           'otherwise the next start takes another)'))
+        except Exception as exc:
+            checks.append((f'Port {port}', False, type(exc).__name__))
     space = shutil.disk_usage(Path.home()).free // 2**30
     checks.append(('Disk space (1 GB free)', space >= 1, f'{space} GB free'))
     site = str(kit.get('site') or '').rstrip('/')
