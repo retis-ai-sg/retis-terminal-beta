@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal User Guide</title>
-<meta name="doc-version" content="0.1.6-beta">
-<meta name="doc-date" content="2026-11-19">
+<meta name="doc-version" content="0.2.0-beta">
+<meta name="doc-date" content="2026-12-10">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -125,12 +125,12 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <main>
 <header class="cover">
   <h1>Retis Terminal public beta</h1>
-  <p class="sub">User guide: install, sign in to tw-001, install Local yfinance, add data keys, and use the four Phemas</p>
-  <p class="meta">For Retis Terminal <span data-doc="version">0.1.6-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-11-19</span></p>
+  <p class="sub">User guide: install, sign in to tw-001, install local components, add data keys, and use the Phemas</p>
+  <p class="meta">For Retis Terminal <span data-doc="version">0.2.0-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-10</span></p>
 </header>
 
 <p>Retis Terminal is an investment research app that runs on your own computer. You can follow Taiwan stock quotes and news, build trading strategies, backtest them on past prices, and practise with a paper account. No coding and no command line.</p>
-<p>Each screen in Retis Terminal is called a <b>Phema</b>. tw-001 currently offers four: <b>Getting started</b>, <b>Taiwan Semiconductor Watch</b>, <b>Strategy Monitor</b> and <b>Globe View</b>. This guide first covers installing, signing in and installing Local yfinance, then walks through each Phema: what it is for, how to open it, what each control does and how to read the results.</p>
+<p>Each screen in Retis Terminal is called a <b>Phema</b>. tw-001 currently offers 16 (listed in <a href="#screen">section 3</a>), and the local components on your computer add their own. This guide first covers installing, signing in and installing Local yfinance, then walks through the Phemas: what it is for, how to open it, what each control does and how to read the results.</p>
 
 <div class="box">
   <p><b>Your data and keys stay on your computer.</b> Workspaces, settings, kept results and data keys are stored on your computer. A key is sent only to that data vendor's hosts; Retis servers and agents never receive it. tw-001 keeps only your account, points and access records.</p>
@@ -143,20 +143,24 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ul>
   <li>A Mac (macOS 12 or later, Apple silicon or Intel), or Windows 10 or 11 (64-bit). Local yfinance, which provides data for charts, news and backtests, runs only on Apple silicon Macs and Windows for now, and installing it needs an internet connection (about a 50 MB download).</li>
   <li>An email address you can receive mail at, for your tw-001 account.</li>
-  <li>(Optional) your own data keys, for example a Fugle MarketData API key. Once Local yfinance is installed, the main features of all four Phemas work without one; a computer that can't run Local yfinance (such as an Intel Mac) needs a key for a price-history source such as Fugle. <a href="#keys">Section 4</a> shows how to add one.</li>
+  <li>(Optional) your own data keys, for example a Fugle MarketData API key. Once Local yfinance is installed, the main features of most Phemas work without one; a computer that can't run Local yfinance (such as an Intel Mac) needs a key for a price-history source such as Fugle. <a href="#keys">Section 4</a> shows how to add one.</li>
 </ul>
 
 <ul class="toc">
   <li><a href="#install">1. Install Retis Terminal</a></li>
-  <li><a href="#watch">6. Taiwan Semiconductor Watch</a></li>
-  <li><a href="#sign-in">2. Sign in and install Local yfinance</a></li>
-  <li><a href="#monitor">7. Strategy Monitor</a></li>
-  <li><a href="#screen">3. The screen and opening Phemas</a></li>
   <li><a href="#globe">8. Globe View</a></li>
+  <li><a href="#sign-in">2. Sign in and install Local yfinance</a></li>
+  <li><a href="#market">9. Stock page and Taiwan Market Watch</a></li>
+  <li><a href="#screen">3. The screen and opening Phemas</a></li>
+  <li><a href="#desk">10. Market Desk</a></li>
   <li><a href="#keys">4. Your own keys (optional)</a></li>
-  <li><a href="#ai-agent">9. Testing and reporting with an AI agent (optional)</a></li>
+  <li><a href="#ai">11. AI features</a></li>
   <li><a href="#getting-started">5. Getting started</a></li>
-  <li aria-hidden="true"></li>
+  <li><a href="#builder">12. Strategy Builder</a></li>
+  <li><a href="#watch">6. Taiwan Semiconductor Watch</a></li>
+  <li><a href="#local">13. Local components</a></li>
+  <li><a href="#monitor">7. Strategy Monitor</a></li>
+  <li><a href="#ai-agent">14. AI agents: testing, reporting and MCP (optional)</a></li>
   <li><a href="#points">Appendix A: Points</a></li>
   <li><a href="#limits">Appendix B: Known limits</a></li>
   <li><a href="#faq">Appendix C: FAQ and help</a></li>
@@ -170,7 +174,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.1.6-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
+  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.2.0-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
   <li>Double-click <span class="ui">Retis Terminal</span> in Applications. This beta isn't signed by Apple yet, so the first time macOS says it can't verify the developer: choose <span class="ui">Done</span> (not <span class="ui">Move to Trash</span>), open <span class="ui">System Settings → Privacy &amp; Security</span>, scroll down to <b>Security</b>, choose <span class="ui">Open Anyway</span> next to Retis Terminal, then <span class="ui">Open</span>. Only the first time.</li>
   <li>A Retis Terminal icon appears in the menu bar and your browser opens Retis Terminal. Click the icon to see the version, <span class="ui">Open</span> and <span class="ui">Quit</span>.</li>
 </ol>
@@ -192,7 +196,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <div class="box">
   <ul>
     <li><b>Closing the browser tab doesn't quit Retis Terminal.</b> To open it again, use the menu bar (Mac) or system tray (Windows) icon → <span class="ui">Open</span>. To quit, choose <span class="ui">Quit</span>.</li>
-    <li><b>Updates:</b> while it runs, Retis Terminal checks for a new version once a day. When there is one, a <span class="ui">New version</span> window appears and the icon's menu shows <span class="ui">New version … → Download</span>. Download it and install as above; your data and sign-in are kept.</li>
+    <li><b>Updates:</b> while it runs, Retis Terminal checks for a new version every hour, and shows a new version within about 13 hours of its release. When there is one, a <span class="ui">New version</span> window appears and the icon's menu shows <span class="ui">New version … → Download</span>. Download it and install as above; your data and sign-in are kept.</li>
   </ul>
 </div>
 
@@ -231,9 +235,9 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p><b>You don't have to install it:</b> charts, news and backtests can use any data source that provides that data. If you already have other sources (your own key added in <span class="ui">Terminal settings → Data sources</span>; see <a href="#keys">section 4</a>), you can skip Local yfinance.</p>
 <figure class="narrow"><img src="images/en/tw-13-watch-no-source.png" alt="Before Local yfinance is installed, the Watch's chart says no price-history source is available"></figure>
 <ol>
-  <li>In the sidebar, choose <span class="ui">New Data Browser</span>. In the Phema layouts window, <b>On this computer</b> lists <span class="ui">Retis MAS Manager</span>: select it and choose <span class="ui">Open Retis MAS Manager</span>.</li>
+  <li>In the sidebar, choose <span class="ui">New Data Browser</span>, type <code>MAS</code> in <span class="ui">Search Phemas</span>, select <span class="ui">Retis MAS Manager</span> (marked <b>Local</b>) and choose <span class="ui">Open Retis MAS Manager</span>.</li>
 </ol>
-<figure><img src="images/en/tw-34-mas-manager.png" alt="Retis MAS Manager: Local OpenStreetMap and Local yfinance not installed, with Install and Licences buttons"></figure>
+<figure><img src="images/en/tw-34-mas-manager.png" alt="Retis MAS Manager (as in 0.1.6): this computer, Refresh, Check for updates, Problem report and free disk; Local OpenStreetMap and Local yfinance not installed, each with Install and Licences"></figure>
 <ol start="2">
   <li>On the <span class="ui">Local yfinance</span> row, choose <span class="ui">Install</span>. A note about Yahoo Finance data and yfinance appears first, with the list of libraries to download (<span class="ui">Licences</span> shows each library's licence). Read it, then choose <span class="ui">Accept and install</span>.</li>
 </ol>
@@ -241,15 +245,15 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ol start="3">
   <li>Retis MAS Manager downloads yfinance and the libraries it needs from the Python Package Index (PyPI), about 50 MB, which take about 200 MB once installed; nothing comes from Retis. After about half a minute the status turns <span class="ui">Running</span>. If Windows asks whether to allow network access, allow it.</li>
 </ol>
-<figure><img src="images/en/tw-36-mas-running.png" alt="Local yfinance running, with Stop, Restart, Logs, Remove and Licences; Local OpenStreetMap not installed yet"></figure>
+<figure><img src="images/en/tw-36-mas-running.png" alt="Retis MAS Manager (as in 0.1.6): Local yfinance running, with its CPU, memory and disk use, its row offering Stop, Restart, Logs, Remove and Licences"></figure>
 <ol start="4">
-  <li>Open <span class="ui">Terminal settings → Connections</span>: <b>On this computer</b> lists "Local yfinance · data-source · Running". The <span class="ui">Data sources</span> tab lists Local yfinance too (Public · no key required).</li>
+  <li>Open <span class="ui">Terminal settings → Connections</span>: <b>This device</b> lists "Local yfinance · data-source · Running". A component that is slow to answer once stays on the list; it leaves only when it misses twice in a row or stops. The <span class="ui">Data sources</span> tab lists Local yfinance too (Public · no key required).</li>
   <li>If Taiwan Semiconductor Watch's chart or news still says there is no source, reload that browser from its title bar (↻).</li>
 </ol>
-<figure class="narrow"><img src="images/en/tw-33-settings-this-computer.png" alt="Terminal settings, Connections tab: On this computer lists Retis MAS Manager and Local yfinance, both running"></figure>
+<figure><img src="images/en/tw-33-settings-this-computer.png" alt="Terminal settings, Connections tab: This device at the top, listing Retis MAS Manager and Local yfinance (Running), with Local computers below."></figure>
 <ol start="6">
   <li id="local-osm">(Optional) In the same Retis MAS Manager, choose <span class="ui">Install</span> on the <b>Local OpenStreetMap</b> row. It first shows the note "OpenStreetMap tiles and their usage policy" and the libraries it will download; read them, then choose <span class="ui">Accept and install</span>. It needs fewer libraries than Local yfinance, about 60 MB once installed, and turns <span class="ui">Running</span> after about half a minute.</li>
-  <li><b>On this computer</b> under <span class="ui">Terminal settings → Connections</span> now also lists "Local OpenStreetMap · data-source · Running". For using it in Globe View, see <a href="#osm-layers">section 8</a>.</li>
+  <li><b>This device</b> under <span class="ui">Terminal settings → Connections</span> now also lists "Local OpenStreetMap · data-source · Running". For using it in Globe View, see <a href="#osm-layers">section 8</a>.</li>
 </ol>
 <figure><img src="images/en/tw-37-osm-install-note.png" alt="Before Local OpenStreetMap installs: the note on OpenStreetMap tiles and their usage policy, the libraries it downloads from PyPI, and Licences, Accept and install, Cancel"></figure>
 <div class="box">
@@ -263,35 +267,67 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <!-- ============================== 3 ============================== -->
 <h2 id="screen" class="page">3. The screen and opening Phemas</h2>
-<p>This is the screen after your first sign-in. The sidebar is on the left; the open Data Browsers are on the right, and each Data Browser shows one Phema.</p>
-<figure><img src="images/en/tw-04-first-run.png" alt="After the first sign-in: Getting started workspace on the left, Taiwan Semiconductor Watch and Strategy Monitor side by side"></figure>
-<ul class="legend">
-  <li data-n="1"><span><b>Workspace:</b> the current workspace (Getting started); the number is how many Data Browsers are open. Workspaces and layouts are saved automatically.</span></li>
-  <li data-n="2"><span><b>Open browsers:</b> click one to switch to that Data Browser.</span></li>
-  <li data-n="3"><span><b>New Data Browser:</b> open another Phema (see below).</span></li>
-  <li data-n="4"><span><b>Terminal settings:</b> language, data sources and keys, connections (components on this computer), Plaza account and points.</span></li>
-  <li data-n="5"><span><b>Connection:</b> "tw-001-olive-canyon.retis.ai / Connected" means all is well.</span></li>
-  <li data-n="6"><span><b>Plaza account:</b> your account icon, to see your account or sign out.</span></li>
-  <li data-n="7"><span><b>Data Browser title bar:</b> the buttons on the right reload the Phema (↻), focus it (⛶: fill the screen, with a tab for each browser along the bottom) or close it (×). Drag the title bar to move a browser, and its edges to resize.</span></li>
-  <li data-n="8"><span><b>Try the example:</b> Strategy Monitor's one-click example; see <a href="#monitor">section 7</a>.</span></li>
+<p>This is the screen after you sign in. The sidebar is on the left; the open Data Browsers are on the right, and each Data Browser shows one Phema.</p>
+<figure><img src="images/en/tw-04-first-run.png" alt="The screen after the first sign-in (One window): the top bar with ⌘ Terminal commands, the Notifications bell, points and the Plaza account; the sidebar with the workspace, New Data Browser and MY FILES; Taiwan Semiconductor Watch and Strategy Monitor side by side."></figure>
+<ul>
+  <li><b>Workspace:</b> the current workspace and its open Data Browsers. Workspaces and layouts are saved automatically.</li>
+  <li><b>New Data Browser:</b> open another Phema (see below).</li>
+  <li><b>My Files:</b> Favourites, Recent and your saved page groups (see below).</li>
+  <li><b>⌘ Terminal commands:</b> search pages, stocks, agents and actions (see below).</li>
+  <li><b>Notifications:</b> the number on the bell is how many are unread.</li>
+  <li><b>Points:</b> your balance beside the Plaza name; click it for Points spending (see <a href="#points">Appendix A</a>).</li>
+  <li><b>Terminal settings:</b> language, Terminal window, data sources and keys, connections (this computer and paired computers), AI apps, Plaza account and points.</li>
+  <li><b>Data Browser title bar:</b> the buttons on the right reload the Phema (↻), save and copy a picture (camera), show its Phema content (▣), focus it or close it (×). Drag the title bar to move it and an edge to resize it.</li>
 </ul>
 
 <h3>Opening a Phema</h3>
 <ol>
-  <li>In the sidebar, choose <span class="ui">New Data Browser</span>. The Phema layouts window opens: <b>On this computer</b> shows Retis MAS Manager on your computer, and <b>Catalog</b> lists the 4 Phemas tw-001 offers.</li>
-  <li>Click one to see its description. Leave <span class="ui">Source mode</span> on <span class="ui">Parameters</span> (live data). <span class="ui">Snapshot</span> opens content kept earlier that no longer updates; <span class="ui">View Content</span> lets you check it first.</li>
+  <li>In the sidebar, choose <span class="ui">New Data Browser</span>. The Phema layouts window opens. Type in <span class="ui">Search Phemas</span> to narrow the list; Phemas marked <b>Local</b> are on your computer (such as Retis MAS Manager), and <b>Catalog</b> lists the Phemas tw-001 offers.</li>
+  <li>Each row gives the Phema's description in one line. Click one to see all of it, its <span class="ui">Owner</span> and a picture: <span class="ui">Last known preview</span> (the page as you last saw it in this Terminal, "Saved image, not live data"), or else <span class="ui">Picture from its publisher</span> ("Sample data, not live data"; click to enlarge), or else <span class="ui">No saved screenshot yet</span> with its <span class="ui">Layout structure</span>. Leave <span class="ui">Source mode</span> on <span class="ui">Parameters</span> (live data). <span class="ui">Snapshot</span> opens content kept earlier that no longer updates; <span class="ui">View Content</span> lets you check it first.</li>
   <li>Under <span class="ui">Open layout in</span>, choose <span class="ui">New Data Browser</span> (open another) or <span class="ui">Current Data Browser</span> (replace this one), then <span class="ui">Open &lt;name&gt;</span>.</li>
 </ol>
-<figure><img src="images/en/tw-05-phema-chooser.png" alt="Phema layouts window: Retis MAS Manager under On this computer, and Getting started, Taiwan Semiconductor Watch, Strategy Monitor, Globe View under Catalog"></figure>
+<figure><img src="images/en/tw-05-phema-chooser.png" alt="The Phema layouts window: the Search Phemas field, Retis MAS Manager marked Local, the Phemas under Catalog each with its one-line description, and Taiwan Semiconductor Watch chosen, showing its description, Owner and &quot;Picture from its publisher · Sample data, not live data&quot;."></figure>
 <div class="tablewrap">
 <table>
-  <tr><th>Phema</th><th>What it's for</th><th>Key needed?</th><th>Points</th></tr>
-  <tr><td><b>Getting started</b></td><td>What a new account opens first: Taiwan Semiconductor Watch, then Strategy Monitor.</td><td>No</td><td>0</td></tr>
-  <tr><td><b>Taiwan Semiconductor Watch</b></td><td>Quotes, charts, news, company data and fundamentals for five Taiwan chip stocks; ask analysts about the news.</td><td>No; charts and news use Local yfinance or another source that provides them</td><td>Data 0; analyst comment 3–4 each</td></tr>
-  <tr><td><b>Strategy Monitor</b></td><td>Build strategies, watch live signals, backtest and paper trade.</td><td>No; prices and backtests use Local yfinance, or Fugle with your key</td><td>Create, refresh 0; backtest 5; each running step 10</td></tr>
-  <tr><td><b>Globe View</b></td><td>A 3D globe or flat map with layers: values by country, earthquakes, air quality, map tiles.</td><td>Values by country: no. Map tiles, earthquakes, air quality: yes</td><td>0</td></tr>
+  <tr><th>Phema</th><th>What it is for</th><th>See</th></tr>
+  <tr><td><b>Getting started</b></td><td>What a new account opens first.</td><td><a href="#getting-started">section 5</a></td></tr>
+  <tr><td><b>Taiwan Semiconductor Watch</b></td><td>Quotes, charts, news, company data, fundamentals and chips for five Taiwan chip stocks; analysts comment on the news.</td><td><a href="#watch">section 6</a></td></tr>
+  <tr><td><b>Strategy Monitor</b></td><td>Trading strategies, live signals, backtests and paper trading.</td><td><a href="#monitor">section 7</a></td></tr>
+  <tr><td><b>Globe View</b></td><td>A 3D globe or flat map with country figures, earthquakes, air quality and map tiles.</td><td><a href="#globe">section 8</a></td></tr>
+  <tr><td><b>Stock page</b>, <b>Taiwan Market Watch</b></td><td>One Taiwan stock's chart and company data; the day's Taiwan market.</td><td><a href="#market">section 9</a></td></tr>
+  <tr><td><b>Market Desk · Equity</b>, <b>· Warrants</b>, <b>· FX</b>, <b>· Bonds</b></td><td>Market data for traders.</td><td><a href="#desk">section 10</a></td></tr>
+  <tr><td><b>AI Phema Designer</b>, <b>Attas Consultant</b>, <b>Persona Ask and Training</b></td><td>Design a page by describing it; ask how things work; ask a Persona.</td><td><a href="#ai">section 11</a></td></tr>
+  <tr><td><b>Strategy Builder</b></td><td>Build a strategy from blocks and walk it bar by bar.</td><td><a href="#builder">section 12</a></td></tr>
+  <tr><td><b>Views</b></td><td>Every page and agent view on the site, with its publisher, data and cost.</td><td><a href="#ai">section 11</a></td></tr>
+  <tr><td><b>Permission Viewer</b></td><td>Your roles, and who may see and use your agents and Phemas.</td><td><a href="#ai">section 11</a></td></tr>
 </table>
 </div>
+<p>The local components on your computer add their own Phemas: Asset Storage, RSS Viewer, News Monitor, Local Chat, Analyst Sentiment and Local Alerts; see <a href="#local">section 13</a>.</p>
+
+<h3 id="search">Search (⌘K)</h3>
+<p>Click <span class="ui">⌘</span> (<span class="ui">Terminal commands</span>) in the top bar, or press <b>⌘K</b> on a Mac or <b>Ctrl+K</b> on Windows, and type. Results come in groups: <span class="ui">Pages</span>, <span class="ui">Instruments</span>, <span class="ui">Agents</span>, <span class="ui">Workspaces</span>, <span class="ui">Recent</span> and <span class="ui">Actions</span>. Use ↑↓ to choose, Enter to open, Tab for the pages that open on it, and Esc to close. Choose a stock, then <span class="ui">Open in</span> to open it straight in the <b>Stock page</b>, <b>Market Desk · Equity</b> or <b>Taiwan Semiconductor Watch</b>. Finding stocks needs a source that searches them, such as Local yfinance.</p>
+<figure><img src="images/en/tw-07-search.png" alt="The search window after typing 2330: the result groups, and the Open in menu of a stock listing the Stock page, Market Desk · Equity and Taiwan Semiconductor Watch."></figure>
+
+<h3 id="my-files">My Files, notifications and pictures</h3>
+<ul>
+  <li><b>My Files:</b> the sidebar's <span class="ui">MY FILES</span> section has <span class="ui">Favourites</span> (<span class="ui">Star</span> an item in its detail; up to 200), <span class="ui">Recent</span> (the last 30) and <span class="ui">My Files</span>. <span class="ui">Save group</span> keeps up to 12 open pages as a group to <span class="ui">Open here</span> or <span class="ui">Open in a new workspace</span> later.</li>
+  <li><b>Notifications:</b> the bell keeps the Terminal's messages and notices from programs on this computer, such as Local Alerts. <span class="ui">Mark all read</span> or <span class="ui">Clear all</span>; keep them for 1, 7, 30 or 90 days.</li>
+  <li><b>Save and copy picture:</b> the camera button in the title bar saves what the window shows as a snapshot of the page and copies a picture of the window to paste into an email or document. To see the snapshot again, open the page from New Data Browser with <span class="ui">Source mode</span> set to <span class="ui">Snapshot</span>.</li>
+  <li><b>First-open guide:</b> some pages show a few steps the first time you open them; the window's <span class="ui">?</span> shows them again.</li>
+</ul>
+<figure><img src="images/en/tw-08-my-files.png" alt="The sidebar&#x27;s MY FILES section: Favourites, Recent and a saved page group, with the group&#x27;s detail (Open here, Open in a new workspace)."></figure>
+
+<h3 id="windows">One window or Separate windows</h3>
+<p>In <span class="ui">Terminal settings → Terminal window → Layout</span>, choose <span class="ui">One window</span> (every page is a panel in the Terminal page) or <span class="ui">Separate windows</span> (every page opens in a window of its own and the Terminal page becomes the Retis Terminal toolbar). The toolbar's <span class="ui">Arrange</span> offers <span class="ui">Tile on this screen</span>, <span class="ui">Gather here</span> and <span class="ui">Use all screens…</span>. In a browser, Windows included, allow pop-ups for the Terminal's address. When you open Retis Terminal again, its windows come back where they were.</p>
+<figure><img src="images/en/tw-09-separate-windows.png" alt="Separate windows: the Retis Terminal toolbar (workspace, New Data Browser, Agent workspaces, My Files, Windows, Arrange, Notifications, Settings) above two page windows."></figure>
+<ul>
+  <li><b>Settings in its own window:</b> in Separate windows, the toolbar's <span class="ui">Settings</span> opens Terminal settings as a window of its own. Its <span class="ui">AI apps</span> tab lists the AI apps this account allowed, each with <span class="ui">Revoke</span> (see <a href="#mcp">section 14</a>).</li>
+  <li><b>Workspace history:</b> <span class="ui">Workspaces → Workspace history</span> lists earlier versions of this workspace with a picture of each; <span class="ui">Restore revision</span> brings one back. Set how many it keeps in <span class="ui">Terminal settings → Terminal window → Workspace history</span>.</li>
+  <li><b>Unsaved work:</b> closing a page or quitting Retis Terminal with unsaved changes asks <span class="ui">Save changes before closing?</span> (<span class="ui">Cancel</span>, <span class="ui">Don't Save</span>, <span class="ui">Save</span>).</li>
+  <li><b>Default sources:</b> the title bar's ▣ (<span class="ui">Phema content</span>) sets a <span class="ui">Default sources</span> choice for each kind of data a page reads, or leaves it <span class="ui">Automatic</span>.</li>
+  <li><b>Send feedback:</b> in ⌘, choose <span class="ui">Send feedback</span>, pick <span class="ui">Bug</span>, <span class="ui">Idea</span> or <span class="ui">Question</span> and send. Keys and tokens are removed first.</li>
+</ul>
+<p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/workspace.md">Workspaces, windows and search</a>.</p>
 
 <!-- ============================== 4 ============================== -->
 <h2 id="keys">4. Your own keys (optional)</h2>
@@ -303,22 +339,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
       <li>"<b>Use my key</b>" sources need your own key; until you add one they show "Not accessible".</li>
     </ul>
   </li>
-  <li>Click the source's row (for example <span class="ui">FugleDataSource</span>), open <span class="ui">Advanced: manual API key connection</span>, paste your key into <span class="ui">API key</span>, and choose <span class="ui">Save source</span>.</li>
+  <li>Click the source's row (for example <span class="ui">Fugle</span>), open <span class="ui">Advanced: manual API key connection</span>, paste your key into <span class="ui">API key</span>, and choose <span class="ui">Save source</span>.</li>
   <li>Once saved, the row shows "Saved key: …" (only part of it) and the hosts it is sent to, such as "Sent only to api.fugle.tw". Retis Terminal sends the key only to the hosts listed there; if the vendor later uses another host, you are asked to save the key again.</li>
   <li>To remove a key, tick <span class="ui">Remove saved key</span> and choose <span class="ui">Save source</span>.</li>
 </ol>
-<figure class="narrow"><img src="images/en/tw-30-settings-sources.png" alt="Terminal settings, Data sources tab: the Fugle row open with the API key field, sent only to api.fugle.tw"></figure>
+<figure><img src="images/en/tw-30-settings-sources.png" alt="Terminal settings, Data sources tab: filtered by name to fugle, the Fugle row open on Advanced: manual API key connection, with the API key field, sent only to api.fugle.tw; the LLM keys section below"></figure>
 
 <div class="tablewrap">
 <table>
   <tr><th>Data source (name in the list)</th><th>Used for</th></tr>
   <tr><td><b>Local yfinance</b> (Public · no key required)</td><td>Quotes, charts, news, company data and fundamentals in Taiwan Semiconductor Watch; prices and backtests in Strategy Monitor. Runs on your computer; see <a href="#local-yfinance">section 2</a>.</td></tr>
   <tr><td><b>Local OpenStreetMap</b> (no key required)</td><td>The OpenStreetMap standard map and the OpenTopoMap terrain map in Globe View. Runs on your computer; see <a href="#local-osm">section 2</a>.</td></tr>
-  <tr><td><b>FugleDataSource</b> (Fugle MarketData API)</td><td>Quotes, charts and company data in Taiwan Semiconductor Watch; price source and backtests in Strategy Monitor, including index and stock futures (for example <code>CDF.TAIFEX</code>, TSMC futures, near-month continuous). Use it instead of Local yfinance on a computer that can't run Local yfinance. Get a key: <a href="https://developer.fugle.tw/docs/pricing/?utm_source=attas&amp;utm_medium=guide&amp;utm_campaign=attas_pricing&amp;utm_content=user_guide_en_data_sources">Fugle MarketData API plans</a> (partner link).</td></tr>
+  <tr><td><b>Fugle</b> (Fugle MarketData API)</td><td>Quotes, charts and company data in Taiwan Semiconductor Watch; price source and backtests in Strategy Monitor, including index and stock futures (for example <code>CDF.TAIFEX</code>, TSMC futures, near-month continuous). Use it instead of Local yfinance on a computer that can't run Local yfinance. Get a key: <a href="https://developer.fugle.tw/docs/pricing/?utm_source=attas&amp;utm_medium=guide&amp;utm_campaign=attas_pricing&amp;utm_content=user_guide_en_data_sources">Fugle MarketData API plans</a> (partner link).</td></tr>
   <tr><td><b>Other data sources</b> (for example Bloomberg, LSEG, Alpha Vantage, FinMind)</td><td>Not just Fugle: any source with an API, or a package installed on your computer like yfinance, can be connected to Retis Terminal. Email the one you want to <a href="mailto:datasources@retis.ai">datasources@retis.ai</a> (see below).</td></tr>
-  <tr><td><b>StadiaMapsDataSource</b>, <b>MapTilerDataSource</b>, <b>ThunderforestDataSource</b></td><td>Map tiles (street, terrain and more) in Globe View. Using them in Retis needs that provider's paid plan; see <a href="#globe">section 8</a>.</td></tr>
-  <tr><td><b>TaiwanCWADataSource</b> (Central Weather Administration)</td><td>Earthquake and station temperature layers in Globe View. Needs a CWA authorization code.</td></tr>
-  <tr><td><b>TaiwanMOENVDataSource</b> (Ministry of Environment)</td><td>Air quality layer in Globe View. Needs a MOENV API key.</td></tr>
+  <tr><td><b>StadiaMaps</b>, <b>MapTiler</b>, <b>Thunderforest</b></td><td>Map tiles (street, terrain and more) in Globe View. Using them in Retis needs that provider's paid plan; see <a href="#globe">section 8</a>.</td></tr>
+  <tr><td><b>TaiwanCWA</b> (Central Weather Administration)</td><td>Earthquake and station temperature layers in Globe View. Needs a CWA authorization code.</td></tr>
+  <tr><td><b>TaiwanMOENV</b> (Ministry of Environment)</td><td>Air quality layer in Globe View. Needs a MOENV API key.</td></tr>
   <tr><td><b>LLM keys</b>: Anthropic, OpenAI (bottom of the list)</td><td>Analyst comments in Taiwan Semiconductor Watch are written with your own key, for fewer points.</td></tr>
 </table>
 </div>
@@ -348,17 +384,17 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <!-- ============================== 6 ============================== -->
 <h2 id="watch">6. Taiwan Semiconductor Watch</h2>
 <p><b>What it's for:</b> five Taiwan chip stocks at a glance: TSMC (2330.TW), UMC (2303.TW), MediaTek (2454.TW), ASE Technology (3711.TW) and Realtek (2379.TW). See quotes, price charts, the latest news, company data and fundamentals, and ask analysts what they make of the news. Looking at data is free; only analyst comments use points.</p>
-<p><b>Opening it:</b> it opens at your first sign-in, or choose <span class="ui">New Data Browser</span> → <span class="ui">Taiwan Semiconductor Watch</span>. While it is open, quotes refresh every 2 minutes.</p>
-<figure><img src="images/en/tw-10-watch.png" alt="Taiwan Semiconductor Watch: watchlist, Market tab with the price chart and latest five news items, analyst cards"></figure>
+<p><b>Opening it:</b> it opens at your first sign-in, or choose <span class="ui">New Data Browser</span> → <span class="ui">Taiwan Semiconductor Watch</span>. With a live source (your own Fugle key, or Local yfinance), quotes update live and say "Live · source"; otherwise they refresh every 2 minutes.</p>
+<figure><img src="images/en/tw-10-watch.png" alt="Taiwan Semiconductor Watch: the watchlist (marked Live · source), the Market tab with the chart and its tools, the latest five news items and the analyst cards."></figure>
 <ul class="legend">
   <li data-n="1"><span><b>Edit list:</b> change the stocks you watch. Enter 1 to 12 tickers separated by commas (for example <code>2330.TW, 6488.TWO</code>: .TW for listed stocks, .TWO for OTC stocks) and choose <span class="ui">Apply</span>. <span class="ui">Restore defaults</span> brings back the original five; <span class="ui">Cancel</span> changes nothing.</span></li>
   <li data-n="2"><span><b>Refresh:</b> reload everything now. "Updated" beside it is the time of the last update.</span></li>
-  <li data-n="3"><span><b>Source:</b> where quotes come from: TWSEDataSource, TPExDataSource or Local yfinance. Fugle joins the list once you save a Fugle key.</span></li>
+  <li data-n="3"><span><b>Source:</b> where quotes come from: TWSE, TPEx or Local yfinance. Fugle joins the list once you save a Fugle key.</span></li>
   <li data-n="4"><span><b>How to use:</b> opens the built-in help.</span></li>
   <li data-n="5"><span><b>Watchlist:</b> ticker, name, last price, change, change %, volume and quote time. Click a row to show that stock's chart, news and company data below.</span></li>
-  <li data-n="6"><span><b>Tabs:</b> Market, Company Info, Fundamental and ESG (see below).</span></li>
+  <li data-n="6"><span><b>Tabs:</b> Market, Company Info, Fundamental, ESG and Ownership (see below).</span></li>
   <li data-n="7"><span><b>Range and interval:</b> range from 5 days to 1 year; interval from 1 minute to monthly. Hover over the chart to see that day's close and volume; below it are the high, low and change over the range.</span></li>
-  <li data-n="8"><span><b>Latest five:</b> the newest news items for that stock, from Local yfinance. <span class="ui">News refresh</span> can be on request or every 1, 5, 10, 15, 30 or 60 minutes. News for TSMC, UMC and ASE also covers their US listings (TSM, UMC, ASX).</span></li>
+  <li data-n="8"><span><b>Latest five:</b> the newest news items for that stock, from your news source, such as Local RSS or Local yfinance. With no news source, the exchange's material announcements stand in. <span class="ui">News refresh</span> can be on request or every 1, 5, 10, 15, 30 or 60 minutes. News for TSMC, UMC and ASE also covers their US listings (TSM, UMC, ASX).</span></li>
   <li data-n="9"><span><b>Analyst cards:</b> ask an analyst about the news on screen (see below).</span></li>
 </ul>
 
@@ -366,19 +402,21 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ul>
   <li><b>Company Info:</b> the selected stock's name, Chinese and English names, sector, industry, country, website, currency and an About summary.</li>
   <li><b>Fundamental:</b> market cap, EPS (TTM), P/E, P/B, dividend yield and 52-week low and high for every stock in the list, side by side.</li>
-  <li><b>ESG:</b> tw-001 has no ESG data source yet, so this tab says "No source available to you on this site offers ESG data".</li>
+  <li><b>ESG:</b> sustainability figures from TWSE and TPEx open data.</li>
+  <li><b>Ownership:</b> institutional trading, shareholding distribution, and directors and managers. It needs your own Fugle key (Developer plan or above); institutional trading for OTC (.TWO) listings can also come from TPEx.</li>
 </ul>
+<p>The chart has the same tools as the Stock page: indicators, compare, drawing and bar replay (see <a href="#market">section 9</a>). Drawings are kept for each stock.</p>
 <figure><img src="images/en/tw-12-watch-fundamental.png" alt="Fundamental tab: market cap, EPS, P/E, P/B, dividend yield and 52-week range for the five stocks"></figure>
 
 <h3>Asking an analyst</h3>
 <p>Below the Market tab are three analyst cards; each can ask one analyst about the news shown. The analysts are fictional research personas, and what they say is not investment advice.</p>
 <ol>
   <li><span class="ui">Choose an analyst</span>: each entry shows the points for one ask, such as "Cyrus Vale · 3 points". The ⓘ explains the cost.</li>
-  <li><span class="ui">Written by</span>: <span class="ui">Site · Claude Sonnet 5.5</span> uses tw-001's model. If you saved your own Anthropic or OpenAI key in Terminal settings, choose "My … key" instead, for fewer points.</li>
+  <li><span class="ui">Written by</span>: the list is grouped by place. <span class="ui">Site</span> uses tw-001's model. If you saved your own Anthropic or OpenAI key in Terminal settings, choose "My … key" for fewer points; with Local LLM, choose "This computer · model" for free. Before the first send to an outside AI provider, it asks first (see <a href="#ai">section 11</a>). Comments are marked as written by AI and not investment advice.</li>
   <li><span class="ui">When to ask</span>: <span class="ui">Only when asked</span> (recommended), <span class="ui">With each news refresh</span>, or <span class="ui">Every N minutes</span>. The last two ask again automatically and charge points each time.</li>
   <li>Choose <span class="ui">Ask</span>. Within about a minute the comment appears, ending with the time and the points actually charged, such as "Asked 05:49 · 3 points". Nothing is charged if a step fails. The last comment stays when you reopen the screen, without charging again.</li>
 </ol>
-<figure class="narrow"><img src="images/en/tw-11-watch-analyst.png" alt="Analyst 1 card: Cyrus Vale's comment on the TSMC news, ending Asked 05:49 · 3 points"></figure>
+<figure><img src="images/en/tw-11-watch-analyst.png" alt="An analyst card: the analyst choice, the Written by list, when to ask, and a comment ending with the time, Asked and the points charged"></figure>
 <div class="tablewrap">
 <table>
   <tr><th>Analyst</th><th class="num">Site model</th><th class="num">Your own LLM key</th></tr>
@@ -417,7 +455,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <div class="box warn"><p><b>"Strategies are kept with this window in your Terminal. Closing the window removes them."</b> Another Retis Terminal tab in your browser is a different window and doesn't show these strategies.</p></div>
 
 <h3>7.2 Start, signals and paper orders</h3>
-<p>Click the pair's tab and choose <span class="ui">Start</span>. The strategy fetches new prices and recalculates its signals, about every 2 minutes by default.</p>
+<p>Click the pair's tab and choose <span class="ui">Start</span>. The strategy fetches new prices and recalculates its signals, about every 2 minutes by default. While the first step reads price history, the state says <span class="ui">Starting…</span>, and <span class="ui">Stop</span> works meanwhile.</p>
 <figure><img src="images/en/tw-22-sm-pair-running.png" alt="Pair tab while running: In signal with Spread z-score -1.53 against a -2.00 threshold"></figure>
 <ul>
   <li><b>In signal / Out signal:</b> the rule (such as "Spread z-score ≤ -2"), with the <span class="ui">Current</span> value and the <span class="ui">Threshold</span>. Above, the z-score is −1.53, not yet below −2. The screenshot was taken outside trading hours, so the prices are marked stale and the in signal shows "Unavailable"; signals need fresh prices.</li>
@@ -435,7 +473,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <figure><img src="images/en/tw-21-sm-new-strategy.png" alt="New strategy form: Template, Primary stock, Reference stock, Price source, Name, Create and Cancel"></figure>
 <ul>
   <li><b>Tickers:</b> listed stocks end in <code>.TW</code> (for example <code>2330.TW</code>), OTC stocks in <code>.TWO</code> (for example <code>6488.TWO</code>).</li>
-  <li><b>Price source:</b> by default Local yfinance (free). After you save a Fugle key in <span class="ui">Terminal settings → Data sources</span>, FugleDataSource appears in the same window; if it doesn't, reopen Strategy Monitor.</li>
+  <li><b>Price source:</b> by default Local yfinance (free). After you save a Fugle key in <span class="ui">Terminal settings → Data sources</span>, Fugle appears in the same window; if it doesn't, reopen Strategy Monitor.</li>
 </ul>
 <div class="tablewrap">
 <table>
@@ -480,10 +518,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li>Each <span class="ui">Historical source</span> defaults to "Local yfinance · data_fetch · Free"; with a Fugle key you can pick Fugle (marked "Your key"). The field beside it defaults to <code>adjustedClose</code> (adjusted close), which avoids jumps from dividends and splits; a stock-versus-futures pair defaults to <code>close</code> (see 7.6). Choose <span class="ui">Run backtest</span>; results appear in about 15 seconds.</li>
 </ol>
 <figure><img src="images/en/tw-24-sm-backtest-settings.png" alt="Backtest test settings: legs, sizing, test period, bar interval and historical sources"></figure>
-<figure>
-  <img src="images/en/tw-25-sm-backtest-result.png" alt="Backtest result: Total P&amp;L +266.24, Return +5.82%, Closed trades 3, Win rate 66.67%, Max drawdown 171.56, with the P&amp;L and spread z-score chart">
-  <figcaption>2330.TW / 2303.TW over the last 6 months (daily bars, adjusted close, Local yfinance), with the spread z-score added from the Lines menu. An illustration only; past results don't predict the future.</figcaption>
-</figure>
+<figure><img src="images/en/tw-25-sm-backtest-result.png" alt="Backtest result: Total P&amp;L, Return, Closed trades, Win rate and Max drawdown on top; below, the P&amp;L, return and spread z-score panels stacked on one time axis, and the &quot;Simulation only, not investment advice&quot; label."></figure>
 <div class="tablewrap">
 <table>
   <tr><th>Result</th><th>Meaning</th></tr>
@@ -497,7 +532,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </table>
 </div>
 <ul>
-  <li><b>Chart:</b> on the Cumulative P&amp;L chart, IN and OUT marks are entries and exits, labelled with the fill price. <span class="ui">Lines</span> adds the spread z-score, hedged spread, either price and more; <span class="ui">Maximize chart</span> enlarges it. The Pair price scatter below plots the two prices with a regression line ±2σ.</li>
+  <li><b>Chart:</b> the total, realized and unrealized P&amp;L, return and other panels stack on one time axis; IN and OUT marks are entries and exits, labelled with the fill price. <span class="ui">Lines</span> adds the spread z-score, hedged spread, either price and more. Zoom, draw, <span class="ui">Reset view</span> and <span class="ui">Log scale</span> work as on other charts; <span class="ui">Maximize chart</span> enlarges it. The Pair price scatter below plots the two prices with a regression line ±2σ.</li>
   <li><b>Trades:</b> below the charts, each trade's entry and exit time, prices, pair units and P&amp;L.</li>
   <li><b>Saving:</b> <span class="ui">Save backtest</span> keeps the report in this window (up to 20 per strategy); reopen it from the saved backtest report list. Unsaved runs are deleted when you leave the tab. Expand <span class="ui">Report content and source lineage</span> to see where every price came from.</li>
   <li><b>Deleting a saved backtest:</b> pick it in the saved backtest report list, choose <span class="ui">Delete saved backtest</span> next to <span class="ui">Download report</span>, then <span class="ui">Delete</span> to confirm.</li>
@@ -510,10 +545,18 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </div>
 
 <h3>7.6 Using Fugle data (optional)</h3>
-<p>Once you save a Fugle key in <span class="ui">Terminal settings → Data sources</span>, you can pick FugleDataSource as the price source in <span class="ui">New strategy</span> and as the historical source in backtests (marked "Your key"). Fugle data is between you and Fugle and costs no Retis data points; the strategy's own points (backtest 5, each step 10) stay the same. No Fugle key yet? See <a href="#keys">section 4</a>.</p>
+<p>Once you save a Fugle key in <span class="ui">Terminal settings → Data sources</span>, you can pick Fugle as the price source in <span class="ui">New strategy</span> and as the historical source in backtests (marked "Your key"). Fugle data is between you and Fugle and costs no Retis data points; the strategy's own points (backtest 5, each step 10) stay the same. No Fugle key yet? See <a href="#keys">section 4</a>.</p>
 <ul>
   <li>Fugle limits one request to under a year; for longer backtest periods Retis Terminal splits the request for you.</li>
   <li>Fugle also has futures history, so you can pair a stock with its futures, for example primary <code>2330.TW</code> and reference <code>CDF.TAIFEX</code> (TSMC futures, near-month continuous; for Fugle's futures plans, see <a href="#partners">Appendix E</a>). A stock-versus-futures pair defaults both legs and the backtest's price field to <code>close</code>; keep it that way: futures have no adjusted price, and an adjusted stock price against a raw futures price distorts the spread around dividends. The near-month series jumps at each monthly roll, which can affect the spread, z-score and backtest results.</li>
+</ul>
+
+<h3>7.7 Run states and Strategy Builder</h3>
+<ul>
+  <li><b>Run states:</b> <span class="ui">Starting…</span>, <span class="ui">Running</span>, <span class="ui">Paused</span> (the Terminal paused the run after failed steps, or because the window signed out), <span class="ui">Scheduled · not started</span> (a start that never finished; <span class="ui">Stop</span> ends it), <span class="ui">Stopping…</span> and <span class="ui">Stopped</span>.</li>
+  <li><b>From Strategy Builder:</b> a strategy sent from the Builder appears within about 15 seconds, stopped, with the note "Added … from a Strategy Builder." It stays connected to the Builder, and a change on either side shows on both (see <a href="#builder">section 12</a>).</li>
+  <li><b>No price source:</b> Strategy Monitor asks you to pair a computer running Retis MAS Manager with Local yfinance in <span class="ui">Terminal settings → Connections</span>, or to add your own Fugle key in <span class="ui">Terminal settings → Data sources</span>. If a strategy's price source on this computer isn't running, start it in Retis MAS Manager.</li>
+  <li>Results are marked "Simulation only, not investment advice".</li>
 </ul>
 
 <!-- ============================== 8 ============================== -->
@@ -525,7 +568,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li data-n="1"><span><b>Map:</b> Globe, or flat Equirectangular, Mercator, Equal Earth, Robinson and Mollweide projections. Drag to rotate or pan.</span></li>
   <li data-n="2"><span><b>Content:</b> <span class="ui">Parameters</span> is live; <span class="ui">Snapshot</span> is read-only content kept earlier. Pick one and choose <span class="ui">View Content</span>.</span></li>
   <li data-n="3"><span><b>Keep snapshot:</b> save the current layers as a read-only snapshot.</span></li>
-  <li data-n="4"><span><b>Longitude, Latitude, Go, Save view:</b> enter coordinates and choose <span class="ui">Go</span>; <span class="ui">Save view</span> remembers the current position.</span></li>
+  <li data-n="4"><span><b>Longitude, Latitude, Go, Save view:</b> enter coordinates (WGS84) and choose <span class="ui">Go</span>; <span class="ui">Save view</span> remembers the current position. The line at the foot of the map shows the centre of the view: latitude, then longitude, to four decimals, and the height you look from (m below 10 km, km above).</span></li>
   <li data-n="5"><span><b>How to Use:</b> the built-in help.</span></li>
   <li data-n="6"><span><b>Layers:</b> choose <span class="ui">+ Layer</span> to add a layer from a data source (see below).</span></li>
   <li data-n="7"><span><b>Map buttons:</b> zoom in (+), zoom out (−), <span class="ui">Home</span>, <span class="ui">Measure</span> (drag on the map to measure a distance; Esc to finish), and maximize (four arrows).</span></li>
@@ -550,7 +593,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </div>
 <p>For example, pick World Bank, keep the default indicator <code>SP.POP.TOTL</code> (population) and choose <span class="ui">Add layer</span>: each country is shaded by population. The picture below switches to the Robinson projection and opens the layer's details.</p>
 <figure><img src="images/en/tw-41-globe-layer.png" alt="World map in Robinson projection with the World Bank population layer shaded by quintile; the layer row and opacity slider on the left"></figure>
-<p>Each layer has a row: a checkbox to show or hide it, then colour, zoom to layer, ↻ refresh, ⚙ layer settings (show only matching features, label by a property, label font), details (including opacity) and × remove. Layers and the view are kept in this Retis Terminal ("Saved in this Terminal").</p>
+<p>Each layer has a row: a checkbox to show or hide it, then colour, zoom to layer, ↻ refresh, ⚙ layer settings (show only matching features, label by a property, label font), details (including opacity) and × remove. Layers and the view are kept in this Retis Terminal ("Saved in this Terminal"). Drag the edge of the layer list to make it wider or narrower. When you add a layer, the form says which part of the map the source is asked about: "Area: visible part of the globe" or "Place: centre of the view".</p>
+
+<h3 id="globe-messages">Messages you may see</h3>
+<div class="tablewrap">
+<table>
+  <tr><th>Message</th><th>What it means</th></tr>
+  <tr><td>"{source} isn't running on this computer, so {layer} can't load. Start it, then press ↻."</td><td>A component the layer needs, such as Local OpenStreetMap, is stopped. Start it in Retis MAS Manager, then choose ↻ on the layer.</td></tr>
+  <tr><td>"This source has no data for this region"</td><td>In a country's card: the layer's source has no figure for that country (the World Bank has none for Taiwan, for example).</td></tr>
+  <tr><td>"· Live · {source} · {time}"</td><td>In the layer list, under a layer from a data source: the source and when its data was fetched. "{n} items have no location and are not drawn" and "{n} entries match no country on this map" (totals such as World or income groups) count what the map can't place.</td></tr>
+  <tr><td>"No source offers geographic data now."</td><td>No source you can use offers map data at the moment; try again later.</td></tr>
+  <tr><td>"Enter WGS84 longitude (−180…180) and latitude (−90…90)."</td><td>A number in Longitude or Latitude is out of range.</td></tr>
+  <tr><td>"Zoom in further: this layer is drawn for an area of at most about {n} km across."</td><td>The layer covers only small areas: zoom in, then add or refresh it.</td></tr>
+  <tr><td>"This view is larger than its 160 KB limit. Remove a layer first."</td><td>Too many layers or features; remove one.</td></tr>
+</table>
+</div>
+<figure><img src="images/en/tw-46-globe-messages.png" alt="Globe View with the World Bank population layer: the layer row&#x27;s note &quot;· Live · World Bank … · time · n entries match no country on this map&quot;, Taiwan&#x27;s card saying &quot;This source has no data for this region&quot;, and the coordinate line at the foot of the map."></figure>
 
 <h3 id="osm-layers">Free maps: Local OpenStreetMap layers</h3>
 <p>With Local OpenStreetMap installed (see <a href="#local-osm">section 2</a>), Globe View can add two free maps: <b>Standard</b> (the OpenStreetMap standard map: roads, place names and buildings) and <b>Topographic</b> (the OpenTopoMap terrain map: contour lines and hill shading). No key and no points.</p>
@@ -577,12 +635,103 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li>Thunderforest: Cycle, Transport, Landscape, Outdoors, Atlas, Neighbourhood.</li>
 </ul>
 <figure class="narrow"><img src="images/en/tw-42-globe-add-tiles.png" alt="Add a layer: Stadia Maps Data Source · Map tiles (needs your key), Collection Smooth"></figure>
-<p>Without a saved key the list shows "(needs your key)", and <span class="ui">Add layer</span> shows the message below. Save the key in the StadiaMapsDataSource (or other) row of <span class="ui">Terminal settings → Data sources</span> (see <a href="#keys">section 4</a>), then add the layer again.</p>
+<p>Without a saved key the list shows "(needs your key)", and <span class="ui">Add layer</span> shows the message below. Save the key in the StadiaMaps (or other) row of <span class="ui">Terminal settings → Data sources</span> (see <a href="#keys">section 4</a>), then add the layer again.</p>
 <figure><img src="images/en/tw-43-globe-key-message.png" alt="Message: Add your key in Terminal settings → Data sources."></figure>
 <p>Once a tile layer is added, the credits at the bottom right name its source, for example "© Stadia Maps © OpenMapTiles © OpenStreetMap contributors". Tile layers stack under the data layers in list order, each with its own opacity.</p>
 
 <!-- ============================== 9 ============================== -->
-<h2 id="ai-agent">9. Testing and reporting with an AI agent (optional)</h2>
+<h2 id="market" class="page">9. Stock page and Taiwan Market Watch</h2>
+<p>The <b>Stock page</b> shows one Taiwan stock. Type a code under <span class="ui">Settings → Stock</span> (such as <code>2330.TW</code> or <code>6488.TWO</code>) and choose <span class="ui">Apply</span>, or search for the stock with ⌘K and choose <span class="ui">Open in → Stock page</span>. Its panels: Candles (with MA5, MA20, MA60 and volume), Quote, Company, Monthly revenue, EPS, Margin, Institutional net (shares), Dividends, Announcements, ESG and News.</p>
+<ul>
+  <li><b>Data:</b> quotes, company data, revenue, EPS, margin, dividends, announcements and ESG come from TWSE and TPEx, with no key. Price history comes from Local yfinance, or your own Fugle or FinMind key. News comes from your news source, such as Local RSS.</li>
+  <li><b>Chart tools:</b> <span class="ui">Timeframe</span>, <span class="ui">Range</span> and <span class="ui">Chart type</span> (Candles, Heikin-Ashi); <span class="ui">ƒx Indicators</span> (up to 8), <span class="ui">⇄ Compare</span> (up to 4 codes), <span class="ui">⊞ Layout</span>, <span class="ui">📅 Events</span>, <span class="ui">± Position</span> (draws risk and reward; places no order), <span class="ui">⏰ Alert</span> (watched by Local Alerts) and <span class="ui">★ Indicator sets</span> (kept in Local AssetStorage).</li>
+  <li><b>Drawing and replay:</b> trend line, ray, horizontal and vertical lines, parallel channel, rectangle, Fibonacci retracement, measure and text, up to 100 per chart; <span class="ui">⏮ Bar replay</span> replays the chart bar by bar. Drawings and chart choices last until the page closes.</li>
+  <li><b>Points:</b> the chart is free, and the page is free with keyless sources; a source that charges spends at most 30 points for each panel.</li>
+</ul>
+<figure><img src="images/en/tw-50-stock-page.png" alt="The Stock page (2330.TW): the candles with the chart toolbar, and the Quote, Company and Monthly revenue panels."></figure>
+<p><b>Taiwan Market Watch</b> shows the day's Taiwan market on one page, with no settings: TAIEX and the TPEx index, TWSE and TPEx breadth (among the 500 most traded stocks), top gainers, top losers and turnover leaders (top 10 each), 32 TWSE sector indices and the 30 latest market news items. Market figures come from TWSE and TPEx with no key and no points; news comes from your news source, such as Local RSS.</p>
+<figure><img src="images/en/tw-52-market-watch.png" alt="Taiwan Market Watch: the TAIEX and TPEx index, TWSE and TPEx breadth, top gainers and losers on each exchange, and the turnover leaders"></figure>
+<p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/market-pages.md">Stock page, Taiwan Market Watch and Market Desk</a>.</p>
+
+<!-- ============================== 10 ============================== -->
+<h2 id="desk">10. Market Desk</h2>
+<p>Four pages of market data: <b>Market Desk · Equity</b>, <b>Market Desk · Warrants</b>, <b>Market Desk · FX</b> and <b>Market Desk · Bonds</b>. Fill in the form at the top and choose <span class="ui">Load</span>. They show market data only, place no orders and cost no points.</p>
+<div class="tablewrap">
+<table>
+  <tr><th>Page</th><th>Shows</th><th>Data</th></tr>
+  <tr><td><b>Equity</b></td><td>Order book (5 levels), time and sales, liquidity (volume against its 20-session average, VWAP from 1-minute bars) and margin trading.</td><td>Order book and trades need your own Fugle key; price history from Fugle, Local yfinance or FinMind.</td></tr>
+  <tr><td><b>Warrants</b></td><td>TPEx warrants on the underlying stock (up to 600): issuer, terms, the day's prices, moneyness, premium and simple gearing.</td><td>TPEx open data, no key. Warrants listed on TWSE aren't covered.</td></tr>
+  <tr><td><b>FX</b></td><td>Spot rates, a 10-day heatmap of daily changes, TWD cross rates, USD/TWD forwards and a forward calculator.</td><td>TAIFEX and Central Bank reference rates, no key.</td></tr>
+  <tr><td><b>Bonds</b></td><td>Yield curves, spreads and a bond list.</td><td>Central Bank rates and government yields, and TPEx government bond terms. US Treasury data and bond valuation aren't offered on this site yet.</td></tr>
+</table>
+</div>
+
+<!-- ============================== 11 ============================== -->
+<h2 id="ai" class="page">11. AI features</h2>
+<p><b>It asks before sending:</b> before a page sends your words to an outside AI provider (such as Anthropic or OpenAI) for the first time, it asks <span class="ui">Send to …?</span> and says what it will send. Nothing is sent until you choose <span class="ui">Agree and send</span>; <span class="ui">Not now</span> sends nothing. Your choice is kept with this window. Models on your computer (Local LLM) never ask.</p>
+<figure><img src="images/en/tw-63-ai-consent.png" alt="The &quot;Send to Anthropic?&quot; dialog: what will be sent, with Agree and send and Not now."></figure>
+<h3>AI Phema Designer</h3>
+<p>Design a page of your own by describing it. In <span class="ui">Settings</span>, describe the page (a web page, a JPEG picture, one PDF page or a Phema can serve as references), choose <span class="ui">Generate plan (free)</span>, then <span class="ui">Generate preview</span>. Ask for changes in <span class="ui">Conversation</span> or change a block in <span class="ui">Properties</span>, then <span class="ui">Save as Phema</span> to the <span class="ui">App Consultant</span> or <span class="ui">This Terminal</span>. A preview and each change cost 2 points plus the model's price, up to the <span class="ui">Point limit for this turn</span> (30 by default); a model on this computer is free. A page kept in the App Consultant that nobody opens for 7 days is removed.</p>
+<figure><img src="images/en/tw-60-ai-designer.png" alt="AI Phema Designer: the Settings, Plan, Preview and Blocks tabs, with Conversation and Properties on the right."></figure>
+<h3>Attas Consultant</h3>
+<p>Ask how to install, sign in, open pages, use your own keys, points and more. It answers only questions about Attas and Retis Terminal, from this guide and the public documents, and shows where each answer comes from. Free during the beta; when other consultants could give a fuller answer, it offers <span class="ui">Ask the consultants (… pt)</span>.</p>
+<figure><img src="images/en/tw-61-attas-consultant.png" alt="Attas Consultant: the conversation list, a question and an answer with its sources, and the model list."></figure>
+<h3>Persona Ask and Training</h3>
+<p>A Persona is an AI agent with its own role and knowledge, such as an analyst. In <span class="ui">Ask</span>, choose a Persona and ask; <span class="ui">How to answer</span> is <span class="ui">Quick</span> or <span class="ui">Steps</span>. In <span class="ui">Train</span>, the Persona's owner rates and corrects answers and teaches it lessons; anyone else can send a suggestion. A question costs the Persona's price (1 point by default, Steps at most 10); Personas on your own computer are free.</p>
+<h3>Views and Permission Viewer</h3>
+<p><b>Views</b> lists every page and agent view on the site; choose one to see its publisher, data, cost, outside AI provider and age rating, with <span class="ui">Open</span> and <span class="ui">Copy link</span>. <b>Permission Viewer</b> shows your roles and who may see, open and change your own agents and Phemas; on this site, sharing your own Phemas with other accounts is off.</p>
+<p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/pages.md">Pages on the site and AI features</a>.</p>
+
+<!-- ============================== 12 ============================== -->
+<h2 id="builder">12. Strategy Builder</h2>
+<p>Build a trading strategy from blocks: data sources, calculations, conditions and a position. <span class="ui">Walk</span> shows every block's value bar by bar, and <span class="ui">Send to Strategy Monitor</span> hands it over for backtests and paper trading. A sent draft stays connected (⇄): a change on either side shows on both.</p>
+<ul>
+  <li><b>Saving:</b> <span class="ui">Save as…</span> keeps it in <span class="ui">Local AssetStorage</span> (see <a href="#local">section 13</a>); until then a draft is kept in this window only. Closing or quitting with an unsaved draft asks first.</li>
+  <li><b>Points:</b> <span class="ui">Check</span> is free; a history walk costs what a backtest does (5 points), and stepping through or replaying it is free; a <span class="ui">Live walk</span> spends points at each update.</li>
+  <li><b>More tools:</b> <span class="ui">Arrange</span>, <span class="ui">Assemble…</span> and <span class="ui">Disassemble one level</span>, <span class="ui">Save as reusable block…</span> (into <span class="ui">My blocks</span>), <span class="ui">New → Blank calculation</span>, <span class="ui">👁 Watch</span> and <span class="ui">Open from Monitor</span>.</li>
+</ul>
+<figure><img src="images/en/tw-65-strategy-builder.png" alt="Strategy Builder: the block list on the left, a moving-average crossover on the canvas, the Inspector on the right, and a Walk record below."></figure>
+<p>Full tutorial: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/strategy-builder.md">Strategy Builder tutorial</a>.</p>
+
+<!-- ============================== 13 ============================== -->
+<h2 id="local" class="page">13. Local components</h2>
+<p>Local components run on your own computer. Retis MAS Manager installs, starts and stops them (to open it, see <a href="#local-yfinance">section 2</a>). Your Retis Terminal on the same computer finds them by itself, with no sign-in or key, and their data stays on your computer. They run on Macs with Apple silicon and on Windows.</p>
+<div class="tablewrap">
+<table>
+  <tr><th>Component</th><th>What it does</th><th>Its page</th></tr>
+  <tr><td><b>Local yfinance</b>, <b>Local OpenStreetMap</b></td><td>Price history, news and company data; maps for Globe View.</td><td>none</td></tr>
+  <tr><td><b>Local AssetStorage</b></td><td>Keeps strategies, indicator sets, notes, analyst records and Local Chat's document library. The site has no shared storage, so these features need it.</td><td>Asset Storage</td></tr>
+  <tr><td><b>Local RSS</b></td><td>Reads the news feeds you subscribe to; translate stories and keep notes; News Monitor turns a topic or words into a Local Alerts tag alert.</td><td>RSS Viewer, News Monitor</td></tr>
+  <tr><td><b>Local LLM</b></td><td>Uses the AI models on this computer (Ollama, LM Studio and others), free.</td><td>Local Chat</td></tr>
+  <tr><td><b>Local Analyst</b></td><td>Tags and scores news with the analysts you choose.</td><td>Analyst Sentiment</td></tr>
+  <tr><td><b>Local Calculator</b></td><td>Runs calculations on this computer over data your Terminal sends it.</td><td>none</td></tr>
+  <tr><td><b>Local Alerts</b></td><td>Watches prices and your analysts' sentiment and tags, and tells you when a condition is met, even while Retis Terminal is closed.</td><td>Local Alerts</td></tr>
+</table>
+</div>
+<p><b>Retis MAS Manager:</b> each row offers <span class="ui">Install</span>, <span class="ui">Start</span>, <span class="ui">Stop</span>, <span class="ui">Restart</span>, <span class="ui">Update</span>, <span class="ui">Roll back</span> (to the version before), <span class="ui">Settings</span> (the gear), <span class="ui">Logs</span>, <span class="ui">Remove</span> and <span class="ui">Licences</span>. Switch on <span class="ui">Share with paired devices</span> in the <span class="ui">Local devices</span> tab to pair a phone or tablet on the same network with this computer and use the shared components from there (such as Local Chat). A component's own page opens without waiting for the site.</p>
+<h3>Local Chat</h3>
+<p>First run a model server on this computer (such as Ollama or LM Studio) with a model downloaded, then install Local LLM. Open <b>Local Chat</b>, <span class="ui">Choose a model</span>, type a question and choose <span class="ui">Send</span>. You can <span class="ui">Attach</span> documents (PDF, Word, text, Markdown or CSV, up to 10 MB), and answers name the pages they used (with an embedding model set in Local LLM's settings). Conversations stay on this computer, 90 days by default. The <span class="ui">Admin</span> tab opens only on this computer and sets presets, the library and the log (off by default; when on, Local Chat tells everyone).</p>
+<figure><img src="images/en/tw-73-local-chat.png" alt="Local Chat: the conversation list, the model list on top, and an answer citing an attached document."></figure>
+<ul>
+  <li><b>Pictures:</b> <span class="ui">Picture</span> adds up to 4 pictures to a question (PNG, JPEG or WebP, up to 10 MB each); you can also paste or drop them. Choose a model marked <span class="ui">pictures</span>. Thumbnails show above the question box (× removes one) and on the sent question; click one to enlarge it.</li>
+  <li><b>Tools:</b> while it answers, a model that can use tools may search the office library, the conversation's documents and your other conversations, check the time, calculate and read your open Terminal windows. Every tool only reads; there is no web search. Each call shows folded above the answer. The administrator's <span class="ui">Tools in answers</span> setting (<span class="ui">On</span> by default, or <span class="ui">Ask before each call</span>, <span class="ui">Ask once a conversation</span>, <span class="ui">Off</span>) decides whether you see <span class="ui">Allow this call?</span> with <span class="ui">Allow</span> and <span class="ui">Skip</span> first.</li>
+  <li><b>Reading your Terminal:</b> keep the Local Chat page open while the answer is written. The first time, Retis Terminal asks you to allow Local LLM on the same card as other AI apps (see <a href="#mcp">section 14</a>).</li>
+  <li><b>Signed in to Plaza:</b> questions from this computer's Retis Terminal are kept under your Plaza account, and <span class="ui">Admin → People</span> names it.</li>
+</ul>
+<figure><img src="images/en/tw-77-local-chat-tools.png" alt="Local Chat: the question &quot;Which windows are open in my Terminal right now?&quot;, a tool call (Terminal windows · 1 s) folded above the answer, and the answer listing the open windows"></figure>
+<h3>RSS Viewer, News Monitor and Local Alerts</h3>
+<p><b>RSS Viewer</b> has <span class="ui">Articles</span>, <span class="ui">Subscriptions</span> and <span class="ui">Browse groups</span> tabs. A story can be translated (<span class="ui">Translate</span>: free with a local model, at most 20 points with a site model) and get a note in <span class="ui">My note</span>. <b>News Monitor</b> finds news by stock, topic, source, words and time span; with a topic or words chosen, <span class="ui">Alert on this</span> adds a Local Alerts tag alert.</p>
+<figure><img src="images/en/tw-71-rss-viewer.png" alt="RSS Viewer: the article list and an open story (Open article, Translate to, My note)."></figure>
+<p>On the <b>Local Alerts</b> page, fill in <span class="ui">Symbol</span>, <span class="ui">Condition</span> (crosses, at or above/below, up/down by %, indicator conditions, sentiment at or above/below, analyst tag or words), <span class="ui">Value</span> and <span class="ui">Repeat</span>, then <span class="ui">Add alert</span>; or use <span class="ui">⏰ Alert</span> on the Stock page's chart. When an alert fires, Retis MAS Manager shows a desktop notification and the Terminal's bell lists it. Sentiment and tag alerts read what Local Analyst keeps on this computer, every 3 minutes; <span class="ui">Alert on this</span> in News Monitor fills in a tag alert. Up to 200 alerts (20 indicator and 20 analyst alerts). Alerts on a phone aren't offered yet.</p>
+<figure><img src="images/en/tw-75-local-alerts.png" alt="Local Alerts: the add-alert form, the alert list with the chosen alert&#x27;s detail, and the Fired tab."></figure>
+<h3>Asset Storage and Analyst Sentiment</h3>
+<p><b>Asset Storage</b> (Local AssetStorage's page) lists everything it keeps in <span class="ui">Assets</span>, filtered by files, media, tables, vectors and graphs, with <span class="ui">Find similar</span>; <span class="ui">Stores</span> manages where. <b>Analyst Sentiment</b> (Local Analyst's page) tags and scores news with <span class="ui">Named lists</span> and three kinds of rules, <span class="ui">Tagging</span>, <span class="ui">Sentiment</span> and <span class="ui">Stock</span>, which you <span class="ui">Run now</span> or <span class="ui">Run automatically</span>; analysts on the site cost their points.</p>
+<figure><img src="images/en/tw-70-asset-storage.png" alt="Asset Storage: the Assets tab with its filters and list, and a saved strategy&#x27;s detail on the right."></figure>
+<figure><img src="images/en/tw-74-analyst-sentiment.png" alt="Analyst Sentiment: a named list and its tagging records."></figure>
+<p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/local-components.md">Local components and Retis MAS Manager</a>, <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/local-chat.md">Local LLM and Local Chat</a>.</p>
+
+<!-- ============================== 14 ============================== -->
+<h2 id="ai-agent">14. AI agents: testing, reporting and MCP (optional)</h2>
 <p>You can point an AI coding agent, such as Anthropic's <b>Claude Code</b> or OpenAI's <b>Codex</b>, at Retis Terminal's public repository and have it look things up in the docs, read the source, write up your test notes, and draft issues and discussions for you. They are command-line tools that run on your computer with your own accounts and your GitHub identity; Retis Terminal doesn't need them.</p>
 
 <h3>Set up</h3>
@@ -631,6 +780,17 @@ claude</pre>
   </ul>
 </div>
 
+<h3 id="mcp">Let an AI app work in Retis Terminal (MCP)</h3>
+<p>Claude Code, Codex and other AI apps on this computer can also work in your Retis Terminal through MCP. Copy the address from <span class="ui">Terminal settings → AI apps → How to connect</span>, add it to the app, and choose <span class="ui">Allow</span> on the card "{app} wants to control this account's Terminal windows." One approval covers every Terminal window of the account.</p>
+<ul>
+  <li><b>What it can do:</b> read your workspaces, windows and panels; search as ⌘K does and open results; open, arrange and close windows; save workspaces and snapshots; use Favourites, Recent and My Files; read and mark notifications; set a page's parameters and default sources; and use the controls a page offers to AI apps. A window it changed says "{app} changed this window."</li>
+  <li><b>Unsaved work:</b> it never closes a window with unsaved changes. It may save them first, as <span class="ui">Save</span> would; <span class="ui">Don't Save</span> is only yours.</li>
+  <li><b>What it can't do:</b> delete anything, send messages or feedback, change keys or sign-in, approve access or trust, change its points budget, or trade.</li>
+  <li><b>Revoke:</b> <span class="ui">Terminal settings → AI apps → Approved AI apps → Revoke</span>. In Separate windows, the toolbar's <span class="ui">Settings</span> opens the same tab in a window of its own.</li>
+</ul>
+<figure><img src="images/en/tw-80-settings-ai-apps.png" alt="Separate windows: the Settings window on its AI apps tab, Approved AI apps listing one or two apps, each with Revoke, and the points-per-day field."></figure>
+<p>Step by step: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/mcp.md">Connect AI apps with MCP</a>.</p>
+
 <!-- ============================== Appendices ============================== -->
 <h2 id="points" class="page">Appendix A: Points</h2>
 <div class="tablewrap">
@@ -646,11 +806,18 @@ claude</pre>
   <tr><td>Strategy Monitor: each running step (about every 2 minutes)</td><td class="num">10 (about 300 an hour)</td></tr>
   <tr><td>Strategy Monitor: place order, square position</td><td class="num">10 each</td></tr>
   <tr><td>Strategy Monitor: stop</td><td class="num">0</td></tr>
-  <tr><td>Globe View</td><td class="num">0</td></tr>
+  <tr><td>Globe View, Taiwan Market Watch, Market Desk</td><td class="num">0</td></tr>
+  <tr><td>Stock page (0 with keyless sources)</td><td class="num">at most 30 a panel</td></tr>
+  <tr><td>Strategy Builder: one history walk</td><td class="num">5</td></tr>
+  <tr><td>AI Phema Designer: a preview or one change</td><td class="num">2 plus the model's price</td></tr>
+  <tr><td>Persona Ask and Training: one question</td><td class="num">the Persona's price, 1 by default; Steps at most 10</td></tr>
+  <tr><td>RSS Viewer: translate a story with a site model</td><td class="num">at most 20</td></tr>
+  <tr><td>Attas Consultant</td><td class="num">0 during the beta</td></tr>
+  <tr><td>Local components, local models and local Personas</td><td class="num">0</td></tr>
   <tr><td>Data fetched with your own data key</td><td class="num">0 (between you and the vendor)</td></tr>
 </table>
 </div>
-<p>Your balance and each charge are under <span class="ui">Terminal settings → Plaza account → Points spending</span>. <span class="ui">Open history</span> lists all charges, and <span class="ui">Transaction history</span> shows the account entries, such as the opening points and monthly top-ups. An analyst comment appears as its separate steps (two writing calls and the analyst's research step). When points run out, actions that need points pause until the top-up on the 1st.</p>
+<p>Your balance shows in the top bar beside the Plaza name. Click it, or open <span class="ui">Terminal settings → Plaza account → Points spending</span>, to see each charge. <span class="ui">Open history</span> lists all charges, and <span class="ui">Transaction history</span> shows the account entries, such as the opening points and monthly top-ups. An analyst comment appears as its separate steps (two writing calls and the analyst's research step). When points run out, actions that need points pause until the top-up on the 1st.</p>
 <figure class="narrow"><img src="images/en/tw-32-settings-points.png" alt="Points spending: available Plaza points and the latest charges, including an analyst comment's three steps and a 5-point backtest"></figure>
 
 <h2 id="limits">Appendix B: Known limits</h2>
@@ -659,13 +826,33 @@ claude</pre>
   <li><b>Backtests ignore commission, transaction tax and slippage.</b> Fills are at the triggering bar's price; single stocks enter 1 share at a time.</li>
   <li><b>Paper orders are manual.</b> Signals light up; you place and close the paper orders yourself.</li>
   <li><b>Both stocks need a price at the same time.</b> Markets with different trading hours (for example a Taiwan stock paired with a US stock) may give no spread.</li>
-  <li><b>Some labels aren't translated or are raw.</b> Data source names, news headlines, the Globe's layer list, and some states such as "stale_data" appear as they are.</li>
-  <li><b>The Watch's ESG tab has no data.</b></li>
-  <li><b>Local yfinance and Local OpenStreetMap don't run on Intel Macs.</b> Nor on iPhone, iPad or computers you can't install software on; use your own key, such as Fugle, instead.</li>
+  <li><b>Some labels aren't translated or are raw.</b> Data source names, news headlines, the Globe's layer list, Market Desk's notes, and some states such as "stale_data" appear as they are.</li>
+  <li><b>Local components don't run on Intel Macs.</b> Nor on iPhone, iPad or computers you can't install software on; use your own key, such as Fugle, or pair with a computer that runs them.</li>
+  <li><b>No shared storage on the site.</b> Saving Strategy Builder strategies, indicator sets, notes on stories and analyst records needs Local AssetStorage on your computer.</li>
+  <li><b>Your designs stay yours.</b> Sharing with other accounts is off, and a page or block kept in the App Consultant that nobody opens for 7 days is removed.</li>
+  <li><b>Stock page drawings aren't kept.</b> Drawings and chart choices last until the page closes.</li>
+  <li><b>Alerts on a phone aren't offered yet.</b> Local Alerts notifies you on the computer it runs on.</li>
+  <li><b>Snapshots aren't in My Files.</b> Open the page from New Data Browser with Source mode set to Snapshot.</li>
   <li><b>Strategy Monitor shows the price source as an id.</b> "Price source: local-resource-… (on this computer)" under the Monitor tab is Local yfinance.</li>
   <li><b>Stadia Maps, MapTiler and Thunderforest tiles need your own key and a paid plan.</b> For free OpenStreetMap maps, install Local OpenStreetMap.</li>
   <li><b>Data may be delayed or incomplete.</b> tw-001 is a test site: data may be delayed, missing, or reset after notice.</li>
+  <li><b>"The site is busy" is in English.</b> When the site refuses a request because it is busy, the message names the limit and the seconds to wait.</li>
+  <li><b>Standard encryption only.</b> This version uses standard encryption between Retis's own parts. Post-quantum connections are a <a href="#enterprise">Retis Enterprise feature</a>, which is not open source.</li>
+  <li><b>Local Chat reads your Terminal only while its page is open.</b> Its tools only read: no web search, and nothing changes in your windows.</li>
 </ul>
+
+<h3 id="enterprise">Retis Enterprise features</h3>
+<p>These features are part of <b>Retis Enterprise</b>. They are not open source: their code isn't in the Retis Terminal source repository, in this beta app, or in Retis MAS Manager and its components, so nothing in this version turns them on. An account becomes Enterprise only by arrangement with Retis.</p>
+<ul>
+  <li><b>Post-quantum connections:</b> connections between Retis's own parts use a hybrid key exchange (X25519 with ML-KEM). Each window chooses a level for LLM chat and data pulls (<span class="ui">Connection privacy</span>); Plaza's administrator sets the lowest level for the site and for Enterprise accounts, and an Enterprise account sets its own. Sign-in is always post-quantum.</li>
+  <li><b>Post-quantum signatures:</b> identities, connection grants and owner records carry an ML-DSA signature beside Ed25519.</li>
+  <li><b>Pairing with the device's own key:</b> Retis MAS Manager gives each paired device a pre-shared key, and the owner can <span class="ui">Require post-quantum keys</span>.</li>
+  <li><b>Roles from Plaza:</b> Viewer, Operator, Admin, Auditor or the account's own roles decide what each paired device and account may use, and can let a device manage components from elsewhere.</li>
+  <li><b>A component's own connection level</b> in Retis MAS Manager.</li>
+  <li><b>Local AssetStorage's audit trail:</b> who read or changed which item, when and from where, chained by fingerprints, with Check, Export and a retention period. It never records the content.</li>
+  <li><b>Live updates without encryption</b> for public market data, each carrying a tamper tag, and <b>signed snapshots</b>.</li>
+</ul>
+<p>This version instead uses standard encryption between Retis's own parts, pairs devices as in <a href="#local">section 13</a> (each request signed with the device's Ed25519 key), lets every paired device use all of each shared component as a Member, manages components only on their own computer, and keeps no audit trail. More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/enterprise.md">Retis Enterprise features</a>.</p>
 
 <h2 id="faq">Appendix C: FAQ and help</h2>
 <div class="tablewrap split">
@@ -685,6 +872,11 @@ claude</pre>
   <tr><td>The Strategy Monitor says "This Strategy Monitor is full."</td><td>Delete strategies or saved backtests you no longer need (see <a href="#monitor">7.3 and 7.5</a>), then try again.</td></tr>
   <tr><td>The data source I want isn't listed</td><td>Email <a href="mailto:datasources@retis.ai">datasources@retis.ai</a> with the provider's name and the data you need; see <a href="#keys">section 4</a>.</td></tr>
   <tr><td>Fugle isn't offered as a price source</td><td>Save your Fugle key under <span class="ui">Terminal settings → Data sources</span> in the same Retis Terminal window, then reopen Strategy Monitor.</td></tr>
+  <tr><td>I can't find a page or a stock</td><td>Search with ⌘K (Ctrl+K on Windows); see <a href="#search">section 3</a>.</td></tr>
+  <tr><td>A page says "The site is busy (its … limit). Try again in … s."</td><td>The site is handling many requests at once, for example when a workspace opens many pages together. Wait the seconds it names, then choose ↻ on that window. Your sign-in and work are kept.</td></tr>
+  <tr><td>Is my connection post-quantum?</td><td>Not in this version: it uses standard encryption between Retis's own parts. Post-quantum connections are a Retis Enterprise feature, which is not open source; see <a href="#enterprise">Retis Enterprise features</a>.</td></tr>
+  <tr><td>Local Chat says "{model} can't read pictures."</td><td>Choose a model marked <span class="ui">pictures</span>, or ask without the pictures.</td></tr>
+  <tr><td>Local LLM says "Needs its server"</td><td>No model server is running on this computer. Start Ollama, LM Studio or another OpenAI-compatible server (see <a href="#local">section 13</a>).</td></tr>
   <tr><td>Do I need my broker password?</td><td>No. The beta only paper trades and never connects to a broker.</td></tr>
   <tr><td>Where is my data?</td><td>Workspaces, layouts, strategies, kept results and keys are on your computer; tw-001 keeps only your account, points and access records.</td></tr>
 </table>
@@ -729,7 +921,7 @@ python -m pip install --require-hashes -r requirements.lock
 python desktop/build_desktop_app.py --platform windows</pre>
 <ul>
   <li>Without the <code class="nw">py</code> launcher, use <code class="nw">python -m venv .venv</code> on the third line.</li>
-  <li>To build the same app as a downloaded version, switch to that version right after <code class="nw">cd</code>, for example <code class="nw">git checkout v0.1.6-beta</code>.</li>
+  <li>To build the same app as a downloaded version, switch to that version right after <code class="nw">cd</code>, for example <code class="nw">git checkout v0.2.0-beta</code>.</li>
   <li>A Windows clone made at 0.1.4-beta or earlier may hold CRLF files; clone again.</li>
 </ul>
 <p>The results go to <code class="nw">dist</code> in the repository:</p>
@@ -764,7 +956,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.1.6-beta</span>, updated <span data-doc="date">2026-11-19</span>.</p>
+  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.2.0-beta</span>, updated <span data-doc="date">2026-12-10</span>.</p>
   <p>Retis Terminal source is published under the MIT license at <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>. Using tw-001 is governed by its Terms of use and Privacy notice (see the repository's legal folder). The Retis and Attas names and logos are not covered by the MIT license. Fugle, Stadia Maps, MapTiler, Thunderforest and other names are trademarks of their respective owners. Screenshots were taken with a demo account; your points, prices and dates will differ. For learning and research only; not investment advice. Past performance doesn't predict future results.</p>
 </footer>
 </main>

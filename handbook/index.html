@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>策略監看手冊</title>
-<meta name="doc-version" content="0.1.6-beta">
-<meta name="doc-date" content="2026-11-19">
+<meta name="doc-version" content="0.2.0-beta">
+<meta name="doc-date" content="2026-12-10">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -145,7 +145,7 @@ figure.half img { max-width: 50%; }
 <header class="cover">
   <h1>策略監看手冊</h1>
   <p class="sub">每個策略範本的用途、使用方式與參數設定</p>
-  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.1.6-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-11-19</span> · 收錄全部 8 個策略範本</p>
+  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.0-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-10</span> · 收錄全部 8 個策略範本</p>
 </header>
 
 <p>這本手冊說明 Retis Terminal「策略監看」裡每一種策略範本：它在做什麼、適合什麼情況、怎麼建立與執行，以及每一個參數的意思和怎麼設定。還沒安裝或登入的話，請先看《Retis Terminal 公開測試版使用指南》。</p>
@@ -300,9 +300,9 @@ figure.half img { max-width: 50%; }
 </ol>
 <p>不要的策略：在策略清單選它，按旁邊的 <span class="ui">刪除策略</span>，再按 <span class="ui">刪除</span> 確認。它的配對、模擬交易、回測設定與已儲存的回測會一併刪除，無法復原。</p>
 <figure><img src="images/tw-21-sm-new-strategy.png" alt="新增策略表單：範本 配對交易、主要股票、參考股票、價格來源、名稱、建立與取消"><figcaption>新增策略：範本選「配對交易」，填兩檔股票與價格來源。</figcaption></figure>
-<figure id="fig-settings-top"><img src="images/hb-02-settings-top.png" alt="策略設定：範本參數（主要股票 2330.TW、參考股票 2303.TW、訊號避險比率 23、主要與參考合約乘數 1、計算期數 20、進場 Z 分數 -2、出場 Z 分數 0），下方是名稱、組合方向、配對單位、計算代理、價格來源等欄位"><figcaption>圖 2-2　載入「配對交易」範本：避險比率填 23 之後按「載入設定」。</figcaption></figure>
+<figure id="fig-settings-top"><img src="images/hb-02-settings-top.png" alt="策略設定：範本參數（主要股票 2330.TW、參考股票 2303.TW、避險比率方法 固定比率、訊號避險比率 23、配適視窗 120、價格基準 價格、主要與參考合約乘數 1、計算期數 20、進場 Z 分數 -2、出場 Z 分數 0），下方是名稱、組合方向、配對單位、計算代理、價格來源等欄位"><figcaption>圖 2-2　載入「配對交易」範本：本章範例把避險比率方法改成「固定比率」、訊號避險比率填 23，再按「載入設定」。</figcaption></figure>
 <h3 id="c2-params">2.4 範本參數（逐項說明）</h3>
-<p>這 8 個參數在 <span class="ui">策略設定 → 從策略產生器載入設定 → 配對交易 → 範本參數</span>。改完要按 <span class="ui">載入設定</span>，再按 <span class="ui">套用設定</span> 才會生效。每次打開策略設定時，這些欄位都會顯示預設值，不是目前使用的值（目前的值請看 <a href="#c2-calcs">計算項目</a> 與 <a href="#c2-signals">訊號</a>），重新載入前請把每一欄都填好。</p>
+<p>這些參數在 <span class="ui">策略設定 → 從策略產生器載入設定 → 配對交易 → 範本參數</span>。打開時顯示策略目前套用的值（「這是策略目前套用的參數；修改後請按「載入設定」。」）；改完要按 <span class="ui">載入設定</span>，再按 <span class="ui">套用設定</span> 才會生效。有些欄位只在選了某個 <a href="#p-hedge-method">避險比率方法</a> 時才出現。</p>
 
 <div class="param" id="p-primary">
   <h4>主要股票 <span class="en">Primary stock</span></h4>
@@ -321,14 +321,33 @@ figure.half img { max-width: 50%; }
     <dt>注意</dt><dd>參考股票使用和主要股票<b>相同的價格來源與價格欄位</b>。</dd>
   </dl>
 </div>
+<div class="param" id="p-hedge-method">
+  <h4>避險比率方法 <span class="en">Hedge ratio method</span></h4>
+  <dl>
+    <dt>意思</dt><dd>避險比率（每 1 股主要股票配幾股參考股票）從哪裡來。</dd>
+    <dt>選項</dt><dd><b>固定比率</b>：使用您填的 <a href="#p-hedge">訊號避險比率</a>，每根 K 棒都一樣。<br>
+      <b>靜態配適</b>：交易同樣使用您填的比率；回測報告另外顯示整段期間迴歸出來的「全期間配適比率」，可以把它填回來，用在這段期間<b>之後</b>的交易（拿同一段期間回測，等於用了那段期間自己的未來資料）。<br>
+      <b>滾動迴歸</b>（預設）：每根 K 棒用最近「配適視窗」根 K 棒重新迴歸：主要加權值 ≈ 截距 + 比率 × 參考加權值。<br>
+      <b>卡爾曼濾波</b>：比率與截距隨時間緩慢變動，從最前面「配適視窗」根 K 棒的迴歸開始，每根 K 棒更新一次。</dd>
+    <dt>不看未來</dt><dd>每根 K 棒的比率只用到那根 K 棒為止的價格，回測不會用到之後的資料。</dd>
+    <dt>避險價差</dt><dd>固定比率、靜態配適：主要加權值 − 比率 × 參考加權值。滾動迴歸、卡爾曼濾波：主要加權值 − 截距 − 比率 × 參考加權值，所以比率變動時價差的水準不會跟著跳。</dd>
+    <dt>其他欄位</dt><dd><b>迴歸方式</b>（靜態配適、滾動迴歸）：最小平方法（OLS，預設），或正交迴歸（TLS，兩檔股票對稱）。<br>
+      <b>配適視窗（K 棒數）</b>：迴歸與統計用最近幾根 K 棒，預設 120，整數 10–1,000。估計的比率要先累積這麼多根 K 棒才有值，之前不會進場，所以回測期間要比它長很多。<br>
+      <b>截距</b>（靜態配適、滾動迴歸、卡爾曼濾波）：含截距（預設）或通過原點。<br>
+      <b>價格基準</b>：價格（預設）或對數價格。用對數價格時，比率代表兩檔的漲跌幅關係，參考股票的數量 = 比率 × 主要價格 ÷ 參考價格。<br>
+      <b>卡爾曼漂移（δ）</b>（卡爾曼濾波）：每根 K 棒允許比率變動多少，預設 0.0001。越大跟得越快、也越不穩定；大約記得最近 1/√δ 根 K 棒（預設約 100 根）。</dd>
+    <dt>報告</dt><dd>回測結果的摘要多一行「避險比率」：最後一根 K 棒的比率、R²、半衰期（K 棒數）、共整合 p 值。半衰期是價差偏離後回到一半所需的 K 棒數；p 值越小，兩檔越像有穩定的長期關係。固定比率不是迴歸出來的，R² 可能是負數（例如 <a href="#fig-bt-h23">圖 2-12</a> 的 −21.491）。</dd>
+    <dt>怎麼選</dt><dd>不確定時用預設的滾動迴歸。想照自己的判斷固定比率（例如本章範例的 23），選固定比率。</dd>
+  </dl>
+</div>
 <div class="param" id="p-hedge">
   <h4>訊號避險比率 <span class="en">Signal hedge ratio</span></h4>
   <dl>
-    <dt>意思</dt><dd>一組配對裡，每 1 股主要股票要配幾股參考股票。它同時決定兩件事：<br>① 避險價差 = 主要加權值 − <b>避險比率</b> × 參考加權值；<br>② 模擬下單時參考股票的數量 = −<b>避險比率</b> × <a href="#s-units">配對單位</a>（例如 23 → 每組賣 23 股）。</dd>
+    <dt>意思</dt><dd>避險比率方法選 <b>固定比率</b> 或 <b>靜態配適</b> 時才出現：一組配對裡，每 1 股主要股票要配幾股參考股票。它同時決定兩件事：<br>① 避險價差 = 主要加權值 − <b>避險比率</b> × 參考加權值；<br>② 模擬下單時參考股票的數量 = −<b>避險比率</b> × <a href="#s-units">配對單位</a>（例如 23 → 每組賣 23 股）。<br>用滾動迴歸或卡爾曼濾波時沒有這一欄，兩件事都改用當時估計出來的比率。</dd>
     <dt>預設／範圍</dt><dd>1；必須大於 0，最大 1,000,000。</dd>
     <dt>怎麼設定</dt><dd>最簡單的方法是讓兩邊金額差不多：<b>主要股票價格 ÷ 參考股票價格</b>。2330 約 2,170、2303 約 92.40，比率約 23。</dd>
     <dt>為什麼重要</dt><dd>避險比率維持 1 時，2303 的價格太小，避險價差幾乎就等於 2330 自己的價格，策略其實只在看 2330 的漲跌。改成 23 之後，價差才真正反映兩檔的相對變化，進出場時點也會完全不同（比較見 <a href="#c2-bt-compare">2.7 回測比較</a>）。</dd>
-    <dt>注意</dt><dd>回測的「依進場價格平衡部位」不使用這個比率來決定數量，見 <a href="#c2-sizing">數量配置</a>。</dd>
+    <dt>注意</dt><dd>回測預設的「依進場時的避險比率」用這個比率決定參考股票的數量；改成「依進場價格平衡部位」則不使用它，見 <a href="#c2-sizing">數量配置</a>。</dd>
   </dl>
 </div>
 <div class="param" id="p-mult">
@@ -375,7 +394,7 @@ figure.half img { max-width: 50%; }
   <tr id="s-direction"><td>組合方向</td><td><span class="ui">設定的方向</span>（預設）：進場買主要、賣參考。<span class="ui">反向交易</span>：每一腿的買賣對調（賣主要、買參考），但<b>進出場條件不變</b>，仍是 Z ≤ −2 進場。一般請維持預設；想做相反方向請看 <a href="#c2-what">2.1 的說明</a>。</td></tr>
   <tr id="s-units"><td>配對單位</td><td>模擬下單時每次的組數，必須大於 0，預設 1。每一腿的數量 = 配對單位 × 該腿的帶符號單位數（主要 1、參考 −避險比率）。<b>回測不使用這個值</b>，回測的數量見 <a href="#c2-sizing">數量配置</a>。</td></tr>
   <tr><td>計算代理、設為預設</td><td>負責計算的代理，維持 <code>Calculator</code>。「設為預設」會把它存成您帳戶的預設計算代理。</td></tr>
-  <tr><td>主要標的價格來源、脈衝、資料傳遞方式</td><td>價格從哪裡來。預設是 Local yfinance（您電腦上的本機 yfinance，免費，安裝方法見《使用指南》第 2 節）；存了富果金鑰可改 FugleDataSource（還沒有金鑰：<a href="https://developer.fugle.tw/docs/pricing/?utm_source=attas&amp;utm_medium=guide&amp;utm_campaign=attas_pricing&amp;utm_content=handbook_zh_price_source">富果行情 API 方案</a>（合作推廣連結））。需要清單上沒有的資料來源，請寫信到 <a href="mailto:datasources@retis.ai">datasources@retis.ai</a>。脈衝維持 <code>data_fetch</code>、傳遞方式維持「推送資料」。</td></tr>
+  <tr><td>主要標的價格來源、脈衝、資料傳遞方式</td><td>價格從哪裡來。預設是 Local yfinance（您電腦上的本機 yfinance，免費，安裝方法見《使用指南》第 2 節）。沒有任何價格來源時，畫面會請您在「終端設定 → 連線」配對一台執行 Retis MAS 管理員（含本機 yfinance）的電腦，或在「終端設定 → 資料來源」加入您自己的富果金鑰；存了富果金鑰可改 Fugle（還沒有金鑰：<a href="https://developer.fugle.tw/docs/pricing/?utm_source=attas&amp;utm_medium=guide&amp;utm_campaign=attas_pricing&amp;utm_content=handbook_zh_price_source">富果行情 API 方案</a>（合作推廣連結））。需要清單上沒有的資料來源，請寫信到 <a href="mailto:datasources@retis.ai">datasources@retis.ai</a>。脈衝維持 <code>data_fetch</code>、傳遞方式維持「推送資料」。</td></tr>
   <tr id="s-field"><td>主要標的價格 欄位</td><td>用哪一個價格：預設 <code>close</code>（收盤價）。<code>adjustedClose</code>（還原收盤價）可避免除權息造成的價差跳動，用在日、週、月 K，yfinance 與富果都支援。分鐘 K 不需要還原，用 <code>close</code> 即可。這個欄位同時用於兩檔，也是模擬成交與計算損益的價格。</td></tr>
   <tr><td>分類</td><td>「相對價值與價差」，只是標籤，不影響計算。</td></tr>
   <tr><td>執行範圍</td><td>配對交易必須是 <span class="ui">聯合策略</span>，兩檔才會被當成一組。</td></tr>
@@ -437,6 +456,11 @@ figure.half img { max-width: 50%; }
 
 <h3 id="c2-run">2.6 執行與模擬下單</h3>
 <p>在配對分頁（例如 <span class="ui">2330.TW / 2303.TW</span>）按 <span class="ui">啟動</span>。策略約每 2 分鐘取得一次最新價格、重算最近一段 K 棒並判斷訊號；每一步 10 點。<b>策略不會自己下單</b>，訊號成立時由您按 <span class="ui">下單</span>。</p>
+<ul>
+  <li><b>執行狀態：</b>第一步要讀取歷史價格，狀態顯示 <span class="ui">啟動中…</span>，這時也可以按 <span class="ui">停止</span>。其他狀態有 <span class="ui">執行中</span>、<span class="ui">已暫停</span>（步驟失敗或視窗已登出，終端暫停了執行）、<span class="ui">排程執行中 · 尚未啟動</span>（啟動沒有完成，按 <span class="ui">停止</span> 結束）、<span class="ui">停止中…</span> 與 <span class="ui">已停止</span>。</li>
+  <li><b>從策略建構器送來的策略：</b>在策略建構器按 <span class="ui">送到策略監看</span>，策略約 15 秒內出現在清單中，狀態為已停止，並顯示「已從策略建構器加入「名稱」。」它會和建構器保持連線：在建構器的修改會送到這裡，在這裡策略設定的修改也會畫回建構器；執行中的策略會在停止時套用修改。</li>
+  <li><b>價格來源沒有執行時：</b>如果策略在這台電腦上的價格來源（例如本機 yfinance）沒有執行，畫面會說明，請到 Retis MAS 管理員啟動它，或為提供歷史價格的來源加入您自己的金鑰，再試一次。</li>
+</ul>
 <figure id="fig-stale"><img src="images/hb-16-running-stale.png" alt="執行中但資料已過期：進場訊號無可用資料，價差 Z 分數狀態資料已過期"><figcaption>圖 2-7　開盤前資料來源還沒有今天的 K 棒，前一天的 K 棒已收盤超過 120 秒，所以顯示「資料已過期」、訊號「無可用資料」。</figcaption></figure>
 <p><span class="ui">下單</span> 只有在以下條件全部成立時才能按：策略執行中、目前沒有模擬部位、資料是最新的、進場訊號成立且出場訊號不成立。</p>
 <figure class="half" id="fig-ticket"><img src="images/hb-17-order-ticket.png" alt="下單 · 2330.TW / 2303.TW：主要標的價格 2195、配對單位 1、參考標的價格、模擬交易組合 2330.TW × 1 / 2303.TW × -23、取消、送出模擬委託"><figcaption>圖 2-8　模擬委託單。價格預設為最新價格，配對單位預設為策略設定的值，都可以修改。</figcaption></figure>
@@ -457,33 +481,35 @@ figure.half img { max-width: 50%; }
 <h3 id="c2-backtest">2.7 回測配對策略</h3>
 <p>回測用過去的價格重跑同一套計算與訊號。每次 5 點。基本操作見《使用指南》第 7.5 節；以下是配對交易特有的部分。</p>
 <h4 id="c2-sizing">數量配置</h4>
-<figure><img src="images/hb-11-bt-fixed-settings.png" alt="回測測試設定：交易腿 2330.TW 數量 1、2303.TW 數量 23.5；數量配置 固定數量；數量小數位數 1；測試期間 2026/05/18 到 2026/11/18；K 棒間隔 1d；歷史來源 免費"><figcaption>圖 2-11　回測的「測試設定」。主要股票數量預設 1，參考股票數量依「數量配置」決定。</figcaption></figure>
+<figure><img src="images/hb-11-bt-fixed-settings.png" alt="回測測試設定：交易腿 2330.TW 數量 1、2303.TW 數量空白；數量配置 依進場時的避險比率；數量小數位數 1；展開的部位數量設定說明；測試期間 2026/05/18 到 2026/11/18；K 棒間隔 1d；歷史來源 Local yfinance 免費、欄位 adjustedClose"><figcaption>圖 2-11　回測的「測試設定」。主要股票數量預設 1；預設的「依進場時的避險比率」在每次進場時才決定參考股票的數量，所以這裡空白。</figcaption></figure>
 <div class="tablewrap">
 <table>
   <tr><th>選項</th><th>參考股票的數量</th></tr>
-  <tr><td><b>依進場價格平衡部位</b>（預設）</td><td>每次進場時重新計算，讓兩邊金額相等：主要數量 × 主要價格 × 主要乘數 ÷（參考價格 × 參考乘數），四捨五入到「數量小數位數」。<b>不使用訊號避險比率</b>；避險比率只影響訊號。</td></tr>
-  <tr><td><b>固定數量</b></td><td>使用您填的數量，每次進場都一樣。切換時會先帶入目前的數量（圖中 23.5），可自行修改；改任一數量也會自動切成固定數量。</td></tr>
+  <tr><td><b>依進場時的避險比率</b>（預設）</td><td>每次進場時 = 主要數量 × 那根 K 棒的避險比率（每單位主要股票對應的參考股票單位），四捨五入到「數量小數位數」。每筆交易都持有它的訊號所用的比率，直到出場；比率還沒算出來之前不會進場。固定比率 23 時就是每 1 股主要股票配 23 股參考股票。</td></tr>
+  <tr><td><b>依進場價格平衡部位</b></td><td>每次進場時重新計算，讓兩邊金額相等：主要數量 × 主要價格 × 主要乘數 ÷（參考價格 × 參考乘數），四捨五入到「數量小數位數」。<b>不使用避險比率</b>；避險比率只影響訊號。</td></tr>
+  <tr><td><b>固定數量</b></td><td>使用您填的數量，每次進場都一樣。可自行修改；改任一數量也會自動切成固定數量。</td></tr>
 </table>
 </div>
 <ul>
   <li><b>數量小數位數：</b>0–6，預設 1。股票想用整股可改 0。</li>
+  <li>舊版建立的配對策略沒有避險比率方法，數量配置只有後兩個選項，預設為「依進場價格平衡部位」。</li>
   <li><b>配對單位</b> 不影響回測；主要股票數量在這裡設定。</li>
   <li><b>成交假設：</b>以觸發訊號那一根 K 棒的價格成交（有設定滑價時加上滑價）；同一時間只有一個部位；同一根 K 棒先判斷出場、再判斷進場；期間結束時還沒平倉的部位以最後價格估值。</li>
   <li><b>資料上限：</b>兩檔合計最多 10,000 筆價格，也就是每檔約 5,000 根 K 棒。</li>
 </ul>
 
 <h4 id="c2-bt-compare">避險比率對回測的影響</h4>
-<p>同樣是 2330.TW / 2303.TW、2026/5/18 – 2026/11/17、日 K，只改避險比率與數量配置：</p>
+<p>同樣是 2330.TW / 2303.TW、2026/5/18 – 2026/11/17、日 K、避險比率方法用固定比率，只改避險比率與數量配置：</p>
 <div class="tablewrap">
 <table>
   <tr><th>設定</th><th class="num">總損益</th><th class="num">報酬率（%）</th><th class="num">已平倉交易數</th><th class="num">勝率</th><th class="num">最大回撤</th></tr>
-  <tr><td>避險比率 1、依進場價格平衡部位</td><td class="num">+266.24</td><td class="num">+5.8</td><td class="num">3</td><td class="num">66.67%</td><td class="num">171.56</td></tr>
-  <tr><td>避險比率 23、依進場價格平衡部位</td><td class="num">−86.51</td><td class="num">−1.7</td><td class="num">2</td><td class="num">50.0%</td><td class="num">573.99</td></tr>
-  <tr><td>避險比率 23、固定數量（參考 23.5 股）</td><td class="num">−69.93</td><td class="num">−1.1</td><td class="num">2</td><td class="num">50.0%</td><td class="num">745.49</td></tr>
+  <tr><td>避險比率 1、依進場價格平衡部位</td><td class="num">+265.56</td><td class="num">+5.8</td><td class="num">3</td><td class="num">66.67%</td><td class="num">170.45</td></tr>
+  <tr><td>避險比率 23、依進場價格平衡部位</td><td class="num">−86.11</td><td class="num">−1.7</td><td class="num">2</td><td class="num">50.0%</td><td class="num">570.74</td></tr>
+  <tr><td>避險比率 23、固定數量（參考 23.5 股）</td><td class="num">−70.30</td><td class="num">−1.1</td><td class="num">2</td><td class="num">50.0%</td><td class="num">745.74</td></tr>
 </table>
 </div>
-<p>避險比率 1 的結果看起來比較好，但它的價差幾乎只是 2330 的價格，訊號其實是「2330 比自己過去 20 天便宜時買」，不是真正的配對。避險比率 23 才是在比較兩檔，進出場時點完全不同。回測結果好不好，要先確認策略真的在做您想做的事。以上只是示範，不代表未來。</p>
-<figure><img src="images/hb-10-bt-balanced-h23.png" alt="避險比率 23、依進場價格平衡部位的回測結果：總損益 -86.51、報酬率 -1.74%、已平倉交易數 2、勝率 50.0%、最大回撤 573.99，下方累計損益圖"><figcaption>圖 2-12　避險比率 23 的回測結果。</figcaption></figure>
+<p>避險比率 1 的結果看起來比較好，但它的價差幾乎只是 2330 的價格，訊號其實是「2330 比自己過去 20 天便宜時買」，不是真正的配對。避險比率 23 才是在比較兩檔，進出場時點完全不同。回測結果好不好，要先確認策略真的在做您想做的事。以上只是示範，不代表未來。價格用還原收盤價，配息後重新回測時數字會略有不同。</p>
+<figure id="fig-bt-h23"><img src="images/hb-10-bt-balanced-h23.png" alt="避險比率 23（固定比率）、依進場價格平衡部位的回測結果：總損益 -86.11、報酬率 -1.74%、已平倉交易數 2、勝率 50.0%、最大回撤 570.74、資料筆數 125；避險比率一行（23.0000、R² -21.491、半衰期 17.9 根 K 棒、共整合 p 值 0.600）；累計損益與價差 Z 分數兩個面板，兩次進出場標籤"><figcaption>圖 2-12　避險比率 23、依進場價格平衡部位的回測結果：兩次交易一賺一賠，總損益 −86.11。下方的價差 Z 分數跌到 −2 附近時進場、回到 0 以上時出場。</figcaption></figure>
 
 <h4>結果怎麼看（配對交易的細節）</h4>
 <div class="tablewrap">
@@ -513,7 +539,7 @@ figure.half img { max-width: 50%; }
 <ul>
   <li><b>獲利測試比例：</b>損益大於 0 的測試占全部測試的比例。上例 26.67%，而且有 7 次完全沒有交易，表示這組設定在多數期間沒有機會或沒有獲利。</li>
   <li><b>平均、中位數、最低、最高：</b>損益、報酬率與回撤在各次測試間的分布。每次測試都從空倉開始、在期間內暖機，不會累加；各次測試的期間可能重疊。</li>
-  <li><b>個別測試：</b>下方表格列出每次測試的起訖、交易數、損益與回撤。目前 tw-001 上，保存在 Terminal 的策略還不能點進「檢視測試」看單次明細（畫面會顯示一行英文說明）。</li>
+  <li><b>個別測試：</b>下方表格列出每次測試的起訖、交易數、損益與回撤。</li>
 </ul>
 <figure><img src="images/hb-15-auto-tests.png" alt="自動回測的個別測試表：測試、開始時間、最後觀測時間、期間、已平倉交易數、損益、報酬率、最大回撤"><figcaption>圖 2-15　自動回測的個別測試。</figcaption></figure>
 
@@ -527,7 +553,7 @@ figure.half img { max-width: 50%; }
   <li>開盤時間按 <span class="ui">啟動</span>，等進場訊號成立再 <span class="ui">下單</span>；不用時按 <span class="ui">停止</span>。</li>
 </ol>
 <h4 id="c2-ex-futures">實例二：台積電現貨對台積電期貨</h4>
-<p>先在 <span class="ui">終端設定 → 資料來源</span> 存入富果金鑰（期貨資料需要的富果方案見文末的 <a href="#partners">合作夥伴說明</a>）。新增策略：範本 <span class="ui">配對交易</span>、主要股票 <code>2330.TW</code>、參考股票 <code>CDF.TAIFEX</code>（台積電期貨，近月連續）、價格來源 <span class="ui">FugleDataSource</span>。</p>
+<p>先在 <span class="ui">終端設定 → 資料來源</span> 存入富果金鑰（期貨資料需要的富果方案見文末的 <a href="#partners">合作夥伴說明</a>）。新增策略：範本 <span class="ui">配對交易</span>、主要股票 <code>2330.TW</code>、參考股票 <code>CDF.TAIFEX</code>（台積電期貨，近月連續）、價格來源 <span class="ui">Fugle</span>。</p>
 <div class="box warn" style="break-inside: avoid"><p><b>價格欄位請保持 close：</b>期貨沒有還原價，現股用還原價會讓價差因股利失真。策略設定的「主要標的價格 欄位」預設就是 <code>close</code>；回測時，現貨對期貨的配對每一腿的歷史來源欄位也預設為 <code>close</code>（兩檔都是股票時才預設 <code>adjustedClose</code>）。請不要改成 <code>adjustedClose</code>。</p></div>
 <ul>
   <li><b>以每股計價最簡單：</b>兩個合約乘數都填 1、避險比率 1，避險價差就是「現貨 − 期貨」（基差），Z 分數衡量基差是否異常。損益單位是「每股」。</li>
@@ -600,10 +626,10 @@ figure.half img { max-width: 50%; }
   <li><span class="ui">標的代碼</span>：策略有多檔股票時，一次回測一檔。</li>
   <li><span class="ui">Tick／K 棒間隔</span>：一般用 <code>1d</code>。yfinance 的分鐘 K 只有最近 30 天（1 分 K）或 60 天（其他分鐘 K）。</li>
   <li><b>報酬率</b> = 總損益 ÷ 占用資金（1 股 × 價格）。因為只買 1 股，報酬率比總損益更適合拿來比較不同股票。</li>
-  <li>圖表預設只畫「總損益」；按 <span class="ui">線條</span> 可加上價格與各範本的指標線，本手冊的範例圖都這樣做。</li>
+  <li>圖表的各個面板（總損益、已實現與未實現損益、報酬率，以及按 <span class="ui">線條</span> 加上的價格與各範本的指標線）依同一條時間軸上下排列，最多 6 個面板。可以縮放、畫線、<span class="ui">重設檢視</span> 與 <span class="ui">對數刻度</span>。結果都標示「模擬、非投資建議」。</li>
 </ul>
 <div class="box">
-  <p><b>範例數字說明：</b>以下各章的回測都在 2026 年 11 月 18 日於 tw-001 執行，期間為 2025/11/18 – 2026/11/17、日 K（VWAP 為 5 分 K），使用範本預設參數，價格來自本機 yfinance，日 K 用還原收盤價（adjustedClose）。只用來說明圖表怎麼看，不代表策略好壞，也不是投資建議。</p>
+  <p><b>範例數字說明：</b>以下各章的回測都在 2026 年 12 月 10 日執行，期間為 2025/11/18 – 2026/11/17、日 K（VWAP 為 2026/11/4 – 11/17 的 5 分 K），使用範本預設參數，價格來自本機 yfinance，日 K 用還原收盤價（adjustedClose）。還原收盤價會在每次配息後重新計算，所以之後重跑時數字會略有不同。只用來說明圖表怎麼看，不代表策略好壞，也不是投資建議。</p>
 </div>
 
 <!-- ============================== Chapter 4 ============================== -->
@@ -641,7 +667,7 @@ figure.half img { max-width: 50%; }
 <p>即時計算表與圖表的線條：<b>價格 · 代碼</b>、<b>快速 EMA</b>、<b>慢速 EMA</b>、<b>損益 · 模擬部位</b>。</p>
 
 <h3 id="c4-example">4.4 回測範例：聯電（2303.TW）</h3>
-<figure><img src="images/t-ma-chart.png" alt="2303.TW 移動平均線交叉回測：總損益 -11.50、報酬率 -8.39%、已平倉交易數 1、勝率 0%；圖上為價格、快速 EMA、慢速 EMA；交易 2026/9/8 以 137.00 進場、2026/10/23 以 125.50 出場"><figcaption>圖 4-2　一年只有一次交易：9/8 快線向上穿越慢線進場，10/23 向下穿越出場，虧損 11.50。</figcaption></figure>
+<figure><img src="images/t-ma-chart.png" alt="2303.TW 移動平均線交叉回測：總損益 -14.50、報酬率 -10.58%、已平倉交易數 1、勝率 0%、最大回撤 39.00；總損益、價格、快速 EMA、慢速 EMA 四個面板；交易 2026/9/8 以 137.00 進場、2026/10/27 以 122.50 出場"><figcaption>圖 4-2　一年只有一次交易：9/8 快線向上穿越慢線進場，10/27 向下穿越出場，虧損 14.50。</figcaption></figure>
 <p>2303 在 2026 年上半年大漲，但快線在慢線剛開始有值時就已經在上面，沒有出現「穿越」，所以錯過了這段漲勢；之後在高檔震盪時進出一次，小虧出場。這正是均線交叉的特性：<b>它只在交叉發生時動作，進出場都比價格晚一步</b>。</p>
 <h3 id="c4-tips">4.5 小提醒</h3>
 <ul>
@@ -687,7 +713,7 @@ figure.half img { max-width: 50%; }
 </dl></div>
 <p>即時計算表與圖表的線條：<b>價格 · 代碼</b>、<b>價格報酬率</b>（小數比率）、<b>損益 · 模擬部位</b>。</p>
 <h3 id="c5-example">5.4 回測範例：聯電（2303.TW）</h3>
-<figure><img src="images/t-mo-chart.png" alt="2303.TW 動能回測：總損益 +94.94、報酬率 +66.86%、已平倉交易數 5、勝率 60%、最大回撤 52.00；圖上為總損益與價格報酬率"><figcaption>圖 5-2　預設參數（期數 20、進出場 0）：5 次交易，抓到了 2303 上半年的大漲。</figcaption></figure>
+<figure><img src="images/t-mo-chart.png" alt="2303.TW 動能回測：總損益 +94.94、報酬率 +66.86%、已平倉交易數 5、勝率 60.0%、最大回撤 52.00；總損益、價格與價格報酬率三個面板"><figcaption>圖 5-2　預設參數（期數 20、進出場 0）：5 次交易，抓到了 2303 上半年的大漲。</figcaption></figure>
 <p>2303 這一年從約 49 元一度漲到 180 元以上，動能策略在上漲途中進場並一路持有，5 次交易中 3 次獲利，總損益 +94.94（1 股）。在這種單邊大漲的股票上，動能策略表現最好；同一檔股票在 <a href="#c4-example">均線交叉</a> 卻幾乎沒抓到。</p>
 <h3 id="c5-tips">5.5 小提醒</h3>
 <ul>
@@ -727,8 +753,8 @@ figure.half img { max-width: 50%; }
 </dl></div>
 <p>即時計算表與圖表的線條：<b>價格 · 代碼</b>、<b>進場通道</b>、<b>出場通道</b>、<b>損益 · 模擬部位</b>。</p>
 <h3 id="c6-example">6.4 回測範例：台積電（2330.TW）</h3>
-<figure><img src="images/t-ch-chart.png" alt="2330.TW 通道突破回測：已平倉交易數 6、勝率 33.33%、最大回撤 523.03；圖上為價格、進場通道與出場通道；交易明細"><figcaption>圖 6-2　6 次交易，勝率 33.33%，總損益 +132.31（1 股），最大回撤 523。</figcaption></figure>
-<p>勝率只有三分之一，但仍是獲利：通道突破的特色是<b>小虧多次、大賺少次</b>。例如第一次交易 1,496.68 進場、1,794.03 出場賺約 297，抵掉了幾次突破失敗的虧損。回撤 523 表示中間曾經從高點回吐不少，使用前要能承受。</p>
+<figure><img src="images/t-ch-chart.png" alt="2330.TW 通道突破回測：總損益 +131.87、報酬率 +5.29%、已平倉交易數 6、勝率 33.33%、最大回撤 521.31；總損益與價格、進場通道、出場通道兩個面板；6 筆交易明細"><figcaption>圖 6-2　6 次交易，勝率 33.33%，總損益 +131.87（1 股），最大回撤 521。</figcaption></figure>
+<p>勝率只有三分之一，但仍是獲利：通道突破的特色是<b>小虧多次、大賺少次</b>。例如第一次交易 1,491.74 進場、1,788.11 出場賺約 296，抵掉了幾次突破失敗的虧損。回撤 521 表示中間曾經從高點回吐不少，使用前要能承受。</p>
 <h3 id="c6-tips">6.5 小提醒</h3>
 <ul>
   <li>勝率低是正常的，請一起看總損益與最大回撤。</li>
@@ -769,7 +795,7 @@ figure.half img { max-width: 50%; }
 </dl></div>
 <p>即時計算表與圖表的線條：<b>價格 · 代碼</b>、<b>相對強弱指標</b>（單位 0–100）、<b>損益 · 模擬部位</b>。</p>
 <h3 id="c7-example">7.4 回測範例：台積電（2330.TW）</h3>
-<figure><img src="images/t-rsi-chart.png" alt="2330.TW RSI 均值回歸回測：已平倉交易數 0、未平倉部位數 1、未實現損益 -65.00；圖上為總損益與相對強弱指標"><figcaption>圖 7-2　一年內只有一次進場（11/9），到期間結束時 RSI 還沒到 70，部位仍未平倉，未實現損益 −65。</figcaption></figure>
+<figure><img src="images/t-rsi-chart.png" alt="2330.TW RSI 均值回歸回測：已平倉交易數 0、未平倉部位數 1、未實現損益 -64.79；總損益、價格與相對強弱指標三個面板"><figcaption>圖 7-2　一年內只有一次進場（11/9，2,227.62），到期間結束時 RSI 還沒到 70，部位仍未平倉，未實現損益 −64.79。</figcaption></figure>
 <p>2330 這一年大致向上，RSI 很少跌到 30 以下，所以幾乎沒有訊號；唯一一次進場後股價繼續走弱，到期間結束都沒等到出場條件。這說明了均值回歸策略的兩個特性：<b>在趨勢市場訊號很少</b>，以及<b>進場後可能長時間等不到出場</b>。</p>
 <h3 id="c7-tips">7.5 小提醒</h3>
 <ul>
@@ -809,7 +835,7 @@ figure.half img { max-width: 50%; }
 </dl></div>
 <p>即時計算表與圖表的線條：<b>價格 · 代碼</b>、<b>下軌</b>、<b>中軌</b>、<b>上軌</b>、<b>損益 · 模擬部位</b>。</p>
 <h3 id="c8-example">8.4 回測範例：台積電（2330.TW）</h3>
-<figure><img src="images/t-bb-chart.png" alt="2330.TW 布林通道均值回歸回測：總損益 +264.69、報酬率 +11.44%、已平倉交易數 2、勝率 100%、最大回撤 209.38；圖上為價格與下軌、中軌、上軌；交易 7/20–7/31 與 11/9–11/11"><figcaption>圖 8-2　兩次交易都獲利：7/20 以 2,313.19 進場、7/31 以 2,417.88 出場；11/9 以 2,235 進場、11/11 以 2,395 出場。</figcaption></figure>
+<figure><img src="images/t-bb-chart.png" alt="2330.TW 布林通道均值回歸回測：總損益 +263.82、報酬率 +11.44%、已平倉交易數 2、勝率 100%、最大回撤 208.69；總損益與價格、下軌、中軌、上軌兩個面板；交易 7/20–7/31 與 11/9–11/11"><figcaption>圖 8-2　兩次交易都獲利：7/20 以 2,305.55 進場、7/31 以 2,409.90 出場；11/9 以 2,227.62 進場、11/11 以 2,387.09 出場。</figcaption></figure>
 <p>兩次都是股價短暫跌破下軌、隨即反彈到中軌。和 <a href="#c7-example">RSI 範例</a> 同一檔股票、同一段期間，布林通道的出場條件（回到中軌）比 RSI 的 70 容易達成，所以兩次都順利出場。不過只有兩次交易，樣本很少，不能據此判斷策略好壞。</p>
 <h3 id="c8-tips">8.5 小提醒</h3>
 <ul><li>交易次數少時，請用 <a href="#c2-auto">自動回測</a> 換不同期間多試幾次。</li></ul>
@@ -850,7 +876,7 @@ figure.half img { max-width: 50%; }
 </dl></div>
 <p>即時計算表與圖表的線條：<b>價格 · 代碼</b>、<b>下軌</b>、<b>中軌</b>、<b>上軌</b>、<b>通道寬度</b>、<b>前次通道寬度</b>、<b>前次上軌</b>、<b>損益 · 模擬部位</b>。</p>
 <h3 id="c9-example">9.4 回測範例：台積電（2330.TW）</h3>
-<figure><img src="images/t-sq-chart.png" alt="2330.TW 波動收斂突破回測：總損益 -49.85、已平倉交易數 1、勝率 0%；圖上為總損益與通道寬度；交易 9/7 以 2,452.78 進場、9/11 以 2,402.93 出場"><figcaption>圖 9-2　通道寬度大部分時間都在 0.05 以上；一年只有一次收斂後突破，4 天後跌破中軌出場，小虧約 50。</figcaption></figure>
+<figure><img src="images/t-sq-chart.png" alt="2330.TW 波動收斂突破回測：總損益 -49.69、報酬率 -2.03%、已平倉交易數 1、勝率 0%；總損益、價格與中軌、上軌、通道寬度三個面板；交易 9/7 以 2,444.68 進場、9/11 以 2,394.99 出場"><figcaption>圖 9-2　通道寬度大部分時間都在 0.05 以上；一年只有一次收斂後突破，4 天後跌破中軌出場，小虧約 50。</figcaption></figure>
 <p>從圖上的通道寬度可以看出 2330 這一年很少低於 0.05，所以訊號很少。若想要更多交易，可把最大通道寬度改成 0.08–0.1；但寬度放寬後，「收斂」的意義也變弱，請用回測比較。</p>
 
 <!-- ============================== Chapter 10 ============================== -->
@@ -883,7 +909,7 @@ figure.half img { max-width: 50%; }
 <p>即時計算表與圖表的線條：<b>價格 · 代碼</b>、<b>成交量</b>、<b>交易時段 VWAP</b>、<b>損益 · 模擬部位</b>。策略設定的「價格 · 各標的」多一個「成交量 欄位」，維持 <code>volume</code>。</p>
 <h3 id="c10-example">10.4 回測範例：台積電（2330.TW）5 分 K</h3>
 <figure><img src="images/t-vw-settings.png" alt="VWAP 回測的測試設定：Tick／K 棒間隔 5m · 最近 60 天，測試期間 2026/11/04 到 2026/11/18"><figcaption>圖 10-2　回測時把 <span class="ui">Tick／K 棒間隔</span> 改成 <code>5m</code>，期間在最近 60 天內。</figcaption></figure>
-<figure><img src="images/t-vw-chart.png" alt="2330.TW VWAP 5 分 K 回測：已平倉交易數 19、勝率 15.79%、資料筆數 530；圖上為價格與交易時段 VWAP；交易明細"><figcaption>圖 10-3　兩週 530 根 5 分 K，19 次交易，勝率 15.79%，總損益 +200（1 股）。</figcaption></figure>
+<figure><img src="images/t-vw-chart.png" alt="2330.TW VWAP 5 分 K 回測：總損益 +200.00、報酬率 +8.39%、已平倉交易數 19、勝率 15.79%、資料筆數 530；總損益與價格、交易時段 VWAP 兩個面板；19 筆交易明細"><figcaption>圖 10-3　兩週 530 根 5 分 K，19 次交易，勝率 15.79%，總損益 +200（1 股）。</figcaption></figure>
 <p>價格在 VWAP 附近來回時會頻繁進出，大多數是小虧（每次 5–10 元），少數幾次順著當天趨勢賺到較多。這是日內策略常見的樣子。實際交易還要扣手續費與證交稅，次數多時影響很大，請在 <a href="#c2-accounting">交易部位與損益計算</a> 加入成本再回測。</p>
 <h3 id="c10-tips">10.5 小提醒</h3>
 <ul>
@@ -901,8 +927,8 @@ figure.half img { max-width: 50%; }
 </ul>
 
 <footer>
-  <p class="docmeta">本手冊適用 Retis Terminal <span data-doc="version">0.1.6-beta</span>，更新日期 <span data-doc="date">2026-11-19</span>。</p>
-  <p>本手冊的畫面以示範帳號在 tw-001（2026 年 11 月 18 日）擷取，您看到的點數、價格與日期會不同。範例與數字只用來說明工具，不是投資建議；過去的表現不代表未來。Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。「富果」與「Fugle」為其所有者的商標。</p>
+  <p class="docmeta">本手冊適用 Retis Terminal <span data-doc="version">0.2.0-beta</span>，更新日期 <span data-doc="date">2026-12-10</span>。</p>
+  <p>本手冊的畫面以示範帳號擷取（2026 年 11 月至 12 月），您看到的點數、價格與日期會不同。範例與數字只用來說明工具，不是投資建議；過去的表現不代表未來。Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。「富果」與「Fugle」為其所有者的商標。</p>
 </footer>
 </main>
 <style>@media (max-width: 640px) { table { display: block; max-width: 100%; overflow-x: auto; } pre, code { overflow-wrap: anywhere; } code.nw { white-space: normal; } pre { overflow-x: auto; white-space: pre-wrap; } }</style>

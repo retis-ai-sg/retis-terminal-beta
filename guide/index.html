@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal 使用指南</title>
-<meta name="doc-version" content="0.1.6-beta">
-<meta name="doc-date" content="2026-11-19">
+<meta name="doc-version" content="0.2.0-beta">
+<meta name="doc-date" content="2026-12-10">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -125,12 +125,12 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <main>
 <header class="cover">
   <h1>Retis Terminal 公開測試版</h1>
-  <p class="sub">使用指南：安裝、登入 tw-001、安裝本機 yfinance、設定金鑰，以及四個 Phema 的用法</p>
-  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.1.6-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-11-19</span></p>
+  <p class="sub">使用指南：安裝、登入 tw-001、安裝本機元件、設定金鑰，以及各個 Phema 的用法</p>
+  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.0-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-10</span></p>
 </header>
 
 <p>Retis Terminal 是在您自己電腦上執行的投資研究工具：看台股報價與新聞、建立交易策略、回測過去的表現，並用模擬帳戶練習下單。不需要寫程式，也不需要打任何指令。</p>
-<p>Retis Terminal 裡的每一個畫面叫做 <b>Phema</b>。tw-001 目前提供四個 Phema：<b>新手入門</b>、<b>台灣半導體觀察</b>、<b>策略監看</b> 與 <b>地球檢視</b>。這份指南先說明怎麼安裝、登入與安裝本機 yfinance，再逐一介紹這四個 Phema：用途、怎麼開啟、每個按鈕做什麼，以及結果怎麼看。</p>
+<p>Retis Terminal 裡的每一個畫面叫做 <b>Phema</b>。tw-001 目前提供 16 個 Phema（清單見 <a href="#screen">第 3 節</a>），您電腦上的本機元件也有自己的 Phema。這份指南先說明怎麼安裝、登入與安裝本機 yfinance，再介紹各個 Phema：用途、怎麼開啟、每個按鈕做什麼，以及結果怎麼看。</p>
 
 <div class="box">
   <p><b>您的資料與金鑰留在您的電腦。</b> 工作區、設定、保留的結果與資料金鑰都存在您的電腦上。金鑰只會直接送到該資料商的主機，Retis 的伺服器與任何代理程式都不會收到。tw-001 只保存帳號、點數與使用權紀錄。</p>
@@ -143,20 +143,24 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ul>
   <li>一台 Mac（macOS 12 以上，Apple 晶片或 Intel），或 Windows 10、11（64 位元）電腦。提供走勢圖、新聞與回測資料的「本機 yfinance」目前只支援 Apple 晶片的 Mac 與 Windows，安裝時要能連上網路（約下載 50 MB）。</li>
   <li>一個可以收信的電子郵件，用來建立 tw-001 帳號。</li>
-  <li>（選用）您自己的資料金鑰，例如富果（Fugle）行情 API 金鑰。裝好本機 yfinance 後，沒有金鑰也能使用四個 Phema 的主要功能；不能安裝本機 yfinance 的電腦（例如 Intel Mac）則需要富果這類提供歷史價格的金鑰。設定方法見 <a href="#keys">第 4 節</a>。</li>
+  <li>（選用）您自己的資料金鑰，例如富果（Fugle）行情 API 金鑰。裝好本機 yfinance 後，沒有金鑰也能使用大部分 Phema 的主要功能；不能安裝本機 yfinance 的電腦（例如 Intel Mac）則需要富果這類提供歷史價格的金鑰。設定方法見 <a href="#keys">第 4 節</a>。</li>
 </ul>
 
 <ul class="toc">
   <li><a href="#install">1. 安裝 Retis Terminal</a></li>
-  <li><a href="#watch">6. 台灣半導體觀察</a></li>
-  <li><a href="#sign-in">2. 登入 tw-001 與安裝本機 yfinance</a></li>
-  <li><a href="#monitor">7. 策略監看</a></li>
-  <li><a href="#screen">3. 認識畫面與開啟 Phema</a></li>
   <li><a href="#globe">8. 地球檢視</a></li>
+  <li><a href="#sign-in">2. 登入 tw-001 與安裝本機 yfinance</a></li>
+  <li><a href="#market">9. 個股頁與台股每日盤勢</a></li>
+  <li><a href="#screen">3. 認識畫面與開啟 Phema</a></li>
+  <li><a href="#desk">10. 交易台</a></li>
   <li><a href="#keys">4. 設定您自己的金鑰（選用）</a></li>
-  <li><a href="#ai-agent">9. 用 AI 代理程式協助測試與回報（選用）</a></li>
+  <li><a href="#ai">11. AI 功能</a></li>
   <li><a href="#getting-started">5. 新手入門</a></li>
-  <li aria-hidden="true"></li>
+  <li><a href="#builder">12. 策略建構器</a></li>
+  <li><a href="#watch">6. 台灣半導體觀察</a></li>
+  <li><a href="#local">13. 本機元件</a></li>
+  <li><a href="#monitor">7. 策略監看</a></li>
+  <li><a href="#ai-agent">14. AI 代理程式：測試、回報與 MCP（選用）</a></li>
   <li><a href="#points">附錄 A：點數</a></li>
   <li><a href="#limits">附錄 B：已知限制</a></li>
   <li><a href="#faq">附錄 C：常見問題與協助</a></li>
@@ -170,7 +174,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>下載 <code>Retis-Terminal-&lt;版本&gt;.dmg</code>（目前是 <span data-doc="version">0.1.6-beta</span>），打開後把 <span class="ui">Retis Terminal</span> 拖到 <span class="ui">應用程式（Applications）</span> 資料夾。</li>
+  <li>下載 <code>Retis-Terminal-&lt;版本&gt;.dmg</code>（目前是 <span data-doc="version">0.2.0-beta</span>），打開後把 <span class="ui">Retis Terminal</span> 拖到 <span class="ui">應用程式（Applications）</span> 資料夾。</li>
   <li>在應用程式資料夾雙擊 <span class="ui">Retis Terminal</span>。測試版還沒有 Apple 簽章，第一次開啟時 macOS 會說無法驗證開發者：按 <span class="ui">完成</span>（不要按 <span class="ui">丟到垃圾桶</span>），到 <span class="ui">系統設定 → 隱私權與安全性</span>，往下捲動到「安全性」，在 Retis Terminal 旁按 <span class="ui">強制打開</span>（或 <span class="ui">仍要打開</span>），再按 <span class="ui">打開</span>。只有第一次需要。</li>
   <li>螢幕上方的選單列會出現 Retis Terminal 圖示，瀏覽器會自動開啟 Retis Terminal。點圖示可以看到 Retis Terminal 的版本，以及 <span class="ui">開啟</span> 與 <span class="ui">結束</span>。</li>
 </ol>
@@ -192,7 +196,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <div class="box">
   <ul>
     <li><b>關掉瀏覽器分頁不會關閉 Retis Terminal。</b>要再開啟，點選單列（Mac）或系統匣（Windows）圖示 → <span class="ui">開啟</span>。要完全結束，選 <span class="ui">結束</span>。</li>
-    <li><b>更新：</b>Retis Terminal 開著時，每天自動檢查一次新版本。有新版本時會跳出 <span class="ui">有新版本</span> 視窗，圖示選單也會出現 <span class="ui">有新版本 … → 下載</span>。點 <span class="ui">下載</span> 後照上面的步驟安裝即可，您的資料和登入都會保留。</li>
+    <li><b>更新：</b>Retis Terminal 開著時，每小時自動檢查一次新版本，新版本發布後約 13 小時內就會顯示。有新版本時會跳出 <span class="ui">有新版本</span> 視窗，圖示選單也會出現 <span class="ui">有新版本 … → 下載</span>。點 <span class="ui">下載</span> 後照上面的步驟安裝即可，您的資料和登入都會保留。</li>
   </ul>
 </div>
 
@@ -231,9 +235,9 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p><b>不一定要安裝：</b>走勢圖、新聞與回測可以使用任何提供這些資料的資料來源。如果您已經有其他資料來源（在 <span class="ui">終端設定 → 資料來源</span> 加入您自己的金鑰，見 <a href="#keys">第 4 節</a>），可以不安裝本機 yfinance。</p>
 <figure class="narrow"><img src="images/tw-13-watch-no-source.png" alt="還沒安裝本機 yfinance 時，台灣半導體觀察的走勢圖顯示「沒有可供您使用的歷史價格來源」"></figure>
 <ol>
-  <li>在側邊欄按 <span class="ui">新增資料瀏覽器</span>。「Phema 版面」視窗的 <b>這台電腦</b> 下有 <span class="ui">Retis MAS Manager</span>，選它，再按 <span class="ui">開啟 Retis MAS Manager</span>。開啟後資料瀏覽器的標題是「Retis MAS 管理員」。</li>
+  <li>在側邊欄按 <span class="ui">新增資料瀏覽器</span>，在 <span class="ui">搜尋 Phema</span> 輸入 <code>MAS</code>，選標示 <b>本機</b> 的 <span class="ui">Retis MAS Manager</span>，再按 <span class="ui">開啟 Retis MAS Manager</span>。開啟後資料瀏覽器的標題是「Retis MAS 管理員」。</li>
 </ol>
-<figure><img src="images/tw-34-mas-manager.png" alt="Retis MAS 管理員：本機 OpenStreetMap 與本機 yfinance 都未安裝，旁邊有安裝與授權條款按鈕"></figure>
+<figure><img src="images/tw-34-mas-manager.png" alt="Retis MAS 管理員（0.1.6 版畫面）：這台電腦、重新整理、檢查更新、問題回報與可用磁碟；本機 OpenStreetMap 與本機 yfinance 未安裝，各有安裝與授權條款按鈕"></figure>
 <ol start="2">
   <li>在 <span class="ui">本機 yfinance</span> 那一列按 <span class="ui">安裝</span>。畫面會先顯示「Yahoo 財經資料與 yfinance」的說明，以及要下載的程式庫清單（按 <span class="ui">授權條款</span> 可看各程式庫的授權）。看完後按 <span class="ui">同意並安裝</span>。</li>
 </ol>
@@ -241,15 +245,15 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ol start="3">
   <li>Retis MAS 管理員會從 Python 套件索引（PyPI）下載 yfinance 與它需要的程式庫，約 50 MB，裝好後約佔 200 MB；不會從 Retis 下載。約半分鐘後，狀態變成 <span class="ui">執行中</span>。Windows 若詢問是否允許程式使用網路，請允許。</li>
 </ol>
-<figure><img src="images/tw-36-mas-running.png" alt="本機 yfinance 執行中，可停止、重新啟動、看記錄、移除；本機 OpenStreetMap 尚未安裝"></figure>
+<figure><img src="images/tw-36-mas-running.png" alt="Retis MAS 管理員（0.1.6 版畫面）：本機 yfinance 執行中，顯示 CPU、記憶體與磁碟用量，那一列有停止、重新啟動、記錄、移除與授權條款"></figure>
 <ol start="4">
-  <li>開啟 <span class="ui">終端設定 → 連線</span>，<b>這台電腦</b> 會列出「Local yfinance · data-source · 執行中」。<span class="ui">資料來源</span> 分頁也會出現 Local yfinance（公開資料 · 無需金鑰）。</li>
+  <li>開啟 <span class="ui">終端設定 → 連線</span>，<b>這台設備</b> 會列出「Local yfinance · data-source · 執行中」。元件偶爾一次回應較慢時仍會留在清單上；連續兩次沒有回應或停止後才會移除。<span class="ui">資料來源</span> 分頁也會出現 Local yfinance（公開資料 · 無需金鑰）。</li>
   <li>如果台灣半導體觀察的走勢圖或新聞仍顯示沒有來源，按該資料瀏覽器標題列的重新載入（↻）。</li>
 </ol>
-<figure class="narrow"><img src="images/tw-33-settings-this-computer.png" alt="終端設定的連線分頁：這台電腦列出 Retis MAS Manager 與 Local yfinance，兩者都在執行中"></figure>
+<figure><img src="images/tw-33-settings-this-computer.png" alt="終端設定的「連線」分頁：最上方是「這台設備」，列出 Retis MAS 管理員與本機 yfinance（執行中），下方是「本地電腦」。"></figure>
 <ol start="6">
   <li id="local-osm">（選用）在同一個 Retis MAS 管理員的 <b>本機 OpenStreetMap</b> 那一列按 <span class="ui">安裝</span>。畫面會先顯示「OpenStreetMap 圖磚與其使用政策」的說明與要下載的程式庫清單，看完後按 <span class="ui">同意並安裝</span>。它需要的程式庫比本機 yfinance 少，裝好後約佔 60 MB；約半分鐘後狀態變成 <span class="ui">執行中</span>。</li>
-  <li><span class="ui">終端設定 → 連線</span> 的 <b>這台電腦</b> 會再列出「Local OpenStreetMap · data-source · 執行中」。怎麼在地球檢視使用它，見 <a href="#osm-layers">第 8 節</a>。</li>
+  <li><span class="ui">終端設定 → 連線</span> 的 <b>這台設備</b> 會再列出「Local OpenStreetMap · data-source · 執行中」。怎麼在地球檢視使用它，見 <a href="#osm-layers">第 8 節</a>。</li>
 </ol>
 <figure><img src="images/tw-37-osm-install-note.png" alt="安裝本機 OpenStreetMap 前的說明：OpenStreetMap 圖磚與其使用政策、要從 PyPI 下載的程式庫清單，以及授權條款、同意並安裝、取消"></figure>
 <div class="box">
@@ -263,37 +267,67 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <!-- ============================== 3 ============================== -->
 <h2 id="screen" class="page">3. 認識畫面與開啟 Phema</h2>
-<p>第一次登入後的畫面如下。左邊是側邊欄，右邊是開著的「資料瀏覽器」，每個資料瀏覽器顯示一個 Phema。</p>
-<figure>
-  <img src="images/tw-04-first-run.png" alt="第一次登入後：左邊是新手入門工作區，右邊並排著台灣半導體觀察與策略監看">
-</figure>
-<ul class="legend">
-  <li data-n="1"><span><b>工作區：</b>目前的工作區（新手入門），數字是開著的資料瀏覽器數量。工作區與版面會自動保存。</span></li>
-  <li data-n="2"><span><b>已開啟瀏覽器：</b>點一下就切換到那個資料瀏覽器。</span></li>
-  <li data-n="3"><span><b>新增資料瀏覽器：</b>開啟其他 Phema（見下方）。</span></li>
-  <li data-n="4"><span><b>終端設定：</b>語言、資料來源與金鑰、連線（這台電腦上的元件）、Plaza 帳戶與點數。</span></li>
-  <li data-n="5"><span><b>連線狀態：</b>顯示「tw-001-olive-canyon.retis.ai / 已連線」就是正常。</span></li>
-  <li data-n="6"><span><b>Plaza 帳戶：</b>您的帳戶圖示，可登出或查看帳戶。</span></li>
-  <li data-n="7"><span><b>資料瀏覽器的標題列：</b>右邊的按鈕可重新載入（↻）、聚焦（⛶，放大成整個畫面，下方會出現各瀏覽器的分頁）或關閉（×）。拖曳標題列可移動，拖曳邊緣可調整大小。</span></li>
-  <li data-n="8"><span><b>試用範例：</b>策略監看裡的一鍵範例，見 <a href="#monitor">第 7 節</a>。</span></li>
+<p>登入後的畫面如下。左邊是側邊欄，右邊是開著的「資料瀏覽器」，每個資料瀏覽器顯示一個 Phema。</p>
+<figure><img src="images/tw-04-first-run.png" alt="第一次登入後的畫面（單一視窗）：上方列有 ⌘ 終端指令、通知鈴鐺、點數與 Plaza 帳戶；側邊欄有工作區、新增資料瀏覽器與「我的檔案」；右邊並排著台灣半導體觀察與策略監看。"></figure>
+<ul>
+  <li><b>工作區：</b>目前的工作區與開著的資料瀏覽器。工作區與版面會自動保存。</li>
+  <li><b>新增資料瀏覽器：</b>開啟其他 Phema（見下方）。</li>
+  <li><b>我的檔案：</b>我的最愛、最近與您儲存的頁面群組（見下方）。</li>
+  <li><b>⌘ 終端指令：</b>搜尋頁面、股票、代理與操作（見下方）。</li>
+  <li><b>通知：</b>鈴鐺上的數字是未讀通知的數量。</li>
+  <li><b>點數：</b>Plaza 名稱旁顯示目前的點數，點一下會打開點數支出（見 <a href="#points">附錄 A</a>）。</li>
+  <li><b>終端設定：</b>語言、終端視窗、資料來源與金鑰、連線（這台電腦與配對的電腦）、AI 應用程式、Plaza 帳戶與點數。</li>
+  <li><b>資料瀏覽器的標題列：</b>右邊的按鈕可重新載入（↻）、儲存並複製圖片（相機）、Phema 內容（▣）、聚焦或關閉（×）。拖曳標題列可移動，拖曳邊緣可調整大小。</li>
 </ul>
 
 <h3>開啟 Phema</h3>
 <ol>
-  <li>在側邊欄按 <span class="ui">新增資料瀏覽器</span>，會打開「Phema 版面」視窗：<b>這台電腦</b> 下是您電腦上的 Retis MAS Manager，<b>目錄</b> 下是 tw-001 提供的 4 個 Phema。</li>
-  <li>點選一個，右邊會顯示說明。<span class="ui">來源模式</span> 保持 <span class="ui">參數</span>（即時取得資料）。若選 <span class="ui">快照</span>，則是開啟先前保存、不會再更新的內容，可先按 <span class="ui">檢視內容</span> 看看。</li>
+  <li>在側邊欄按 <span class="ui">新增資料瀏覽器</span>，會打開「Phema 版面」視窗。在 <span class="ui">搜尋 Phema</span> 輸入名稱可以縮小清單；標示 <b>本機</b> 的是您電腦上的 Phema（例如 Retis MAS Manager），<b>目錄</b> 下是 tw-001 提供的 Phema。</li>
+  <li>每一列用一行顯示 Phema 的說明。點選一個，右邊會顯示完整說明、<span class="ui">擁有者</span> 與一張圖片：<span class="ui">上次畫面預覽</span>（您上次在這個終端看到的畫面，「已儲存畫面，非即時資料」），沒有的話是 <span class="ui">發布者提供的圖片</span>（「範例資料，非即時資料」，點一下可放大），兩者都沒有時顯示 <span class="ui">尚無已儲存的畫面</span> 與 <span class="ui">版面結構</span>。<span class="ui">來源模式</span> 保持 <span class="ui">參數</span>（即時取得資料）。若選 <span class="ui">快照</span>，則是開啟先前保存、不會再更新的內容，可先按 <span class="ui">檢視內容</span> 看看。</li>
   <li><span class="ui">開啟版面配置於</span> 選 <span class="ui">新增資料瀏覽器</span>（另開一個）或 <span class="ui">目前資料瀏覽器</span>（取代目前這個），再按 <span class="ui">開啟 &lt;名稱&gt;</span>。</li>
 </ol>
-<figure><img src="images/tw-05-phema-chooser.png" alt="Phema 版面視窗：這台電腦下的 Retis MAS Manager，目錄下的新手入門、台灣半導體觀察、策略監看、地球檢視"></figure>
+<figure><img src="images/tw-05-phema-chooser.png" alt="「Phema 版面」視窗：搜尋 Phema 欄位、標示本機的 Retis MAS Manager、目錄下每個 Phema 的一行說明；選了台灣半導體觀察，右邊顯示它的說明、擁有者與「發布者提供的圖片 · 範例資料，非即時資料」。"></figure>
 <div class="tablewrap">
 <table>
-  <tr><th>Phema</th><th>用途</th><th>需要金鑰？</th><th>點數</th></tr>
-  <tr><td><b>新手入門</b></td><td>新帳號第一次開啟時的內容清單：先開台灣半導體觀察，再開策略監看。</td><td>不需要</td><td>0</td></tr>
-  <tr><td><b>台灣半導體觀察</b></td><td>五檔台灣半導體股票的報價、走勢圖、新聞、公司資料與基本面；可請分析師評論新聞。</td><td>不需要；走勢圖與新聞使用本機 yfinance，或其他提供這些資料的資料來源</td><td>看資料 0；分析師評論每次 3–4 點</td></tr>
-  <tr><td><b>策略監看</b></td><td>建立交易策略、看即時訊號、回測，並用模擬帳戶練習。</td><td>不需要；價格與回測用本機 yfinance，有富果金鑰可改用富果</td><td>建立、更新 0；回測 5；執行中每一步 10</td></tr>
-  <tr><td><b>地球檢視</b></td><td>3D 地球或平面地圖，疊加各國數值、地震、空氣品質與地圖圖磚等圖層。</td><td>各國數值不需要；地圖圖磚、地震與空氣品質需要</td><td>0</td></tr>
+  <tr><th>Phema</th><th>用途</th><th>說明</th></tr>
+  <tr><td><b>新手入門</b></td><td>新帳號第一次開啟時的內容清單。</td><td><a href="#getting-started">第 5 節</a></td></tr>
+  <tr><td><b>台灣半導體觀察</b></td><td>五檔台灣半導體股票的報價、走勢圖、新聞、公司資料、基本面與籌碼；可請分析師評論新聞。</td><td><a href="#watch">第 6 節</a></td></tr>
+  <tr><td><b>策略監看</b></td><td>建立交易策略、看即時訊號、回測，並用模擬帳戶練習。</td><td><a href="#monitor">第 7 節</a></td></tr>
+  <tr><td><b>地球檢視</b></td><td>3D 地球或平面地圖，疊加各國數值、地震、空氣品質與地圖圖磚等圖層。</td><td><a href="#globe">第 8 節</a></td></tr>
+  <tr><td><b>個股頁</b>、<b>台股每日盤勢</b></td><td>一檔台股的圖表與公司資料；當天的台股盤勢。</td><td><a href="#market">第 9 節</a></td></tr>
+  <tr><td><b>交易台 · 個股</b>、<b>· 權證</b>、<b>· 外匯</b>、<b>· 債券</b></td><td>給交易人員的市場資料。</td><td><a href="#desk">第 10 節</a></td></tr>
+  <tr><td><b>AI Phema 設計師</b>、<b>Attas 顧問</b>、<b>Persona 詢問與訓練</b></td><td>用文字設計頁面；詢問使用方法；向 Persona 提問。</td><td><a href="#ai">第 11 節</a></td></tr>
+  <tr><td><b>策略建構器</b></td><td>用積木組出策略，並逐根 K 棒走一遍。</td><td><a href="#builder">第 12 節</a></td></tr>
+  <tr><td><b>視圖目錄</b></td><td>網站上的每個頁面與代理視圖，以及它們的發布者、資料與費用。</td><td><a href="#ai">第 11 節</a></td></tr>
+  <tr><td><b>權限檢視器</b></td><td>您所屬的角色，以及誰可以查看與使用您的代理和 Phema。</td><td><a href="#ai">第 11 節</a></td></tr>
 </table>
 </div>
+<p>您電腦上的本機元件也有自己的 Phema：資產儲存、RSS Viewer、新聞監測、本機對話、分析師情緒與本機警示，見 <a href="#local">第 13 節</a>。</p>
+
+<h3 id="search">搜尋（⌘K）</h3>
+<p>按上方列的 <span class="ui">⌘</span>（<span class="ui">終端指令</span>），或在 Mac 按 <b>⌘K</b>、在 Windows 按 <b>Ctrl+K</b>，再輸入文字。結果分成 <span class="ui">頁面</span>、<span class="ui">金融商品</span>、<span class="ui">代理</span>、<span class="ui">工作區</span>、<span class="ui">最近</span> 與 <span class="ui">操作</span>。用 ↑↓ 選擇，Enter 開啟，Tab 看可以開啟它的頁面，Esc 關閉。選一檔股票後按 <span class="ui">開啟於</span>，可以直接在 <b>個股頁</b>、<b>交易台 · 個股</b> 或 <b>台灣半導體觀察</b> 打開它。搜尋股票需要本機 yfinance 這類能搜尋金融商品的來源。</p>
+<figure><img src="images/tw-07-search.png" alt="搜尋視窗：輸入 2330 後的結果分組，金融商品的「開啟於」選單列出個股頁、交易台 · 個股與台灣半導體觀察。"></figure>
+
+<h3 id="my-files">我的檔案、通知與圖片</h3>
+<ul>
+  <li><b>我的檔案：</b>側邊欄的 <span class="ui">我的檔案</span> 區有 <span class="ui">我的最愛</span>（在詳細資料按 <span class="ui">加星號</span>，最多 200 個）、<span class="ui">最近</span>（最近 30 個）與 <span class="ui">我的檔案</span>。按 <span class="ui">儲存群組</span> 可以把最多 12 個開著的頁面存成一組，之後 <span class="ui">在此開啟</span> 或 <span class="ui">在新工作區開啟</span>。</li>
+  <li><b>通知：</b>鈴鐺保留終端的訊息，以及這台電腦上的程式（例如本機警示）送來的通知，可以 <span class="ui">全部標為已讀</span> 或 <span class="ui">全部清除</span>；保留 1、7、30 或 90 天。</li>
+  <li><b>儲存並複製圖片：</b>標題列的相機按鈕會把視窗內容存成此頁的快照，並複製視窗的圖片，可以直接貼到郵件或文件。要再看快照，從新增資料瀏覽器開啟該頁面，<span class="ui">來源模式</span> 選 <span class="ui">快照</span>。</li>
+  <li><b>第一次開啟的導覽：</b>有些頁面第一次開啟時會顯示幾步導覽，之後可按視窗的 <span class="ui">?</span> 再看。</li>
+</ul>
+<figure><img src="images/tw-08-my-files.png" alt="側邊欄的「我的檔案」區：我的最愛、最近與一個已儲存的頁面群組，右邊是群組的詳細資料（在此開啟、在新工作區開啟）。"></figure>
+
+<h3 id="windows">單一視窗或獨立視窗</h3>
+<p>在 <span class="ui">終端設定 → 終端視窗 → 版面配置</span> 選 <span class="ui">單一視窗</span>（每個頁面是終端頁面裡的面板）或 <span class="ui">獨立視窗</span>（每個頁面開在自己的視窗，終端頁面變成 Retis Terminal 工具列）。工具列的 <span class="ui">排列</span> 可以 <span class="ui">在此螢幕並排</span>、<span class="ui">集中到這裡</span> 或 <span class="ui">使用所有螢幕…</span>。在瀏覽器（包括 Windows）使用獨立視窗時，請允許這個終端網址的彈出視窗。再次打開 Retis Terminal 時，視窗會回到原來的位置。</p>
+<figure><img src="images/tw-09-separate-windows.png" alt="獨立視窗模式：上方的 Retis Terminal 工具列（工作區、新增資料瀏覽器、代理工作區、我的檔案、視窗、排列、通知、設定），下方兩個頁面視窗。"></figure>
+<ul>
+  <li><b>設定在獨立的視窗：</b>在獨立視窗模式，工具列的 <span class="ui">設定</span> 會在獨立的視窗打開終端設定。它的 <span class="ui">AI 應用程式</span> 分頁列出這個帳戶允許的 AI 應用程式，每個都有 <span class="ui">撤銷</span>（見 <a href="#mcp">第 14 節</a>）。</li>
+  <li><b>工作區歷史：</b><span class="ui">工作區 → 工作區歷史</span> 列出這個工作區之前的版本與畫面，按 <span class="ui">還原版本</span> 換回。保留的數量在 <span class="ui">終端設定 → 終端視窗 → 工作區歷史</span> 設定。</li>
+  <li><b>關閉時還有未儲存的變更：</b>關閉頁面或結束 Retis Terminal 時，會詢問 <span class="ui">關閉前要儲存變更嗎？</span>（<span class="ui">取消</span>、<span class="ui">不儲存</span>、<span class="ui">儲存</span>）。</li>
+  <li><b>預設來源：</b>標題列的 ▣（<span class="ui">Phema 內容</span>）可以為頁面讀取的每一種資料指定 <span class="ui">預設來源</span>，或保持 <span class="ui">自動</span>。</li>
+  <li><b>傳送意見回饋：</b>在 ⌘ 選 <span class="ui">傳送意見回饋</span>，選 <span class="ui">錯誤</span>、<span class="ui">建議</span> 或 <span class="ui">問題</span> 後送出。傳送前會移除金鑰與權杖。</li>
+</ul>
+<p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/workspace.md">工作區、視窗與搜尋</a>。</p>
 
 <!-- ============================== 4 ============================== -->
 <h2 id="keys">4. 設定您自己的金鑰（選用）</h2>
@@ -305,22 +339,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
       <li>標示「<b>使用我的金鑰</b>」的需要您自己的金鑰。還沒設定時右邊顯示「無法存取」。</li>
     </ul>
   </li>
-  <li>點該資料來源那一列（例如 <span class="ui">FugleDataSource</span>），展開 <span class="ui">進階：手動 API 金鑰連線</span>，在 <span class="ui">API 金鑰</span> 貼上您的金鑰，按 <span class="ui">儲存來源設定</span>。</li>
+  <li>點該資料來源那一列（例如 <span class="ui">Fugle</span>），展開 <span class="ui">進階：手動 API 金鑰連線</span>，在 <span class="ui">API 金鑰</span> 貼上您的金鑰，按 <span class="ui">儲存來源設定</span>。</li>
   <li>儲存後會顯示「已存金鑰：…」（只顯示部分字元），以及「僅傳送至 api.fugle.tw」這類的主機名稱。Retis Terminal 只會把金鑰送到這裡列出的主機；日後資料商若改用其他主機，畫面會請您重新儲存金鑰。</li>
   <li>要移除金鑰時，勾選 <span class="ui">移除已存金鑰</span>，再按 <span class="ui">儲存來源設定</span>。</li>
 </ol>
-<figure class="narrow"><img src="images/tw-30-settings-sources.png" alt="終端設定的資料來源分頁：Fugle 那一列展開，可輸入 API 金鑰，僅傳送至 api.fugle.tw"></figure>
+<figure><img src="images/tw-30-settings-sources.png" alt="終端設定的「資料來源」分頁：依名稱篩選 fugle，Fugle 那一列展開「進階：手動 API 金鑰連線」，可輸入 API 金鑰，僅傳送至 api.fugle.tw；下方是「LLM 金鑰」區"></figure>
 
 <div class="tablewrap">
 <table>
   <tr><th>資料來源（清單上的名稱）</th><th>用在哪裡</th></tr>
   <tr><td><b>Local yfinance</b>（本機 yfinance，公開資料 · 無需金鑰）</td><td>台灣半導體觀察的報價、走勢圖、新聞、公司資料與基本面；策略監看的價格與回測。在您的電腦上執行，見 <a href="#local-yfinance">第 2 節</a>。</td></tr>
   <tr><td><b>Local OpenStreetMap</b>（本機 OpenStreetMap，無需金鑰）</td><td>地球檢視的 OpenStreetMap 標準地圖與 OpenTopoMap 地形圖。在您的電腦上執行，見 <a href="#local-osm">第 2 節</a>。</td></tr>
-  <tr><td><b>FugleDataSource</b>（富果行情 API）</td><td>台灣半導體觀察的報價、走勢圖與公司資料；策略監看的價格來源與回測，包括台指期、股票期貨等（例如 <code>CDF.TAIFEX</code>，台積電期貨近月連續）。不能安裝本機 yfinance 的電腦可改用富果。取得金鑰：<a href="https://developer.fugle.tw/docs/pricing/?utm_source=attas&amp;utm_medium=guide&amp;utm_campaign=attas_pricing&amp;utm_content=user_guide_zh_data_sources">富果行情 API 方案</a>（合作推廣連結）。</td></tr>
+  <tr><td><b>Fugle</b>（富果行情 API）</td><td>台灣半導體觀察的報價、走勢圖與公司資料；策略監看的價格來源與回測，包括台指期、股票期貨等（例如 <code>CDF.TAIFEX</code>，台積電期貨近月連續）。不能安裝本機 yfinance 的電腦可改用富果。取得金鑰：<a href="https://developer.fugle.tw/docs/pricing/?utm_source=attas&amp;utm_medium=guide&amp;utm_campaign=attas_pricing&amp;utm_content=user_guide_zh_data_sources">富果行情 API 方案</a>（合作推廣連結）。</td></tr>
   <tr><td><b>其他資料來源</b>（例如 Bloomberg、LSEG、Alpha Vantage、FinMind 等）</td><td>不只富果：任何提供 API 的資料來源，或像 yfinance 這樣安裝在您電腦上的套件，都可以接上 Retis Terminal。您要的資料來源請寫信到 <a href="mailto:datasources@retis.ai">datasources@retis.ai</a>（見下方）。</td></tr>
-  <tr><td><b>StadiaMapsDataSource</b>、<b>MapTilerDataSource</b>、<b>ThunderforestDataSource</b></td><td>地球檢視的地圖圖磚（街道圖、地形圖等）。在 Retis 使用需要該供應商的付費方案，見 <a href="#globe">第 8 節</a>。</td></tr>
-  <tr><td><b>TaiwanCWADataSource</b>（中央氣象署）</td><td>地球檢視的地震與測站氣溫圖層。需要中央氣象署的授權碼。</td></tr>
-  <tr><td><b>TaiwanMOENVDataSource</b>（環境部）</td><td>地球檢視的空氣品質圖層。需要環境部的 API 金鑰。</td></tr>
+  <tr><td><b>StadiaMaps</b>、<b>MapTiler</b>、<b>Thunderforest</b></td><td>地球檢視的地圖圖磚（街道圖、地形圖等）。在 Retis 使用需要該供應商的付費方案，見 <a href="#globe">第 8 節</a>。</td></tr>
+  <tr><td><b>TaiwanCWA</b>（中央氣象署）</td><td>地球檢視的地震與測站氣溫圖層。需要中央氣象署的授權碼。</td></tr>
+  <tr><td><b>TaiwanMOENV</b>（環境部）</td><td>地球檢視的空氣品質圖層。需要環境部的 API 金鑰。</td></tr>
   <tr><td><b>LLM 金鑰</b>：Anthropic、OpenAI（清單最下方）</td><td>台灣半導體觀察的分析師評論改用您自己的金鑰撰寫，扣的點數較少。</td></tr>
 </table>
 </div>
@@ -350,19 +384,17 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <!-- ============================== 6 ============================== -->
 <h2 id="watch">6. 台灣半導體觀察</h2>
 <p><b>用途：</b>一次看五檔台灣半導體股票：台積電（2330.TW）、聯電（2303.TW）、聯發科（2454.TW）、日月光投控（3711.TW）與瑞昱（2379.TW）。可以看報價、走勢圖、最新新聞、公司資料與基本面，也可以請分析師評論新聞。看資料不扣點，只有請分析師評論會用點數。</p>
-<p><b>開啟：</b>第一次登入時自動開啟；或按 <span class="ui">新增資料瀏覽器</span> → <span class="ui">台灣半導體觀察</span>。開著的時候，報價每 2 分鐘自動更新一次。</p>
-<figure>
-  <img src="images/tw-10-watch.png" alt="台灣半導體觀察：觀察清單、市場分頁的走勢圖與最新五則新聞、分析師卡片">
-</figure>
+<p><b>開啟：</b>第一次登入時自動開啟；或按 <span class="ui">新增資料瀏覽器</span> → <span class="ui">台灣半導體觀察</span>。有即時來源時（您自己的富果金鑰，或本機 yfinance），報價即時更新，標示「即時 · 來源」；否則每 2 分鐘更新一次。</p>
+<figure><img src="images/tw-10-watch.png" alt="台灣半導體觀察：觀察清單（標示「即時 · 來源」）、市場分頁的走勢圖與圖表工具、最新五則新聞與分析師卡片。"></figure>
 <ul class="legend">
   <li data-n="1"><span><b>編輯清單：</b>改變觀察的股票。輸入 1 至 12 個代碼，以逗號分隔（例如 <code>2330.TW, 6488.TWO</code>，上市用 .TW、上櫃用 .TWO），按 <span class="ui">套用</span>。<span class="ui">恢復預設</span> 回到原本五檔，<span class="ui">取消</span> 不變更。</span></li>
   <li data-n="2"><span><b>重新整理：</b>立刻重新取得全部內容。旁邊的「更新於」是上次更新的時間。</span></li>
-  <li data-n="3"><span><b>來源：</b>報價的資料來源：TWSEDataSource（證交所）、TPExDataSource（櫃買中心）或 Local yfinance（本機 yfinance）。儲存富果金鑰後會多出富果。</span></li>
+  <li data-n="3"><span><b>來源：</b>報價的資料來源：TWSE（證交所）、TPEx（櫃買中心）或 Local yfinance（本機 yfinance）。儲存富果金鑰後會多出富果。</span></li>
   <li data-n="4"><span><b>使用說明：</b>展開畫面內建的說明。</span></li>
   <li data-n="5"><span><b>觀察清單：</b>代碼、名稱、成交價、漲跌、漲跌幅、成交量與報價時間。點一列，下方的圖表、新聞與公司資料就換成那一檔。</span></li>
-  <li data-n="6"><span><b>分頁：</b>市場、公司資訊、基本面、ESG（見下方）。</span></li>
+  <li data-n="6"><span><b>分頁：</b>市場、公司資訊、基本面、ESG 與籌碼（見下方）。</span></li>
   <li data-n="7"><span><b>區間與週期：</b>區間可選 5 天、1 個月、3 個月、6 個月、1 年；週期可選分線、日線、週線、月線。把游標移到圖上可看當天的收盤與成交量，圖下方是區間最高、最低與區間漲跌。</span></li>
-  <li data-n="8"><span><b>最新五則：</b>這一檔的最新新聞（多為英文），來源是本機 yfinance。<span class="ui">新聞更新</span> 可選僅手動，或每 1、5、10、15、30、60 分鐘。台積電、聯電與日月光投控的新聞也包含它們的美國掛牌（TSM、UMC、ASX）。</span></li>
+  <li data-n="8"><span><b>最新五則：</b>這一檔的最新新聞（多為英文），來源是您的新聞來源，例如本機 RSS 或本機 yfinance；沒有新聞來源時，改顯示交易所的重大訊息。<span class="ui">新聞更新</span> 可選僅手動，或每 1、5、10、15、30、60 分鐘。台積電、聯電與日月光投控的新聞也包含它們的美國掛牌（TSM、UMC、ASX）。</span></li>
   <li data-n="9"><span><b>分析師卡片：</b>請分析師就畫面上的新聞發表看法（見下方）。</span></li>
 </ul>
 
@@ -370,19 +402,21 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ul>
   <li><b>公司資訊：</b>選中那一檔的名稱、中文名稱、英文名稱、產業類別、產業、國家、網站、幣別與簡介。</li>
   <li><b>基本面：</b>清單上所有股票的市值、每股盈餘（近四季）、本益比、股價淨值比、殖利率、52 週最低與最高，方便互相比較。</li>
-  <li><b>ESG：</b>tw-001 目前沒有提供 ESG 資料的來源，這個分頁會顯示「本站沒有可供您使用的來源提供 ESG 資料」。</li>
+  <li><b>ESG：</b>證交所與櫃買中心公開的永續數據。</li>
+  <li><b>籌碼：</b>三大法人、集保股權分散與董監持股。需要您自己的富果金鑰（開發者方案以上）；上櫃（.TWO）股票的三大法人也可以來自櫃買中心。</li>
 </ul>
+<p>走勢圖和個股頁一樣有圖表工具：指標、比較、畫線與 K 線回放（見 <a href="#market">第 9 節</a>），畫線會依每一檔股票保留。</p>
 <figure><img src="images/tw-12-watch-fundamental.png" alt="基本面分頁：五檔股票的市值、每股盈餘、本益比、股價淨值比、殖利率、52 週高低"></figure>
 
 <h3>請分析師評論</h3>
 <p>市場分頁下方有三張分析師卡片，每張可以請一位分析師評論目前顯示的新聞。分析師是虛構的研究角色，看法不是投資建議。</p>
 <ol>
   <li><span class="ui">選擇分析師</span>：清單旁會標示每次詢問的點數，例如「Cyrus Vale · 3 點」。按 ⓘ 可看點數明細。</li>
-  <li><span class="ui">撰寫模型</span>：<span class="ui">本站 · Claude Sonnet 5.5</span> 使用 tw-001 的模型；若您在 <span class="ui">終端設定</span> 存了自己的 Anthropic 或 OpenAI 金鑰，可選「我的 … 金鑰」，扣的點數較少。</li>
+  <li><span class="ui">撰寫模型</span>：選單依位置分組。<span class="ui">本站</span> 使用 tw-001 的模型；若您在 <span class="ui">終端設定</span> 存了自己的 Anthropic 或 OpenAI 金鑰，可選「我的 … 金鑰」，扣的點數較少；有本機 LLM 時，可選「這台電腦 · 模型」，免費。第一次傳送給外部 AI 服務商前會先詢問（見 <a href="#ai">第 11 節</a>）。評論標示「AI 撰寫、非投資建議」。</li>
   <li><span class="ui">詢問時機</span>：<span class="ui">僅在詢問時</span>（建議）、<span class="ui">隨新聞更新</span>，或 <span class="ui">每 N 分鐘</span>。後兩種會自動重複詢問，每次都會扣點。</li>
   <li>按 <span class="ui">詢問</span>。約半分鐘到一分鐘後，卡片會顯示評論，最下方是時間與實際扣的點數，例如「23:31 詢問 · 3 點」。任何步驟失敗都不扣點。重新打開畫面時會保留上一則評論，不會重複扣點。</li>
 </ol>
-<figure class="narrow"><img src="images/tw-11-watch-analyst.png" alt="分析師 1 卡片：Cyrus Vale 對台積電新聞的評論，最下方「23:31 詢問 · 3 點」"></figure>
+<figure><img src="images/tw-11-watch-analyst.png" alt="分析師卡片：選擇分析師（Cyrus Vale · 3 點）、撰寫模型選單（本站 · Claude Sonnet 5.5）、詢問時機（僅在詢問時），以及一則評論，最下方是「23:31 詢問 · 3 點」"></figure>
 <div class="tablewrap">
 <table>
   <tr><th>分析師</th><th class="num">本站模型</th><th class="num">用自己的 LLM 金鑰</th></tr>
@@ -421,7 +455,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <div class="box warn"><p><b>策略保存在 Retis Terminal 的這個視窗中，關閉視窗就會移除這些策略。</b>在瀏覽器另開的 Retis Terminal 分頁是另一個視窗，看不到這些策略。</p></div>
 
 <h3>7.2 啟動、訊號與模擬下單</h3>
-<p>點配對的分頁，按 <span class="ui">啟動</span>。策略會定時取得新價格並重算訊號，預設約每 2 分鐘一次。</p>
+<p>點配對的分頁，按 <span class="ui">啟動</span>。策略會定時取得新價格並重算訊號，預設約每 2 分鐘一次。第一步要讀取歷史價格，狀態顯示 <span class="ui">啟動中…</span>，這時也可以按 <span class="ui">停止</span>。</p>
 <figure><img src="images/tw-22-sm-pair-running.png" alt="配對分頁執行中：進場訊號未達條件，價差 Z 分數 -1.53，門檻 -2.00"></figure>
 <ul>
   <li><b>進場訊號 / 出場訊號：</b>上方是規則（例如「價差 Z 分數 ≤ −2」），下方是 <span class="ui">目前數值</span> 與 <span class="ui">門檻</span>。上圖的 Z 分數是 −1.53，還沒低於 −2，所以顯示「未達條件」。</li>
@@ -439,7 +473,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <figure><img src="images/tw-21-sm-new-strategy.png" alt="新增策略表單：範本、主要股票、參考股票、價格來源、名稱，建立與取消"></figure>
 <ul>
   <li><b>代碼：</b>上市股票用 <code>.TW</code>（例如 <code>2330.TW</code>），上櫃股票用 <code>.TWO</code>（例如 <code>6488.TWO</code>）。</li>
-  <li><b>價格來源：</b>預設是 Local yfinance（本機 yfinance，免費）。在 <span class="ui">終端設定 → 資料來源</span> 存了富果金鑰後，同一個視窗會出現 FugleDataSource；若沒看到，請重新開啟策略監看。</li>
+  <li><b>價格來源：</b>預設是 Local yfinance（本機 yfinance，免費）。在 <span class="ui">終端設定 → 資料來源</span> 存了富果金鑰後，同一個視窗會出現 Fugle；若沒看到，請重新開啟策略監看。</li>
 </ul>
 <div class="tablewrap">
 <table>
@@ -484,10 +518,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><span class="ui">歷史來源</span> 預設是「Local yfinance · data_fetch · 免費」，有富果金鑰可改選富果（標示「你的金鑰」）。旁邊的欄位預設是 <code>adjustedClose</code>（還原收盤價），可避免除權息造成的價格跳動；股票對期貨的配對預設是 <code>close</code>（見 7.6）。按 <span class="ui">執行回測</span>，約十幾秒後出現結果。</li>
 </ol>
 <figure><img src="images/tw-24-sm-backtest-settings.png" alt="回測的測試設定：交易腿、數量配置、測試期間、K 棒間隔與歷史來源"></figure>
-<figure>
-  <img src="images/tw-25-sm-backtest-result.png" alt="回測結果：總損益 +266.24、報酬率 +5.82%、已平倉交易數 3、勝率 66.67%、最大回撤 171.56，下方是損益與價差 Z 分數的圖表">
-  <figcaption>2330.TW / 2303.TW 最近 6 個月（日 K、還原收盤價、本機 yfinance）的回測結果，「線條」選單加選了價差 Z 分數。這只是示範，不代表未來表現。</figcaption>
-</figure>
+<figure><img src="images/tw-25-sm-backtest-result.png" alt="回測結果：上方是總損益、報酬率、已平倉交易數、勝率與最大回撤，下方是依同一條時間軸上下排列的損益、報酬率與價差 Z 分數面板，以及「模擬、非投資建議」標示。"></figure>
 <div class="tablewrap">
 <table>
   <tr><th>結果</th><th>意思</th></tr>
@@ -501,7 +532,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </table>
 </div>
 <ul>
-  <li><b>圖表：</b>「累計損益」圖上的綠色與紅色標記是進場與出場，標籤是成交價格。按 <span class="ui">線條</span> 可加選價差 Z 分數、避險價差、兩檔價格等；<span class="ui">放大圖表</span> 可看大圖。下方的「配對價格散佈圖」畫出兩檔價格的關係與迴歸線 ±2σ。</li>
+  <li><b>圖表：</b>總損益、已實現與未實現損益、報酬率等面板依同一條時間軸上下排列，綠色與紅色標記是進場與出場，標籤是成交價格。按 <span class="ui">線條</span> 可加選價差 Z 分數、避險價差、兩檔價格等；可以縮放、畫線、<span class="ui">重設檢視</span> 與 <span class="ui">對數刻度</span>，<span class="ui">放大圖表</span> 可看大圖。下方的「配對價格散佈圖」畫出兩檔價格的關係與迴歸線 ±2σ。</li>
   <li><b>交易明細：</b>圖表下方列出每一筆交易的進出場時間、價格、配對單位與損益。</li>
   <li><b>儲存：</b>按 <span class="ui">儲存回測</span> 保存在這個視窗（每個策略最多 20 份），之後從 <span class="ui">已儲存的回測報告</span> 重新開啟。沒有儲存的回測在離開分頁時會刪除。展開 <span class="ui">報告內容與來源紀錄</span> 可看每一筆價格的來源。</li>
   <li><b>刪除已儲存的回測：</b>在已儲存的回測報告清單選它，按 <span class="ui">下載報告</span> 旁的 <span class="ui">刪除已儲存的回測</span>，再按 <span class="ui">刪除</span> 確認。</li>
@@ -514,10 +545,18 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </div>
 
 <h3>7.6 用富果資料（選用）</h3>
-<p>在 <span class="ui">終端設定 → 資料來源</span> 存了富果金鑰後，<span class="ui">新增策略</span> 的價格來源與回測的歷史來源都可以選 FugleDataSource（標示「你的金鑰」）。富果的資料是您與富果之間的用量，不扣 Retis 的資料點數；策略本身的點數（回測 5、每一步 10）不變。還沒有富果金鑰，見 <a href="#keys">第 4 節</a>。</p>
+<p>在 <span class="ui">終端設定 → 資料來源</span> 存了富果金鑰後，<span class="ui">新增策略</span> 的價格來源與回測的歷史來源都可以選 Fugle（標示「你的金鑰」）。富果的資料是您與富果之間的用量，不扣 Retis 的資料點數；策略本身的點數（回測 5、每一步 10）不變。還沒有富果金鑰，見 <a href="#keys">第 4 節</a>。</p>
 <ul>
   <li>富果一次查詢的期間少於 1 年，較長的回測期間 Retis Terminal 會自動分段查詢。</li>
   <li>富果也提供期貨歷史資料，可以做股票對期貨的配對，例如主要股票 <code>2330.TW</code>、參考股票 <code>CDF.TAIFEX</code>（台積電期貨，近月連續；富果的期貨方案見 <a href="#partners">附錄 E</a>）。現貨對期貨的配對，兩腿與回測的價格欄位預設都是 <code>close</code>，請保持這個設定：期貨沒有還原價，現股用還原價會讓價差因股利失真。近月連續序列在每月換月時會有價格跳動，可能影響價差、Z 分數與回測結果。</li>
+</ul>
+
+<h3>7.7 執行狀態與策略建構器</h3>
+<ul>
+  <li><b>執行狀態：</b><span class="ui">啟動中…</span>、<span class="ui">執行中</span>、<span class="ui">已暫停</span>（步驟失敗或視窗已登出，終端暫停了執行）、<span class="ui">排程執行中 · 尚未啟動</span>（啟動沒有完成，按 <span class="ui">停止</span> 結束）、<span class="ui">停止中…</span> 與 <span class="ui">已停止</span>。</li>
+  <li><b>從策略建構器送來的策略：</b>約 15 秒內出現，狀態為已停止，並顯示「已從策略建構器加入「名稱」。」它會和建構器保持連線，在任一邊修改都會同步（見 <a href="#builder">第 12 節</a>）。</li>
+  <li><b>沒有價格來源時：</b>畫面會請您在 <span class="ui">終端設定 → 連線</span> 配對一台執行 Retis MAS 管理員（含本機 yfinance）的電腦，或在 <span class="ui">終端設定 → 資料來源</span> 加入您自己的富果金鑰。策略在這台電腦上的價格來源沒有執行時，請到 Retis MAS 管理員啟動它。</li>
+  <li>結果都標示「模擬、非投資建議」。</li>
 </ul>
 
 <!-- ============================== 8 ============================== -->
@@ -531,7 +570,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li data-n="1"><span><b>地圖：</b>地球儀，或平面的等距圓柱、麥卡托、等面積地球、羅賓森、摩爾威德投影。拖曳可旋轉或平移。</span></li>
   <li data-n="2"><span><b>內容：</b><span class="ui">參數</span> 是即時內容；<span class="ui">快照</span> 是先前保存的唯讀內容，選一個後按 <span class="ui">檢視內容</span>。</span></li>
   <li data-n="3"><span><b>保存快照：</b>把目前的圖層存成唯讀快照。</span></li>
-  <li data-n="4"><span><b>經度、緯度、前往、儲存視角：</b>輸入經緯度後按 <span class="ui">前往</span>；<span class="ui">儲存視角</span> 記住目前的位置。</span></li>
+  <li data-n="4"><span><b>經度、緯度、前往、儲存視角：</b>輸入經緯度（WGS84）後按 <span class="ui">前往</span>；<span class="ui">儲存視角</span> 記住目前的位置。地圖下方的一行顯示畫面中心：先緯度、後經度，到小數第四位，以及觀看高度（10 公里以下用 m，以上用 km）。</span></li>
   <li data-n="5"><span><b>使用說明：</b>畫面內建的說明。</span></li>
   <li data-n="6"><span><b>圖層：</b>按 <span class="ui">+ 圖層</span> 從資料來源加入圖層（見下方）。</span></li>
   <li data-n="7"><span><b>地圖按鈕：</b>放大（+）、縮小（−）、<span class="ui">回到儲存位置</span>、<span class="ui">測距</span>（在地圖上拖曳量距離，按 Esc 結束），以及放大地圖（四角箭頭）。</span></li>
@@ -556,7 +595,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </div>
 <p>例如選 World Bank，<span class="ui">指標</span> 保留預設的 <code>SP.POP.TOTL</code>（人口），按 <span class="ui">加入圖層</span>，各國就會依人口多寡著色。下圖改用了羅賓森投影，並展開了圖層的詳細資訊。</p>
 <figure><img src="images/tw-41-globe-layer.png" alt="羅賓森投影的世界地圖，World Bank 人口圖層依五分位著色，左邊是圖層列與不透明度"></figure>
-<p>每個圖層一列：勾選框顯示或隱藏，接著是顏色、縮放至圖層、↻ 重新整理、⚙ 圖層設定（只顯示符合條件的圖徵、以某個屬性當標籤、標籤字型）、詳細資訊（含不透明度）與 × 移除。圖層與視角會保存在這個 Retis Terminal 裡（畫面顯示「已保存在此終端」）。</p>
+<p>每個圖層一列：勾選框顯示或隱藏，接著是顏色、縮放至圖層、↻ 重新整理、⚙ 圖層設定（只顯示符合條件的圖徵、以某個屬性當標籤、標籤字型）、詳細資訊（含不透明度）與 × 移除。圖層與視角會保存在這個 Retis Terminal 裡（畫面顯示「已保存在此終端」）。拖曳圖層清單的邊緣可以調整寬度。加入圖層時，表單會說明向來源查詢地圖的哪個部分：「範圍：地球目前可見部分」或「位置：畫面中心」。</p>
+
+<h3 id="globe-messages">可能出現的訊息</h3>
+<div class="tablewrap">
+<table>
+  <tr><th>訊息</th><th>意思</th></tr>
+  <tr><td>「{來源} 沒有在這台電腦上執行，所以「{圖層}」無法載入。請先啟動它，再按 ↻。」</td><td>圖層需要的本機元件（例如本機 OpenStreetMap）已停止。請在 Retis MAS 管理員啟動它，再按圖層的 ↻。</td></tr>
+  <tr><td>「此來源沒有這個地區的資料」</td><td>出現在國家的資訊卡：圖層的來源沒有這個國家的數值（例如 World Bank 沒有台灣的資料）。</td></tr>
+  <tr><td>「· 即時 · {來源} · {時間}」</td><td>出現在圖層清單中來自資料來源的圖層下方：來源與資料取得的時間。「{n} 筆沒有位置，未畫出」與「{n} 筆在此地圖上沒有對應的國家」（如全球、所得分組等合計）是地圖無法放上的筆數。</td></tr>
+  <tr><td>「目前沒有資料來源提供地理資料。」</td><td>目前沒有您可以使用的來源提供地圖資料，請稍後再試。</td></tr>
+  <tr><td>「請輸入 WGS84 經度（−180…180）與緯度（−90…90）。」</td><td>經度或緯度超出範圍。</td></tr>
+  <tr><td>「Zoom in further: this layer is drawn for an area of at most about {n} km across.」</td><td>這個圖層只畫小範圍（訊息只有英文）：請放大地圖，再加入或重新整理圖層。</td></tr>
+  <tr><td>「此檢視超過 160 KB 上限。請先移除圖層。」</td><td>圖層或圖徵太多，請移除一個。</td></tr>
+</table>
+</div>
+<figure><img src="images/tw-46-globe-messages.png" alt="地球檢視加入 World Bank 人口圖層：圖層列的「· 即時 · World Bank … · 時間 · n 筆在此地圖上沒有對應的國家」、台灣的資訊卡顯示「此來源沒有這個地區的資料」，以及地圖下方的座標列。"></figure>
 
 <h3 id="osm-layers">免費地圖：本機 OpenStreetMap 圖層</h3>
 <p>裝好本機 OpenStreetMap（見 <a href="#local-osm">第 2 節</a>）後，地球檢視就能加入兩種免費地圖：<b>Standard</b>（OpenStreetMap 標準地圖：道路、地名與建築）與 <b>Topographic</b>（OpenTopoMap 地形圖：等高線與地形陰影）。不需要金鑰，也不扣點。</p>
@@ -583,12 +637,103 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li>Thunderforest：Cycle、Transport、Landscape、Outdoors、Atlas、Neighbourhood。</li>
 </ul>
 <figure class="narrow"><img src="images/tw-42-globe-add-tiles.png" alt="加入圖層：Stadia Maps Data Source · Map tiles（需要您的金鑰），資料集 Smooth"></figure>
-<p>沒有存金鑰時，清單上會標示「（需要您的金鑰）」，按 <span class="ui">加入圖層</span> 會出現下面的提示。到 <span class="ui">終端設定 → 資料來源</span>，在 StadiaMapsDataSource 等那一列存入金鑰後（見 <a href="#keys">第 4 節</a>），再加入一次。</p>
+<p>沒有存金鑰時，清單上會標示「（需要您的金鑰）」，按 <span class="ui">加入圖層</span> 會出現下面的提示。到 <span class="ui">終端設定 → 資料來源</span>，在 StadiaMaps 等那一列存入金鑰後（見 <a href="#keys">第 4 節</a>），再加入一次。</p>
 <figure><img src="images/tw-43-globe-key-message.png" alt="提示：請在「終端設定 → 資料來源」加入您的金鑰。"></figure>
 <p>加入圖磚圖層後，右下角的出處標示會列出它的來源，例如「© Stadia Maps © OpenMapTiles © OpenStreetMap contributors」。圖磚依清單順序疊在資料圖層下方，每一層可以分別調整不透明度。</p>
 
 <!-- ============================== 9 ============================== -->
-<h2 id="ai-agent">9. 用 AI 代理程式協助測試與回報（選用）</h2>
+<h2 id="market" class="page">9. 個股頁與台股每日盤勢</h2>
+<p><b>個股頁</b> 一個頁面看一檔台股。在 <span class="ui">設定</span> 的 <span class="ui">股票代號</span> 輸入代號（例如 <code>2330.TW</code> 或 <code>6488.TWO</code>），按 <span class="ui">套用</span>；也可以用 ⌘K 搜尋股票，選 <span class="ui">開啟於 → 個股頁</span>。面板有 K 線（含 MA5、MA20、MA60 與成交量）、報價、公司資料、月營收、每股盈餘、融資融券、三大法人買賣超（股）、股利、重大訊息、ESG 與新聞。</p>
+<ul>
+  <li><b>資料：</b>報價、公司資料、月營收、每股盈餘、融資融券、股利、重大訊息與 ESG 來自證交所與櫃買中心，不需要金鑰。歷史價格來自本機 yfinance，或您自己的富果、FinMind 金鑰。新聞來自您的新聞來源，例如本機 RSS。</li>
+  <li><b>圖表工具：</b><span class="ui">週期</span>、<span class="ui">區間</span>、<span class="ui">圖表類型</span>（K線、平均K）；<span class="ui">ƒx 指標</span>（最多 8 個）、<span class="ui">⇄ 比較</span>（最多 4 個代號）、<span class="ui">⊞ 版面</span>、<span class="ui">📅 事件</span>、<span class="ui">± 部位</span>（只畫出風險與報酬，不會下單）、<span class="ui">⏰ 警示</span>（交給本機警示監看）與 <span class="ui">★ 指標組合</span>（存在本機檔案庫）。</li>
+  <li><b>畫線與回放：</b>趨勢線、射線、水平線、垂直線、平行通道、矩形、費波納契回檔、測量與文字，每張圖最多 100 條；<span class="ui">⏮ K線回放</span> 一根一根重播 K 線。畫線與圖表設定只保留到關閉此頁。</li>
+  <li><b>點數：</b>圖表免費；使用不需金鑰的來源時整頁免費，需要扣點的來源每個面板最多 30 點。</li>
+</ul>
+<figure><img src="images/tw-50-stock-page.png" alt="個股頁（2330.TW）：K 線與圖表工具列、報價、公司資料、月營收等面板。"></figure>
+<p><b>台股每日盤勢</b> 一頁看當天的台股，沒有設定：加權指數與櫃買指數、上市與上櫃漲跌家數（成交值前 500 檔）、漲幅、跌幅與成交值排行（各前 10 名）、上市類股指數（32 個）與台股新聞（最近 30 則）。市場數據來自證交所與櫃買中心，不需要金鑰，也不扣點；新聞來自您的新聞來源，例如本機 RSS。</p>
+<figure><img src="images/tw-52-market-watch.png" alt="台股每日盤勢：加權與櫃買指數、上市與上櫃漲跌家數、漲跌幅排行與成交值排行。"></figure>
+<p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/market-pages.md">個股頁、台股每日盤勢與交易台</a>。</p>
+
+<!-- ============================== 10 ============================== -->
+<h2 id="desk">10. 交易台</h2>
+<p>四個市場資料頁面：<b>交易台 · 個股</b>、<b>交易台 · 權證</b>、<b>交易台 · 外匯</b> 與 <b>交易台 · 債券</b>。填好上方的表單，按 <span class="ui">載入</span>。只顯示市場資料，不會下單，也不扣點。頁面上的說明文字目前是英文。</p>
+<div class="tablewrap">
+<table>
+  <tr><th>頁面</th><th>內容</th><th>資料</th></tr>
+  <tr><td><b>個股</b></td><td>最佳五檔、逐筆成交、流動性（成交量與 20 日平均相比、以 1 分 K 計算的 VWAP）與融資融券。</td><td>最佳五檔與逐筆成交需要您自己的富果金鑰；歷史價格來自富果、本機 yfinance 或 FinMind。</td></tr>
+  <tr><td><b>權證</b></td><td>標的股票在櫃買中心的權證（最多 600 檔）：發行商、條件、當日價格、價內外程度、溢價與實質槓桿（簡單）。</td><td>櫃買中心公開資料，不需要金鑰。不含證交所上市的權證。</td></tr>
+  <tr><td><b>外匯</b></td><td>即期匯率、10 天每日變動熱圖、新台幣交叉匯率、美元兌新台幣遠期與遠期試算。</td><td>期交所與中央銀行的參考匯率，不需要金鑰。</td></tr>
+  <tr><td><b>債券</b></td><td>殖利率曲線、利差與債券清單。</td><td>中央銀行的利率與公債殖利率、櫃買中心的公債條件。這個網站目前還沒有美國公債資料與債券評價。</td></tr>
+</table>
+</div>
+
+<!-- ============================== 11 ============================== -->
+<h2 id="ai" class="page">11. AI 功能</h2>
+<p><b>傳送前先詢問：</b>頁面第一次要把您的內容傳給外部 AI 服務商（例如 Anthropic 或 OpenAI）之前，會詢問 <span class="ui">要傳送給 … 嗎？</span> 並說明要傳送什麼。按 <span class="ui">同意並傳送</span> 之前不會傳送任何內容；按 <span class="ui">暫不</span> 則不傳送。您的選擇會保存在這個視窗。使用您電腦上的模型（本機 LLM）時不會詢問。</p>
+<figure><img src="images/tw-63-ai-consent.png" alt="「要傳送給 Anthropic 嗎？」詢問視窗：說明要傳送的內容，以及同意並傳送、暫不。"></figure>
+<h3>AI Phema 設計師</h3>
+<p>用文字描述，設計一個您自己的頁面。在 <span class="ui">設定</span> 描述想要的頁面（可加入網頁、JPEG 圖片、PDF 的一頁或 Phema 作為參考），按 <span class="ui">產生計畫（免費）</span>，再按 <span class="ui">產生預覽</span>。在 <span class="ui">對話</span> 要求修改，或在 <span class="ui">屬性</span> 修改區塊，最後按 <span class="ui">儲存為 Phema</span>，存到 <span class="ui">應用顧問</span> 或 <span class="ui">這台終端</span>。預覽與每次修改是 2 點加上模型的價格，<span class="ui">本次點數上限</span> 預設 30 點；用這台電腦的模型免費。存在應用顧問的頁面連續 7 天沒有人開啟就會被移除。</p>
+<figure><img src="images/tw-60-ai-designer.png" alt="AI Phema 設計師：設定、計畫、預覽與元件分頁，右邊是對話與屬性。"></figure>
+<h3>Attas 顧問</h3>
+<p>問它怎麼安裝、登入、開啟頁面、使用自己的金鑰或點數等問題。它只回答 Attas 與 Retis Terminal 的問題，內容來自這份指南與公開文件，回答會標出來源。測試期間免費；當其他顧問能提供更完整的回答時，它會提供 <span class="ui">詢問顧問（… 點）</span>。</p>
+<figure><img src="images/tw-61-attas-consultant.png" alt="Attas 顧問：對話清單、一個問題與附來源的回答，以及模型選單。"></figure>
+<h3>Persona 詢問與訓練</h3>
+<p>Persona 是有自己角色與知識的 AI 代理，例如分析師。<span class="ui">詢問</span> 分頁選一個 Persona 提問，<span class="ui">回答方式</span> 可選 <span class="ui">快速</span> 或 <span class="ui">分步</span>。<span class="ui">訓練</span> 分頁讓 Persona 的擁有者評分、更正回答並教它知識；其他人可以送出建議。每個問題依 Persona 的定價（預設 1 點，分步最多 10 點）；您電腦上的 Persona 免費。</p>
+<h3>視圖目錄與權限檢視器</h3>
+<p><b>視圖目錄</b> 列出網站上的每個頁面與代理視圖，選一個可以看發布者、使用的資料、費用、外部 AI 服務與年齡分級，並可 <span class="ui">開啟</span> 或 <span class="ui">複製連結</span>。<b>權限檢視器</b> 顯示您所屬的角色，以及誰可以查看、開啟與更改您自己的代理和 Phema；這個網站不開放把您自己的 Phema 分享給其他帳號。</p>
+<p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/pages.md">網站上的頁面與 AI 功能</a>。</p>
+
+<!-- ============================== 12 ============================== -->
+<h2 id="builder">12. 策略建構器</h2>
+<p>用積木組出交易策略：資料來源、計算、條件與部位，再用 <span class="ui">逐步執行</span> 逐根 K 棒查看每個積木的數值，最後 <span class="ui">送到策略監看</span> 回測與模擬交易。送出的草稿會和策略監看保持連線（⇄），任一邊的修改都會同步。</p>
+<ul>
+  <li><b>儲存：</b><span class="ui">另存新檔…</span> 存到 <span class="ui">本機檔案庫</span>（見 <a href="#local">第 13 節</a>）；還沒儲存的草稿只保留在這個視窗。關閉或結束時，未儲存的草稿會先詢問。</li>
+  <li><b>點數：</b><span class="ui">檢查</span> 免費；用歷史資料逐步執行一次和一次回測相同（5 點），執行完成後前進或重播都免費；<span class="ui">即時逐步執行</span> 每次更新都會扣點。</li>
+  <li><b>其他工具：</b><span class="ui">排列</span>、<span class="ui">組合…</span> 與 <span class="ui">拆開一層</span>、<span class="ui">另存為可重用積木…</span>（存到 <span class="ui">我的積木</span>）、<span class="ui">新增 → 空白計算</span>、<span class="ui">👁 監看</span>，以及 <span class="ui">從策略監看開啟</span>。</li>
+</ul>
+<figure><img src="images/tw-65-strategy-builder.png" alt="策略建構器：左邊積木清單、中間的均線交叉策略畫布、右邊檢視器，下方是逐步執行的紀錄。"></figure>
+<p>完整教學：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/strategy-builder.md">策略建構器教學</a>。</p>
+
+<!-- ============================== 13 ============================== -->
+<h2 id="local" class="page">13. 本機元件</h2>
+<p>本機元件在您自己的電腦上執行，由 Retis MAS 管理員安裝、啟動與停止（開啟方式見 <a href="#local-yfinance">第 2 節</a>）。同一台電腦上的 Retis Terminal 會自己找到它們，不需要登入或金鑰，資料也都留在您的電腦上。它們支援 Apple 晶片的 Mac 與 Windows。</p>
+<div class="tablewrap">
+<table>
+  <tr><th>元件</th><th>用途</th><th>頁面</th></tr>
+  <tr><td><b>本機 yfinance</b>、<b>本機 OpenStreetMap</b></td><td>歷史價格、新聞與公司資料；地球檢視的地圖。</td><td>無</td></tr>
+  <tr><td><b>本機檔案庫</b></td><td>保存策略、指標組合、筆記、分析師紀錄與本機對話的文件庫。這個網站沒有共用的儲存空間，這些功能都需要它。</td><td>資產儲存</td></tr>
+  <tr><td><b>本機 RSS</b></td><td>讀取您訂閱的新聞 RSS；翻譯文章、留下筆記；新聞監測可以把主題或關鍵字變成本機警示的標記警示。</td><td>RSS Viewer、新聞監測</td></tr>
+  <tr><td><b>本機 LLM</b></td><td>使用這台電腦上的 AI 模型（Ollama、LM Studio 等），不扣點。</td><td>本機對話</td></tr>
+  <tr><td><b>本機分析師</b></td><td>用您選的分析師為新聞加標籤與評分。</td><td>分析師情緒</td></tr>
+  <tr><td><b>本機計算器</b></td><td>在這台電腦上計算終端送來的資料。</td><td>無</td></tr>
+  <tr><td><b>本機警示</b></td><td>監看價格與分析師的情緒和標記，條件成立時通知您，即使 Retis Terminal 已關閉。</td><td>本機警示</td></tr>
+</table>
+</div>
+<p><b>Retis MAS 管理員：</b>每一列有 <span class="ui">安裝</span>、<span class="ui">啟動</span>、<span class="ui">停止</span>、<span class="ui">重新啟動</span>、<span class="ui">更新</span>、<span class="ui">復原</span>（回到前一版）、<span class="ui">設定</span>（齒輪）、<span class="ui">記錄</span>、<span class="ui">移除</span> 與 <span class="ui">授權條款</span>。在 <span class="ui">本地裝置</span> 分頁開啟 <span class="ui">與配對裝置分享</span>，就能把同一個網路上的手機或平板與這台電腦配對，從那裡使用分享的元件（例如本機對話）。元件自己的頁面不必等網站回應就會開啟。</p>
+<h3>本機對話</h3>
+<p>先在這台電腦上執行模型伺服器（例如 Ollama 或 LM Studio）並下載模型，再安裝本機 LLM。打開 <b>本機對話</b>，<span class="ui">選擇模型</span>，輸入問題後按 <span class="ui">送出</span>。可以 <span class="ui">附加文件</span>（PDF、Word、文字、Markdown 或 CSV，最大 10 MB），回答會標出來源頁碼（需要在本機 LLM 的設定指定嵌入模型）。對話保存在這台電腦上，預設 90 天。<span class="ui">管理</span> 分頁只能在這台電腦上開啟，可設定預設提示、文件庫與紀錄（預設關閉；開啟時本機對話會告訴每個人）。</p>
+<figure><img src="images/tw-73-local-chat.png" alt="本機對話：左邊的對話清單、上方的模型選單，以及一個附上文件來源的回答。"></figure>
+<ul>
+  <li><b>圖片：</b><span class="ui">圖片</span> 可為一個問題附加最多 4 張圖片（PNG、JPEG 或 WebP，每張最大 10 MB），也可以貼上或拖放。請選標示 <span class="ui">可讀圖片</span> 的模型。縮圖會顯示在提問框上方（按 × 移除）與送出的問題上，點一下可放大。</li>
+  <li><b>工具：</b>回答時，能使用工具的模型可以搜尋辦公室文件庫、對話的文件與您的其他對話，查看時間、計算，以及讀取您開著的終端視窗。所有工具都只讀取，沒有網路搜尋。每次呼叫都摺疊顯示在回答上方。管理員的 <span class="ui">回答時使用工具</span> 設定（預設 <span class="ui">開啟</span>，或 <span class="ui">每次呼叫前詢問</span>、<span class="ui">每個對話詢問一次</span>、<span class="ui">關閉</span>）決定是否先出現 <span class="ui">要允許這次呼叫嗎？</span>，讓您按 <span class="ui">允許</span> 或 <span class="ui">略過</span>。</li>
+  <li><b>讀取您的終端：</b>回答撰寫期間請保持本機對話頁面開啟。第一次時，Retis Terminal 會用和其他 AI 應用程式相同的提示卡，請您允許本機 LLM（見 <a href="#mcp">第 14 節</a>）。</li>
+  <li><b>登入 Plaza 時：</b>這台電腦的 Retis Terminal 提出的問題會保存在您的 Plaza 帳號下，<span class="ui">管理 → 使用者</span> 會列出這個帳號。</li>
+</ul>
+<figure><img src="images/tw-77-local-chat-tools.png" alt="本機對話：問「我的終端機現在開了哪些視窗？」，回答上方摺疊著一次工具呼叫（終端機視窗 · 0.8 秒），回答列出目前開啟的視窗"></figure>
+<h3>RSS 閱讀器、新聞監測與本機警示</h3>
+<p><b>RSS Viewer</b>（頁面內稱為 RSS 閱讀器）有 <span class="ui">文章</span>、<span class="ui">訂閱</span> 與 <span class="ui">瀏覽群組</span> 分頁。文章可以 <span class="ui">翻譯</span>（本機模型免費，網站的模型最多 20 點），並在 <span class="ui">我的筆記</span> 留下筆記。<b>新聞監測</b> 依個股、主題、來源、關鍵字與期間找新聞，選定主題或關鍵字後，按 <span class="ui">為此設定警示</span> 就在本機警示新增標記警示。</p>
+<figure><img src="images/tw-71-rss-viewer.png" alt="RSS 閱讀器：文章清單與打開的一篇文章（開啟原文、翻譯成、我的筆記）。"></figure>
+<p><b>本機警示</b> 頁面填入 <span class="ui">代號</span>、<span class="ui">條件</span>（穿越、達到或高於／低於、上漲／下跌 %、指標條件、情緒達到或高於／低於、分析師標記或關鍵字）、<span class="ui">數值</span> 與 <span class="ui">重複</span>，按 <span class="ui">新增警示</span>；也可以在個股頁的圖表按 <span class="ui">⏰ 警示</span>。警示觸發時，Retis MAS 管理員會顯示桌面通知，終端的通知鈴鐺也會列出。情緒與標記警示每 3 分鐘讀取本機分析師在這台電腦上保存的結果；新聞監測的 <span class="ui">為此設定警示</span> 會幫您填好標記警示。最多 200 個警示（指標與分析師警示各 20 個）。手機警示尚未開放。</p>
+<figure><img src="images/tw-75-local-alerts.png" alt="本機警示：新增警示表單、警示清單與選取警示的詳細資料，以及已觸發分頁。"></figure>
+<h3>資產儲存與分析師情緒</h3>
+<p><b>資產儲存</b>（本機檔案庫的頁面）的 <span class="ui">資產</span> 分頁列出它保存的一切，可依檔案、媒體、資料表、向量與圖篩選，或 <span class="ui">尋找相似</span>；<span class="ui">儲存空間</span> 分頁管理保存位置。<b>分析師情緒</b>（本機分析師的頁面）用 <span class="ui">具名清單</span> 與 <span class="ui">標記</span>、<span class="ui">情緒</span>、<span class="ui">個股</span> 三種規則，為新聞加標籤與評分，可 <span class="ui">立即執行</span> 或 <span class="ui">自動執行</span>；網站上的分析師依其定價扣點。</p>
+<figure><img src="images/tw-70-asset-storage.png" alt="資產儲存：資產分頁的篩選與清單，右邊是一個已儲存策略的詳細資料。"></figure>
+<figure><img src="images/tw-74-analyst-sentiment.png" alt="分析師情緒：具名清單與它的標記紀錄。"></figure>
+<p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/local-components.md">本機元件與 Retis MAS 管理員</a>、<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/local-chat.md">本機 LLM 與本機對話</a>。</p>
+
+<!-- ============================== 14 ============================== -->
+<h2 id="ai-agent">14. AI 代理程式：測試、回報與 MCP（選用）</h2>
 <p>您可以讓 AI 代理程式（例如 Anthropic 的 <b>Claude Code</b> 或 OpenAI 的 <b>Codex</b>）連到 Retis Terminal 的公開儲存庫，幫您查文件、讀原始碼、整理測試紀錄，並草擬要回報的問題與討論。它們是在您電腦上執行的命令列工具，用的是您自己的帳號與 GitHub 身分；使用 Retis Terminal 不需要它們。</p>
 
 <h3>準備</h3>
@@ -637,6 +782,17 @@ claude</pre>
   </ul>
 </div>
 
+<h3 id="mcp">讓 AI 應用程式在 Retis Terminal 裡工作（MCP）</h3>
+<p>這台電腦上的 Claude Code、Codex 等 AI 應用程式，也可以透過 MCP 在您的 Retis Terminal 裡工作。從 <span class="ui">終端設定 → AI 應用程式 → 如何連線</span> 複製位址，加到 AI 應用程式，再在提示卡「{應用程式} 想要操作此帳戶的終端視窗。」按 <span class="ui">允許</span>。一次允許就涵蓋這個帳戶的所有終端視窗。</p>
+<ul>
+  <li><b>可以做的事：</b>讀取工作區、視窗與面板；和 ⌘K 一樣搜尋並開啟結果；開啟、排列與關閉視窗；儲存工作區與快照；使用我的最愛、最近與我的檔案；讀取通知並標為已讀；設定頁面參數與預設來源；使用頁面開放給 AI 應用程式的控制項。被它變更的視窗會顯示「{應用程式} 變更了這個視窗。」</li>
+  <li><b>未儲存的變更：</b>有未儲存變更的視窗，它不會直接關閉；它可以先像按 <span class="ui">儲存</span> 一樣儲存。<span class="ui">不儲存</span> 只有您能選。</li>
+  <li><b>不能做的事：</b>刪除任何東西、傳送訊息或意見回饋、變更金鑰或登入、核准存取或信任、更改自己的點數預算，也不能交易。</li>
+  <li><b>撤銷：</b><span class="ui">終端設定 → AI 應用程式 → 已核准的 AI 應用程式 → 撤銷</span>。在獨立視窗模式，工具列的 <span class="ui">設定</span> 會在獨立的視窗打開同一個分頁。</li>
+</ul>
+<figure><img src="images/tw-80-settings-ai-apps.png" alt="獨立視窗模式：設定視窗的「AI 應用程式」分頁，「已核准的 AI 應用程式」列出一兩個應用程式，各有撤銷按鈕，以及每日點數欄位。"></figure>
+<p>完整步驟：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/mcp.md">透過 MCP 連接 AI 應用程式</a>。</p>
+
 <!-- ============================== Appendices ============================== -->
 <h2 id="points" class="page">附錄 A：點數</h2>
 <div class="tablewrap">
@@ -652,11 +808,18 @@ claude</pre>
   <tr><td>策略監看：執行中的每一步（約每 2 分鐘）</td><td class="num">10（一小時約 300）</td></tr>
   <tr><td>策略監看：下單、平倉</td><td class="num">每次 10</td></tr>
   <tr><td>策略監看：停止</td><td class="num">0</td></tr>
-  <tr><td>地球檢視</td><td class="num">0</td></tr>
+  <tr><td>地球檢視、台股每日盤勢、交易台</td><td class="num">0</td></tr>
+  <tr><td>個股頁（使用不需金鑰的來源時為 0）</td><td class="num">每個面板最多 30</td></tr>
+  <tr><td>策略建構器：用歷史資料逐步執行一次</td><td class="num">5</td></tr>
+  <tr><td>AI Phema 設計師：一次預覽或一次修改</td><td class="num">2 加上模型的價格</td></tr>
+  <tr><td>Persona 詢問與訓練：一個問題</td><td class="num">依 Persona，預設 1；分步最多 10</td></tr>
+  <tr><td>RSS 閱讀器：用網站的模型翻譯一篇文章</td><td class="num">最多 20</td></tr>
+  <tr><td>Attas 顧問</td><td class="num">測試期間 0</td></tr>
+  <tr><td>本機元件、本機模型與本機 Persona</td><td class="num">0</td></tr>
   <tr><td>用您自己的資料金鑰取得的資料</td><td class="num">0（是您與資料商之間的用量）</td></tr>
 </table>
 </div>
-<p>點數餘額與每一筆用量在 <span class="ui">終端設定 → Plaza 帳戶 → 點數支出</span>。按 <span class="ui">開啟紀錄</span> 看全部用量，按 <span class="ui">交易紀錄</span> 看開戶點數、每月補點等帳目。點數不夠時，需要點數的操作會暫停，下個月 1 日補足後即可繼續。</p>
+<p>點數餘額顯示在上方列的 Plaza 名稱旁；點一下它，或打開 <span class="ui">終端設定 → Plaza 帳戶 → 點數支出</span>，可以看每一筆用量。按 <span class="ui">開啟紀錄</span> 看全部用量，按 <span class="ui">交易紀錄</span> 看開戶點數、每月補點等帳目。點數不夠時，需要點數的操作會暫停，下個月 1 日補足後即可繼續。</p>
 <figure class="narrow"><img src="images/tw-32-settings-points.png" alt="點數支出：可用 Plaza 點數與最近的扣點紀錄（回測 5 點、執行一步 10 點）"></figure>
 
 <h2 id="limits">附錄 B：已知限制</h2>
@@ -665,13 +828,33 @@ claude</pre>
   <li><b>回測不計手續費、證交稅與滑價。</b>以觸發訊號那根 K 棒的價格成交；單一股票每次進場 1 股。</li>
   <li><b>只能手動下模擬單。</b>訊號會亮起，模擬下單與平倉由您自己操作。</li>
   <li><b>兩檔股票要在同一時間都有價格。</b>交易時間不同的市場（例如台股配美股）可能算不出價差。</li>
-  <li><b>部分文字是英文。</b>資料來源名稱、新聞、Phema 清單中的「Retis MAS Manager」，以及地球檢視的圖層清單。</li>
-  <li><b>台灣半導體觀察的 ESG 分頁沒有資料。</b></li>
-  <li><b>本機 yfinance 與本機 OpenStreetMap 不支援 Intel Mac。</b>iPhone、iPad 與不能安裝程式的電腦也無法使用；請改用富果等您自己的金鑰。</li>
+  <li><b>部分文字是英文。</b>資料來源名稱、新聞、Phema 清單中的「Retis MAS Manager」與「RSS Viewer」、交易台的說明文字，以及地球檢視的圖層清單。</li>
+  <li><b>本機元件不支援 Intel Mac。</b>iPhone、iPad 與不能安裝程式的電腦也無法執行它們；請改用富果等您自己的金鑰，或與執行它們的電腦配對。</li>
+  <li><b>網站上沒有共用的儲存空間。</b>儲存策略建構器的策略、指標組合、文章筆記與分析師紀錄，都需要您電腦上的本機檔案庫。</li>
+  <li><b>您的設計只屬於您。</b>不開放分享給其他帳號；存在應用顧問的頁面或元件連續 7 天沒有人開啟就會被移除。</li>
+  <li><b>個股頁的畫線不會保留。</b>畫線與圖表設定只保留到關閉此頁。</li>
+  <li><b>手機警示尚未開放。</b>本機警示只在執行它的電腦上通知您。</li>
+  <li><b>快照不會列在我的檔案。</b>請從新增資料瀏覽器開啟頁面，來源模式選快照。</li>
   <li><b>策略監看的價格來源顯示為代號。</b>「監看」分頁下方的「價格來源：local-resource-…（本機）」就是本機 yfinance。</li>
   <li><b>Stadia Maps、MapTiler 與 Thunderforest 的地圖圖磚需要您自己的金鑰與付費方案。</b>免費的 OpenStreetMap 地圖請安裝本機 OpenStreetMap。</li>
   <li><b>資料可能延遲或不完整。</b>tw-001 是測試網站，資料可能延遲、缺漏，或在事先通知後重設。</li>
+  <li><b>「The site is busy」訊息是英文。</b>網站因為忙碌而拒絕請求時，訊息會說明是哪一種上限，以及要等幾秒。</li>
+  <li><b>只有標準加密。</b>這個版本在我們自己的元件之間使用標準加密。後量子連線是 <a href="#enterprise">Retis 企業版功能</a>，不是開放原始碼。</li>
+  <li><b>本機對話只在頁面開著時讀取您的終端。</b>它的工具都只讀取：沒有網路搜尋，也不會變更您的視窗。</li>
 </ul>
+
+<h3 id="enterprise">Retis 企業版功能</h3>
+<p>這些功能屬於 <b>Retis 企業版</b>，不是開放原始碼：它們的程式碼不在 Retis Terminal 的原始碼儲存庫、這個測試版應用程式，也不在 Retis MAS 管理員與它的元件裡，所以這個版本裡沒有任何東西會開啟它們。帳號只有在與 Retis 另行約定後才會成為企業版。</p>
+<ul>
+  <li><b>後量子連線：</b>我們自己的元件之間的連線使用混合式金鑰交換（X25519 加上 ML-KEM）。每個視窗為 LLM 對話與資料擷取選擇等級（<span class="ui">連線隱私</span>）；Plaza 的管理員設定網站與企業帳號的最低等級，企業帳號也可以設定自己的等級。登入一律使用後量子。</li>
+  <li><b>後量子簽章：</b>身分、連線授權與擁有者紀錄在 Ed25519 之外再加上 ML-DSA 簽章。</li>
+  <li><b>用裝置自己的金鑰配對：</b>Retis MAS 管理員給每個配對裝置一把預先共用金鑰，擁有者可以開啟 <span class="ui">要求後量子金鑰</span>。</li>
+  <li><b>來自 Plaza 的角色：</b>檢視者、操作者、管理者、稽核者或帳號自己的角色，決定每個配對裝置與帳號可以使用什麼，也可以讓裝置從別處管理元件。</li>
+  <li><b>元件自己的連線等級</b>，在 Retis MAS 管理員設定。</li>
+  <li><b>本機檔案庫的稽核紀錄：</b>誰在何時、從哪裡讀取或變更了哪個項目，以指紋串連，可以檢查、匯出，並有保存期限。它不會記錄內容本身。</li>
+  <li><b>不加密的即時更新</b>，只用於公開市場資料，每筆都帶防竄改標籤；以及 <b>簽章快照</b>。</li>
+</ul>
+<p>這個版本的做法是：我們自己的元件之間使用標準加密；照 <a href="#local">第 13 節</a> 的方式配對裝置（每個請求用裝置的 Ed25519 金鑰簽章）；每個配對裝置都以成員身分使用每個分享元件的全部功能；元件只能在它自己的電腦上管理；沒有稽核紀錄。更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/enterprise.md">Retis 企業版功能</a>。</p>
 
 <h2 id="faq">附錄 C：常見問題與協助</h2>
 <div class="tablewrap split">
@@ -691,6 +874,11 @@ claude</pre>
   <tr><td>策略監看說「此策略監看已滿」</td><td>刪除不需要的策略或已儲存的回測（見 <a href="#monitor">7.3 與 7.5</a>），再試一次。</td></tr>
   <tr><td>我要的資料來源不在清單上</td><td>寫信到 <a href="mailto:datasources@retis.ai">datasources@retis.ai</a>（見 <a href="#keys">第 4 節</a>）。</td></tr>
   <tr><td>價格來源沒有富果</td><td>確認已在同一個 Retis Terminal 視窗的 <span class="ui">終端設定 → 資料來源</span> 儲存富果金鑰，再重新開啟策略監看。</td></tr>
+  <tr><td>找不到某個頁面或股票</td><td>按 ⌘K（Windows 按 Ctrl+K）搜尋，見 <a href="#search">第 3 節</a>。</td></tr>
+  <tr><td>頁面顯示「The site is busy (its … limit). Try again in … s.」</td><td>網站同時處理很多請求，例如一個工作區一次開啟很多頁面時。請等訊息裡的秒數過後，按那個視窗的 ↻。您的登入與工作都會保留。</td></tr>
+  <tr><td>我的連線是後量子加密嗎？</td><td>這個版本不是：它在我們自己的元件之間使用標準加密。後量子連線是 Retis 企業版功能，不是開放原始碼；見 <a href="#enterprise">Retis 企業版功能</a>。</td></tr>
+  <tr><td>本機對話顯示「{模型} 無法讀取圖片。」</td><td>請選標示 <span class="ui">可讀圖片</span> 的模型，或不附圖片提問。</td></tr>
+  <tr><td>本機 LLM 顯示「需要伺服器」</td><td>這台電腦上沒有執行中的模型伺服器。請啟動 Ollama、LM Studio 或其他與 OpenAI 相容的伺服器（見 <a href="#local">第 13 節</a>）。</td></tr>
   <tr><td>需要輸入券商密碼嗎？</td><td>不需要。測試版只做模擬交易，不會連到券商。</td></tr>
   <tr><td>我的資料存在哪裡？</td><td>工作區、版面、策略、保留的結果與金鑰都在您的電腦上；tw-001 只保存帳號、點數與使用權紀錄。</td></tr>
 </table>
@@ -735,7 +923,7 @@ python -m pip install --require-hashes -r requirements.lock
 python desktop/build_desktop_app.py --platform windows</pre>
 <ul>
   <li>沒有 <code class="nw">py</code> 啟動器時，第三行改用 <code class="nw">python -m venv .venv</code>。</li>
-  <li>想建出與某個下載版本相同的程式，在 <code class="nw">cd</code> 之後先切到那個版本，例如 <code class="nw">git checkout v0.1.6-beta</code>。</li>
+  <li>想建出與某個下載版本相同的程式，在 <code class="nw">cd</code> 之後先切到那個版本，例如 <code class="nw">git checkout v0.2.0-beta</code>。</li>
   <li>Windows 上在 0.1.4-beta 或更早複製的儲存庫，檔案可能是 CRLF 換行，請重新複製一次。</li>
 </ul>
 <p>建好的檔案放在儲存庫的 <code class="nw">dist</code> 資料夾：</p>
@@ -770,7 +958,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">本指南適用 Retis Terminal <span data-doc="version">0.1.6-beta</span>，更新日期 <span data-doc="date">2026-11-19</span>。</p>
+  <p class="docmeta">本指南適用 Retis Terminal <span data-doc="version">0.2.0-beta</span>，更新日期 <span data-doc="date">2026-12-10</span>。</p>
   <p>Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。使用 tw-001 適用其使用條款與隱私說明（見儲存庫的 legal 資料夾）。「Retis」與「Attas」名稱及標誌不在 MIT 授權範圍內。「富果」與「Fugle」、Stadia Maps、MapTiler、Thunderforest 等名稱為其各自所有者的商標。本指南的畫面以示範帳號擷取，您看到的點數、價格與日期會不同。本工具僅供學習與研究，不是投資建議，過去的表現不代表未來。</p>
 </footer>
 </main>
