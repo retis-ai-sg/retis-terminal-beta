@@ -54,13 +54,26 @@
   Promise.resolve().then(()=>fn(input,{by})).then(value=>actionReply(id,{ok:true,value:value===undefined?null:value}),
    error=>actionReply(id,{ok:false,error:String(error&&error.message||error||'The view could not take that action.')}));
  };
+ // Unsaved work: the view says what is unsaved (unsaved.set) and gives its own save step (unsaved.onSave); the container
+ // asks the person before it closes the view, and asks the view to save through __deliverSave. Its answer leaves through
+ // __actionReply under the save's own id.
+ let unsaved=null,saver=null;
+ const tellUnsaved=()=>{try{__operation('unsaved',JSON.stringify(unsaved?{what:unsaved,canSave:!!saver}:null)).catch(()=>{});}catch(e){}};
+ globalThis.__deliverSave=id=>{
+  if(!saver){actionReply(id,{ok:true,value:{saved:false,reason:'Open this view to save it.'}});return;}
+  Promise.resolve().then(()=>saver()).then(value=>{const saved=!(value&&typeof value==='object'&&value.saved===false);if(saved)unsaved=null;
+   actionReply(id,{ok:true,value:saved?{saved:true}:{saved:false,reason:String(value.reason||'')}});},
+   error=>actionReply(id,{ok:true,value:{saved:false,reason:String(error&&error.message||error||'')}}));
+ };
  globalThis.phemacastAgentView=Object.freeze({get context(){return context;},requestKey:()=>__random(),
-  onEvent:fn=>{if(typeof fn!=='function')throw Error('Give onEvent a function');agentHandlers.add(fn);return ()=>{agentHandlers.delete(fn);};},invoke:value=>__operation('invoke',JSON.stringify(value)),pickImage:options=>__operation('pick-image',JSON.stringify(options&&typeof options==='object'?{maxEdge:options.maxEdge}:{})),pickTextFile:()=>__operation('pick-text-file','{}'),setMode:value=>__operation('set-mode',JSON.stringify(value)),status:value=>__operation('status',JSON.stringify(value)),setPresentation:value=>__operation('presentation',JSON.stringify(value)),
+  onEvent:fn=>{if(typeof fn!=='function')throw Error('Give onEvent a function');agentHandlers.add(fn);return ()=>{agentHandlers.delete(fn);};},invoke:value=>__operation('invoke',JSON.stringify(value)),pickImage:options=>__operation('pick-image',JSON.stringify(options&&typeof options==='object'?{maxEdge:options.maxEdge}:{})),readImage:(file,options)=>__operation('read-image',JSON.stringify({file:String(file??''),maxEdge:options&&typeof options==='object'?options.maxEdge:undefined})),pickTextFile:()=>__operation('pick-text-file','{}'),pickDocument:()=>__operation('pick-document','{}'),readDocument:(file,part)=>__operation('read-document',JSON.stringify({file:String(file??''),part})),dropDocument:file=>__operation('drop-document',JSON.stringify({file:String(file??'')})),setMode:value=>__operation('set-mode',JSON.stringify(value)),status:value=>__operation('status',JSON.stringify(value)),setPresentation:value=>__operation('presentation',JSON.stringify(value)),
   parameters:()=>__operation('parameters','{}'),setParameters:value=>__operation('set-parameters',JSON.stringify(value)),
   panels:()=>__operation('panels','{}'),openLink:url=>__operation('open-link',JSON.stringify({url:String(url??'')})),openPhema:key=>__operation('open-phema',JSON.stringify({key:String(key??'')})),panelParameters:panel=>__operation('panel-parameters',JSON.stringify({panel})),setPanelParameters:(panel,values)=>__operation('set-panel-parameters',JSON.stringify({panel,values})),
   saveSnapshot:value=>__operation('save-snapshot',JSON.stringify(value)),snapshots:()=>__operation('snapshots','{}'),readSnapshot:id=>__operation('read-snapshot',JSON.stringify({id})),
   schedule:value=>__operation('schedule',JSON.stringify(value)),runs:()=>__operation('runs','{}'),runNow:value=>__operation('run-now',JSON.stringify(value)),stopRun:value=>__operation('stop-run',JSON.stringify(value)),
   images:Object.freeze({put:value=>__operation('image-put',JSON.stringify(value)),drop:(...ids)=>{crossing('imageDrop',ids);}}),
   kept:Object.freeze({read:key=>__operation('kept-read',JSON.stringify({key})),write:(key,value)=>__operation('kept-write',JSON.stringify({key,value})),drop:key=>__operation('kept-drop',JSON.stringify({key}))}),
-  actions:Object.freeze({handle:(name,fn)=>{if(typeof name!=='string'||!/^[a-z][a-z0-9_]{0,63}$/.test(name)||typeof fn!=='function')throw Error('Name the action and give it a function');actions.set(name,fn);}})});
+  actions:Object.freeze({handle:(name,fn)=>{if(typeof name!=='string'||!/^[a-z][a-z0-9_]{0,63}$/.test(name)||typeof fn!=='function')throw Error('Name the action and give it a function');actions.set(name,fn);}}),
+  unsaved:Object.freeze({set:value=>{const what=value&&typeof value==='object'?String(value.what??'').replace(/\s+/g,' ').trim().slice(0,120):'';unsaved=value&&what?what:null;tellUnsaved();},
+   onSave:fn=>{if(fn!==null&&typeof fn!=='function')throw Error('Give onSave a function');saver=fn;if(unsaved)tellUnsaved();}})});
 })();

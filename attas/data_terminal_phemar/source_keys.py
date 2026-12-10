@@ -264,18 +264,33 @@ def save_source(store, user, source, body, agents):
 
 
 async def publishers(network, token, trusted=False):
-    """The agents that publish a key-holding source: those offering data_fetch (each one's `data_source` section) or
-    llm_chat (its `llm_providers`), and every program on this computer. With `trusted`, only the agents Plaza trusts
-    for this account now. Two narrowed searches, never Plaza's whole directory (AGENTS.md, Plaza directory search)."""
+    """The agents that publish a key-holding source: those offering data_fetch (each one's `data_source` section), those
+    whose card carries a `data_source` section without data_fetch (a source that publishes only definitions for the
+    person's own key, such as Fugle and FinMind on a site that holds no key), those offering
+    llm_chat (its `llm_providers`), and every program on this computer. With `trusted`, only the agents Plaza trusts for
+    this account now. Narrowed searches, each at most 50 agents, never Plaza's whole directory (AGENTS.md, Plaza
+    directory search). A Plaza that cannot answer the section search (down, or from before `has=`) leaves the list as
+    it was before #293."""
     if trusted:
         asked = (network.trusted_agents(token, pulse='data_fetch', keys=('data_source',), local=False),
                  network.trusted_agents(token, pulse='llm_chat', keys=('llm_providers',), local=False))
+        defining = network.trusted_agents(token, has='data_source', view='meta', key='data_source', local=False)
     else:
         asked = (network.directory(token, pulse='data_fetch', view='meta', key='data_source', local=False),
                  network.directory(token, pulse='llm_chat', view='meta', key='llm_providers', local=False))
+        defining = network.directory(token, has='data_source', view='meta', key='data_source', local=False)
+    async def definitions_only():
+        try:
+            return await defining
+        except httpx.HTTPError:
+            return []
+        except HTTPException as refused:
+            if refused.status_code >= 500:
+                raise
+            return []
     clients = getattr(network, 'local_clients', None)
     try:
-        lists = await asyncio.gather(*asked)
+        lists = await asyncio.gather(*asked, definitions_only())
     except httpx.HTTPError:
         # Plaza is down: this computer's own programs still publish theirs.
         if not (clients and clients.discovery.resources()):

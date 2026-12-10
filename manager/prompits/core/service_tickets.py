@@ -163,3 +163,10 @@ def raw_public_key(value) -> bytes:
 
 def key_text(public: bytes) -> str:
     return base64.b64encode(public).decode()
+
+
+def key_set_records(private_key, *more_keys) -> list:
+    """Plaza's published key list: its Ed25519 record. This copy publishes no other key."""
+    if any(key is not None for key in more_keys):
+        raise ValueError("This copy publishes Plaza's Ed25519 key alone.")
+    return [public_key_record(private_key)]

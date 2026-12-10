@@ -158,12 +158,18 @@ async def fugle_events(
             yield model_stream_event('fugle', {"sequence": count, "rows": [rows[key] for key in symbols if key in rows], "status": "live", "snapshot": True}, schema, stream_id=stream_id)
 
 
+def plaza_client(**options):
+    """A client for Plaza's sign-in check: one of our own parts, at this process's level (prompits.core.tls)."""
+    from prompits.core import tls
+    return tls.async_client(trust_env=True, **options)
+
+
 def install_fugle_stream_route(
     app,
     plaza_url: str,
     hub,
     connector=fugle_events,
-    client_factory=httpx.AsyncClient,
+    client_factory=plaza_client,
     auth_interval: int = 30,
     agent=None,
 ):

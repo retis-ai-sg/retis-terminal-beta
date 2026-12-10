@@ -156,6 +156,27 @@
 /* A data panel's own source menu, beside its ↻ (phema-browser.js sourceMenu). */
 .panel-source{display:inline-flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;font-size:11px;color:var(--muted,inherit)}
 .panel-source select{max-width:160px;min-width:0;height:22px;padding:0 4px;font:inherit;font-size:11px;color:var(--text,inherit);background:var(--surface,transparent);border:1px solid var(--line,#888);border-radius:3px}
+/* One source per schema: "Phema default" reads quieter than a block's own choice; a block with several schemas lists
+   them in a small popover; outside Phema Edit a block may name its source. */
+select.source-follows{color:var(--muted,inherit);font-style:italic}
+.panel-source-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:400}
+.panel-sources{position:relative;flex:0 0 auto;font-size:11px}
+.panel-sources>summary{list-style:none;cursor:pointer;height:22px;display:inline-flex;align-items:center;padding:0 7px;border:1px solid var(--line,#888);border-radius:3px;background:var(--surface,transparent);color:var(--text,inherit);white-space:nowrap}
+.panel-sources>summary::-webkit-details-marker{display:none}
+.panel-sources[open]>summary{border-color:var(--accent,currentColor)}
+.panel-sources>summary .muted{margin-left:4px}
+.panel-sources-pop{position:absolute;left:0;top:calc(100% + 3px);z-index:20;width:min(420px,80vw);display:grid;gap:4px;padding:8px 10px;background:var(--surface,Canvas);border:1px solid var(--line,#888);border-radius:5px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.panel-sources-pop label{display:grid;grid-template-columns:minmax(90px,140px) minmax(0,1fr);gap:8px;align-items:center}
+.panel-sources-pop label>span{color:var(--muted,inherit);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel-sources-pop select{width:100%;height:22px;padding:0 4px;font:inherit;font-size:11px;color:var(--text,inherit);background:var(--raised,var(--surface,transparent));border:1px solid var(--line,#888);border-radius:3px}
+.panel-sources-pop small{color:var(--dim,var(--muted,inherit));font-size:10px;border-top:1px solid var(--line-soft,var(--line,#888));padding-top:5px}
+.default-sources{border:1px solid var(--line);border-radius:4px;padding:6px 10px;margin:0 0 8px;min-width:0}
+.default-sources legend{font-weight:600;padding:0 4px}
+.default-source-rows{display:grid;gap:4px}
+.default-source-rows label{display:grid;grid-template-columns:minmax(100px,150px) minmax(0,1fr);gap:8px;align-items:center;margin:0}
+.default-source-rows label>span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.default-sources small{display:block;color:var(--dim,var(--muted));font-size:10px;margin-top:4px}
+.default-source-show{display:flex!important;gap:6px;align-items:center;margin-top:4px}
 .block-refresh-button svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.block-refresh-button:hover,.block-refresh-button:focus-visible{background:var(--surface);outline:1px solid var(--line)}.block-refresh-button:disabled{opacity:.4;cursor:wait}
 
 :root{--market-up:#f07178;--market-down:#4ec99b}html:not([data-market-colors="false"]) [data-direction="up"],html:not([data-market-colors="false"]) .positive{color:var(--market-up)}html:not([data-market-colors="false"]) [data-direction="down"],html:not([data-market-colors="false"]) .negative{color:var(--market-down)}.ohlcv-chart .candle-up{fill:var(--market-up);stroke:var(--market-up)}.ohlcv-chart .candle-down{fill:var(--market-down);stroke:var(--market-down)}.market-color-fields{display:flex;gap:18px;flex-wrap:wrap}.market-color-fields label{flex:1;min-width:130px}.market-color-fields input[type="color"]{width:64px;height:32px;padding:2px;cursor:pointer}.market-color-fields input[type="number"]{max-width:150px}
@@ -490,3 +511,26 @@ dialog.agent-access-dialog[open]{display:flex;flex-direction:column}
 .connected-settings .paired-dot[data-connection="lan"]{background:#30a46c}
 .connected-settings .paired-dot[data-connection="plaza"]{background:var(--accent,#7cc4ff)}
 .connected-settings .paired-dot[data-connection="offline"]{background:#e5484d}
+
+/* Devices on Plaza (relay-devices.js): the account's agents beside the chosen one's seats and devices, and the chosen
+   device beside them (phemacast's list-detail kit, its stylesheet loaded first). The dialog takes the window's height
+   less a margin; each pane scrolls inside itself. */
+dialog.relay-devices-dialog{width:min(1180px,calc(100vw - 32px));height:min(760px,calc(100dvh - 40px))}
+.relay-devices-status{margin:0;padding:4px 16px;color:var(--red,#e49493);font-size:12px}
+.relay-devices-status:empty{display:none}
+.relay-devices-body{flex:1 1 auto;min-height:0;padding:8px 12px 12px;font-size:13px}
+.relay-devices-body .ld-detail.relay-agent{display:flex;flex-direction:column;overflow:hidden;padding:0 0 0 10px}
+.relay-agent-head{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.relay-agent-head h3{margin:0;font-size:15px}
+.relay-agent-head small{color:var(--muted,#83909d);font-size:12px}
+.relay-agent-top{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0 8px;font-size:12px}
+.relay-agent-top:empty{display:none}
+.relay-limit{width:72px;padding:3px 6px;border:1px solid var(--line,#344150);border-radius:4px;background:var(--bg,#0d1218);color:inherit}
+.relay-agent-devices{flex:1 1 0;min-height:0;padding-top:8px;border-top:1px solid var(--line-soft,#26303b)}
+.relay-agent-devices .ld-detail h3{margin:0 0 6px;font-size:14px}
+.relay-device-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}
+.relay-devices-dialog .button{padding:5px 12px}
+.relay-devices-dialog .button.subtle.danger{border-color:var(--red,#e5484d);color:var(--red,#e5484d)}
+.relay-confirm{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;padding:6px 8px;border-radius:4px;background:color-mix(in srgb,var(--red,#e5484d) 10%,transparent);font-size:12px}
+.relay-confirm span{flex:1 1 200px}
+.relay-note{margin:4px 0;color:var(--muted,#83909d);font-size:12px}

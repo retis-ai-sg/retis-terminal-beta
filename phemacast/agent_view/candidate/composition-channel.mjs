@@ -15,6 +15,7 @@ const failures={
  'request-conflict':'The source reports a conflicting or unfinished request. Check its result before retrying.',
  'source-unavailable':'The source is unavailable.',
  'source-busy':'The source is busy. Wait for its current request to finish.',
+ 'site-busy':'The site is busy. Try again shortly.',
  'source-timeout':'The source timed out. Check its result before retrying.',
  'source-failed':'The source failed before returning a verified result.',
 };

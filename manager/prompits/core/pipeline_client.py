@@ -32,7 +32,7 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 from websockets.protocol import State
 
-from . import connection_grants, pipeline_protocol as protocol, pipeline_tls, service_tickets
+from . import connection_grants, pipeline_protocol as protocol, pipeline_tls, service_tickets, tls
 
 LOG = logging.getLogger(__name__)
 HOST = "agent.pipeline.invalid"
@@ -43,27 +43,23 @@ MAX_HEAD_BYTES = 64 * 1024
 IDLE_SECONDS = 300.0
 
 
-@functools.lru_cache(maxsize=1)
-def node_tls_context() -> ssl.SSLContext:
-    """Check a node's certificate against the roots httpx uses.
+def node_tls_context(level=None) -> ssl.SSLContext:
+    """Check a node's certificate against the public roots plus SSL_CERT_FILE / SSL_CERT_DIR, at `level` (the current
+    link's when None): the node is one of our own parts (`prompits.core.tls`).
 
     A Python with no system roots, such as python.org's macOS build, would otherwise refuse a node the agent's own
-    HTTPS calls to Plaza already reach. SSL_CERT_FILE or SSL_CERT_DIR, when set, win, as they do for OpenSSL.
+    HTTPS calls to Plaza already reach.
     """
-    if os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR"):
-        return ssl.create_default_context()
-    try:
-        import certifi
-    except ImportError:
-        return ssl.create_default_context()
-    return ssl.create_default_context(cafile=certifi.where())
+    return tls.client_context(level)
 
 
-def node_connect(url, **kwargs):
-    """websockets' connect, with `node_tls_context` for a `wss` node unless the caller passes its own."""
+def node_connect(url, *, level=None, **kwargs):
+    """websockets' connect, with `node_tls_context(level)` for a `wss` node unless the caller passes its own."""
     if str(url).startswith("wss:") and "ssl" not in kwargs:
-        kwargs["ssl"] = node_tls_context()
+        kwargs["ssl"] = node_tls_context(level)
     return ws_connect(url, **kwargs)
+
+
 BACKOFF_SECONDS = (0.5, 1.0, 2.0, 5.0, 10.0)
 DROPPED_HEADERS = {b"forwarded", b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto", b"x-real-ip"}
 EXTENSION = "prompits.pipeline"
@@ -83,6 +79,8 @@ class WebSocketStream:
         self.websocket = websocket
         self.buffer = b""
         self.closed = False
+        # The code the other end closed the stream with (a node's CLOSE_*), once it did.
+        self.close_code: Optional[int] = None
 
     async def recv(self, max_bytes: int = 64 * 1024) -> bytes:
         if not self.buffer:
@@ -90,8 +88,9 @@ class WebSocketStream:
                 return b""
             try:
                 frame = await self.websocket.recv()
-            except ConnectionClosed:
+            except ConnectionClosed as exc:
                 self.closed = True
+                self.close_code = exc.rcvd.code if exc.rcvd else None
                 return b""
             if not isinstance(frame, (bytes, bytearray)):
                 self.closed = True
@@ -106,6 +105,7 @@ class WebSocketStream:
             await self.websocket.send(bytes(data))
         except ConnectionClosed as exc:
             self.closed = True
+            self.close_code = exc.rcvd.code if exc.rcvd else None
             raise ConnectionError("The Pipeline stream closed.") from exc
 
     async def aclose(self) -> None:
@@ -257,8 +257,9 @@ class PipelineAttachment:
         """The card endpoint for the current node, or None while unattached."""
         if not self.node:
             return None
-        return {"kind": "pipeline", "node": self.node["id"], "url": self.node["url"],
-                "key": service_tickets.key_text(self.public_key)}
+        endpoint = {"kind": "pipeline", "node": self.node["id"], "url": self.node["url"],
+                    "key": service_tickets.key_text(self.public_key)}
+        return endpoint
 
     def _announce(self):
         if self.on_endpoint:
@@ -370,9 +371,9 @@ def _httpx_errors():
 
 
 class _NetworkStream(httpcore.AsyncNetworkStream):
-    def __init__(self, websocket, pin: bytes):
+    def __init__(self, websocket, pin: bytes, level=None):
         self.raw = WebSocketStream(websocket)
-        self.pin = pin
+        self.pin, self.level = pin, level
         self.tls: Optional[pipeline_tls.TLSStream] = None
 
     async def read(self, max_bytes: int, timeout: Optional[float] = None) -> bytes:
@@ -399,12 +400,19 @@ class _NetworkStream(httpcore.AsyncNetworkStream):
         await (self.tls or self.raw).aclose()
 
     async def start_tls(self, ssl_context, server_hostname=None, timeout: Optional[float] = None):
-        # The context httpcore offers is ignored: the callee is authenticated by its exact key, not by an authority.
+        # The context httpcore offers is ignored: the callee is authenticated by its exact key, not by an
+        # authority.
         try:
-            self.tls = await pipeline_tls.connect_pinned(self.raw, self.pin, timeout=timeout or pipeline_tls.HANDSHAKE_SECONDS)
+            self.tls = await pipeline_tls.connect_pinned(self.raw, self.pin, level=self.level,
+                                                         timeout=timeout or pipeline_tls.HANDSHAKE_SECONDS)
         except PermissionError as exc:
             raise httpcore.ConnectError(str(exc)) from exc
         except (asyncio.TimeoutError, ConnectionError, OSError) as exc:
+            if self.raw.close_code == protocol.CLOSE_REVOKED:
+                # Plaza revoked the grant and the node cut the stream before TLS finished. The request goes out only
+                # after TLS, so it never reached the callee: refused as a revoked pass is, which peer_transport sends
+                # once more on a fresh grant.
+                raise httpcore.ConnectError("Pipeline refused the call: revoked during the TLS handshake.") from exc
             raise httpcore.ConnectError(f"TLS to the callee failed: {exc}") from exc
         return self
 
@@ -419,9 +427,11 @@ class _NetworkStream(httpcore.AsyncNetworkStream):
 
 
 class _Backend(httpcore.AsyncNetworkBackend):
-    def __init__(self, node_origin: str, callee_id: str, pass_ticket, pin: bytes, connect):
+    def __init__(self, node_origin: str, callee_id: str, pass_ticket, pin: bytes, connect, level=None):
         self.url = protocol.node_url(node_origin, "/c/" + quote(callee_id, safe=""))
-        self.pass_ticket, self.pin, self.connect = pass_ticket, pin, connect
+        self.pass_ticket, self.pin, self.level = pass_ticket, pin, level
+        # The node hop and the callee's inner TLS go at the call's level (`prompits.core.tls`).
+        self.connect = functools.partial(node_connect, level=level) if connect is node_connect else connect
 
     async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         websocket = None
@@ -439,7 +449,7 @@ class _Backend(httpcore.AsyncNetworkBackend):
                 with contextlib.suppress(Exception):
                     await websocket.close()
             raise httpcore.ConnectError(f"Pipeline node unavailable: {exc}") from exc
-        return _NetworkStream(websocket, self.pin)
+        return _NetworkStream(websocket, self.pin, self.level)
 
     async def connect_unix_socket(self, path, timeout=None, socket_options=None):
         raise httpcore.ConnectError("Pipeline has no Unix sockets.")
@@ -470,12 +480,17 @@ class PipelineTransport(httpx.AsyncBaseTransport):
     """
 
     def __init__(self, *, node_origin: str, callee_id: str, pass_ticket, callee_key: bytes,
-                 max_connections: int = 4, connect=node_connect):
+                 max_connections: int = 4, connect=node_connect, level=None):
+        # One level for the transport's life, chosen when it is made: a link that can't meet its floor
+        # fails here, before anything is sent.
+        self.level = tls.current_level() if level is None else tls.level_id(level)
         self.pool = httpcore.AsyncConnectionPool(
-            ssl_context=pipeline_tls.client_context(), max_connections=max_connections, http1=True, http2=False,
-            network_backend=_Backend(node_origin, callee_id, pass_ticket, callee_key, connect))
+            ssl_context=pipeline_tls.client_context(self.level), max_connections=max_connections, http1=True,
+            http2=False, network_backend=_Backend(node_origin, callee_id, pass_ticket, callee_key, connect,
+                                                  self.level))
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        request.headers[tls.HEADER] = self.level
         core = httpcore.Request(method=request.method,
                                 url=httpcore.URL(scheme=request.url.raw_scheme, host=request.url.raw_host,
                                                  port=request.url.port, target=request.url.raw_path),
@@ -493,8 +508,8 @@ def pipeline_client(*, endpoint: Mapping, grant: dict, pass_ticket, caller_key, 
                     timeout: float = 30.0, max_connections: int = 4) -> httpx.AsyncClient:
     """An httpx client for one callee reached through Pipeline, signing every request under `grant`.
 
-    `endpoint` is the callee's card endpoint (`{kind: "pipeline", node, url, key}`). The TLS pin comes from the grant
-    Plaza signed, never from the card, and the two must agree.
+    `endpoint` is the callee's card endpoint (`{kind: "pipeline", node, url, key}`). The TLS pin comes from
+    the grant Plaza signed, never from the card, and the two must agree.
     """
     claims = service_tickets.peek(grant)
     pin = service_tickets.raw_public_key(claims["calleeKey"])
@@ -503,6 +518,7 @@ def pipeline_client(*, endpoint: Mapping, grant: dict, pass_ticket, caller_key, 
     if endpoint.get("key") and service_tickets.raw_public_key(endpoint["key"]) != pin:
         raise PermissionError("The card's key is not the one Plaza named in the grant.")
     transport = PipelineTransport(node_origin=endpoint["url"], callee_id=claims["calleeId"], pass_ticket=pass_ticket,
-                                  callee_key=pin, max_connections=max_connections, connect=connect)
-    return httpx.AsyncClient(base_url=f"https://{HOST}", transport=transport,
+                                  callee_key=pin, max_connections=max_connections, connect=connect,
+                                  level=tls.current_link().level())
+    return httpx.AsyncClient(base_url=f"https://{HOST}", transport=transport,  # tls: PipelineTransport, at the level above
                              auth=connection_grants.GrantAuth(grant, caller_key), timeout=timeout)

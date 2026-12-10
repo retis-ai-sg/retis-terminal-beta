@@ -133,6 +133,11 @@ namespace Retis
     {
         const int CheckEvery = 3600 * 1000;  // hourly; the controller reads the feed at most every 12 hours
         const int StopAttempts = 5;  // each waits up to two minutes for a start in progress
+        /// One tray app runs per Windows session; the installer asks it to quit through this event (--quit-for-update).
+        const string SingleName = "Local\\RetisTerminalTray";
+        const string QuitEventName = "Local\\RetisTerminalTrayQuit";
+        const int QuitWait = 150 * 1000;  // its own Quit: the Terminal's stop, and the person's answer if that fails
+        EventWaitHandle quitRequests;
         readonly Controller controller = new Controller();
         readonly NotifyIcon icon = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
@@ -188,6 +193,11 @@ namespace Retis
                 icon.Visible = false;
                 Environment.Exit(1);
             }
+            // An installer about to replace this app asks it to quit (--quit-for-update): the same Quit as the menu's.
+            quitRequests = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+            Thread listener = new Thread(() => { while (quitRequests.WaitOne()) invoker.BeginInvoke((Action)Quit); });
+            listener.IsBackground = true;
+            listener.Start();
             // The MAS Manager starts at login from now on (per user, no admin rights; nothing changes once set up).
             Background(new[] { "install-login" }, result => { });
             Start(true);
@@ -485,11 +495,42 @@ namespace Retis
             ExitThread();
         }
 
-        [STAThread]
-        static void Main()
+        /// RetisTerminal.exe --quit-for-update, run by the installer from its own copy before it replaces the app: asks a
+        /// running tray app to quit as its Quit does, and waits for it. Answers 0 when none runs any more, 1 when it is
+        /// still running after the wait, and 2 for a tray app from before this one, which can't be asked (the installer
+        /// then stops it as before).
+        static int QuitForUpdate()
         {
+            EventWaitHandle quit;
+            if (!EventWaitHandle.TryOpenExisting(QuitEventName, out quit))
+            {
+                Mutex running;
+                if (!Mutex.TryOpenExisting(SingleName, out running)) return 0;
+                running.Dispose();
+                return 2;
+            }
+            using (quit) quit.Set();
+            using (Mutex single = new Mutex(false, SingleName))
+            {
+                bool owned;
+                try { owned = single.WaitOne(QuitWait); }
+                catch (AbandonedMutexException) { owned = true; }
+                if (!owned) return 1;
+                single.ReleaseMutex();
+                return 0;
+            }
+        }
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            if (Array.IndexOf(args, "--quit-for-update") >= 0)
+            {
+                Environment.ExitCode = QuitForUpdate();
+                return;
+            }
             bool first;
-            using (Mutex single = new Mutex(true, "Local\\RetisTerminalTray", out first))
+            using (Mutex single = new Mutex(true, SingleName, out first))
             {
                 if (!first)
                 {
@@ -503,6 +544,8 @@ namespace Retis
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new TrayApp());
+                // Free at once, so an installer waiting for this app to quit goes on.
+                single.ReleaseMutex();
             }
         }
     }

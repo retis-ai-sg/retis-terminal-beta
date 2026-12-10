@@ -1,6 +1,7 @@
 /** Closed DOM surface. Every return is JSON; browser objects never enter the VM. */
 import {ImageStore,drawMesh} from './raster.mjs';
 import {drawPaths} from './paths.mjs';
+import {holdPictures} from './picture_file.mjs';
 const tags=new Set('template main section header footer article aside nav div span p strong em small b i label input select option optgroup button details summary figure figcaption table thead tbody tfoot tr th td dl dt dd ul ol li h1 h2 h3 h4 form fieldset legend textarea pre code svg g path circle line polyline polygon rect text tspan defs marker title desc canvas'.split(' '));
 const readable=new Set('textContent innerHTML id className lang title value type checked selected disabled hidden open required multiple tabIndex min max step name placeholder pattern maxLength rows cols clientWidth clientHeight offsetWidth offsetHeight scrollHeight scrollWidth scrollLeft scrollTop tagName nodeName isConnected selectionStart selectionEnd'.split(' '));
 const writable=new Set('textContent id className lang title value type checked selected disabled hidden open required multiple tabIndex min max step name placeholder pattern maxLength rows cols scrollLeft scrollTop'.split(' '));
@@ -101,18 +102,28 @@ export class DrawingSurface {
    case 'drawPaths':if(node.localName!=='canvas')throw Error('Paths are drawn on a canvas');
     return drawPaths(rest[0],id=>{const canvas=this.node(id);if(canvas.localName!=='canvas'||!this.root.contains(canvas))throw Error('Paths are drawn on a canvas');return canvas;});
    case 'focus':node.focus?.({preventScroll:true});return null;
-   case 'listen':{const [type,handler]=rest;if(typeof type!=='string'||!/^(?:click|change|input|submit|toggle|keydown|keyup|pointerdown|pointermove|pointerleave|pointerup|pointercancel|wheel|focus|blur)$/.test(type)||typeof handler!=='string')throw Error('Event is unavailable');
+   case 'listen':{const [type,handler]=rest;if(typeof type!=='string'||!/^(?:click|change|input|submit|toggle|keydown|keyup|pointerdown|pointermove|pointerleave|pointerup|pointercancel|wheel|focus|blur|paste|drop)$/.test(type)||typeof handler!=='string')throw Error('Event is unavailable');
     if(this.listeners.length>1000)this.sleep();
     if(this.listeners.length>1000)throw Error('Event is unavailable');
     // Gestures: pointer ids tell a two-finger pinch apart; a wheel carries its deltas, and ctrlKey marks a trackpad pinch.
     // A wheel over the view's own element zooms or scrolls the view, not the page, so the page's default is prevented.
+    // A paste or a drop reaches the view only when it carries pictures, and then only as handles to them (picture_file.mjs):
+    // never its text or other files. A drop of files is kept from opening them in the window.
     const callback=event=>{if(type==='wheel'||type==='submit'||type==='keydown'&&['ArrowLeft','ArrowRight','Home','End','Escape'].includes(event.key))event.preventDefault();
+     let files=null;
+     if(type==='paste'||type==='drop'){const transfer=type==='paste'?event.clipboardData:event.dataTransfer;
+      if(type==='drop'&&Array.from(transfer?.types||[]).includes('Files'))event.preventDefault();
+      files=holdPictures(transfer?.files);if(!files.length)return;event.preventDefault();}
      const detail={type,key:event.key||'',clientX:event.clientX||0,clientY:event.clientY||0,button:event.button||0,target:this.id(event.target),currentTarget:id,relatedTarget:event.relatedTarget&&this.root.contains(event.relatedTarget)?this.id(event.relatedTarget):null};
      if(type.startsWith('pointer')){detail.pointerId=Number(event.pointerId)||0;detail.pointerType=['mouse','pen','touch'].includes(event.pointerType)?event.pointerType:'';}
      if(type==='wheel'){for(const key of ['deltaX','deltaY'])detail[key]=Number.isFinite(event[key])?Math.max(-10000,Math.min(10000,event[key])):0;detail.deltaMode=[0,1,2].includes(event.deltaMode)?event.deltaMode:0;detail.ctrlKey=!!event.ctrlKey;}
+     if(files)detail.files=files;
      this.dispatch(handler,detail);};
-    node.addEventListener(type,callback,type==='wheel'?{passive:false}:undefined);this.listeners.push({node,type,callback,handler});return null;}
-   case 'unlisten':{const [type,handler]=rest,same=l=>l.node===node&&l.type===type&&l.handler===handler;for(const item of this.listeners.filter(same))node.removeEventListener(type,item.callback);this.listeners=this.listeners.filter(l=>!same(l));
+    node.addEventListener(type,callback,type==='wheel'?{passive:false}:undefined);this.listeners.push({node,type,callback,handler});
+    if(type==='drop'){const over=event=>{if(Array.from(event.dataTransfer?.types||[]).includes('Files'))event.preventDefault();};
+     node.addEventListener('dragover',over);this.listeners.push({node,type:'dragover',callback:over,handler});}
+    return null;}
+   case 'unlisten':{const [type,handler]=rest,same=l=>l.node===node&&(l.type===type||type==='drop'&&l.type==='dragover')&&l.handler===handler;for(const item of this.listeners.filter(same))node.removeEventListener(item.type,item.callback);this.listeners=this.listeners.filter(l=>!same(l));
     const resting=this.dormant.get(node)?.filter(l=>!same(l));if(resting?.length)this.dormant.set(node,resting);else this.dormant.delete(node);return null;}
    default:throw Error('Undeclared drawing operation');
   }

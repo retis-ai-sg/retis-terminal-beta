@@ -11,6 +11,7 @@ import httpx
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from prompits.core.client_sessions import challenge
+from prompits.core import tls as link_tls
 from .window_sessions import WINDOW, browser_digest, browser_proof, forget_refusal, saved_tabs, window_context, window_cookie, window_return, window_scope
 from .remembered_login import LIFETIME
 
@@ -53,6 +54,10 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
 
     with store.connect() as db:
         db.execute('CREATE TABLE IF NOT EXISTS legacy_window_claims(source TEXT PRIMARY KEY,window TEXT)')
+
+    # Each window's links go at the level its own account's answer from Plaza gives them (prompits.core.tls).
+    links = WindowLinks(store, scope)
+    app.add_middleware(WindowLinkMiddleware, links=links)
 
     def required_window(request):
         window = window_context(request)
@@ -345,6 +350,7 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
         if not me.is_success:raise HTTPException(401, 'Plaza identity is unavailable.')
         owner = (me.json().get('user') or {}).get('id')
         if not owner:raise HTTPException(401, 'Plaza identity is unavailable.')
+        links.remember(str(owner), me.json())  # Plaza's word on the account's edition, for its windows' links
         sid = store.session(session,lifetime=LIFETIME)
         try:store.bind_terminal(key,str(owner),sid)
         except HTTPException:
@@ -454,3 +460,74 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
                   f'({response.status_code}): {await plaza_answer(response, "no reason given")}', file=sys.stderr, flush=True)
             raise HTTPException(502 if response.status_code >= 500 else 400, 'Plaza could not send the email.')
         return {'status':'sent'}
+
+
+class WindowLinks:
+    """Each window's link for its connections (`prompits.core.tls`): its account's, as Plaza's answer said at sign-in
+    (`Link.from_answer`). Kept per account in the Terminal's store, so it lasts across restarts; read again every few
+    seconds per window. A window that isn't signed in has none, and its work goes at the process's level."""
+
+    SECONDS = 15
+
+    def __init__(self, store, scope):
+        self.store, self.scope, self.cache = store, scope, {}
+
+    def remember(self, owner, answer):
+        link = link_tls.Link.from_answer(answer)
+        self.store.put('_installation', 'account-link', owner, link.to_json())
+        self.cache.clear()
+        return link
+
+    def forget(self, window=None):
+        """Read a window's entry again at its next request."""
+        if window:
+            self.cache.pop(window, None)
+        else:
+            self.cache.clear()
+
+    def _entry(self, window):
+        now = time.monotonic()
+        kept = self.cache.get(window)
+        if kept and kept[0] > now:
+            return kept[1], kept[2]
+        link, choices = None, {}
+        try:
+            login = self.store.terminal_login(window_scope(self.scope, window))
+            if login:
+                owner = str(login['owner'])
+                try:
+                    link = link_tls.Link.from_answer(self.store.get('_installation', 'account-link', owner))
+                except HTTPException:
+                    link = link_tls.OPEN  # signed in before Plaza said: the open link until the next sign-in
+        except Exception:
+            link, choices = None, {}
+        if len(self.cache) > 256:
+            self.cache.clear()
+        self.cache[window] = (now + self.SECONDS, link, choices)
+        return link, choices
+
+    def for_window(self, window):
+        return self._entry(window)[0] if window else None
+
+
+class WindowLinkMiddleware:
+    """Make the asking window's link the level of every connection its request makes (and the work it starts)."""
+
+    def __init__(self, app, links):
+        self.app, self.links = app, links
+
+    async def __call__(self, scope, receive, send):
+        if scope.get('type') not in ('http', 'websocket'):
+            return await self.app(scope, receive, send)
+        try:
+            window = window_context(Request(scope))
+        except Exception:
+            window = ''
+        link, choices = self.links._entry(window) if window else (None, {})
+        if link is None:
+            return await self.app(scope, receive, send)
+        token = link_tls.window_link(link)
+        try:
+            return await self.app(scope, receive, send)
+        finally:
+            link_tls.reset_window_link(token)

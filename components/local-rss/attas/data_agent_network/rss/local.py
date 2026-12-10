@@ -13,17 +13,18 @@ picks; both run through Terminal data requests too, and only the translation is 
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import re
 import threading
 
 from phemacast.core import ai_consent
-from phemacast.core.data_requests import AGENTS, MAX_ITEMS, MODEL_DATA, REQUEST, SUPPLIED
+from phemacast.core.data_requests import AGENTS, LOCAL_RESOURCES, MAX_ITEMS, MODEL_DATA, REQUEST, SUPPLIED
 
 from .contracts import LOCAL_ENVELOPE, LOCAL_OPERATIONS, LOCAL_PULSE, checked
 from .feeds import read_feeds
 from .groups import directory as local_directory, groups as local_groups
 from .library import Library
-from . import story
+from . import monitor, story
 from .subscriptions import LOCAL, Subscriptions
 
 READ_SECONDS = 15
@@ -355,6 +356,81 @@ class Local:
         if needed:
             return self.request(needed, receipt)
         return {'kind': 'tags', 'tags': story.tags_of([supplied[item['id']] for item in items])}
+
+    # --- the News Monitor (monitor.py) -----------------------------------------------------------------------------
+    def _group_names(self):
+        return {g['key']: g['name'] for g in self.subscriptions.snapshot()['groups']
+                if isinstance(g, dict) and isinstance(g.get('name'), str)}
+
+    def _rss_monitor(self, params, supplied, receipt, now=None):
+        """Stories across this person's news, filtered by the query; a data request until the Terminal (or, for a news
+        alert, Local Alerts) has supplied the analysts, the sources and what each gave."""
+        local_only = params.get('local_only') is True
+        needed = [item for item in monitor.first_items(local_only) if item['id'] not in supplied]
+        if needed:
+            return self.request(needed, receipt)
+        analysts = monitor.analysts_of(supplied[monitor.ANALYSTS_ITEM], self.agent_id)
+        sources = {} if local_only else monitor.sources_of(supplied.get(monitor.SOURCES_ITEM), self.agent_id)
+        instrument = (params.get('instrument') or '').upper()
+        reads = monitor.source_items(sources, instrument)
+        missing = [item for item in reads if item['id'] not in supplied]
+        if missing:
+            return self.request(missing, receipt)
+        notes, found = [], []
+        for item in reads:
+            try:
+                found.extend(monitor.source_stories(supplied[item['id']], item['echo']))
+            except ValueError as error:
+                notes.append(f"{item['echo']['name']}: {error}")
+        own = monitor.own_stories(self.library.articles(self.subscriptions.active(), monitor.OWN_LIMIT), self._group_names())
+        stories = found + own
+        # The tags of the stories here: asked once. The articles kept may change between two rounds (the background
+        # reader), so tags already supplied are used as they are rather than asked again.
+        asked = [key for key in supplied if key.startswith('monitor-tags-')]
+        if not asked:
+            tagging = monitor.tags_items(analysts, [s['url'] for s in stories], receipt)
+            if tagging:
+                return self.request(tagging, receipt)
+        tags = monitor.tags_of([supplied[key] for key in asked])
+        aliases = monitor.link(stories, tags, instrument)
+        if not analysts:
+            notes.append('No analyst tags: start Local Analyst and give it a tagging rule.')
+        return monitor.answer(stories, params, now or datetime.now(timezone.utc), notes, aliases)
+
+    def _rss_news_alert(self, params, supplied, receipt):
+        """A tag alert on this query's analyst tag (its topic) and its words, for its stock if any, kept and watched by
+        Local Alerts on this computer. Alvin, 2026-12-09: alerts follow what analysts say ("News alert only from sentiment
+        values generated in analystdatasource, not text news"), and match words too ("Tag alert matches words too"): a
+        new story an analyst tagged with the topic, or whose headline or summary holds the words. The source is not
+        watched."""
+        topic = ' '.join(str(params.get('topic') or '').split())[:80]
+        words = ' '.join(str(params.get('words') or '').split())[:120]
+        if not topic and not words:
+            raise ValueError('Choose a topic or type words first: alerts follow the stories analysts tag.')
+        if 'alerts-places' not in supplied:
+            return self.request([{'id': 'alerts-places', 'kind': LOCAL_RESOURCES, 'pulses': ['alerts_local']}], receipt)
+        entry = supplied['alerts-places']
+        places = [r for r in (entry.get('resources') or []) if isinstance(r, dict) and isinstance(r.get('agentId'), str)] \
+            if isinstance(entry, dict) and entry.get('status') == 'completed' else []
+        if not places:
+            raise ValueError('Local Alerts is not running on this computer. Install or start it in Retis MAS Manager.')
+        place = places[0]
+        condition = {'kind': 'tag', **({'tag': topic} if topic else {}), **({'words': words} if words else {})}
+        alert = {'condition': condition, 'repeat': 'every', 'cooldown_minutes': 15, 'language': params.get('language') or 'en',
+                 'origin': {'kind': params.get('origin') or 'view', 'title': 'News Monitor'},
+                 **({'symbol': params['instrument'].upper()} if params.get('instrument') else {}),
+                 **({'name': params['name']} if params.get('name') else {})}
+        if 'alerts-add' not in supplied:
+            return self.request([{'id': 'alerts-add', 'kind': MODEL_DATA, 'agentId': place['agentId'], 'pulse': 'alerts_local',
+                                  'parameters': {'operation': 'alerts_add', 'parameters': alert, 'request_key': receipt}}], receipt)
+        reply = monitor.completed(supplied['alerts-add'])
+        if reply.get('error'):
+            raise ValueError(str(reply['error'])[:300])
+        added = reply.get('alert') if isinstance(reply.get('alert'), dict) else None
+        if added is None:
+            raise ValueError('Local Alerts did not add the alert.')
+        return {'kind': 'news_alert', 'place': str(place.get('name') or 'Local Alerts')[:80],
+                'alert': {key: added[key] for key in ('id', 'name', 'symbol', 'condition', 'state') if key in added}}
 
 
 __all__ = ['LOCAL_PULSE', 'Local']

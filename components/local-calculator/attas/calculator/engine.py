@@ -1,5 +1,6 @@
 """Causal, aligned Calculator outputs; gaps never acquire future observations."""
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from phemacast.producer.expressions import evaluate, wilder
@@ -8,11 +9,22 @@ from .alignment import aligned_inputs
 from .factors import factor_order, factor_parameters
 
 
+WINDOW_CELLS=1<<20   # values one batch of windows holds at most, whatever the period
+
+
 def rolling(values, period, function):
+    """At each bar ending `period` finite values, `function` of them; NaN elsewhere.
+
+    `function(windows, axis=1)` reduces a batch of windows, one per row, in one numpy call (np.mean, np.std, ...),
+    so the answer at each bar is what `function` gives that bar's window alone."""
     values=np.asarray(values,dtype=float);result=np.full(len(values),np.nan)
-    for i in range(period-1,len(values)):
-        window=values[i-period+1:i+1]
-        if np.all(np.isfinite(window)):result[i]=function(window)
+    if period>len(values):return result
+    gaps=np.concatenate(([0],np.cumsum(~np.isfinite(values))))
+    complete=np.flatnonzero(gaps[period:]==gaps[:-period])   # window j holds values[j:j+period]
+    windows=sliding_window_view(values,period);batch=max(1,WINDOW_CELLS//period)
+    for start in range(0,len(complete),batch):
+        chosen=complete[start:start+batch]
+        result[chosen+period-1]=function(windows[chosen],axis=1)
     return result
 
 
@@ -89,16 +101,16 @@ def series(name, inputs, parameters, sessions=None, timestamps=None, opinions=No
             result={column:values[column] for column in spec['columns']}
         elif name in ('sum','mean','median','minimum','maximum','sma','variance','stddev','quantile','percentile','wma','zscore') or name.startswith('bollinger_'):
             functions={'sum':np.sum,'mean':np.mean,'sma':np.mean,'median':np.median,'minimum':np.min,'maximum':np.max,
-                'variance':lambda x:np.var(x,ddof=p['ddof']),'stddev':lambda x:np.std(x,ddof=p['ddof']),
-                'quantile':lambda x:np.quantile(x,p['quantile']),'percentile':lambda x:np.percentile(x,p['percentile']),
-                'wma':lambda x:np.average(x,weights=p.get('weights',np.arange(1,period+1)))}
+                'variance':lambda x,axis:np.var(x,ddof=p['ddof'],axis=axis),'stddev':lambda x,axis:np.std(x,ddof=p['ddof'],axis=axis),
+                'quantile':lambda x,axis:np.quantile(x,p['quantile'],axis=axis),'percentile':lambda x,axis:np.percentile(x,p['percentile'],axis=axis),
+                'wma':lambda x,axis:np.average(x,weights=p.get('weights',np.arange(1,period+1)),axis=axis)}
             if name=='bollinger_bandwidth':
                 result={name:divide(2*p['stddev']*rolling(value,period,np.std),np.abs(rolling(value,period,np.mean)))}
             elif name.startswith('bollinger_'):
                 middle=rolling(value,period,np.mean);width=p['stddev']*rolling(value,period,np.std)
                 bands={'lower':middle-width,'middle':middle,'upper':middle+width}
                 result=bands if name=='bollinger_bands' else {name:bands[name.removeprefix('bollinger_')]}
-            elif name=='zscore':result={name:divide(value-rolling(value,period,np.mean),rolling(value,period,lambda x:np.std(x,ddof=p['ddof'])))}
+            elif name=='zscore':result={name:divide(value-rolling(value,period,np.mean),rolling(value,period,lambda x,axis:np.std(x,ddof=p['ddof'],axis=axis)))}
             else:result={name:rolling(value,period,functions[name])}
         elif name in ('change','simple_return','log_return'):
             output=np.full(length,np.nan)

@@ -1,0 +1,56 @@
+/* Local Alerts: a bar, then the alerts (or what fired) in phemacast's list-detail kit, which the release loads first.
+   The view runs in its own frame, transparent over the Terminal panel, in the Terminal's colours (the frame sets
+   --host-background, --host-surface, --host-text and --host-accent). The page fills its frame and the view fills the
+   page; the lists scroll inside their panes. */
+:root[data-theme=dark]{color-scheme:dark}:root[data-theme=light]{color-scheme:light}
+:root,html{height:100%}
+:root body,body{height:100%;margin:0;background:transparent}
+body>main{height:100%}
+#local-alerts{--bg:var(--host-background,#0d1117);--panel:var(--host-surface,#121820);--ink:var(--host-text,#e7ecf2);--accent:var(--host-accent,#e0b577);
+  --alert:#f08a6c;--up:#5fbf86;--down:#e0745f;
+  --muted:color-mix(in srgb,var(--ink) 64%,var(--panel));--line:color-mix(in srgb,var(--ink) 20%,var(--panel));
+  height:100%;position:relative;display:flex;flex-direction:column;gap:6px;color:var(--ink);background:transparent;
+  font:13px/1.45 'Avenir Next','Segoe UI',sans-serif;padding:6px 8px;box-sizing:border-box}
+#local-alerts[data-theme=light]{--bg:var(--host-background,#edf2f5);--panel:var(--host-surface,#ffffff);--ink:var(--host-text,#24394b);
+  --accent:var(--host-accent,#87541b);--alert:#b64e32;--up:#2c8a55;--down:#b8452f}
+#local-alerts *{box-sizing:border-box}#local-alerts [hidden]{display:none!important}
+#local-alerts>*{flex:none}
+#local-alerts button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:4px;background:var(--panel);padding:3px 8px;cursor:pointer}
+#local-alerts button:hover{border-color:var(--accent)}#local-alerts button:disabled{opacity:.5;cursor:default}
+#local-alerts button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#local-alerts .al-primary{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+#local-alerts .al-danger{border-color:var(--alert);color:var(--alert)}
+#local-alerts .al-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#local-alerts .al-wordmark{font-weight:600;font-size:14px;margin-right:2px}
+/* The chips give way (cut short, whole text on hover) before the buttons wrap to a second row. */
+#local-alerts .al-chips{display:flex;gap:5px;flex:1 1 0;min-width:0;overflow:hidden}
+#local-alerts .al-chip{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:9px;padding:0 7px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
+#local-alerts .al-chip[data-state=live]{color:var(--up);border-color:var(--up)}
+#local-alerts .al-chip[data-state=none]{color:var(--alert);border-color:var(--alert)}
+#local-alerts .al-tabs{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+#local-alerts .al-tabs button{border:0;border-radius:0;background:transparent}
+#local-alerts .al-tabs button+button{border-left:1px solid var(--line)}
+#local-alerts .al-tabs button[aria-selected=true]{background:var(--accent);color:var(--panel)}
+#local-alerts .al-status{margin:0;font-size:12px;color:var(--muted)}
+/* An empty status line takes no room but stays in place, so what it says later is still announced. */
+#local-alerts .al-status:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#local-alerts .al-status.al-error{color:var(--alert)}
+#local-alerts .al-help{margin:0;padding:6px 9px;background:var(--panel);border-left:2px solid var(--accent);font-size:12px;
+  display:flex;gap:8px;align-items:flex-start}
+#local-alerts .al-help>span{flex:1 1 auto}#local-alerts .al-help>button{flex:none}
+/* Each tab takes the window below the bar. */
+#local-alerts>.al-list-box{flex:1 1 0;min-height:0;border:1px solid var(--line);border-radius:4px;background:var(--panel);padding:4px}
+#local-alerts .al-actions{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+#local-alerts .al-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:2px 0 4px}
+#local-alerts .al-head h3{margin:0;font-size:15px}
+#local-alerts .al-said{margin:0 0 6px;color:var(--muted)}
+#local-alerts .al-up{color:var(--up)}#local-alerts .al-down{color:var(--down)}
+#local-alerts .ld-row[data-state=paused],#local-alerts .ld-row[data-state=expired],#local-alerts .ld-row[data-state=read]{color:var(--muted)}
+#local-alerts .ld-row[data-state=fired],#local-alerts .ld-row[data-state=unread]{font-weight:600}
+#local-alerts h4{margin:10px 0 4px;font-size:12px;color:var(--muted)}
+#local-alerts .al-history{margin:0;padding:0;list-style:none;font-size:12px}
+#local-alerts .al-history li{padding:3px 0;border-bottom:1px solid var(--line)}
+#local-alerts .al-history time{color:var(--muted);margin-right:6px}
+/* The kit's parts in this view's look. */
+#local-alerts button.ld-col{border:0;border-radius:0;background:transparent;padding:1px 0}

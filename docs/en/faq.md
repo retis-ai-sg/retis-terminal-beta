@@ -24,15 +24,32 @@ Retis Terminal has quit. Open it again from Applications (Mac) or the Start menu
 
 Carry on in the new tab and close the old one.
 
+## A page says "The site is busy (its … limit). Try again in … s."
+
+The site is handling many requests at once, for example when a workspace opens many pages together. Wait the seconds it names, then choose ↻ on that window or open the page again. Your sign-in and your work are kept. The message is in English.
+
+## Is my connection post-quantum?
+
+Not in this version. Its connections between Retis's own parts use standard encryption. Post-quantum connections are a Retis Enterprise feature, which is not open source. See [Retis Enterprise features](enterprise.md).
+
 ## Where is my data?
 
-Workspaces, layouts and kept results stay on your computer. tw-001 keeps only your account, points and access records. See [Privacy](../../legal/PRIVACY.en.md).
+Workspaces, layouts and kept results stay on your computer. So does what local components keep, such as Local Chat conversations and Local AssetStorage files. tw-001 keeps only your account, points and access records, and pages you save in the App Consultant. See [Privacy](../../legal/PRIVACY.en.md).
 
 ## Where do the prices come from?
 
 - **Taiwan stock quotes** in Taiwan Semiconductor Watch come from TWSE and TPEx through tw-001. Free.
-- **Price history** (charts, backtests, paper trading), **news** and **company data** come from [Local yfinance](local-yfinance.md), which runs on your computer, or from another source you add your own key for.
+- **Price history** (charts, backtests, paper trading) and **company data** come from [Local yfinance](local-yfinance.md), which runs on your computer, or from another source you add your own key for.
+- **News** comes from [Local RSS](local-components.md#local-rss), Local yfinance or another source that provides news.
 - **Street maps** in Globe View come from [Local OpenStreetMap](local-openstreetmap.md), which also runs on your computer, or from a map tile provider you add your own key for.
+
+## How do I find a page or a stock quickly?
+
+Press **⌘K** (Mac) or **Ctrl+K** (Windows), or click **⌘** in the top bar, and type. See [Search](workspace.md#search-k).
+
+## Can I use AI without my words leaving my computer?
+
+Yes. Run a model server such as Ollama on your computer and install [Local LLM](local-chat.md). Local Chat and the model pickers of other pages then offer this computer's models, free.
 
 ## Do I need to enter a broker or data-provider password?
 

@@ -781,7 +781,7 @@ def execute_financial_provider_endpoint(
     try:
         if client is None:
             import httpx
-            client = httpx.Client(timeout=30, follow_redirects=False)
+            client = httpx.Client(timeout=30, follow_redirects=False)  # tls: third-party (the vendor's API)
         response = client.request(method, url, **options)
         status_code = int(getattr(response, "status_code", 0) or 0)
         if status_code in {401, 402, 403}:
@@ -920,7 +920,7 @@ def execute_direct_provider_endpoint(
         if client is None:
             import httpx
 
-            client = httpx.Client(timeout=30, follow_redirects=False)
+            client = httpx.Client(timeout=30, follow_redirects=False)  # tls: third-party (the vendor's API)
         response = client.request(method, url, **request_options)
         status_code = int(getattr(response, "status_code", 0) or 0)
         if status_code in {401, 403}:

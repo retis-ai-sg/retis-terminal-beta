@@ -175,7 +175,7 @@ class WebsiteSpecReader(AbstractSpecReader):
             if len(completed.stdout) > max_bytes:
                 raise ValueError(f"Specification response exceeds {max_bytes} bytes")
             return completed.stdout.decode("utf-8", errors="replace")
-        with httpx.Client(
+        with httpx.Client(  # tls: third-party (vendors' API documents)
             timeout=timeout,
             follow_redirects=True,
             headers={"User-Agent": user_agent, "Accept": "text/html,application/json,text/plain;q=0.9,*/*;q=0.1"},
@@ -227,7 +227,7 @@ class WebsiteSpecReader(AbstractSpecReader):
                 self._validate_url(source, link, initial_host=initial_host)
 
             def fetch_json(link: str):
-                with httpx.Client(timeout=timeout, follow_redirects=True, headers={"User-Agent": user_agent}) as linked_client:
+                with httpx.Client(timeout=timeout, follow_redirects=True, headers={"User-Agent": user_agent}) as linked_client:  # tls: third-party (vendors' API documents)
                     linked_response = linked_client.get(link)
                     linked_response.raise_for_status()
                 self._validate_url(source, str(linked_response.url), initial_host=initial_host)
@@ -260,7 +260,7 @@ class WebsiteSpecReader(AbstractSpecReader):
                 self._validate_url(source, urljoin(source.location, link), initial_host=initial_host)
 
             def fetch(link: str) -> str:
-                with httpx.Client(
+                with httpx.Client(  # tls: third-party (vendors' API documents)
                     timeout=timeout,
                     follow_redirects=True,
                     headers={"User-Agent": user_agent, "Accept": "text/markdown,text/plain,text/html;q=0.9"},

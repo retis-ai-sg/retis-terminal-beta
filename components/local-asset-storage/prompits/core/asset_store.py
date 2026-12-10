@@ -291,6 +291,10 @@ class AssetStore:
         rows = self._rows(ASSETS, asset_id)
         return rows[0] if rows else None
 
+    def upload(self, upload_id: Any) -> Optional[Dict[str, Any]]:
+        """The stored record of an unfinished upload, without any access check."""
+        return self._upload(upload_id)
+
     def _upload(self, upload_id: Any) -> Optional[Dict[str, Any]]:
         if not isinstance(upload_id, str) or not UPLOAD_ID.fullmatch(upload_id):
             return None

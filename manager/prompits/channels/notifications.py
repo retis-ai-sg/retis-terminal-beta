@@ -788,7 +788,7 @@ class NotificationDispatcher:
     ):
         self.providers = normalize_notification_providers(provider_configs)
         self.settings = copy.deepcopy(dict(settings or {}))
-        self._http_client_factory = http_client_factory or (lambda: httpx.AsyncClient(timeout=10.0))
+        self._http_client_factory = http_client_factory or (lambda: httpx.AsyncClient(timeout=10.0))  # tls: third-party (notification providers)
         self._now_fn = now_fn or time.time
         self._summary_buckets: dict[str, NotificationBucket] = {}
         # Send times per (route, sender) for routes with a `sender_limit`; in memory only, a restart clears them.
@@ -1349,7 +1349,7 @@ class NotificationDispatcher:
 
         message = self._build_email_message(provider, route, recipients, from_address, event, text)
 
-        smtp_cls = smtplib.SMTP_SSL if use_ssl else smtplib.SMTP
+        smtp_cls = smtplib.SMTP_SSL if use_ssl else smtplib.SMTP  # tls: third-party (the mail server)
         with smtp_cls(smtp_host, smtp_port, timeout=float(_coerce_float(provider.get("timeout"), default=10.0))) as smtp:
             if use_tls and not use_ssl:
                 smtp.starttls()

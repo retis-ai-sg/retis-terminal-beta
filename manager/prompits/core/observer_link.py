@@ -22,6 +22,8 @@ import time
 
 import httpx
 
+from . import tls
+
 from .address_proof import checkable, origin_of
 from .native_authority import registered_authority, request_headers
 from .observability import ROUTINE_SLOW_MS
@@ -102,7 +104,7 @@ class ObserverLink:
         config = (getattr(service.plaza, 'raw_config', {}) or {}).get('observability') or {}
         self.timeout = timeout or max(1.0, min(60.0, float(config.get('observer_timeout_sec', 15))))
         self.batch_wait = max(0.0, min(5.0, float(config.get('observer_batch_wait_sec', BATCH_WAIT_SEC))))
-        self.client_factory = client_factory or (lambda: httpx.Client(trust_env=False, follow_redirects=False,
+        self.client_factory = client_factory or (lambda: tls.sync_client(follow_redirects=False,
                                                                       timeout=self.timeout))
         self.reports: queue.Queue = queue.Queue(maxsize=QUEUE_LIMIT)
         self.start_thread = start_thread

@@ -92,6 +92,7 @@ def mount_free_pulses(app, principal, network, *, paired_connections=None):
         except (HTTPException,httpx.HTTPError):rows=[]
         for connection in paired:
             try:
+                # tls: loopback (paired operation agents are configured loopback HTTP origins, checked above)
                 async with httpx.AsyncClient(trust_env=False) as client:
                     response=await client.get(connection['address']+'/api/agent-operations/descriptor',timeout=5,follow_redirects=False)
                 response.raise_for_status();descriptor=response.json()
@@ -134,6 +135,7 @@ def mount_free_pulses(app, principal, network, *, paired_connections=None):
                          'caller_agent_address':{'pit_id':network.registration.agent_id,'plazas':[]},
                          'caller_direct_token':token,'caller_user_token':user['token'],
                          'content':{'pulse_name':operation['pulse_name'],'params':body['parameters']}}
+                # tls: loopback (a paired operation agent's configured loopback HTTP origin)
                 async with httpx.AsyncClient(trust_env=False) as client:
                     response=await client.post(agent['address']+'/use_practice/get_pulse_data',json=payload,
                         headers={'X-Phemacast-Operation-Reference':json.dumps(ref,separators=(',',':'))},timeout=40,follow_redirects=False)

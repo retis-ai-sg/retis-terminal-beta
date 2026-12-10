@@ -151,7 +151,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     if public_connection and kind == 'data-terminal':
         # Each account that signs a window in approves this Terminal for itself and calls through its own registration.
         from .account_access import AccountAccess, account_suffix
-        from .terminal_connection import TerminalEnrollment
+        from .terminal_connection import TerminalEnrollment, installation_proof
         def account_registration(account, scope):
             identity = scope.rsplit('|', 1)[-1]
             value = OwnerAwarePlazaClient(plaza_url, origin, state_dir / 'agents' / agent_id / 'accounts' / account_suffix(account) / 'identity.json',
@@ -165,7 +165,8 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             value.session_owner = lambda: (store.terminal_login(scope) or {}).get('owner', '')
             return value
         accounts = AccountAccess(store, terminal_scope,
-            lambda scope, value, account: TerminalEnrollment(store, client, value, scope, public_connection, expected_owner=account, terminal=agent_id),
+            lambda scope, value, account: TerminalEnrollment(store, client, value, scope, public_connection, expected_owner=account, terminal=agent_id,
+                                                             terminal_proof=lambda: installation_proof(store, terminal_scope)),
             account_registration)
         network.accounts = accounts
     plaza_selection = None
@@ -267,6 +268,8 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
 
 
     session_checks = {}  # access-token digest -> (expiry, successful Plaza session check, when Plaza answered it)
+    session_asking = {}  # (access-token digest, event loop) -> the Plaza session check in flight, shared by its requests
+    session_refused = {}  # access-token digest -> (until, limit): the site gateway refused its check; ask again after
     async def sign_out_refused(request, window, reason):
         """Plaza refused this window's session: close what the window runs, end its sign-in here, and keep the
         reason, so the signed-out window says why."""
@@ -326,7 +329,8 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         try:
             # A successful Plaza session check is reused for 30 seconds per access token;
             # a Plaza sign-out or revocation reaches this Terminal within that time.
-            checked = session_checks.get(hashlib.sha256(token.encode()).hexdigest())
+            digest = hashlib.sha256(token.encode()).hexdigest()
+            checked = session_checks.get(digest)
             # A window login's access token lasts at most an hour. Renew it shortly before it lapses, as the
             # installation login does (terminal_connection.RENEW_BEFORE), so a call that starts now never carries
             # a token that lapses midway; a view's call may take up to WINDOW_RENEW_BEFORE (walk of 2026-11-18:
@@ -337,8 +341,28 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             if reused:
                 response, reported_at = checked[1], checked[2]
             else:
+                refused_until = session_refused.get(digest)
+                if refused_until and refused_until[0] > time.monotonic():
+                    # The site gateway refused this session's check moments ago and said when to ask again. Until then
+                    # each request is answered here: asking again would be refused too, and would count against the
+                    # account's limit and cost Plaza a check (walk of 2026-12-10: 623 refusals in 5 minutes).
+                    from .public_transport import busy_detail
+                    wait = max(1, math.ceil(refused_until[0] - time.monotonic()))
+                    raise HTTPException(503, busy_detail(refused_until[1], wait), headers={'Retry-After': str(wait)})
                 reported_at = time.time()
-                response = await client.get(plaza_url + '/api/ui_auth/me', headers={'Authorization': f'Bearer {token}'})
+                # Requests that arrive together (a page opening its windows) share one Plaza answer for this token.
+                key = (digest, asyncio.get_running_loop())
+                asking = session_asking.get(key)
+                if asking is None:
+                    asking = session_asking[key] = asyncio.ensure_future(
+                        client.get(plaza_url + '/api/ui_auth/me', headers={'Authorization': f'Bearer {token}'}))
+                    def settled(done, key=key):
+                        if session_asking.get(key) is done:
+                            session_asking.pop(key, None)
+                        if not done.cancelled():
+                            done.exception()  # read here too, so a check every waiter left is not reported as unread
+                    asking.add_done_callback(settled)
+                response = await asyncio.shield(asking)
             if (expired_session(response) or lapsing and response.is_success) and session and session.get('refresh_token'):
                 holder = secrets.token_hex(16)
                 for attempt in range(30):
@@ -380,6 +404,14 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                     response = await client.get(plaza_url+'/api/ui_auth/me',headers={'Authorization':'Bearer '+token})
             if response.status_code >= 500:
                 raise HTTPException(502, 'Plaza authentication is temporarily unavailable.')
+            from .public_transport import site_refusal
+            busy = site_refusal(response)
+            if busy:
+                # The site gateway refused the check at one of its limits: the session is not expired, the site is busy.
+                if len(session_refused) >= 1024:
+                    session_refused.clear()
+                session_refused[digest] = (time.monotonic() + busy['retryAfter'], busy['limit'])
+                raise HTTPException(503, busy['detail'], headers={'Retry-After': str(busy['retryAfter'])})
             if not response.is_success:
                 # Plaza refused a session it knows, with its own reason (the Plaza owner blocked the account or this
                 # Terminal, or ended its approval): the window signs out and keeps that reason.
@@ -398,6 +430,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                 if len(session_checks) >= 1024:
                     session_checks.clear()
                 session_checks[hashlib.sha256(token.encode()).hexdigest()] = (time.monotonic() + 30, response, reported_at)
+                session_refused.pop(digest, None)
             if getattr(request.state,'expected_session_owner',str(id)) != str(id):
                 if required:raise HTTPException(401,'Cached Plaza identity changed. Sign in again.')
                 return None
@@ -441,7 +474,14 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                     try:preference=store.get(str(id),'network','preferences')
                     except HTTPException:preference={}
                     if getattr(client,'public_network',None):client.public_network.prefer_local=preference.get('preferLocal',True)
-            network.remember_account(token, str(id))
+            # What a program on this computer is told of the window that asks it: this account, by the name the
+            # Terminal shows, and whether it owns this Terminal (Office LLM phase 5; phemacast/network/terminal_key.py).
+            known = network.local_caller(token)
+            if known and known['id'] == str(id):owner = known['owner']  # this token's answer: no second decrypt
+            else:
+                try:owner = kind=='data-terminal' and store.installation_owner(terminal_scope) == str(id)
+                except HTTPException:owner = False
+            network.remember_account(token, str(id), name=user.get('display_name') or user.get('email') or str(id), owner=owner)
             # The account's available points as Plaza reported them in this session check; the answer carries them to
             # the window's top bar (X-Plaza-Points in boundary below). The Terminal keeps and prices nothing.
             if type(user.get('credit_points')) is int:
@@ -449,6 +489,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             # How many requests to use this account's agents wait (Plaza's agent_access.py), for the Settings notice.
             if type(body.get('access_requests_waiting')) is int:
                 request.state.access_requests_waiting = body['access_requests_waiting']
+            # How many devices wait for this account to allow them on its agents through Plaza's relay (Devices on
+            # Plaza). A Plaza without the relay sends no count, and Settings then shows no Devices on Plaza.
+            if type(body.get('pipeline_devices_waiting')) is int:
+                request.state.pipeline_devices_waiting = body['pipeline_devices_waiting']
             authenticated = {'id': str(id), 'name': user.get('display_name') or user.get('email') or str(id), 'token': token, **({'email': str(user['email'])} if user.get('email') else {}), **({'terminalWindow':window} if window else {})}
             return authenticated
         except httpx.RequestError:
@@ -497,6 +541,12 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         from .account_deletion import install_account_deletion
         install_account_deletion(app, principal=principal, store=store, client=client, plaza_url=plaza_url,
                                  terminal_scope=terminal_scope, window_context=window_context, accounts=accounts)
+    if kind == 'data-terminal':
+        # The notification centre's inbox (notices.py) and the first-open intros an account has seen (view_intros.py).
+        from .notices import install_notice_routes
+        from .view_intros import install_view_intro_routes
+        install_notice_routes(app, principal, store, network)
+        install_view_intro_routes(app, principal, store)
     if network.local_clients:
         from .local_resources import install_local_routes
         install_local_routes(app, network, principal, name, store)
@@ -572,6 +622,13 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             return JSONResponse({'detail': LOCAL_ACCESS_MESSAGE, 'localAccess': 'required'}, status_code=403)
         try:
             response = await call_next(request)
+        except httpx.HTTPStatusError as exc:
+            # The site gateway refusing at one of its limits is not an agent being down: the window says the site is busy.
+            from .public_transport import site_refusal
+            busy = site_refusal(exc.response)
+            if busy:
+                return JSONResponse({'detail': busy['detail']}, status_code=503, headers={'Retry-After': str(busy['retryAfter'])})
+            return JSONResponse({'detail': 'Registered upstream is unavailable.'}, status_code=502)
         except httpx.HTTPError:
             return JSONResponse({'detail': 'Registered upstream is unavailable.'}, status_code=502)
         except (ValueError, TypeError):
@@ -586,6 +643,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         waiting = getattr(request.state, 'access_requests_waiting', None)
         if waiting is not None:
             response.headers['X-Plaza-Requests'] = str(waiting)
+        devices_waiting = getattr(request.state, 'pipeline_devices_waiting', None)
+        if devices_waiting is not None:
+            response.headers['X-Plaza-Devices'] = str(devices_waiting)
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'same-origin'
         # Delegated sign-in frames are restricted to the configured Plaza.
@@ -954,9 +1014,15 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     # The latest value each group of linked panels holds (link groups, phemacast/core/ports.py).
     from .link_groups import install_link_group_routes
     install_link_group_routes(app, store, principal)
+    # Saved page groups and the side rail's Favourites, Recent and My Files (my_files.py).
+    from .my_files import install_my_files_routes
+    install_my_files_routes(app, store, principal)
     # The agents a viewer may choose for a pulse ($agents in a Phema's controls).
     from .agent_choices import install_agent_choice_routes
     install_agent_choice_routes(app, principal, network)
+    # Universal search: the agents that offer it asked, Plaza's directory narrowed, recent items kept here.
+    from .universal_search import install_universal_search_routes
+    install_universal_search_routes(app, store, principal, network)
 
     @app.get('/api/workspace-state')
     async def workspace_state(request: Request):
@@ -1106,13 +1172,14 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     @app.get('/api/settings')
     async def settings(request: Request):
         user = await principal(request)
-        preferences = {k:v for k,v in window_preferences(store,user).items()
-            if k in {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','aiPointsPerDay','workspaceHistory','layoutMode'}}
+        shown = {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','aiPointsPerDay','workspaceHistory','layoutMode'}
+        preferences = {k:v for k,v in window_preferences(store,user).items() if k in shown}
         from .billing import history
         billing = history(store, user['id'])
         # Settings shows the latest few; the whole history opens on request.
-        return {'preferences': preferences, 'connections': [], 'usage': store.usage(user['id']), 'billing': billing[:10],
-                'billingTotal': len(billing), 'billingToReconcile': sum(1 for row in billing if row['canReconcile'])}
+        answer = {'preferences': preferences, 'connections': [], 'usage': store.usage(user['id']), 'billing': billing[:10],
+                  'billingTotal': len(billing), 'billingToReconcile': sum(1 for row in billing if row['canReconcile'])}
+        return answer
 
     # Who may see, open and change this account's Phemas: Plaza's lists, read and set through the window's session.
     @app.get('/api/phema-permissions')
@@ -1186,6 +1253,40 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         from .agent_access_view import withdraw
         user = await principal(request)
         return JSONResponse(await withdraw(network, user, request_id), headers={'Cache-Control': 'private, no-store'})
+
+    # Devices on Plaza (Settings, Connections): the devices that use this account's agents through Plaza's relay, as
+    # Plaza decides them, passed through with the window's session (relay_devices_view.py). No AI action reaches them.
+    @app.get('/api/relay-devices')
+    async def relay_devices_agents(request: Request):
+        from .relay_devices_view import agents
+        user = await principal(request)
+        return JSONResponse(await agents(network, user), headers={'Cache-Control': 'private, no-store'})
+
+    @app.get('/api/relay-devices/{agent_id}')
+    async def relay_devices_agent(agent_id: str, request: Request):
+        from .relay_devices_view import agent
+        user = await principal(request)
+        return JSONResponse(await agent(network, user, agent_id), headers={'Cache-Control': 'private, no-store'})
+
+    @app.put('/api/relay-devices/{agent_id}')
+    async def relay_devices_limit(agent_id: str, request: Request):
+        from .relay_devices_view import set_limit
+        user = await principal(request)
+        return JSONResponse(await set_limit(network, user, agent_id, await _agent_access_body(request)),
+                            headers={'Cache-Control': 'private, no-store'})
+
+    @app.put('/api/relay-devices/{agent_id}/devices/{handle}')
+    async def relay_devices_decide(agent_id: str, handle: str, request: Request):
+        from .relay_devices_view import set_device
+        user = await principal(request)
+        return JSONResponse(await set_device(network, user, agent_id, handle, await _agent_access_body(request)),
+                            headers={'Cache-Control': 'private, no-store'})
+
+    @app.delete('/api/relay-devices/{agent_id}/devices/{handle}')
+    async def relay_devices_remove(agent_id: str, handle: str, request: Request):
+        from .relay_devices_view import remove
+        user = await principal(request)
+        return JSONResponse(await remove(network, user, agent_id, handle), headers={'Cache-Control': 'private, no-store'})
 
     @app.get('/api/agent-trust/overview')
     async def agent_trust_overview(request: Request):
@@ -1479,6 +1580,17 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         path=(directory/filename).resolve()
         if not path.is_relative_to(directory.resolve()) or path.suffix not in ('.js', '.wasm') or not path.is_file():raise HTTPException(404)
         return FileResponse(path)
+
+    # phemacast's list-detail kit, for the Terminal's own lists that draw with it (Devices on Plaza): exactly its two
+    # files, which ship beside phemacast/agent_view/list_detail.py.
+    @app.get('/kit/{filename}')
+    async def list_detail_kit(filename: str):
+        from phemacast.agent_view import list_detail
+        kit = {'list-detail.mjs': (list_detail.SCRIPT, 'text/javascript'), 'list-detail.css': (list_detail.STYLE, 'text/css')}
+        if filename not in kit:
+            raise HTTPException(404)
+        path, media = kit[filename]
+        return FileResponse(path, media_type=media, headers={'Cache-Control': 'no-cache'})
 
     @app.get('/{filename}')
     async def asset(filename: str):

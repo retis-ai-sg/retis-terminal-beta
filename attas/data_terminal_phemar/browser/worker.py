@@ -85,7 +85,8 @@ async def main():
         try:
             if message['operation'] == 'initialize':
                 registration = SimpleNamespace(**message['registration'])
-                client = httpx.AsyncClient(timeout=40)
+                from prompits.core import tls
+                client = tls.async_client(timeout=40, trust_env=True)  # Plaza and agents, at the process's level
                 engine = BrowserEngine(Store(Path(message['stateDir'])), TerminalNetwork(message['plaza'], registration, client,rpc))
                 engine.terminal_window = message['user'].get('terminalWindow','')
             else:

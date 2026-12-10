@@ -11,6 +11,11 @@ Two ways to answer `llm_chat`:
   user's Terminal calls the vendor itself with the key kept in Terminal settings → LLM keys. The key never
   reaches this pulser.
 
+It also serves Local Chat (本機對話, phemacast/llm_chat): each person's own conversations with the models here, from
+this computer or a paired phone, answered in turn and kept in the state folder, and its administrators' page
+(phemacast/pulsers/local_chat.py). Every device Local LLM is switched on for may use it the same way; the admin page's
+operations go under Retis MAS Manager's `Manager: Configure`.
+
     python3 scripts/run_local_llm.py --state <folder> [--port N] [--model qwen3:8b]
         [--server http://127.0.0.1:9000/v1 ...] [--health-port N]
 
@@ -102,10 +107,15 @@ def pulser_config(document):
     pulses = copy.deepcopy(site['supported_pulses']) + [copy.deepcopy(MODELS_PULSE)]
     for pulse in pulses:
         pulse['cost'] = 0
-    # A paired device may use the models here (Retis MAS Manager decides it); nothing it does changes what this keeps.
-    network = {**document['local_network'], 'permission_groups': [
-        {'name': 'Use models', 'level': 'read', 'description': 'Chat with the models and list them.',
-         'operations': [pulse['name'] for pulse in pulses]}]}
+    from phemacast.llm_chat.contracts import ADMIN_OPERATIONS, PULSE_DEFINITION, STREAM
+    pulses.append(copy.deepcopy(PULSE_DEFINITION))
+    # Every device Local LLM is switched on for uses all of it, as every shared component is used in the open version
+    # (Retis MAS Manager, Alvin, 2026-12-06): no permission groups. Local Chat's owner-only operations go under the
+    # Manager's `Manager: Configure`: this computer and the owner's own account through Plaza. A `devices` key a
+    # configuration kept from before is dropped. Its stream asks a question, so it is a write (`write_streams`).
+    network = {key: value for key, value in document['local_network'].items() if key not in ('permission_groups', 'devices')}
+    network['admin_operations'] = list(ADMIN_OPERATIONS)
+    network['write_streams'] = [STREAM]
     return {'name': NAME, 'host': '127.0.0.1', 'port': network['port'], 'plaza_url': '', 'role': 'pulser',
             'description': 'LLM chat with the models on this computer (Ollama, LM Studio, vLLM, llama.cpp and others), '
                            'or with your own vendor key from your Terminal.',
@@ -120,14 +130,28 @@ def local_models(document, client=None):
                        known=local.get('known') or {})
 
 
-def build(path, *, client=None):
+def build(path, *, client=None, computer=None, clients=None):
+    from phemacast.llm_chat.contracts import STREAM
+    from phemacast.llm_chat.release import local_publication
+    from phemacast.network.client import LocalClients
     from phemacast.network.pulser import install_pulser_local
+    from phemacast.pulsers.local_chat import LocalChat
     from phemacast.pulsers.local_models import LocalLLMPulser
     document = json.loads(Path(path).read_text())
     models = local_models(document, client)
-    pulser = LocalLLMPulser(config=pulser_config(document), auto_register=False, local_models=models,
+    config = pulser_config(document)
+    pulser = LocalLLMPulser(config=config, auto_register=False, local_models=models,
                             preferred_model=(document.get('local_models') or {}).get('model') or '')
-    resource = install_pulser_local(pulser)
+    state = Path(path).parent
+    chat = LocalChat(pulser, state, computer=computer)
+    pulser.local_chat = chat
+    # Local Chat keeps long documents' passages in Local AssetStorage on this computer, found by Bonjour once serve()
+    # starts looking (phemacast/llm_chat/documents.py AssetLink); nothing assumes it runs.
+    pulser.local_clients = clients if clients is not None else LocalClients()
+    # The Local Chat view and Phema, captured in the state folder (outside the checkout).
+    views, phemas = local_publication(pulser, config['local_network'], state / 'view-releases')
+    resource = install_pulser_local(pulser, views=views, phemas=phemas, handlers=chat.handlers(),
+                                    streams={STREAM: chat.stream})
     from phemacast.network.mcp import install_mcp, pulse_tools
     install_mcp(resource, pulse_tools(pulser, MCP_PULSES))  # AI apps on this computer, at /mcp
     return pulser, resource, models
@@ -142,9 +166,17 @@ def health(models):
 
 
 async def serve(path, health_port=None):
+    from phemacast.llm_chat.documents import AssetLink
     from prompits.components.health import serve_health
     pulser, resource, models = build(path)
     await resource.start()
+    clients = pulser.local_clients
+    try:
+        await clients.start()
+    except Exception:  # noqa: BLE001  no Bonjour here: documents are read only when they fit whole
+        clients = None
+    if clients is not None:
+        pulser.local_chat.use_link(AssetLink(clients, asyncio.get_running_loop()))
     checker = await serve_health(health_port, lambda: health(models)) if health_port else None
     try:
         await resource.task
@@ -152,6 +184,9 @@ async def serve(path, health_port=None):
         if checker:
             checker.close()
         await resource.close()
+        pulser.local_chat.close()
+        if clients is not None:
+            await clients.close()
 
 
 if __name__ == '__main__':

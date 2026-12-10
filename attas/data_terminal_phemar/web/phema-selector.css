@@ -10,7 +10,7 @@
 .phema-selector .ps-status{min-height:18px;margin:6px 16px;color:#687b7a;font-size:12px}
 .phema-selector .ps-columns{display:grid;grid-template-columns:300px 1fr;flex:1;min-height:0;border-top:1px solid #e0e5e2}
 .phema-selector .ps-catalog{overflow:auto;padding:8px;border-right:1px solid #dce1df;background:#f2f5f2}
-.phema-selector .ps-option{display:block;width:100%;text-align:left;margin-bottom:6px;padding:10px 12px}.phema-selector .ps-option strong,.phema-selector .ps-option small{display:block}.phema-selector .ps-option small{margin-top:4px;color:#64756e;font-size:12px;line-height:1.4}.phema-selector .ps-option[aria-selected=true]{background:#f5eee1;border-color:#c6a66b}
+.phema-selector .ps-option{display:block;width:100%;text-align:left;margin-bottom:6px;padding:10px 12px}.phema-selector .ps-option strong,.phema-selector .ps-option small{display:block}.phema-selector .ps-option small{margin-top:4px;color:#64756e;font-size:12px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.phema-selector .ps-option[aria-selected=true]{background:#f5eee1;border-color:#c6a66b}
 .phema-selector .ps-detail{padding:14px 18px;overflow:auto}.phema-selector h2{font-size:18px;margin:0 0 6px}.phema-selector .ps-description{margin:0 0 12px;color:#6b7877;font-size:12px;line-height:1.5}
 .phema-selector .ps-diagram{display:grid;gap:5px;height:250px;padding:8px;background:#edf1ed;border:1px solid #d2dbd6;border-radius:6px;overflow:hidden}.phema-selector .ps-panel{display:grid;place-items:center;min-width:0;overflow:hidden;padding:4px;text-align:center;border:1px solid #d1dbd7;border-radius:4px;background:#fff;color:#667b76;font-size:12px}.phema-selector .ps-inspected{outline:2px solid #b7955e}
 .phema-selector .ps-preview-tools{display:flex;justify-content:space-between;align-items:end;margin-top:10px;gap:8px}.phema-selector label{display:flex;flex-direction:column;gap:4px;color:#62736e;font-size:12px}.phema-selector .ps-error{color:#a43d39;font-size:12px;line-height:1.5}
@@ -31,7 +31,7 @@
 .phema-selector [hidden]{display:none}
 
 .ps-group{margin:6px 0 2px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;opacity:.7}
-.ps-badge{display:block;font-size:11px;color:var(--accent,#9a6a1f)}
+.ps-badge{display:block;font-size:11px;color:var(--accent,#9a6a1f)}.phema-selector .ps-option-head .ps-badge{flex:none;margin-left:auto;white-space:nowrap}
 .ps-keep{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .ps-keep p{margin:0;flex-basis:100%}
 

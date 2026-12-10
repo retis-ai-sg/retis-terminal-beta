@@ -225,6 +225,14 @@ def local_match(entry, narrowing):
     return True
 
 
+class SiteBusy(HTTPException):
+    """The site gateway refused a source call at one of its limits: the site is busy, not the source."""
+    failure_category = 'site-busy'
+
+    def __init__(self, busy):
+        super().__init__(503, busy['detail'], headers={'Retry-After': str(busy['retryAfter'])})
+
+
 class Network:
     @property
     def registration(self):
@@ -255,6 +263,8 @@ class Network:
         self.relay_shared = {}
         # The signed-in account behind each recent token, for calls that must name it (owner-limited delegation).
         self.token_accounts = {}
+        # And, for a Plaza account, what a program on this computer is told of it: {id, name, owner} (local_call).
+        self.token_callers = {}
         self.local_only = False
         # Narrowed directory searches, kept per viewer and search ({scope: (when, entries)}), and the ones on their way.
         self.searches = {}
@@ -277,14 +287,27 @@ class Network:
     def account_of(self, token):
         return self.token_accounts.get(hashlib.sha256(token.encode()).hexdigest())
 
-    def remember_account(self, token, account):
-        self.token_accounts[hashlib.sha256(token.encode()).hexdigest()] = account
+    def remember_account(self, token, account, *, name=None, owner=False):
+        """The account signed in behind `token`. A Plaza account's `name` (and whether it owns this Terminal) is what
+        programs on this computer are told of the window that asked (local_call); a device without Plaza gives none."""
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        self.token_accounts[digest] = account
         while len(self.token_accounts) > 16:self.token_accounts.pop(next(iter(self.token_accounts)))
+        if name is not None:
+            # Most recently used last, so a window in use is never the one let go.
+            self.token_callers.pop(digest, None)
+            self.token_callers[digest] = {'id': str(account), 'name': str(name)[:80], 'owner': owner is True}
+            while len(self.token_callers) > 64:self.token_callers.pop(next(iter(self.token_callers)))
+
+    def local_caller(self, token):
+        """The Plaza account signed in behind `token`, as a program on this computer is told of it, or None."""
+        return self.token_callers.get(hashlib.sha256(token.encode()).hexdigest()) if token else None
 
     async def local_call(self, agent, operation, parameters, token=''):
-        """Call a local resource on this computer. It needs no account: being on this computer is its trust."""
+        """Call a local resource on this computer. It needs no account: being on this computer is its trust. It is
+        told which Plaza account is signed in to the window that asked, when it can check that (Office LLM phase 5)."""
         await self.require_trusted(agent, token)
-        return await self.local_clients.call(agent['localId'], operation, parameters)
+        return await self.local_clients.call(agent['localId'], operation, parameters, caller=self.local_caller(token))
 
     async def require_trusted(self, agent, token=''):
         if agent.get('localId'):
@@ -446,8 +469,22 @@ class Network:
 
     async def data_sources(self, token=''):
         """The data sources this account may draw from: those Plaza trusts that offer `data_fetch`, each with that pulse's
-        record, its `data_source` section and Plaza's decision, and this computer's programs that offer it."""
-        return await self.directory(token, pulse='data_fetch', trusted=True, view='pulse', keys=('data_source',), also=('trust',))
+        record, its `data_source` section and Plaza's decision, and this computer's programs that offer it. Then those
+        Plaza trusts that publish only their definitions, for the person's own key (no `data_fetch`): each with its
+        `data_source` section and Plaza's decision, from one more narrowed search of the trusted agents whose card
+        carries that section. Each search answers at most 50 agents; neither reads the directory."""
+        fetching, defining = await asyncio.gather(
+            self.directory(token, pulse='data_fetch', trusted=True, view='pulse', keys=('data_source',), also=('trust',)),
+            self.directory(token, has='data_source', trusted=True, view='meta', key='data_source', also=('trust',), local=False),
+            return_exceptions=True)
+        if isinstance(fetching, BaseException):
+            raise fetching
+        if isinstance(defining, httpx.HTTPError):
+            defining = []  # Plaza is down or does not search by section: the sources that fetch still list
+        elif isinstance(defining, BaseException):
+            raise defining
+        listed = {entry['id'] for entry in fetching}
+        return [*fetching, *(entry for entry in defining if entry['id'] not in listed)]
 
     async def manager_links(self, token, *, endpoints=False):
         """The Retis MAS Manager links Plaza trusts for this account (one search of their `mas_manager` section), then by
@@ -520,9 +557,9 @@ class Network:
             link = relay.link_card(entry)
             if not link or not link['agent'] or not pipeline_route(entry):
                 continue
-            def opener(operation, body, timeout, entry=entry):
+            def opener(operation, body, timeout, entry=entry, **options):
                 return ScopedPeerTransport(self.plaza, registration, self.client).pipeline_stream(
-                    entry, [operation], 'POST', relay.RELAY_PATH, json_body=body, token=token, timeout=timeout)
+                    entry, [operation], 'POST', relay.RELAY_PATH, json_body=body, token=token, timeout=timeout, **options)
             # Another account's computer: what it shares is used, but the Phemas its components ship never count as
             # this account's own (native_trust), as they would for a program this account runs itself.
             own = bool(account and entry.get('_plazaOwner') and str(entry['_plazaOwner']) == str(account))
@@ -545,8 +582,8 @@ class Network:
             if not found or computer.get('state') != 'approved' or online is None:
                 continue  # not paired, no link on Plaza, or not asked yet
             link, opener = found
-            # The device's signature, as on the LAN; the address is never used, only the Manager's id and certificate.
-            signer = paired.PairedSession(pairings.key(), computer['id'], computer['pin'], '127.0.0.1', 1)
+            # The device's signature, as on the LAN (its device key where it has one); the address is never used.
+            signer = pairings.signer(computer)
             reads = sorted({name for item in link['components'] for name in item.get('reads') or ()})
             session = relay.RelaySession(opener, reads, signer=signer, base=relay.base_url(link['agent']))
             if online:
@@ -710,6 +747,10 @@ class Network:
             **({'json':json} if json is not None else {}),params=params,timeout=timeout,follow_redirects=False)
 
     async def pulse(self, agent, name, parameters, token='', *, practice='get_pulse_data', billing=None, compile_onward=True):
+        return await self._pulse(agent, name, parameters, token, practice=practice, billing=billing,
+                                 compile_onward=compile_onward)
+
+    async def _pulse(self, agent, name, parameters, token='', *, practice='get_pulse_data', billing=None, compile_onward=True):
         await self.require_trusted(agent, token)
         if agent.get('localId'):
             if practice != 'get_pulse_data' or billing:raise HTTPException(403, 'Plaza payment cannot be delegated to a local resource.')
@@ -778,7 +819,16 @@ class Network:
 
     async def resolve_reference(self, reference, inputs, user, store):
         from .content_references import resolve_reference
-        return await resolve_reference(self, store, user, reference, inputs)
+        try:
+            return await resolve_reference(self, store, user, reference, inputs)
+        except httpx.HTTPStatusError as error:
+            # A 429 the site gateway gave itself names the site, so the panel does not say the source is busy (walk of
+            # 2026-12-10: the account's 600 a minute read as "The source is busy" while the source had one request).
+            from .public_transport import site_refusal
+            busy = site_refusal(error.response)
+            if busy:
+                raise SiteBusy(busy) from None
+            raise
 
 
     async def consultants(self, token=''):

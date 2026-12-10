@@ -1,36 +1,41 @@
-"""The devices the owner paired with this computer, and what each may do (Alvin, 2026-11-27).
+"""The devices the owner paired with this computer, and what each may do.
 
 A device (an iPhone, or another computer's Terminal) asks to pair through the Manager's LAN door (`door.py`); its
-request waits here until the owner approves it in the Manager's page, with one fixed role: Viewer, Operator or Admin.
-What a role may do is Plaza's role-based permission control, reused as it is (`prompits.core.access_roles`): this
-Manager keeps its own `AccessRoles` store, whose owner is this computer, whose members are device ids, and whose
-"agents" are this computer's components (plus `manager` for the Manager's own installs).
+request waits here until the owner approves or denies it in the Manager's page.
 
-Each component's permission groups are the ones it declares in its descriptor (`meta.permission_groups`, as Plaza
-agents declare theirs), and for anything it leaves out, two defaults: `Default: Read` (its data reads, Phemas, views
-and streams) and `Default: Write` (every other operation, and any call that carries `supplied_data`, which a component
-keeps). The Manager adds `Manager: Control` (start, stop, restart, logs) and `Manager: Configure` (settings, keys,
-update, roll back, remove) to every component. A declared group may say `"level": "read"`; otherwise it counts as
-write. Switching a component on for devices attaches the roles by level (Viewer: read; Operator: read, write and
-control; Admin: everything); switching it off detaches them all, and the owner can change attachments in between.
-An operation no group covers is refused: a device gets only what was attached for it.
+**The open version** (Alvin, 2026-12-06, P1, P2, P7): a device is paired or it isn't, with no role. One switch per
+component says whether paired devices may use it, and every paired device may then use all of it: its reads, writes,
+streams, views and Phemas. Managing the computer (start, stop, logs, data downloads, settings, keys, updates, removal,
+installs and pairing) happens only on this computer. A component's owner-only operations (`admin_operations`) work
+only here, and through Plaza for the computer owner's own account (`door.py`). A device paired before keeps the role it
+had then (`former_role`); the page shows a note about the change once (`notice`).
+
+A component's groups are the ones it declares in its descriptor (`meta.permission_groups`, each at the `read`, `write`
+or `audit` level, else write), `Default: Read` and `Default: Write` for what they leave out, and the Manager's own
+`Manager: Control` (start, stop, restart, logs, data downloads) and `Manager: Configure` (settings, keys, update, roll
+back, remove, and the component's `admin_operations`). A declaration that isn't valid shares nothing. A stream is a read
+unless the component declares it a write (`meta.write_streams`): Local LLM's `llm_chat_stream` asks a question.
 """
 from __future__ import annotations
 
 import json
 import os
 import secrets
+import sqlite3
 import threading
 import time
 from pathlib import Path
 from typing import Callable
 
 from phemacast.network import paired
-from prompits.core.access_roles import OWNER, ROLE, AccessRoles, decide_card, normalize_groups, requirements
+from prompits.core.access_roles import normalize_groups, requirements
 
 THIS_COMPUTER = 'this-computer'
-ROLES = ('Viewer', 'Operator', 'Admin')
-MANAGER = 'manager'
+# What a paired device is called where the Manager used to send its role (P8): the Terminal shows "Paired as Member".
+MEMBER = 'Member'
+# The roles devices had before the open version, kept with each device (`former_role`).
+FORMER_ROLES = ('Viewer', 'Operator', 'Admin')
+NOTICE = 'open-version'
 PENDING_LIMIT = 20
 PENDING_SECONDS = 86400
 # When a device was last seen is written to disk at most once a minute a device (a request comes every few seconds while
@@ -46,34 +51,57 @@ VIA = ('network', 'pipeline')
 RESOURCE, PHEMAS, VIEWS, SUPPLIED = 'local/v2/resource', 'local/v2/phemas', 'local/v2/views', 'supplied_data'
 DEFAULT_READS = ('data_spec', 'data_availability', 'data_fetch', 'schema_query')
 READ, WRITE = 'Default: Read', 'Default: Write'
-CONTROL, CONFIGURE, INSTALL = 'Manager: Control', 'Manager: Configure', 'Manager: Install'
+CONTROL, CONFIGURE = 'Manager: Control', 'Manager: Configure'
 CONTROL_OPERATIONS = ('mas_start', 'mas_stop', 'mas_restart', 'mas_logs', 'mas_download_data', 'mas_stop_download')
 CONFIGURE_OPERATIONS = ('mas_settings', 'mas_update', 'mas_rollback', 'mas_remove')
 INSTALL_OPERATIONS = ('mas_install', 'mas_check_updates')
-LEVELS = ('read', 'write', 'control', 'configure')
-# Which levels each role gets when a component is switched on for devices.
-DEFAULT_LEVELS = {'Viewer': {'read'}, 'Operator': {'read', 'write', 'control'}, 'Admin': set(LEVELS)}
-MANAGER_CARD = {'meta': {'permission_groups': [{'name': INSTALL, 'description': 'Install components and check for updates.',
-                                                'operations': list(INSTALL_OPERATIONS)}]}}
+# What every paired device may use in the open version: a shared component's own groups. Control and Configure (and so
+# the component's owner-only operations) are this computer's.
+OPEN_LEVELS = ('read', 'write', 'audit')
 
 
 class DeviceError(ValueError):
     """A pairing or device decision that can't be made (unknown device, a full queue, a wrong value)."""
 
 
-def declared_groups(descriptor: dict):
-    """What a component's descriptor declares: its `meta.permission_groups` (or its card's), or None."""
+def _declared(descriptor: dict, key: str):
+    """What a component's descriptor says under `meta.<key>` (or its card's `meta.<key>`), or None."""
     for holder in (descriptor, descriptor.get('resource') if isinstance(descriptor.get('resource'), dict) else None):
         meta = holder.get('meta') if isinstance(holder, dict) and isinstance(holder.get('meta'), dict) else None
-        if meta is not None and 'permission_groups' in meta:
-            return meta['permission_groups']
+        if meta is not None and key in meta:
+            return meta[key]
     return None
+
+
+def declared_groups(descriptor: dict):
+    """What a component's descriptor declares: its `meta.permission_groups` (or its card's), or None."""
+    return _declared(descriptor, 'permission_groups')
+
+
+def admin_operations(descriptor: dict) -> list[str]:
+    """The operations a component declares for its owner (`meta.admin_operations`): each one of its own operations, or
+    one action of one (`<operation>:<action>`). Anything else is left out."""
+    operations = {name for name in descriptor.get('operations') or [] if isinstance(name, str)}
+    raw = _declared(descriptor, 'admin_operations')
+    names = [name for name in raw if isinstance(name, str)] if isinstance(raw, list) else []
+    return [name for name in dict.fromkeys(names) if 0 < len(name) <= 200 and name.split(':', 1)[0] in operations
+            and name not in CONTROL_OPERATIONS + CONFIGURE_OPERATIONS + INSTALL_OPERATIONS][:100]
+
+
+def write_streams(descriptor: dict) -> list[str]:
+    """The streams a component declares as writes (`meta.write_streams`): a stream that starts work or changes what it
+    keeps, such as Local LLM's `llm_chat_stream`, which asks a question (F15, Local Chat walk, 2026-12-08). Each one of
+    its own streams; anything else is left out. Every other stream is a read."""
+    streams = {name for name in descriptor.get('streams') or [] if isinstance(name, str)}
+    raw = _declared(descriptor, 'write_streams')
+    names = [name for name in raw if isinstance(name, str)] if isinstance(raw, list) else []
+    return [name for name in dict.fromkeys(names) if name in streams]
 
 
 def component_card(descriptor: dict) -> tuple[dict, dict]:
     """(card, {group: level}) for one component as its descriptor describes it: its declared groups, the defaults for
-    what they leave out, and the Manager's own groups. A declaration that isn't valid makes a card that denies every
-    device everything (access_roles fails closed), with the Manager's groups left out too."""
+    what they leave out, and the Manager's own groups. A declaration that isn't valid makes a card whose groups no
+    device reaches (access_roles fails closed), and no levels, so nothing of it is shared."""
     operations = [str(name) for name in descriptor.get('operations') or [] if isinstance(name, str)]
     streams = [str(name) for name in descriptor.get('streams') or [] if isinstance(name, str)]
     raw = declared_groups(descriptor)
@@ -81,13 +109,19 @@ def component_card(descriptor: dict) -> tuple[dict, dict]:
         declared = normalize_groups(raw)
     except ValueError:
         return {'meta': {'permission_groups': raw}}, {}
+    admin = admin_operations(descriptor)
+    if any(operation in admin for group in declared for operation in group['operations']):
+        return {'meta': {'permission_groups': raw}}, {}  # an owner-only operation in a group devices may get
     levels = {}
     for item, group in zip(raw or [], declared):
-        levels[group['name']] = 'read' if isinstance(item, dict) and item.get('level') == 'read' else 'write'
-    covered = {operation for group in declared for operation in group['operations']}
-    reads = [*(name for name in DEFAULT_READS if name in operations), *streams, RESOURCE, PHEMAS, VIEWS]
+        level = item.get('level') if isinstance(item, dict) else None
+        levels[group['name']] = level if level in ('read', 'audit') else 'write'
+    covered = {operation for group in declared for operation in group['operations']} | set(admin)
+    writing = write_streams(descriptor)
+    reads = [*(name for name in DEFAULT_READS if name in operations), *(name for name in streams if name not in writing),
+             RESOURCE, PHEMAS, VIEWS]
     reads = [name for name in dict.fromkeys(reads) if name not in covered]
-    writes = [name for name in dict.fromkeys([*operations, SUPPLIED]) if name not in covered and name not in reads]
+    writes = [name for name in dict.fromkeys([*operations, *writing, SUPPLIED]) if name not in covered and name not in reads]
     groups = [{k: v for k, v in group.items() if k != 'open'} for group in declared]
     if reads:
         groups.append({'name': READ, 'description': 'Read its data, Phemas and views.', 'operations': reads})
@@ -96,12 +130,20 @@ def component_card(descriptor: dict) -> tuple[dict, dict]:
         groups.append({'name': WRITE, 'description': 'Change what it keeps.', 'operations': list(dict.fromkeys(writes))})
         levels[WRITE] = 'write'
     groups.append({'name': CONTROL, 'description': 'Start, stop, restart and read logs.', 'operations': list(CONTROL_OPERATIONS)})
-    groups.append({'name': CONFIGURE, 'description': 'Settings and keys (write-only), update, roll back and remove.',
-                   'operations': list(CONFIGURE_OPERATIONS)})
+    groups.append({'name': CONFIGURE, 'description': 'Settings and keys (write-only), update, roll back and remove; '
+                                                     'its owner\'s own operations.',
+                   'operations': [*CONFIGURE_OPERATIONS, *admin]})
     levels.update({CONTROL: 'control', CONFIGURE: 'configure'})
     card = {'meta': {'supported_pulses': [{'name': name} for name in dict.fromkeys([*operations, *streams])],
                      'permission_groups': normalize_groups(groups)}}
     return card, levels
+
+
+def own_groups(card: dict, levels: dict) -> list[dict]:
+    """A component's own groups, {name, level}, as a role names them: Control and Configure are role words of their own."""
+    return [{'name': group['name'], 'level': levels.get(group['name'], 'write')}
+            for group in card['meta'].get('permission_groups') or []
+            if isinstance(group, dict) and levels.get(group['name']) in OPEN_LEVELS]
 
 
 def call_names(card: dict, operation: str, parameters) -> list[str]:
@@ -119,8 +161,10 @@ def call_names(card: dict, operation: str, parameters) -> list[str]:
     return names
 
 
+
+
 class Devices:
-    """Pairing requests, paired devices and their roles, kept in `folder` (owner-only files)."""
+    """Pairing requests, paired devices and what is shared with them, kept in `folder` (owner-only files)."""
 
     def __init__(self, folder, manager_id: str, *, record: Callable | None = None, clock=time.time):
         self.folder = Path(folder)
@@ -130,11 +174,10 @@ class Devices:
         self._record = record
         self.lock = threading.RLock()
         self.path = self.folder / 'devices.json'
-        self.roles_store = AccessRoles(self.folder / 'access-roles.sqlite')
+        # Told what a device (None: every device) has open must close, after its access changed.
         self.listeners: list[Callable[[str | None], None]] = []
         self.saved_seen: dict[str, float] = {}
         self.data = self._read()
-        self.role_ids = self._ensure_roles()
 
     # ----- records
     def _read(self) -> dict:
@@ -143,16 +186,49 @@ class Devices:
         except (OSError, ValueError):
             data = {}
         data = data if isinstance(data, dict) else {}
-        for key in ('requests', 'devices', 'denied', 'revoked', 'decided'):
+        for key in ('requests', 'devices', 'denied', 'revoked'):
             data[key] = data.get(key) if isinstance(data.get(key), dict) else {}
         data['sharing'] = data.get('sharing') is True
+        if self._open_version(data):
+            self._write(data)
         return data
 
-    def _write(self):
+    def _open_version(self, data: dict) -> bool:
+        """Records from before the open version (P7): each device's role is kept as its former role, the components
+        that were switched on stay shared, and the page shows its one-time note. True when anything moved."""
+        moved = False
+        for entry in data['devices'].values():
+            if isinstance(entry, dict) and 'role' in entry:
+                role = entry.pop('role')
+                if role in FORMER_ROLES:
+                    entry.setdefault('former_role', role)
+                moved = True
+        if not isinstance(data.get('shared'), list):
+            decided = data.get('decided') if isinstance(data.get('decided'), dict) else {}
+            shared = sorted(component for component in decided if isinstance(component, str))
+            old = self.folder / 'access-roles.sqlite'
+            if shared and old.is_file():
+                # Only those the owner still had a role attached to; the old store is read, never changed.
+                try:
+                    with sqlite3.connect(f'file:{old}?mode=ro', uri=True) as db:
+                        attached = {row[0] for row in db.execute('SELECT DISTINCT agent FROM access_attachments')}
+                    shared = [component for component in shared if component in attached]
+                except sqlite3.Error:
+                    pass
+            data['shared'] = shared
+            moved = moved or bool(shared) or 'decided' in data
+        if data.pop('decided', None) is not None:
+            moved = True
+        if moved and (data['devices'] or data['shared']):
+            data.setdefault('notice', NOTICE)
+        data['shared'] = sorted({str(c) for c in data['shared'] if isinstance(c, str)})
+        return moved
+
+    def _write(self, data: dict | None = None):
         temporary = self.path.with_suffix('.tmp')
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
-            json.dump(self.data, handle, indent=2, sort_keys=True)
+            json.dump(self.data if data is None else data, handle, indent=2, sort_keys=True)
         os.replace(temporary, self.path)
 
     def _event(self, kind: str, component=None, **data):
@@ -169,15 +245,6 @@ class Devices:
                 listener(device)
             except Exception:
                 pass
-
-    def _ensure_roles(self) -> dict[str, str]:
-        found = {role['name']: role['id'] for role in self.roles_store.roles_of(THIS_COMPUTER)}
-        for name in ROLES:
-            if name not in found:
-                found[name] = self.roles_store.create_role(THIS_COMPUTER, name, f'Paired devices with the {name} role.')['id']
-                if name == 'Admin':  # installs on this computer: Admin devices, until the owner detaches it
-                    self.roles_store.attach(THIS_COMPUTER, MANAGER, INSTALL, found[name])
-        return {name: found[name] for name in ROLES}
 
     def _expire(self):
         now = self.clock()
@@ -198,6 +265,16 @@ class Devices:
         if not on:
             self._changed(None)
         return self.sharing
+
+    # ----- the one-time note about the open version (P7)
+    @property
+    def notice(self) -> str | None:
+        return self.data.get('notice') if self.data.get('notice') == NOTICE else None
+
+    def notice_seen(self):
+        with self.lock:
+            if self.data.pop('notice', None) is not None:
+                self._write()
 
     # ----- pairing (the door)
     def request(self, key: bytes, name: str, platform: str, commitment: str, details: dict | None = None) -> dict:
@@ -243,7 +320,7 @@ class Devices:
         with self.lock:
             self._expire()
             if device in self.data['devices']:
-                return {'device': device, 'state': 'approved', 'role': self.data['devices'][device]['role']}
+                return {'device': device, 'state': 'approved', 'role': self.role_label(device)}
             if device in self.data['requests']:
                 return {'device': device, 'state': 'pending'}
             for state in ('denied', 'revoked'):
@@ -261,14 +338,24 @@ class Devices:
                 return None
             if device in self.data['requests']:
                 return paired.unb64(self.data['requests'][device]['key'], 32)
-            if device in self.data['denied'] or device in self.data['revoked']:
-                return offered  # it may ask again, and may read that it was refused
-            return offered
+            return offered  # a new request, or one refused before: it may ask again, and may read that it was refused
 
-    def role_of(self, device: str) -> str | None:
+
+    def public_key(self, device: str) -> bytes | None:
+        """A paired device's own Ed25519 key, as it paired with it."""
         with self.lock:
-            entry = self.data['devices'].get(device)
-            return entry['role'] if entry else None
+            entry = self.data['devices'].get(device) if isinstance(device, str) else None
+            return paired.unb64(entry['key'], 32) if isinstance(entry, dict) else None
+
+    def paired(self, device: str | None) -> bool:
+        with self.lock:
+            return bool(device) and device in self.data['devices']
+
+    def role_label(self, device: str) -> str | None:
+        """What the door says a paired device is (P8): Member. None for a device that isn't paired."""
+        if not self.paired(device):
+            return None
+        return MEMBER
 
     def seen(self, device: str, via: str = 'network', address: str | None = None):
         """A paired device's request came, through this network (from `address`) or through Pipeline."""
@@ -321,17 +408,18 @@ class Devices:
             self._expire()
             waiting = [{'device': device, 'name': r['name'], 'platform': r['platform'], 'created': r['created'],
                         'code': r.get('code'), **_details(r)} for device, r in self.data['requests'].items()]
-            devices = [{'device': device, 'name': d['name'], 'platform': d['platform'], 'role': d['role'],
-                        'approved': d['approved'], 'last_seen': d.get('last_seen'), **_details(d),
-                        **{key: d[key] for key in ('last_via', 'last_address') if d.get(key)}, 'push': bool(d.get('push')),
+            devices = [{'device': device, 'name': d['name'], 'platform': d['platform'], 'approved': d['approved'],
+                        'last_seen': d.get('last_seen'), **_details(d),
+                        **{key: d[key] for key in ('last_via', 'last_address', 'former_role') if d.get(key)},
+                        'push': bool(d.get('push')),
                         **({'reported_name': d['reported_name']} if d.get('reported_name', d['name']) != d['name'] else {})}
                        for device, d in self.data['devices'].items()]
-        return {'sharing': self.sharing, 'roles': list(ROLES), 'requests': sorted(waiting, key=lambda r: r['created']),
+        answer = {'sharing': self.sharing, 'shared': list(self.data['shared']), 'notice': self.notice}
+        return {**answer, 'requests': sorted(waiting, key=lambda r: r['created']),
                 'devices': sorted(devices, key=lambda d: d['name'].lower())}
 
-    def approve(self, device: str, role: str) -> dict:
-        if role not in ROLES:
-            raise DeviceError('Choose Viewer, Operator or Admin.')
+    def approve(self, device: str, role: str | None = None) -> dict:
+        """The owner lets a device in. It gets no role (`role`, from a page before the open version, is ignored)."""
         with self.lock:
             request = self.data['requests'].get(device)
             if request is None:
@@ -340,10 +428,9 @@ class Devices:
                 raise DeviceError('This device has not finished asking yet; its code shows once it has.')
             del self.data['requests'][device]
             self.data['devices'][device] = {'key': request['key'], 'name': request['name'], 'platform': request['platform'],
-                                            **_details(request), 'role': role, 'approved': self.clock()}
-            self._set_member(device, role)
+                                            **_details(request), 'approved': self.clock()}
             self._write()
-        self._event('device_approved', device=device, name=request['name'], role=role)
+        self._event('device_approved', device=device, name=request['name'])
         return self.status(device)
 
     def deny(self, device: str) -> dict:
@@ -354,20 +441,6 @@ class Devices:
             self.data['denied'][device] = self.clock()
             self._write()
         self._event('device_denied', device=device, name=request['name'])
-        return self.status(device)
-
-    def set_role(self, device: str, role: str) -> dict:
-        if role not in ROLES:
-            raise DeviceError('Choose Viewer, Operator or Admin.')
-        with self.lock:
-            entry = self.data['devices'].get(device)
-            if entry is None:
-                raise DeviceError('That device is not paired with this computer.')
-            entry['role'] = role
-            self._set_member(device, role)
-            self._write()
-        self._event('device_role_changed', device=device, role=role)
-        self._changed(device)
         return self.status(device)
 
     def _renamed_by_device(self, entry: dict, name):
@@ -403,101 +476,64 @@ class Devices:
             entry = self.data['devices'].pop(device, None)
             if entry is None:
                 raise DeviceError('That device is not paired with this computer.')
-            for name in ROLES:
-                self.roles_store.remove_member(THIS_COMPUTER, self.role_ids[name], device)
             self.data['revoked'][device] = self.clock()
             self._write()
         self._event('device_revoked', device=device, name=entry['name'])
         self._changed(device)
         return self.status(device)
 
-    def _set_member(self, device: str, role: str):
-        for name in ROLES:
-            if name != role:
-                self.roles_store.remove_member(THIS_COMPUTER, self.role_ids[name], device)
-        self.roles_store.add_member(THIS_COMPUTER, self.role_ids[role], device)
-
-    # ----- what is shared, and with which roles
-    def attachments(self, agent: str) -> dict[str, list[str]]:
-        """{group: [role name]} attached for `agent` (a component id, or `manager`)."""
-        return {group: [role['name'] for role in roles] for group, roles in self.roles_store.attachments(agent, THIS_COMPUTER).items()}
-
+    # ----- what is shared with paired devices: one switch a component (P1)
     def shared(self, component: str) -> bool:
-        return bool(self.roles_store.attachments(component, THIS_COMPUTER))
-
-    def share(self, component: str, card: dict, levels: dict, on: bool) -> dict:
-        """Switch a component on for devices (attach the roles by level) or off (detach every role)."""
         with self.lock:
-            if on:
-                groups = [group['name'] for group in card['meta'].get('permission_groups') or [] if isinstance(group, dict)]
-                if not levels:
-                    raise DeviceError(f'{component} declares permission groups this computer cannot read, so it cannot be shared.')
-                self._attach_defaults(component, groups, levels)
-                self.data['decided'][component] = sorted(groups)
-            else:
-                self._detach_all(component)
-                self.data['decided'].pop(component, None)
+            return component in self.data['shared']
+
+    def share(self, component: str, on: bool, levels: dict | None = None) -> dict:
+        """Switch a component on for paired devices (all of it, for every one) or off. A component whose permission
+        groups this computer can't read (`levels` empty) can't be switched on."""
+        with self.lock:
+            if on and levels is not None and not levels:
+                raise DeviceError(f'{component} declares permission groups this computer cannot read, so it cannot be shared.')
+            shared = set(self.data['shared'])
+            (shared.add if on else shared.discard)(component)
+            self.data['shared'] = sorted(shared)
             self._write()
         self._event('component_shared' if on else 'component_unshared', component)
         if not on:
             self._changed(None)
-        return {'component': component, 'shared': self.shared(component), 'attachments': self.attachments(component)}
+        return {'component': component, 'shared': self.shared(component)}
 
-    def _attach_defaults(self, component: str, groups, levels: dict):
-        for role, allowed in DEFAULT_LEVELS.items():
-            for group in groups:
-                if levels.get(group, 'write') in allowed:
-                    self.roles_store.attach(THIS_COMPUTER, component, group, self.role_ids[role])
-
-    def sync_groups(self, component: str, card: dict, levels: dict):
-        """A shared component that now declares groups it didn't when it was switched on (it was stopped then, or an
-        update added them): the roles are attached to those by level, once; groups the owner changed stay as they are."""
-        if not levels:
-            return
-        with self.lock:
-            decided = self.data['decided'].get(component)
-            if decided is None:
-                return
-            new = [group['name'] for group in card['meta'].get('permission_groups') or []
-                   if isinstance(group, dict) and group['name'] not in decided]
-            if not new:
-                return
-            self._attach_defaults(component, new, levels)
-            self.data['decided'][component] = sorted({*decided, *new})
-            self._write()
-
-    def _detach_all(self, agent: str):
-        for group, roles in self.roles_store.attachments(agent, THIS_COMPUTER).items():
-            for role in roles:
-                self.roles_store.detach(THIS_COMPUTER, agent, group, role['id'])
-
-    def attach(self, agent: str, group: str, role: str, on: bool) -> dict:
-        if role not in ROLES:
-            raise DeviceError('Choose Viewer, Operator or Admin.')
-        with self.lock:
-            (self.roles_store.attach if on else self.roles_store.detach)(THIS_COMPUTER, agent, group, self.role_ids[role])
-        self._event('permission_attached' if on else 'permission_detached', None if agent == MANAGER else agent,
-                    group=group, role=role)
-        if not on:
-            self._changed(None)
-        return {'agent': agent, 'attachments': self.attachments(agent)}
 
     # ----- decisions (the door)
-    def allows(self, device: str, agent: str, card: dict, names) -> bool:
-        """Whether every one of these names of one call is allowed to this device; anything no group covers is not."""
-        if not self.sharing or self.role_of(device) is None:
-            return False
+    def refusal(self, device: str | None, component: str, card: dict, levels: dict, names) -> str | None:
+        """None when every one of these names of one call is allowed; else why not, in words for the device.
+
+        `device` is a paired device (None for a Plaza account's call, whose grant already decided it may use the
+        component). A shared component's own groups are allowed, never Control or Configure."""
+        if device is not None:
+            if not self.sharing or not self.paired(device):
+                return 'This device is not paired with this computer.'
+            if not self.shared(component):
+                return 'That component is not shared with this device.'
         for name in names:
-            decided = decide_card(self.roles_store, card, agent, name, user_id=device, owner=lambda: THIS_COMPUTER,
-                                  honor_open=False)
-            if decided not in (OWNER, ROLE):
-                return False
-        return True
+            needs = requirements(card, name)
+            if not needs or not levels:
+                return 'That is not something this component shares.'
+            for need in needs:
+                if not any(levels.get(group) in OPEN_LEVELS for group in need):
+                    return 'Only this computer can do that.'
+        return None
+
+
+    def allows(self, device: str | None, component: str, card: dict, levels: dict, names,
+               ) -> bool:
+        return self.refusal(device, component, card, levels, names) is None
 
     def visible(self, device: str, component: str) -> bool:
-        """A component shows to a device when the owner attached the device's role to any of its groups."""
-        role = self.role_of(device)
-        return bool(self.sharing and role and any(role in roles for roles in self.attachments(component).values()))
+        """A component shows to a paired device while it is shared with devices."""
+        if not self.sharing or not self.paired(device) or not self.shared(component):
+            return False
+        return True
+
 
 
 def _details(value) -> dict:

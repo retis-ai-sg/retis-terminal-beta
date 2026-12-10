@@ -767,6 +767,15 @@ def _mapping(value: Any) -> dict[str, Any]:
     return _copy(dict(value)) if isinstance(value, Mapping) else {}
 
 
+
+def _link_get(url, **kwargs):
+    """GET from another of our agents at the current link level (`prompits.core.tls`). Plain HTTP has no handshake."""
+    if not str(url).startswith("https:"):
+        return requests.get(url, **kwargs)  # tls: loopback (plain HTTP, no handshake)
+    from prompits.core import tls
+    with tls.requests_session() as session:
+        return session.get(url, **kwargs)
+
 class _PlazaPhemarDirectory(dict):
     """Live Phemars by provider id, looked up in Plaza by exact id the first time each is needed."""
 
@@ -2300,7 +2309,7 @@ class SubPhemarHostRegistry:
                 "message": "The advertised descriptor endpoint is missing or unsafe.",
                 "transient": False,
             }
-        request_get = getattr(self.service, "_sub_phemar_request_get", None) or requests.get
+        request_get = getattr(self.service, "_sub_phemar_request_get", None) or _link_get
         if deadline is not None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -2595,7 +2604,7 @@ class SubPhemarHostRegistry:
                 "code": "sub_phemar_topology_unavailable",
                 "message": "Sub-Phemar topology verification timed out.",
             }
-        request_get = getattr(self.service, "_sub_phemar_request_get", None) or requests.get
+        request_get = getattr(self.service, "_sub_phemar_request_get", None) or _link_get
         try:
             response = request_get(
                 f"{provider_origin}/api/sub-phemars",

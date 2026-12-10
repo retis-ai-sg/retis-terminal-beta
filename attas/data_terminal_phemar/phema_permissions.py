@@ -58,10 +58,12 @@ async def save(network, user, value):
         raise HTTPException(422, 'Name the Phema by its agent and key.')
     body = {'agent_id': value['agentId'][:200], 'resource': value['key'][:200], **{right: _right(value.get(right)) for right in RIGHTS}}
     response = await _plaza(network, user, 'PUT', '/api/access/resources/rights', body)
-    if response.status_code in (404, 422):
+    # A refusal says why and keeps the window signed in: with sharing off, Plaza answers 403 to any list wider than only
+    # the owner (prompits/core/access_resources.py SHARING_OFF). Only a 401 means the window's session ended.
+    if response.status_code in (403, 404, 422):
         detail = (response.json() or {}).get('detail') if response.headers.get('content-type', '').startswith('application/json') else None
         raise HTTPException(response.status_code, str(detail or 'Plaza refused these lists.'))
-    if response.status_code in (401, 403):
+    if response.status_code == 401:
         raise HTTPException(401, 'Your Plaza session expired. Sign in again.')
     if not response.is_success:
         raise HTTPException(502, 'Plaza is temporarily unavailable. Try again.')

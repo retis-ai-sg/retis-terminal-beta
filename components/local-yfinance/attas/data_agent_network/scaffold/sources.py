@@ -2372,6 +2372,32 @@ class AlphaVantageDataSource(AbstractDataSource):
     """Alpha Vantage source with public specs and source-owned auth execution."""
 
     _SECRET_PARAMETER_NAMES = {"token", "api_key", "apikey", "api-key"}
+    # Every Alpha Vantage function is GET https://www.alphavantage.co/query?function=<NAME>&apikey=<key>. The catalog
+    # names each endpoint's operation by its function; what is published for a user's Terminal names the real path,
+    # with the function fixed by the endpoint's own `function` parameter (2026-12-08, for the market.fx.v1 mappings).
+    _BASE_URL = "https://www.alphavantage.co"
+    _DIRECT_PATH = "/query"
+
+    def _direct_function(self, endpoint: EndpointSpec) -> bool:
+        """Whether the endpoint's `function` parameter pins exactly its own function, so `/query` cannot reach another."""
+        if endpoint.transport != "https" or not endpoint.operation or endpoint.operation.startswith("/"):
+            return False
+        spec = next((p for p in endpoint.parameters if p.name == "function"), None)
+        schema = dict(spec.schema) if spec is not None else {}
+        return (spec is not None and spec.location == "query" and spec.default == endpoint.operation
+                and list(schema.get("enum") or []) == [endpoint.operation])
+
+    def _direct_extensions(self, endpoint: EndpointSpec) -> Dict[str, Any]:
+        extensions = dict(super()._direct_extensions(endpoint))
+        if self._direct_function(endpoint):
+            extensions.update({"attas.base_url": self._BASE_URL, "attas.http_method": "GET"})
+        return extensions
+
+    def _endpoint_payload(self, endpoint: EndpointSpec) -> Dict[str, Any]:
+        payload = super()._endpoint_payload(endpoint)
+        if self._direct_function(endpoint):
+            payload["operation"] = self._DIRECT_PATH
+        return payload
 
     def __init__(
         self,
@@ -2676,7 +2702,7 @@ class FinnhubDataSource(AbstractDataSource):
             if client is None:
                 import httpx
 
-                client = httpx.Client(timeout=30, follow_redirects=False)
+                client = httpx.Client(timeout=30, follow_redirects=False)  # tls: third-party (the vendor's API)
             request_options: dict[str, Any] = {
                 "params": query_parameters or None,
                 "headers": {"Accept": "application/json", "X-Finnhub-Token": api_key},

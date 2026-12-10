@@ -1,0 +1,245 @@
+/* News Monitor: one list of stories across the news this person reaches, from Local RSS through its one `rss-local`
+   reference (operation rss_monitor). The query bar above the view is the Terminal's own controls (the Phema's control
+   panel), kept as this window's page values; the view reads them and follows them while it is open. The stock is a
+   linked page value: a monitor in a link group follows the stock of the pages linked with it, and choosing a stock on a
+   story sends it to them. The stories are a list beside the chosen story (phemacast's list-detail kit, which the
+   release puts before this script). */
+(()=>{
+'use strict';
+const REF='rss-local',WATCH_MS=2500,REFRESH_MS=180000;
+const KIND_EN={rss:'RSS',news:'News',announcements:'Announcement'};
+const ZH={'News Monitor':'新聞監測','Stories':'新聞','Story':'新聞','Headline':'標題','Time':'時間','Source':'來源','Stocks':'個股',
+ 'Publisher':'發布者','Tags':'標記','Text':'內文','Refresh':'更新','How to Use':'使用說明','Alert on this':'為此設定警示',
+ 'Open article':'開啟原文','All stocks':'所有個股','All topics':'所有主題','All sources':'所有來源','Topic':'主題','Stock':'個股',
+ 'RSS':'RSS','News':'新聞','Announcement':'重大訊息','RSS subscriptions':'RSS 訂閱','Source news':'來源新聞','Announcements':'重大訊息',
+ 'Search stories':'搜尋新聞','No stories match this query.':'沒有符合此查詢的新聞。',
+ 'No stories yet. Subscribe to feeds in the RSS Viewer, or pick a stock to read your sources\' news.':'尚無新聞。請在 RSS 閱讀器訂閱，或選擇個股以讀取來源新聞。',
+ 'Loading news… {0} s':'載入新聞… {0} 秒','Adding… {0} s':'新增中… {0} 秒','Loading… {0} s':'載入中… {0} 秒',
+ 'Tagged by {0}':'由 {0} 標記','Clause':'條款','Event date':'事件日期','Feed tags':'訂閱標記','Checked':'檢查時間',
+ '{0} of {1} stories':'{0} / {1} 則新聞','Alert added: {0}':'已新增警示：{0}','Kept by {0}':'保存於 {0}',
+ 'Local RSS returned no result.':'Local RSS 沒有回傳結果。','Names':'名稱',
+ 'This view shows a snapshot; switch it to live content first.':'此視圖顯示快照；請先切換到即時內容。',
+ 'Show all':'全部顯示','Clear':'清除','No text kept for this story.':'這則新聞沒有保存內文。',
+ 'No story named "{0}".':'沒有名為「{0}」的新聞。','Follow':'跟隨'};
+const SAID_ZH={'Local Alerts is not running on this computer. Install or start it in Retis MAS Manager.':'這台電腦沒有執行本機警示。請在 Retis MAS Manager 安裝或啟動它。',
+ 'No analyst tags: start Local Analyst and give it a tagging rule.':'沒有分析師標記：請啟動本機分析師並設定標記規則。',
+ 'That article is no longer kept.':'這篇文章已不再保留。','Local Alerts did not add the alert.':'本機警示沒有新增警示。',
+ 'Choose a topic or type words first: alerts follow the stories analysts tag.':'請先選擇主題或輸入關鍵字：警示依分析師標記的報導。'};
+const HELP_EN='The News Monitor lists the news you reach in one place: your RSS subscriptions (kept by Local RSS), news and '
+ +'TWSE/TPEx announcements from your sources for the stock chosen, and the market news feeds, with the tags your analysts '
+ +'gave them (Local Analyst). Set Stock, Topic, Source, Words and Since in the bar above. Put this window in a link group '
+ +'and it follows the stock of the linked pages; a stock chip on a story sends that stock to them. Choose a topic or a '
+ +'source chip to filter by it. With a topic or words chosen, Alert on this has Local Alerts on this computer notify you when an '
+ +'analyst tags a new story with the topic, or a story an analyst tagged has the words in its headline or summary (for the stock '
+ +'chosen, if any), checked every few minutes, also while the Terminal is closed. '
+ +'Your sources\' news is read by your Terminal from the sources on your account.';
+const HELP_ZH='新聞監測把您能取得的新聞放在一處：您的 RSS 訂閱（由 Local RSS 保存）、所選個股來自您來源的新聞與證交所／櫃買中心重大訊息，'
+ +'以及市場新聞，附上您的分析師（本機分析師）給的標記。在上方列設定個股、主題、來源、關鍵字與期間。把這個視窗放進連結群組，'
+ +'它會跟隨連結頁面的個股；按新聞上的個股標籤會把該個股送給它們。按主題或來源標籤即可依它篩選。'
+ +'選定主題或輸入關鍵字後，「為此設定警示」會讓這台電腦上的本機警示在分析師為新報導加上此標記，或分析師標記過的報導標題或摘要含有這些關鍵字時通知您（若選了個股則限該股；每隔幾分鐘檢查一次，Terminal 關閉時也會）。'
+ +'來源新聞由您的 Terminal 向您帳戶上的來源讀取。';
+
+function mount(root,bridge){
+ const context=bridge.context||{},zh=/^zh/i.test(context.locale||'');
+ const t=key=>zh?(ZH[key]||key):key;
+ const f=(text,...args)=>String(text).replace(/\{(\d)\}/g,(_,n)=>String(args[Number(n)]??''));
+ const say=message=>{const text=String(message||'');return zh&&Object.hasOwn(SAID_ZH,text)?SAID_ZH[text]:text;};
+ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
+ const btn=(text,cls)=>{const n=el('button',cls,t(text));n.type='button';return n;};
+ const kit=globalThis.phemacastListDetail;
+ if(!kit||typeof kit.mountListDetail!=='function')throw Error('This view release lacks its list-detail kit.');
+ const snapshot=context.sourceMode==='snapshot';
+ let disposed=false,watchTimer=null,refreshTimer=null,busy=false,result=null,query={},asked='',texts=new Map();
+ root.dataset.theme=context.theme||'light';
+ const onContext=event=>{root.dataset.theme=event.detail?.theme||'light';};document.addEventListener('phemacast:context',onContext);
+ const when=value=>value?kit.timeText(value,{locale:context.locale,timezone:context.timezone,format:context.format}):'';
+ const kindName=kind=>t(KIND_EN[kind]||kind);
+
+ // --- layout -----------------------------------------------------------------------------------------------------
+ const bar=el('div','nm-bar'),brand=el('span','nm-wordmark',t('News Monitor')),chips=el('span','nm-chips');
+ const stockChip=el('span','nm-chip'),countChip=el('span','nm-chip');chips.append(stockChip,countChip);
+ const alertButton=btn('Alert on this','nm-primary'),refreshButton=btn('Refresh'),help=btn('How to Use');
+ bar.append(brand,chips,alertButton,refreshButton,help);
+ const status=el('p','nm-status');status.setAttribute('role','status');
+ const helpPanel=el('div','nm-help',zh?HELP_ZH:HELP_EN);helpPanel.hidden=true;
+ help.addEventListener('click',()=>{helpPanel.hidden=!helpPanel.hidden;});
+ // The topics and sources the stories come with: choosing one sets the query bar's value (a click, not a field).
+ const facetBar=el('div','nm-facets');
+ const listBox=el('div','nm-list-box');
+ root.replaceChildren(bar,status,helpPanel,facetBar,listBox);
+ if(snapshot)alertButton.hidden=true;
+ let waiting=null;
+ const note=(text,error=false)=>{if(waiting){waiting.stop();waiting=null;}status.textContent=text||'';status.className='nm-status'+(error?' nm-error':'');};
+ const wait=label=>{note('');waiting=kit.waitingLine(status,t(label),context.locale);return ()=>{if(waiting){waiting.stop();waiting=null;}};};
+
+ const list=kit.mountListDetail(listBox,{name:'stories',label:t('Stories'),locale:context.locale,kept:bridge.kept,filter:t('Search stories'),
+  columns:[{key:'title',label:t('Headline'),value:s=>s.title},
+   {key:'time',label:t('Time'),sort:'time',below:true,value:s=>s.publishedAt||null,text:s=>[when(s.publishedAt),s.source?.name].filter(Boolean).join(' · ')},
+   {key:'source',label:t('Source'),hidden:true,value:s=>s.source?.name||''}],
+  sort:{key:'time',descending:true},key:s=>s.key,state:s=>s.source?.kind||'',itemName:s=>s.title,
+  search:s=>[s.title,s.summary,s.publisher,s.source?.name,...(s.instruments||[]),...(s.tags||[]).map(x=>x.tag)].join(' '),
+  empty:t('No stories yet. Subscribe to feeds in the RSS Viewer, or pick a stock to read your sources\' news.'),
+  none:t('No stories match this query.'),detail:(s,pane)=>drawStory(s,pane)});
+
+ // --- calls ------------------------------------------------------------------------------------------------------
+ const requestKey=()=>{try{return String(bridge.requestKey());}catch{return 'r'+Date.now().toString(36)+Math.floor(Math.random()*1e12).toString(36);}};
+ async function call(operation,parameters={}){
+  const reply=await bridge.invoke({compositionReference:REF,sourceMode:'parameters',input:{operation,parameters,request_key:requestKey()}});
+  if(reply?.error)throw Error(String(reply.error));
+  const answer=reply?.response;
+  if(!answer)throw Error(t('Local RSS returned no result.'));
+  return answer;
+ }
+ function live(){if(snapshot)throw Error(t('This view shows a snapshot; switch it to live content first.'));}
+ const queryOf=values=>{const q={};for(const key of ['instrument','topic','source','words','when']){const v=String(values?.[key]??'').trim();if(v)q[key]=key==='instrument'?v.toUpperCase():v;}
+  if(!('when' in q)&&values?.when===undefined)q.when='3d';return q;};
+ async function pageValues(){
+  const answer=typeof bridge.parameters==='function'?await bridge.parameters():null;
+  return answer?.values||context.parameters||{};
+ }
+ async function setValues(values){
+  if(typeof bridge.setParameters!=='function')throw Error('This Terminal cannot save view parameters.');
+  await bridge.setParameters(values);
+  query=queryOf({...query,...Object.fromEntries(Object.entries(values).map(([k,v])=>[k,v??'']))});
+  await load();
+ }
+
+ // --- reading ----------------------------------------------------------------------------------------------------
+ async function load(raise=false){
+  if(snapshot||disposed)return result;
+  while(busy&&!disposed)await new Promise(resolve=>setTimeout(resolve,150));
+  busy=true;asked=JSON.stringify(query);
+  const stop=result?wait('Loading news… {0} s'):list.wait(t('Loading news… {0} s'));
+  try{
+   result=await call('rss_monitor',query);
+   list.update(result.stories||[],{detail:true});
+   drawBar();drawFacets();
+   note((result.notes||[]).map(say).join(' · '),false);
+  }catch(error){stop();note(say(error.message),true);if(!result)list.note(say(error.message),true);if(raise)throw Error(say(error.message));}
+  finally{stop();busy=false;schedule();}
+  return result;
+ }
+ function schedule(){clearTimeout(refreshTimer);if(!disposed&&!snapshot)refreshTimer=setTimeout(()=>{load();},REFRESH_MS);}
+ // The query bar and linked pages change the page values: read them often, and load again when the query changed.
+ function watch(){
+  if(disposed)return;
+  pageValues().then(values=>{const next=queryOf(values);if(JSON.stringify(next)!==asked&&!busy){query=next;load();}})
+   .catch(()=>{}).finally(()=>{if(!disposed)watchTimer=setTimeout(watch,WATCH_MS);});
+ }
+
+ function drawBar(){
+  stockChip.textContent=t('Stock')+': '+(query.instrument||t('All stocks'));stockChip.dataset.state=query.instrument?'live':'';
+  const names=(result?.aliases||[]).join(', ');stockChip.title=stockChip.textContent+(names?'\n'+t('Names')+': '+names:'');
+  countChip.textContent=f(t('{0} of {1} stories'),result?.matched??0,result?.looked_at??0);
+  countChip.title=t('Checked')+' '+when(result?.checked_at);
+ }
+ function chip(text,active,onClick,title){
+  const node=btn(text,'nm-facet');node.setAttribute('aria-pressed',String(!!active));if(title)node.title=title;
+  node.addEventListener('click',()=>{if(!busy)onClick().catch(error=>note(say(error.message),true));});return node;
+ }
+ function drawFacets(){
+  facetBar.replaceChildren();
+  alertButton.hidden=!!snapshot||!(query.topic||String(query.words||'').trim());  // an alert needs a tag or words
+  const topics=(result?.topics||[]).slice(0,14),sources=result?.sources||[];
+  if(query.topic||query.source||query.instrument){facetBar.append(chip('Clear',false,()=>setValues({topic:null,source:null,instrument:null,words:null})));}
+  for(const s of sources){const on=query.source===s.key;
+   facetBar.append(chip(s.name+' ('+s.count+')',on,()=>setValues({source:on?null:s.key}),kindName(s.kind)));}
+  if(sources.length&&topics.length)facetBar.append(el('span','nm-sep','·'));
+  for(const x of topics){const on=(query.topic||'').toLowerCase()===x.topic.toLowerCase();
+   facetBar.append(chip('#'+x.topic+' ('+x.count+')',on,()=>setValues({topic:on?null:x.topic}),t('Topic')));}
+  facetBar.hidden=!facetBar.children.length;  // the confined frame offers children, not childElementCount
+ }
+
+ // --- one story ----------------------------------------------------------------------------------------------------
+ function drawStory(s,pane){
+  pane.replaceChildren();
+  const head=el('div','nm-head'),title=el('h3','',s.title),kind=el('span','nm-chip',kindName(s.source?.kind));kind.dataset.kind=s.source?.kind||'';
+  head.append(title,kind);
+  const actions=el('div','nm-actions');
+  if(s.url&&typeof bridge.openLink==='function'){const open=btn('Open article');open.title=s.url;
+   open.addEventListener('click',()=>{Promise.resolve(bridge.openLink(s.url)).catch(error=>note(say(error.message),true));});actions.append(open);}
+  // An older Terminal can't open a page for the view: it shows the address to copy.
+  else if(s.url){const address=el('span','nm-address',s.url);address.title=s.url;actions.append(address);}
+  for(const code of (s.instruments||[]).slice(0,12)){
+   const stock=btn(code,'nm-stock');stock.title=t('Follow')+' '+code;stock.setAttribute('aria-pressed',String(code===query.instrument));
+   if(!snapshot)stock.addEventListener('click',()=>{if(!busy)setValues({instrument:code}).catch(error=>note(say(error.message),true));});
+   actions.append(stock);
+  }
+  const fields=[{label:t('Time'),value:s.publishedAt,kind:'datetime'},{label:t('Source'),value:s.source?.name||''},
+   s.publisher?{label:t('Publisher'),value:s.publisher}:null,
+   (s.instruments||[]).length?{label:t('Stocks'),value:s.instruments.join(', ')}:null,
+   s.clause?{label:t('Clause'),value:s.clause}:null,s.eventAt?{label:t('Event date'),value:s.eventAt}:null,
+   (s.feedTags||[]).length?{label:t('Feed tags'),value:s.feedTags.join(', ')}:null];
+  const groups=[{label:t('Story'),fields}];
+  if((s.tags||[]).length)groups.push({label:t('Tags'),fields:s.tags.map(x=>({label:'#'+x.tag,
+   value:x.by.map(b=>[f(t('Tagged by {0}'),b.analyst||'Analyst'),b.members.map(m=>m.name||m.code).filter(Boolean).join(', ')].filter(Boolean).join(': ')).join(' · ')}))});
+  const facts=el('div');facts.innerHTML=kit.fieldsMarkup(groups,{locale:context.locale,timezone:context.timezone,format:context.format});
+  const body=el('div','nm-text',texts.get(s.key)||s.summary||'');
+  pane.append(head,actions,facts,el('h4','',t('Text')),body);
+  // An article Local RSS keeps has its whole text there; other sources' stories carry their summary.
+  if(s.source?.kind==='rss'&&s.feed&&s.id&&!texts.has(s.key)&&!snapshot){
+   call('rss_article',{feed:s.feed,id:s.id}).then(r=>{const text=r.article?.content||r.article?.summary||'';texts.set(s.key,text);
+    if(list.selectedKey()===s.key&&!disposed)body.textContent=text||t('No text kept for this story.');}).catch(()=>{});
+  }else if(!body.textContent)body.textContent=t('No text kept for this story.');
+ }
+
+ // --- a news alert in Local Alerts -------------------------------------------------------------------------------
+ async function addAlert(input,origin){
+  live();
+  const stop=wait('Adding… {0} s');
+  try{
+   const parameters={...Object.fromEntries(['instrument','topic','words'].filter(k=>input[k]).map(k=>[k,input[k]])),
+    language:context.locale||'en',origin,...(input.name?{name:input.name}:{})};
+   const answer=await call('rss_news_alert',parameters);
+   const a=answer.alert||{},name=a.name||[a.symbol,a.condition?.tag&&'#'+a.condition.tag,a.condition?.words].filter(Boolean).join(' ')||t('News');
+   stop();note(f(t('Alert added: {0}'),name)+' · '+f(t('Kept by {0}'),answer.place||'Local Alerts'));
+   return {added:name,kept_by:answer.place||'Local Alerts',condition:a.condition||{},stock:a.symbol||''};
+  }catch(error){stop();note(say(error.message),true);throw Error(say(error.message));}
+ }
+ alertButton.addEventListener('click',()=>{addAlert(query,'view').catch(()=>{});});
+ refreshButton.addEventListener('click',()=>{if(!busy)load();});
+
+ // --- what an AI app may do (monitor_release.py VIEW_ACTIONS): each runs the steps a click runs ------------------
+ const summary=s=>({headline:s.title,time:s.publishedAt,source:s.source?.name||'',kind:s.source?.kind||'',
+  ...(s.instruments?.length?{stocks:s.instruments}:{}),...(s.tags?.length?{tags:s.tags.map(x=>x.tag)}:{})});
+ function findStory(name){
+  const wanted=String(name||'').trim().toLowerCase(),rows=result?.stories||[];
+  const found=rows.find(s=>s.title.toLowerCase()===wanted)||rows.find(s=>s.title.toLowerCase().includes(wanted));
+  if(!found)throw Error(f(t('No story named "{0}".'),name));
+  return found;
+ }
+ const actions={
+  describe:async()=>{
+   if(!snapshot&&!result)await load(true);
+   const open=list.selected();
+   return {query,stories:(result?.stories||[]).slice(0,50).map(summary),matched:result?.matched??0,
+    sources:(result?.sources||[]).map(s=>({name:s.name,key:s.key,kind:s.kind,count:s.count})),
+    topics:(result?.topics||[]).map(x=>({topic:x.topic,count:x.count})),...(open?{open:summary(open)}:{}),
+    ...(result?.notes?.length?{notes:result.notes}:{})};
+  },
+  show:async input=>{
+   live();
+   const values={};for(const key of ['instrument','topic','source','words','when'])if(key in input)values[key]=input[key]===''?null:input[key];
+   if(Object.keys(values).length)await setValues(values);
+   if(input.story){const s=findStory(input.story);list.select(s.key);
+    const text=s.source?.kind==='rss'&&s.feed?(await call('rss_article',{feed:s.feed,id:s.id}).then(r=>r.article?.content||r.article?.summary||'').catch(()=>s.summary)):s.summary;
+    return {opened:{...summary(s),url:s.url||'',text:String(text||'').slice(0,4000)}};}
+   return {query,matched:result?.matched??0,stories:(result?.stories||[]).slice(0,50).map(summary)};
+  },
+  follow_stock:async input=>{live();const before=query.instrument||'';await setValues({instrument:String(input.stock).toUpperCase()});
+   return {stock:query.instrument,matched:result?.matched??0,undo:{action:'show',input:{instrument:before}}};},
+  refresh:async()=>{live();await load(true);return {matched:result?.matched??0,checked_at:result?.checked_at};},
+  add_news_alert:async input=>addAlert({...query,...input},'ai'),
+ };
+ try{for(const [name,fn] of Object.entries(actions))bridge.actions?.handle?.(name,fn);}catch{}
+ list.handleActions(bridge.actions,{find:'find_stories',open:'open_stories'});
+
+ // --- start --------------------------------------------------------------------------------------------------------
+ drawBar();facetBar.hidden=true;
+ if(snapshot){note(t('This view shows a snapshot; switch it to live content first.'));}
+ else pageValues().then(values=>{query=queryOf(values);}).catch(()=>{query=queryOf({});}).finally(()=>{drawBar();load();watchTimer=setTimeout(watch,WATCH_MS);});
+ return ()=>{disposed=true;clearTimeout(watchTimer);clearTimeout(refreshTimer);document.removeEventListener('phemacast:context',onContext);list.dispose();};
+}
+const bridge=globalThis.phemacastAgentView;
+if(bridge&&typeof document!=='undefined'){const root=document.querySelector('#news-monitor');if(root)globalThis.disposeNewsMonitor=mount(root,bridge);}
+})();

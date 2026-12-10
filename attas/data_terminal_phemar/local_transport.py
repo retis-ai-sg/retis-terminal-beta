@@ -53,11 +53,16 @@ def create_http_client(*, plaza_url, base_url=None):
     connection = load_connection()
     if connection:
         transport = PublicNetworkTransport(connection,local_origins=origins)
-        client = httpx.AsyncClient(base_url=base_url or '',timeout=httpx.Timeout(15),follow_redirects=False,trust_env=False,transport=transport)
+        client = httpx.AsyncClient(base_url=base_url or '',timeout=httpx.Timeout(15),follow_redirects=False,trust_env=False,transport=transport)  # tls: PublicNetworkTransport's LinkTransport
         client.public_network = transport
         return client
     # Exact scheme/host/port mounts override environment proxies only for the
     # accepted local APIs. The same transport handles metadata, Pulse calls,
     # canonical fetches and streams, including callers outside Network.
+    # tls: loopback (the accepted local APIs are 127.0.0.1 origins with their own ports)
     mounts = {origin: httpx.AsyncHTTPTransport(trust_env=False) for origin in origins}
-    return httpx.AsyncClient(base_url=base_url or '',timeout=httpx.Timeout(15), follow_redirects=False, mounts=mounts)
+    # Everything else (Plaza, agents) goes at the asking window's level (prompits.core.tls), through the
+    # environment's proxies as before.
+    from prompits.core import tls
+    return httpx.AsyncClient(base_url=base_url or '',timeout=httpx.Timeout(15), follow_redirects=False, mounts=mounts,
+                             transport=tls.LinkTransport(trust_env=True))

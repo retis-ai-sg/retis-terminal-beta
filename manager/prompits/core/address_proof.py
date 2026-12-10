@@ -19,6 +19,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import tls
+
 SCHEMA = "plaza-address-proof/1"
 PATH = "/.well-known/prompits-address"
 # Seconds before each try: the agent stores its token only once Plaza's registration answer reaches it.
@@ -74,7 +76,7 @@ class AddressProofs:
         self.delays = tuple(delays)
         self.recheck_after = recheck_after
         self.timeout = timeout
-        self.client_factory = client_factory or (lambda: httpx.Client(trust_env=False, follow_redirects=False,
+        self.client_factory = client_factory or (lambda: tls.sync_client(follow_redirects=False,
                                                                       timeout=self.timeout))
         self.clock, self.sleep = clock, sleep
         self.records: Dict[str, dict] = {}

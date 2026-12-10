@@ -1,7 +1,7 @@
 import {refreshPhemaFrame} from './phema-frame-refresh.js';
 import {reloadBrowserPhema,setCompositionViewParameters} from './connected.js';
 import {installPhemaEdit,mountPhemaEdit,phemaEditToolbar,togglePhemaEdit,phemaEditGesture} from './browser-phema-edit.js';
-import {uiBundle} from './phema-i18n.js';
+import {uiBundle,resolveUIMessage,validateUIBundle} from './phema-i18n.js';
 import {currentComponentPage,carriedValues} from './component-page.js';
 import {managerPage} from './manager-entry.js';
 
@@ -9,6 +9,7 @@ import {normalizeResearchState} from './workspace-storage.js';
 import {normalizeContentOverrides} from './content-policies.js';
 import {openBrowserLanguageDialog,openLanguageChoice} from './browser-language.js';
 import {closeOnOutsideClick} from './dialog-dismiss.js';
+import {redrawKeepingFocus} from './redraw-keeping-focus.js';
 import {ui as uiHTML,label,attribute,message,t,applyUI,validLocale,setUIAttribute,setLocale,scopedTranslate,currentLocale} from './i18n.js';
 // A workspace keeps the default name as saved and shows it in the window's language.
 const DEFAULT_WORKSPACE='Research desk';
@@ -30,18 +31,26 @@ import {providerOrigin,consultantURL} from './host-context.js';
 import {runtime, connect, api, scopedStorage, statusHTML, settingsHTML, syncBrowsers, setBrowserLanguage, browserState, browserCompany, panelHTML, loadCatalog, discussionHTML, remoteIdOf, releaseBrowser} from './connected.js';
 import {installAICommands,askToSpend,askToAllow,undoToast,viewUndo,titleIn} from './ai-commands.js';
 import {mountedAgentViews} from './agent-view-renderer-adapter.js';
+import {createUnsavedWork,guardLeaving} from './unsaved-work.js';
+import {confirmClose} from './unsaved-prompt.js';
 import {captureForAI} from './ai-capture.js';
-import {installLinkGroups,joinGroup,nextGroup,linkChipHTML,thisWindow,reload as reloadLinks} from './link-groups.js';
+// The notification centre, views' first-open intros, and a window's Save and copy picture (gaps 10-12, 2026-12-08).
+import {noticeBellHTML,installNotices,recordNotice} from './notices.js';
+import {introButtonHTML,installViewIntros} from './view-intro.js';
+import {saveButtonHTML,installWindowSave,saveWindow} from './window-save.js';
+import {installLinkGroups,joinGroup,nextGroup,linkChipHTML,thisWindow,reload as reloadLinks,GROUPS as LINK_GROUPS} from './link-groups.js';
 import {runningPhemas} from './scheduled-runs.js';
+import * as sideRail from './side-rail.js';
 await connect();
 import {installWorkspaceLauncher,openingIndicator} from './agent-workspaces.js';
 import {resolveWorkspaceEntry,workspaceEntryReference} from './workspace-entry-navigation.js';
-import {installPhemaSelector,readStarterWorkspace} from './phema-selector.js';
+import {installPhemaSelector,readStarterWorkspace,readWorkspaceTemplates,openWorkspaceTemplate,templateIn,workspaceTemplate} from './phema-selector.js';
 import {createViewLinks,createPageOpener} from './open-link.js';
 import {setViewPageOpener} from './agent-view-renderer.js';
 import {openFeedbackDialog} from './feedback-dialog.js';
 import {agentStorages} from './phema-storages.js';
 import {LayoutPreviews} from './layout-previews.js';
+import {installUniversalSearch} from './universal-search.js';
 const workspaceLauncher=installWorkspaceLauncher({request:api,text:t,showButton:false});
 const layoutPreviews=new LayoutPreviews(api);
 // A Phema's owner you don't trust yet can be trusted on Plaza's own page, from its signed owner record.
@@ -62,10 +71,17 @@ const phemaWindows=createPhemaWindows({read:()=>runtime.settings?.preferences?.p
  if(runtime.settings?.preferences)runtime.settings.preferences.phemaWindows=list;
  if(runtime.user)await api('/api/settings',{method:'PUT',body:{phemaWindows:list}});
 }});
-const phemaSelector=installPhemaSelector({request:api,toEntry:phemaToEntry,workspaceId:()=>currentWorkspace().id,text:t,onOpen:openSelectedPhema,previews:layoutPreviews,trustOwner,
+const phemaSelector=installPhemaSelector({request:api,toEntry:phemaToEntry,workspaceId:()=>currentWorkspace().id,text:t,onOpen:args=>openChosenPhema(args),previews:layoutPreviews,trustOwner,
  storages:()=>agentStorages({request:api,toEntry:phemaToEntry,workspaceId:()=>currentWorkspace().id}),preference:chooserPreference,
- // The libraries' lists as last shown, for this tab only; each opening asks the libraries again and replaces them.
- cache:{read:()=>scopedStorage().getItem('phema-chooser-lists'),write:value=>scopedStorage().setItem('phema-chooser-lists',value)}});
+ // The libraries' lists as last shown, for this Terminal tab only; each opening asks the libraries again and replaces them.
+ cache:{read:()=>chooserLists().getItem('phema-chooser-lists'),write:value=>chooserLists().setItem('phema-chooser-lists',value)}});
+// In Separate windows the chooser opens in a new Retis Window each time, and a window's own session store is a copy
+// taken when it opened: lists kept there would reach no later window. A Retis Window keeps them in the session store of
+// the Terminal tab that opened it, so the next window's chooser opens on them; without that tab, in its own.
+function chooserLists(){
+ if(retisKey)try{const opener=window.opener;if(opener&&!opener.closed&&opener.location.origin===location.origin)return scopedStorage(opener.sessionStorage);}catch{}
+ return scopedStorage();
+}
 import {WorkspaceClient} from './workspace-client.js';
 import {WorkspacePreviews} from './workspace-previews.js';
 
@@ -191,6 +207,9 @@ const overlay=globalThis.navigator?.windowControlsOverlay;
 // where this window is, places it, brings it to the front, keeps the toolbar above other windows, and lets the page's
 // own bar move the window. Pop-ups are never blocked there, and the screens need no permission.
 const HOST=(()=>{try{const h=globalThis.retisHost;return h&&typeof h.place==='function'&&typeof h.on==='function'?h:null;}catch{return null;}})();
+// Unsaved work in this page and, on the Terminal page, in its Retis Windows (unsaved-work.js); set up once the bus and
+// the workspace are ready. workspaceSave: the workspace save on its way, if any.
+let unsavedWork=null,workspaceSave=null,saveInWindow=null;
 const markTitlebar=()=>{document.documentElement.dataset.titlebar=HOST?'host':overlay?.visible?'overlay':'';};
 if(overlay){markTitlebar();overlay.addEventListener('geometrychange',markTitlebar);}
 if(HOST){
@@ -424,7 +443,11 @@ async function persist() {
   captureWorkspace();
   const document={version:2,activeWorkspaceId:ui.workspaceId,workspaces:ui.workspaces.map(workspaceSnapshot),settings:{density:ui.density,sidebarCollapsed:ui.sidebarCollapsed}};
   try {
-    if(runtime.user){await workspaceClient.save(document);historyPicture.saved();}
+    if(runtime.user){
+      const saving=workspaceSave=workspaceClient.save(document);unsavedWork?.changed();
+      try{await saving;}finally{if(workspaceSave===saving)workspaceSave=null;unsavedWork?.changed();}
+      historyPicture.saved();
+    }
     ui.storageError=runtime.user?null:'Sign in to save workspaces.';
   } catch(error) { ui.storageError=error.message; }
   const status=$('.local-status');
@@ -493,7 +516,8 @@ function submitWorkspaceName(form, create) {
   }
 }
 const active = () => ui.browsers.find(b => b.id === ui.activeId);
-function toast(message) { $('#toast').textContent = message; $('#toast').classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => $('#toast').classList.remove('visible'), 3500); }
+// Every pop-up is also kept in the notification centre, except passing ones such as waiting seconds ({keep:false}).
+function toast(message,{keep=true}={}) { $('#toast').textContent = message; $('#toast').classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => $('#toast').classList.remove('visible'), 3500); if(keep)recordNotice(message); }
 
 function canvasBounds() {
   const canvas = $('.window-canvas');
@@ -659,7 +683,7 @@ function renderTerminalCommands() {
     <section id="terminal-command-panel" class="terminal-command-panel" aria-label="Terminal command controls">
       <div class="terminal-command-heading"><span>Terminal commands</span><button class="icon-button" data-action="close-terminal-command" aria-label="Close Terminal commands">${icon('close')}</button></div>
       <form id="command-form" class="command-input">${icon('command')}<input id="command" name="command" aria-label="Ticker or command" value="${esc(ui.terminalDraft)}" autocomplete="off" spellcheck="false" maxlength="499" placeholder="Command for the active browser…"/><kbd>⌘ K</kbd><button type="submit" aria-label="Run command">${icon('arrow')}</button></form>
-      <div class="terminal-command-actions"><button data-action="new" aria-label="New browser">${icon('plus')} New browser</button><button data-action="save" aria-label="Save workspace">${icon('save')} Save workspace</button><button data-action="tile" aria-label="Tile all browsers">${icon('grid')} Tile all browsers</button><button data-action="focus" aria-label="Focus active browser">${icon('expand')} Focus active browser</button><button data-action="help" aria-label="Command reference">${icon('book')} Command reference</button><button data-action="send-feedback" aria-label="Send feedback">${icon('chat')} Send feedback</button></div>
+      <div class="terminal-command-actions"><button data-action="new" aria-label="New browser">${icon('plus')} New browser</button><button data-action="save" aria-label="Save workspace">${icon('save')} Save workspace</button>${SEPARATE()?'':uiHTML`<button data-action="tile" aria-label="Tile all browsers">${icon('grid')} Tile all browsers</button><button data-action="focus" aria-label="Focus active browser">${icon('expand')} Focus active browser</button>`}<button data-action="help" aria-label="Command reference">${icon('book')} Command reference</button><button data-action="send-feedback" aria-label="Send feedback">${icon('chat')} Send feedback</button></div>
     </section>`:''}</div>`;
 }
 
@@ -690,13 +714,13 @@ function render() {
   keepMounted($('#app'));
   $('#app').innerHTML = RETIS ? retisMarkup() : SEPARATE() ? toolbarMarkup() : uiHTML`
     <header class="topbar"><button class="icon-button sidebar-toggle" data-action="toggle-sidebar" ${attribute("aria-label",sidebarCollapsed?"Expand sidebar":"Collapse sidebar")} aria-expanded="${!sidebarCollapsed}" aria-controls="terminal-sidebar">${icon('sidebar')}</button><a class="brand" href="#" aria-label="${esc((runtime.product||'Retis Terminal')+' home')}"><img class="retis-logo" src="./app-icon-192.png" alt="" width="24" height="24"><strong>${esc(runtime.product||'Retis Terminal')}</strong><span class="beta">${esc(runtime.version)}${runtime.channel&&runtime.channel!=='dev'?' · '+esc(runtime.channel):''}</span></a>${sessionNameTagHTML()}
-      <div class="top-actions">${statusHTML()}<span class="demo-indicator"><i></i> Beta</span><span class="workspace-control"><button class="icon-button workspace-toggle" data-action="workspaces" aria-label="Workspaces" aria-haspopup="dialog" title="Workspaces · ${esc(workspaceName(currentWorkspace()))}">${icon('layers')}</button></span>${renderTerminalCommands()}<button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
+      <div class="top-actions">${statusHTML()}<span class="demo-indicator"><i></i> Beta</span><span class="workspace-control"><button class="icon-button workspace-toggle" data-action="workspaces" aria-label="Workspaces" aria-haspopup="dialog" title="Workspaces · ${esc(workspaceName(currentWorkspace()))}">${icon('layers')}</button></span>${renderTerminalCommands()}${noticeBellHTML()}<button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
     </header>
-    <div class="app-body ${sidebarCollapsed?'sidebar-collapsed':'sidebar-expanded'}"><aside class="sidebar" id="terminal-sidebar"><div class="sidebar-top"><span class="nav-label">WORKSPACE</span><button class="nav-item selected workspace-nav" data-action="workspaces" aria-label="${esc(workspaceName(currentWorkspace()))}" aria-haspopup="dialog" title="Switch workspace · ${esc(workspaceName(currentWorkspace()))}">${icon('grid')}<span>${esc(workspaceName(currentWorkspace()))}</span><span class="nav-count">${ui.browsers.length}</span></button><button class="nav-item" data-action="agent-workspaces" aria-label="Agent workspaces">${icon('agents')}<span>Agent workspaces</span></button></div>
+    <div class="app-body ${sidebarCollapsed?'sidebar-collapsed':'sidebar-expanded'}"><aside class="sidebar" id="terminal-sidebar"><div class="sidebar-top"><span class="nav-label">WORKSPACE</span><button class="nav-item selected workspace-nav" data-action="workspaces" aria-label="${esc(workspaceName(currentWorkspace()))}" aria-haspopup="dialog" title="Switch workspace · ${esc(workspaceName(currentWorkspace()))}">${icon('grid')}<span>${esc(workspaceName(currentWorkspace()))}</span><span class="nav-count">${ui.browsers.length}</span></button><button class="nav-item" data-action="agent-workspaces" aria-label="Agent workspaces">${icon('agents')}<span>Agent workspaces</span></button>${sideRail.navHTML()}</div>
       <div class="browser-nav"><div class="nav-label label-row">OPEN BROWSERS<button class="tiny-button" data-action="new" aria-label="Add Data Browser" ${newBrowserState()}>${icon('plus')}</button></div>${ui.browsers.map((b,i)=>uiHTML`<button class="browser-nav-item ${b.id===ui.activeId?'active':''}" data-action="activate" data-id="${b.id}" data-phema-ui="${esc(JSON.stringify(uiBundle(b.customLayout)||{}))}"><span class="browser-number">${String(i+1).padStart(2,'0')}</span><span><strong>${label(b.design.title)}</strong><small>${esc(b.ticker)} <span>· Data Browser</span>${runningPhemas().has(browserState(b).phema?.id)?uiHTML` <span class="browser-running">· Running</span>`:''}</small></span></button>`).join('')}${ui.browsers.length?'':uiHTML`<p class="sidebar-empty">Your browsers will appear here.</p>`}<button class="add-browser-link" data-action="new" ${newBrowserState()}>${icon('plus')} New Data Browser</button></div>
       <div class="sidebar-bottom"><button class="nav-item" data-action="settings" aria-label="Terminal settings" title="Terminal settings">${icon('settings')}<span>Terminal settings</span></button><div class="local-status">${icon('check')} Saved to your account</div></div>
     </aside>
-    <main class="main" aria-label="Data Browser workspace">
+    <main class="main" aria-label="Data Browser workspace">${sideRail.panelHTML()}
       <p id="window-help" class="sr-only">Drag the title bar to move a browser and its edges to resize. With the title bar focused, use Alt and arrow keys to move, or Alt Shift and arrow keys to resize.</p><div class="browser-grid window-canvas ${ui.focus?'focused':''} ${ui.browsers.length===1?'single':''}">${ui.browsers.map(renderBrowser).join('')}${ui.browsers.length?'':uiHTML`<div class="empty-workspace">${icon('layers')}<h2>Make room for your next idea.</h2>${runtime.user?uiHTML`<p>Get layout recommendations from App Consultants, then open one in a Data Browser.</p>`:uiHTML`<p class="signin-first-note">Sign in first to open a Data Browser.</p><button class="button primary" data-action="plaza">Sign in</button>`}<button class="button ${runtime.user?'primary':''}" data-action="new" ${newBrowserState()}>${icon('plus')} Open your first browser</button></div>`}</div>
       <div class="window-tabs" aria-label="Open browser windows">${ui.browsers.map((b,i)=>uiHTML`<button data-action="activate" data-id="${b.id}" class="${b.id===ui.activeId?'active':''}" data-phema-ui="${esc(JSON.stringify(uiBundle(b.customLayout)||{}))}" title="Show ${esc(b.design.title)} ${esc(b.ticker)}"><span>${String(i+1).padStart(2,'0')}</span>${label(b.design.title)}<small>${esc(b.ticker)}</small></button>`).join('')}</div>
     </main></div>`;
@@ -779,7 +803,7 @@ function renderBrowser(b) {
   const inst = {name:browserCompany(b)};
 
   return uiHTML`<article class="browser-window ${b.id===ui.activeId?'is-active':''}" data-browser="${b.id}" data-phema-ui="${esc(JSON.stringify(uiBundle(b.customLayout)||{}))}" data-ui-locale="${esc(b.uiLanguage||'')}" aria-label="${esc(def.name)} browser ${esc(b.ticker)}">
-    <header class="browser-chrome" data-drag-window="${b.id}" tabindex="0" ${attribute('aria-label','Move browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} aria-describedby="window-help" title="Drag to move. Double-click to maximize. Alt + arrows to move; Alt + Shift + arrows to resize."><button class="browser-title" data-action="activate" data-id="${b.id}"><span class="window-icon">${icon(layoutIcon[b.layoutId])}</span><span class="browser-identity"><span class="browser-title-line"><strong>${label(def.name)}</strong><span class="symbol-tag">${esc(b.ticker)}</span><small class="browser-instance">· Browser ${ui.browsers.indexOf(b)+1}</small></span><small class="browser-subtitle"><span class="browser-company instrument-name" title="${esc(inst?.name || (b.layoutId==='portfolio'?'Main portfolio':b.layoutId==='comparison'?'Peer comparison':''))}">${esc(inst?.name || (b.layoutId==='portfolio'?'Main portfolio':b.layoutId==='comparison'?'Peer comparison':''))}</span></small></span></button><span class="layout-fetch-status" role="status" title="${esc(layoutFetchStatus(browserState(b),(browserState(b).entry?.design.dataRequirements||b.design.dataRequirements).filter(r=>!browserState(b).visibleRequirementIds||browserState(b).visibleRequirementIds.includes(r.id))).detail)}">${fetchStatusHTML(layoutFetchStatus(browserState(b),(browserState(b).entry?.design.dataRequirements||b.design.dataRequirements).filter(r=>!browserState(b).visibleRequirementIds||browserState(b).visibleRequirementIds.includes(r.id))),b.id)}</span><div class="window-tools">${b.layoutConflict?uiHTML`<button class="icon-button" data-action="review-layout-update" data-id="${esc(b.id)}" title="Review layout update" aria-label="Review layout update">!</button>`:''}${linkChipHTML(b,{esc,attribute,label})}<button class="icon-button" data-phema-permissions="${esc(b.id)}" aria-label="Phema permissions" title="Phema permissions">♧</button><button class="icon-button" data-content-settings="${esc(b.id)}" aria-label="Phema content" title="Phema content">▣</button><button class="icon-button" data-action="browser-language" data-id="${b.id}" aria-label="Browser language" title="Browser language">${icon('globe')}</button><button class="icon-button" data-action="browser-edit" data-id="${b.id}" ${attribute("aria-label",b.editMode?"Exit browser edit mode":"Enter browser edit mode")} aria-pressed="${!!b.editMode}" ${attribute("title",b.editMode?"Done editing":"Phema Edit")}>${b.editMode?'✓':'⚙'}</button><button class="icon-button ${b.commandOpen?'is-open':''}" data-action="browser-command" data-id="${b.id}" ${attribute("aria-label",b.commandOpen?"Hide command bar for browser {0}":"Show command bar for browser {0}",ui.browsers.indexOf(b)+1)} aria-expanded="${b.commandOpen}" aria-controls="command-form-${b.id}" ${attribute("title",b.commandOpen?"Hide browser command bar":"Show browser command bar")}>${icon('command')}</button><button class="icon-button" data-action="reload-phema" data-id="${b.id}" aria-label="Reload Phema" title="Reload Phema">${icon('refresh')}</button><button class="icon-button" data-action="change-layout" data-id="${b.id}" ${attribute('aria-label','Change layout of browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} title="Change layout">${icon('sparkle')}</button><button class="icon-button" data-action="duplicate" data-id="${b.id}" ${attribute('aria-label','Duplicate browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} title="Duplicate browser">${icon('copy')}</button><button class="icon-button" data-action="maximize" data-id="${b.id}" ${attribute('aria-label','Focus browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} title="Focus browser">${icon('expand')}</button>${ownWindowTool(b)}<button class="icon-button close-browser" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} title="Close browser">${icon('close')}</button></div></header>
+    <header class="browser-chrome" data-drag-window="${b.id}" tabindex="0" ${attribute('aria-label','Move browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} aria-describedby="window-help" title="Drag to move. Double-click to maximize. Alt + arrows to move; Alt + Shift + arrows to resize."><button class="browser-title" data-action="activate" data-id="${b.id}"><span class="window-icon">${icon(layoutIcon[b.layoutId])}</span><span class="browser-identity"><span class="browser-title-line"><strong>${label(def.name)}</strong><span class="symbol-tag">${esc(b.ticker)}</span><small class="browser-instance">· Browser ${ui.browsers.indexOf(b)+1}</small></span><small class="browser-subtitle"><span class="browser-company instrument-name" title="${esc(inst?.name || (b.layoutId==='portfolio'?'Main portfolio':b.layoutId==='comparison'?'Peer comparison':''))}">${esc(inst?.name || (b.layoutId==='portfolio'?'Main portfolio':b.layoutId==='comparison'?'Peer comparison':''))}</span></small></span></button><span class="layout-fetch-status" role="status" title="${esc(layoutFetchStatus(browserState(b),(browserState(b).entry?.design.dataRequirements||b.design.dataRequirements).filter(r=>!browserState(b).visibleRequirementIds||browserState(b).visibleRequirementIds.includes(r.id))).detail)}">${fetchStatusHTML(layoutFetchStatus(browserState(b),(browserState(b).entry?.design.dataRequirements||b.design.dataRequirements).filter(r=>!browserState(b).visibleRequirementIds||browserState(b).visibleRequirementIds.includes(r.id))),b.id)}</span><div class="window-tools">${b.layoutConflict?uiHTML`<button class="icon-button" data-action="review-layout-update" data-id="${esc(b.id)}" title="Review layout update" aria-label="Review layout update">!</button>`:''}${linkChipHTML(b,{esc,attribute,label})}<button class="icon-button" data-phema-permissions="${esc(b.id)}" aria-label="Phema permissions" title="Phema permissions">♧</button><button class="icon-button" data-content-settings="${esc(b.id)}" aria-label="Phema content" title="Phema content">▣</button><button class="icon-button" data-action="browser-language" data-id="${b.id}" aria-label="Browser language" title="Browser language">${icon('globe')}</button><button class="icon-button" data-action="browser-edit" data-id="${b.id}" ${attribute("aria-label",b.editMode?"Exit browser edit mode":"Enter browser edit mode")} aria-pressed="${!!b.editMode}" ${attribute("title",b.editMode?"Done editing":"Phema Edit")}>${b.editMode?'✓':'⚙'}</button><button class="icon-button ${b.commandOpen?'is-open':''}" data-action="browser-command" data-id="${b.id}" ${attribute("aria-label",b.commandOpen?"Hide command bar for browser {0}":"Show command bar for browser {0}",ui.browsers.indexOf(b)+1)} aria-expanded="${b.commandOpen}" aria-controls="command-form-${b.id}" ${attribute("title",b.commandOpen?"Hide browser command bar":"Show browser command bar")}>${icon('command')}</button><button class="icon-button" data-action="reload-phema" data-id="${b.id}" aria-label="Reload Phema" title="Reload Phema">${icon('refresh')}</button><button class="icon-button" data-action="change-layout" data-id="${b.id}" ${attribute('aria-label','Change layout of browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} title="Change layout">${icon('sparkle')}</button><button class="icon-button" data-action="duplicate" data-id="${b.id}" ${attribute('aria-label','Duplicate browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} title="Duplicate browser">${icon('copy')}</button>${saveButtonHTML(b)}${introButtonHTML(b)}<button class="icon-button" data-action="maximize" data-id="${b.id}" ${attribute('aria-label','Focus browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} title="Focus browser">${icon('expand')}</button>${ownWindowTool(b)}<button class="icon-button close-browser" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',ui.browsers.indexOf(b)+1,windowName(b))} title="Close browser">${icon('close')}</button></div></header>
     ${b.commandOpen?uiHTML`<form id="command-form-${b.id}" class="browser-command-form command-input" data-browser-id="${b.id}">${icon('command')}<input id="command-${b.id}" name="command" aria-label="Command for browser ${ui.browsers.indexOf(b)+1}" value="${esc(b.commandDraft)}" placeholder="Ticker or command…" autocomplete="off" spellcheck="false" maxlength="499"/><button type="submit" aria-label="Run command in browser ${ui.browsers.indexOf(b)+1}">${icon('arrow')}</button><button type="button" data-action="browser-command" data-id="${b.id}" aria-label="Hide command bar for browser ${ui.browsers.indexOf(b)+1}">${icon('close')}</button></form>`:''}
 
 
@@ -833,10 +857,10 @@ function toolbarMarkup(){
   return uiHTML`<header class="topbar retis-toolbar"><span class="brand" ${attribute('title','Retis Terminal {0}',runtime.version||'')}><img class="retis-logo" src="./app-icon-192.png" alt="" width="24" height="24"><strong>Retis Terminal</strong></span>${sessionNameTagHTML()}
     <button class="toolbar-button" data-action="workspaces" aria-haspopup="dialog" ${attribute('title','Workspaces · {0}',workspaceName(w))}>${icon('layers')}<span>${esc(workspaceName(w))}</span></button>
     <button class="toolbar-button" data-action="new" ${newBrowserState()}>${icon('plus')}<span>New Data Browser</span></button>
-    <button class="toolbar-button" data-action="agent-workspaces" aria-label="Agent workspaces" title="Agent workspaces">${icon('agents')}</button>
+    <button class="toolbar-button" data-action="agent-workspaces" aria-label="Agent workspaces" title="Agent workspaces">${icon('agents')}</button>${sideRail.toolbarHTML()}
     ${chips}
     <div class="arrange-menu"><button class="toolbar-button" data-action="arrange-menu" aria-haspopup="menu" aria-expanded="${!!ui.arrangeOpen}">${icon('grid')}<span>Arrange</span></button>${ui.arrangeOpen?uiHTML`<div class="arrange-panel" role="menu"><button role="menuitem" data-action="tile-windows">Tile on this screen</button>${screenList&&screenList.length>1?uiHTML`<button role="menuitem" data-action="tile-every-screen">Tile on every screen</button>`:''}<button role="menuitem" data-action="gather-windows">Gather here</button>${screenList||typeof getScreenDetails!=='function'?'':uiHTML`<button role="menuitem" data-action="use-all-screens">Use all screens…</button>`}<button role="menuitem" data-action="layout-single">One window</button>${STRIP||HOST?'':uiHTML`<button role="menuitem" data-action="toolbar-small">Make the toolbar small</button>`}</div>`:''}</div>${recentlyClosed.length?uiHTML`<div class="arrange-menu"><button class="toolbar-button" data-action="recent-menu" aria-haspopup="menu" aria-expanded="${!!ui.recentOpen}" title="Recently closed">${icon('clock')}<span>${String(recentlyClosed.length)}</span></button>${ui.recentOpen?uiHTML`<div class="arrange-panel" role="menu">${recentlyClosed.map((item,i)=>uiHTML`<button role="menuitem" data-action="reopen-closed" data-index="${i}">${label(item.title)}${item.ticker?' · '+esc(item.ticker):''}</button>`).join('')}</div>`:''}</div>`:''}
-    <div class="top-actions">${statusHTML()}<span class="local-status" title="Workspaces follow your Plaza account.">${icon('check')}</span><button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
+    <div class="top-actions">${statusHTML()}<span class="local-status" title="Workspaces follow your Plaza account.">${icon('check')}</span>${renderTerminalCommands()}${noticeBellHTML()}<button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
   </header>
   <main class="retis-toolbar-body" aria-label="Open windows">${awayNote()}<div class="retis-list-head"><h2>${label('Windows in {0}',workspaceName(w))}</h2>${closed?uiHTML`<button class="button" data-action="open-all-windows">${label('Restore {0} windows',closed)}</button>`:''}</div>${ui.browsers.length?layoutMapHTML(640,240,'retis-map'):''}${rows||uiHTML`<p class="retis-empty">No Phema is open. New Data Browser opens one in a window of its own.</p>`}</main>${STRIP&&!HOST?uiHTML`<button type="button" class="retis-strip-note" data-action="fit-strip">This window is the Retis Terminal toolbar. Click here to make it a strip again.</button>`:''}${layoutMapHTML(480,300,'retis-map retis-map-picture','retis-map-picture')}`;
 }
@@ -1051,10 +1075,11 @@ function makeToolbarSmall(){
   closeAfterHandover=APP_WINDOW;
   handOverNextRequest(true);
   const url=new URL(location.href);url.search='';url.hash='';url.searchParams.set('terminalWindow',win);url.searchParams.set('toolbar','small');
-  const handle=window.open(url.href,'retis-toolbar-'+win,`popup,width=${Math.min(1180,(screen.availWidth||1280)-40)},height=${TOOLBAR_HEIGHT},left=${Math.round((screen.availLeft||0)+20)},top=${Math.round(screen.availTop||0)}`);
+  const handle=window.open(url.href,'retis-toolbar-'+win,`popup,width=${Math.min(TOOLBAR_WIDTH,(screen.availWidth||1320)-40)},height=${TOOLBAR_HEIGHT},left=${Math.round((screen.availLeft||0)+20)},top=${Math.round(screen.availTop||0)}`);
   if(!handle){closeAfterHandover=false;handOverNextRequest(false);toast(t('Your browser blocked the window. Allow pop-ups for {0}, then try again.',location.host));}
 }
 const TOOLBAR_HEIGHT=60;
+const TOOLBAR_WIDTH=1280;  // px: room for every button with its word, Terminal commands included (walk 2026-12-09)
 // Where the toolbar strip ends, to open windows below it so it stays in sight (a browser can't keep it on top): where
 // fitStrip just put it, else where this window is while it is strip-sized; null when there's no strip.
 let stripPlaced=null;
@@ -1077,7 +1102,7 @@ function fitStrip({move=false}={}){
     if(SEPARATE()){
       const chrome=Math.max(0,outerHeight-innerHeight);
       if(move){moveTo((screen.availLeft||0)+20,screen.availTop||0);stripPlaced={bottom:(screen.availTop||0)+Math.max(100,TOOLBAR_HEIGHT+chrome),until:Date.now()+5000};}
-      resizeTo(Math.min(1180,(screen.availWidth||1280)-40),TOOLBAR_HEIGHT+chrome);
+      resizeTo(Math.min(TOOLBAR_WIDTH,(screen.availWidth||1320)-40),TOOLBAR_HEIGHT+chrome);
     }else resizeTo(Math.min(1280,screen.availWidth||1280),Math.min(860,screen.availHeight||800));
   }catch{}
 }
@@ -1086,16 +1111,16 @@ function fitStrip({move=false}={}){
 // actually a window not toolbar").
 if(STRIP&&!HOST)document.addEventListener('pointerdown',event=>{
   if(!SEPARATE()||innerHeight<=TOOLBAR_HEIGHT+40||event.target.closest?.('button,a,select,input,textarea,label,summary,details,dialog,[role=menu]'))return;
-  if(document.querySelector('dialog[open],.retis-toolbar .arrange-panel,.retis-toolbar details[open],[data-window-menu-list]:not([hidden])'))return;
+  if(document.querySelector('dialog[open],.retis-toolbar .arrange-panel,.retis-toolbar details[open],[data-window-menu-list]:not([hidden]),.retis-toolbar .terminal-command-panel,.universal-search'))return;
   fitStrip();
 },true);
 // The toolbar strip grows while a dialog is open in it, and shrinks back after; so does the app's.
 if(STRIP||HOST&&!RETIS){
   new MutationObserver(()=>{
     if(!SEPARATE()){stripGrown=0;return;}
-    // A dialog: room for it; a toolbar menu (Windows, Arrange, Recently closed, the window's name): down to the menu's
-    // last row.
-    const menus=[...document.querySelectorAll('.retis-toolbar :is(.arrange-panel,[data-window-menu-list]:not([hidden]),details[open]>:not(summary))')];
+    // A dialog: room for it; a toolbar menu (Windows, Arrange, Recently closed, the window's name, Terminal commands
+    // with the search list under them): down to the menu's last row.
+    const menus=[...document.querySelectorAll('.retis-toolbar :is(.arrange-panel,[data-window-menu-list]:not([hidden]),details[open]>:not(summary),.terminal-command-panel),.universal-search')];
     const want=document.querySelector('dialog[open]')?Math.min(760,(screen.availHeight||800)-20)
       :menus.length?Math.min((screen.availHeight||800)-20,Math.ceil(Math.max(...menus.map(m=>m.getBoundingClientRect().bottom)))+12):0;
     if(want===stripGrown)return;stripGrown=want;
@@ -1334,6 +1359,7 @@ function openModal(type, id) {
   if (id) ui.activeId=id;
   
   renderModal();
+  if(type==='workspaces')loadRoleWorkspaces();
 }
 function closeModal() {
   // The Settings window is its Settings: closing them closes the window.
@@ -1352,6 +1378,7 @@ function renderWorkspaceManager() {
     <section class="workspace-current" aria-label="Current workspace"><h3>Current workspace</h3><form id="workspace-rename-form" class="workspace-name-form"><label for="workspace-name">Workspace name</label><input id="workspace-name" name="name" aria-label="Workspace name" value="${esc(workspaceName(current))}" maxlength="60" required autocomplete="off"/><button class="button subtle" type="submit">Rename workspace</button></form><div class="workspace-save-row"><span class="workspace-storage-status">${icon(ui.storageError?'clock':'check')} ${label(ui.storageError?'Not saved · session only':'Saved to your account')}</span><button class="button subtle" data-action="save-current-workspace" aria-label="Save current workspace">${icon('save')} Save current workspace</button></div></section>
     ${ui.storageError?uiHTML`<p class="workspace-error" role="alert">${esc(ui.storageError)}</p>`:''}
     <div class="workspace-save-row"><button class="button" data-workspace-action="saved-library">Load saved workspace</button><button class="button" data-workspace-action="export">Export workspace</button><label class="button">Import workspace<input type="file" accept="application/json,.json" data-workspace-import hidden></label>${readWorkspaceStore(localStorage).data?uiHTML`<button class="button" data-workspace-action="legacy">Import legacy workspaces</button>`:''}<button class="button" data-workspace-action="conflicts">Review saved drafts</button><button class="button" data-workspace-action="history">Workspace history</button><button class="button" data-workspace-action="duplicate">Duplicate current</button><button class="button" data-workspace-action="delete">Delete current</button></div><div class="section-label">WORKSPACES <span>${ui.workspaces.length}</span></div><div class="workspace-list" aria-label="Saved workspaces">${ui.workspaces.map(w=>uiHTML`<div class="workspace-entry ${w.id===ui.workspaceId?'is-current':''}" data-workspace-id="${esc(w.id)}"><button class="workspace-load" data-action="load-workspace" data-workspace-id="${esc(w.id)}" aria-label="Load workspace ${esc(workspaceName(w))}" ${w.id===ui.workspaceId?'disabled':''}>${icon('grid')}<span class="workspace-entry-text"><strong title="${esc(workspaceName(w))}">${esc(workspaceName(w))}</strong><small>${w.browsers.length} ${w.browsers.length===1?'browser':'browsers'} · ${ui.storageError?'Open in this session':w.updatedAt?`Saved ${esc(new Date(w.updatedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}`:label('Saved to your account')}</small></span>${w.id===ui.workspaceId?uiHTML`<span class="workspace-active-label">Current</span>`:icon('arrow')}</button></div>`).join('')}</div>
+    <section id="role-workspaces" class="role-workspaces" aria-label="Role workspaces">${roleWorkspacesHTML()}</section>
     <form id="workspace-create-form" class="workspace-create-form"><label for="new-workspace-name">New workspace</label><input id="new-workspace-name" name="name" aria-label="New workspace name" placeholder="e.g. Asia markets" maxlength="60" required autocomplete="off"/><button class="button primary" type="submit">${icon('plus')} Create workspace</button></form></div>`;
 }
 function renderModal() {
@@ -1360,7 +1387,7 @@ function renderModal() {
   if(ui.modal==='workspaces') {
     html=dialogFrame('Workspaces',renderWorkspaceManager());
   } else if(ui.modal==='settings') {
-    html=dialogFrame('Terminal settings',uiHTML`<div class="settings-body terminal-settings"><div class="settings-tabs" role="tablist" aria-label="Terminal settings">${['workspace','sources','connections','runs','ai','plaza'].map(t=>uiHTML`<button type="button" role="tab" id="settings-tab-${t}" aria-controls="settings-panel-${t}" aria-selected="${ui.settingsTab===t}" tabindex="${ui.settingsTab===t?'0':'-1'}" class="${ui.settingsTab===t?'selected':''}" data-action="settings-tab" data-tab="${t}">${label(t==='plaza'?'Plaza account':t==='sources'?'Data sources':t==='runs'?'Scheduled runs':t==='ai'?'AI apps':t==='workspace'?'Terminal window':t[0].toUpperCase()+t.slice(1))}</button>`).join('')}</div>${settingsContent()}</div>`);
+    html=settingsDialogHTML();
   } else if(ui.modal==='help') {
     html=dialogFrame('Command reference',uiHTML`<div class="settings-body"><p>Choose an agent workspace to provide a Phema.</p></div>`);
   } else if(ui.modal==='dbl') {
@@ -1371,9 +1398,12 @@ function renderModal() {
 
   }
   const existing=$('#overlay .consultant-modal');
-  
+  // Settings drawing again as its parts load (connected:settings) keeps its dialog, and the dropdown or field in use.
+  const shown=ui.modal==='settings'&&$('#overlay dialog[data-modal="settings"]');
+  if(shown){redrawKeepingFocus(shown,parseDialog(html),()=>ui.modal==='settings'?parseDialog(settingsDialogHTML()):null);return;}
   $('#overlay').innerHTML=html;
   const dialog=$('#overlay dialog');
+  if(ui.modal==='settings')dialog.dataset.modal='settings';
   if(ui.modal==='discussion'){dialog.dataset.uiLocale=active()?.uiLanguage||'';applyUI(dialog);}
   dialog.showModal();
   
@@ -1382,6 +1412,10 @@ function renderModal() {
   closeOnOutsideClick(dialog,closeModal);
 }
 
+function settingsDialogHTML() {
+  return dialogFrame('Terminal settings',uiHTML`<div class="settings-body terminal-settings"><div class="settings-tabs" role="tablist" aria-label="Terminal settings">${['workspace','sources','connections','runs','ai','plaza'].map(t=>uiHTML`<button type="button" role="tab" id="settings-tab-${t}" aria-controls="settings-panel-${t}" aria-selected="${ui.settingsTab===t}" tabindex="${ui.settingsTab===t?'0':'-1'}" class="${ui.settingsTab===t?'selected':''}" data-action="settings-tab" data-tab="${t}">${label(t==='plaza'?'Plaza account':t==='sources'?'Data sources':t==='runs'?'Scheduled runs':t==='ai'?'AI apps':t==='workspace'?'Terminal window':t[0].toUpperCase()+t.slice(1))}</button>`).join('')}</div>${settingsContent()}</div>`);
+}
+const parseDialog=html=>{const template=document.createElement('template');template.innerHTML=html;return template.content.firstElementChild;};
 function settingsContent() {
   return ['workspace','sources','connections','runs','ai','plaza'].map(tab=>uiHTML`<div class="settings-panel" id="settings-panel-${tab}" role="tabpanel" aria-labelledby="settings-tab-${tab}" ${ui.settingsTab===tab?'':'hidden'}>${tab==='plaza'&&ui.signInFirst?uiHTML`<p class="signin-first-note" role="alert">Sign in first to open a Data Browser.</p>`:''}${tab==='workspace'?(runtime.permissions?.canConfigure===true?sessionNameSettingsHTML():'')+`<div class="window-actions">${windowActionsHTML()}</div>`+layoutSettingsHTML()+renderThemeSettings():''}${settingsHTML(tab)}</div>`).join('');
 }
@@ -1398,7 +1432,21 @@ function selectSettingsTab(tab) {
   document.getElementById('settings-tab-'+tab)?.focus({preventScroll:true});
 }
 
-function runCommand(command){return workspaceLauncher.open({query:String(command||'').trim()});}
+// Universal search (universal-search.js; LSEG Workspace gaps 1-4, Alvin 2026-12-08): the command bar finds pages,
+// instruments, agents, workspaces, recent items and actions, each from its owner. Enter with nothing chosen opens the
+// agent workspaces launcher, as the bar did before.
+// Command bar actions an AI app's search never opens: signing in to Plaza and sending feedback stay the person's.
+const AI_REFUSED_ACTIONS=new Set(['plaza','send-feedback']);
+const universalSearch=installUniversalSearch({request:api,text:t,notice:toast,
+ workspaces:()=>ui.workspaces.map(w=>({id:w.id,name:workspaceName(w),current:w.id===ui.workspaceId,windows:(w.id===ui.workspaceId?ui.browsers:w.browsers).length})),
+ actions:()=>[{id:'new',title:'New Data Browser',keywords:['open','phema']},{id:'workspaces',title:'Workspaces'},{id:'settings',title:'Terminal settings',keywords:['preferences']},
+  {id:'plaza',title:'Plaza account',keywords:['sign in','points']},{id:'agent-workspaces',title:'Agent workspaces'},{id:'save-current-workspace',title:'Save current workspace'},
+  {id:'send-feedback',title:'Send feedback'}],
+ openPage:async({key,parameters={}})=>{const at=String(key||'').indexOf(':'),clear=openingIndicator(t,'Opening Phema…');
+  try{if(!await phemaSelector.openByKey({key:key.slice(at+1),prefixes:[key.slice(0,at+1)],parameters,options:{arrange:false}}))throw new Error(t('That page is no longer in its library; search again.'));}finally{clear();}},
+ openAgent:({name})=>workspaceLauncher.open({query:name}),
+ fallback:query=>workspaceLauncher.open({query}),after:()=>closeTerminalCommands()});
+function runCommand(command){return universalSearch.submit(String(command||'').trim());}
 
 document.addEventListener('submit',e=>{
   if(e.target.id==='workspace-create-form' || e.target.id==='workspace-rename-form') {e.preventDefault();submitWorkspaceName(e.target,e.target.id==='workspace-create-form');return;}
@@ -1442,7 +1490,11 @@ document.addEventListener('click',async e=>{
   if(action==='pop-out'&&b){popOut(b);return;}
   if(action==='show-own-window'&&b){if(ui.windowsOpen){ui.windowsOpen=false;render();}showOwnWindow(b);return;}
   if(action==='bring-back'&&b){if(RETIS){bus.send('bring-back',{key:retisKey});return;}bringBack(b);return;}
-  if(action==='close'&&RETIS){bus.send('close-phema',{key:retisKey});closeRetis();return;}
+  if(action==='close'&&RETIS){
+    // Its unsaved work first: Save, Don't Save or Cancel (unsaved-prompt.js).
+    if(!await confirmClose(unsavedWork.local({within:document.body}),ids=>unsavedWork.save(ids)))return;
+    bus.send('close-phema',{key:retisKey});closeRetis();return;
+  }
   if(action==='terminal-command'){if(ui.terminalCommandOpen)closeTerminalCommands(true);else openTerminalCommands();return;}
   if(action==='close-terminal-command'){closeTerminalCommands(true);return;}
   if(action==='reload-phema'&&b){
@@ -1473,6 +1525,8 @@ document.addEventListener('click',async e=>{
   if(action==='agent-workspaces'){closeModal();workspaceLauncher.open();return;}
   if(action==='new'||action==='library'){if(!runtime.user){signInFirst();return;}openModal('consultant');return;}
   if(action==='workspaces'){await persist();openModal('workspaces');return;}
+  if(action==='open-role-workspace'){const found=roleWorkspaces.items.find(item=>item.key===el.dataset.templateKey);if(found)openTemplateWorkspace(found);return;}
+  if(action==='reload-role-workspaces'){loadRoleWorkspaces({force:true});return;}
   if(action==='load-workspace'){loadWorkspace(el.dataset.workspaceId);return;}
   if(action==='save-current-workspace'){
     previews.capture(true).catch(()=>{});
@@ -1493,6 +1547,7 @@ document.addEventListener('click',async e=>{
   if(action==='save'){const ok=await persist();toast(ok?'Workspace saved to your account.':ui.storageError);if(ok)previews.capture(true).catch(()=>{});return;}
   if(action==='tile'||action==='focus'){ui.focus=action==='focus';if(action==='tile')ui.arrange=true;rememberMaximized();render();return;}
   if(action==='maximize'){ui.activeId=id;ui.focus=!ui.focus;rememberMaximized();render();return;}
+  if(action==='close'&&b&&!await confirmClose(browserUnsaved(b),ids=>unsavedWork.save(ids,{saveRemote:saveInWindow})))return;
   if(action==='close'){ui.browsers=ui.browsers.filter(x=>x.id!==id);if(ui.activeId===id)ui.activeId=ui.browsers[0]?.id;if(!ui.browsers.length)ui.focus=false;render();return;}
   if(action==='history'){
    // The current version and each kept version with its picture (workspace-history.js).
@@ -1516,6 +1571,9 @@ document.addEventListener('click',async e=>{
 
 
 // Phemas on this Terminal working together: link groups and the list of open Phemas (link-groups.js).
+installNotices({api,signedIn:()=>!!runtime.user,show:message=>toast(message,{keep:false})});
+installViewIntros({api,signedIn:()=>!!runtime.user});
+installWindowSave({api,remoteIdOf,browser:id=>ui.browsers.find(b=>b.id===id),notice:message=>toast(message),show:message=>toast(message,{keep:false})});
 installLinkGroups({account:()=>runtime.user?.id||null,api,notice:message=>toast(message),text:t,
  allBrowsers:()=>ui.workspaces.flatMap(w=>w.id===ui.workspaceId?ui.browsers:w.browsers),
  workspaceName:b=>(ui.workspaces.find(w=>(w.id===ui.workspaceId?ui.browsers:w.browsers).includes(b))||{}).name||'',
@@ -1534,6 +1592,7 @@ setViewPageOpener(createPageOpener({text:t,retis:RETIS,
  open:async({prefix,key})=>{const clear=openingIndicator(t,'Opening Phema…');try{return !!await phemaSelector.openByKey({key,prefixes:[prefix],options:{arrange:false}});}finally{clear();}}}));
 await restore();
 reloadLinks();
+if(!RETIS)installSideRail();
 // Separate windows: the toolbar's first draw already knows which of its Retis Windows are open.
 if(SEPARATE()){
   retisOpen=await openRetisWindows(terminalWindow())||new Set();await loadScreens();
@@ -1829,14 +1888,32 @@ const aiCommands={
   applySessionName();render();if(by)toast(t('{0} changed this window.',by));
   return {name:saved.sessionName||''};
  },
- close_window:async({window},by)=>{const b=aiBrowser(window);ui.browsers=ui.browsers.filter(x=>x.id!==b.id);if(ui.activeId===b.id)ui.activeId=ui.browsers[0]?.id;if(!ui.browsers.length)ui.focus=false;await aiSave(by);return aiDescribe();},
- // A data panel's source, as the menu in its heading picks it; the Browser keeps the choice with its saved settings.
- choose_source:async({window,panel=null,source=null},by)=>{
+ // Closing asks the window's views first, as the × does (unsaved-work.js): with unsaved work it closes nothing and says
+ // what is unsaved; with `save` it saves what can be saved here, as Save does, and closes only when nothing is left.
+ // Don't Save stays the person's.
+ close_window:async({window,save=false},by)=>{const b=aiBrowser(window),said=list=>list.map(({label,what,canSave})=>({label,what,canSave}));
+  let unsaved=browserUnsaved(b);
+  if(unsaved.length&&save){
+   const results=await unsavedWork.save(unsaved.filter(item=>item.canSave).map(item=>item.id),{saveRemote:saveInWindow});
+   unsaved=browserUnsaved(b);
+   if(unsaved.length)return {closed:false,window:b.id,unsaved:said(unsaved),notSaved:results.filter(r=>!r.saved).map(r=>String(r.reason||'').slice(0,200))};
+  }
+  else if(unsaved.length)return {closed:false,window:b.id,unsaved:said(unsaved)};
+  ui.browsers=ui.browsers.filter(x=>x.id!==b.id);if(ui.activeId===b.id)ui.activeId=ui.browsers[0]?.id;if(!ui.browsers.length)ui.focus=false;await aiSave(by);return {...aiDescribe(),closed:true};},
+ // A data panel's source, as the menu in its heading picks it; one source per schema: the Phema's default for a schema
+ // (the Phema content dialog), a block's own choice for one of its schemas (its menu in Phema Edit), and whether blocks
+ // show their sources (the Phema Edit toolbar). The Browser keeps each with its saved settings, as those menus do.
+ choose_source:async({window,panel=null,source=null,operation='source',schema=null,show=null},by)=>{
   const b=aiBrowser(window),remote=remoteIdOf(b.id);
   if(!remote)throw new Error('That Browser window is still opening; try again in a moment.');
-  const answer=await api('/api/instances/'+remote+'/content',{method:'POST',body:{operation:'source',source,...(panel?{reference:panel}:{})}});
+  const body=operation==='source-display'?{operation,show:show===true}
+   :operation==='source-default'?{operation,schema,source}
+   :operation==='source-block'?{operation,reference:panel,schema,source}
+   :{operation:'source',source,...(panel?{reference:panel}:{})};
+  const answer=await api('/api/instances/'+remote+'/content',{method:'POST',body});
   b.contentOverrides=normalizeContentOverrides(answer.contentOverrides);
   if(answer.dataSources?.byPanel)b.panelSources=answer.dataSources.byPanel;
+  document.dispatchEvent(new CustomEvent('browser:interaction'));
   await aiSave(by);
   return {window:b.id,changed:answer.changed||[],chosen:answer.dataSources?.chosen??null,
    panels:Object.fromEntries(Object.entries(answer.dataSources?.byPanel||{}).map(([path,row])=>[path,row?.chosen??null]))};
@@ -1893,6 +1970,38 @@ const aiCommands={
   }},{label,html:uiHTML});
   else if(by)toast(t('{0} changed {1}.',by,label));
   return {panel:hosts[0].panel,control,result};
+ },
+ // Universal search as the command bar runs it (universal-search.js): pages, instruments, agents, workspaces, Recent and
+ // actions from their owners, Open in for an item, and opening a result as choosing it does. Signing in and sending
+ // feedback stay the person's.
+ search:async({query,seconds})=>universalSearch.find(query,{seconds}),
+ search_open_in:async({kind})=>({kind,pages:await universalSearch.openIn(kind)}),
+ search_open:async({id,page=null},by)=>{
+  const opened=await universalSearch.openResult(id,page,row=>row.kind==='action'&&AI_REFUSED_ACTIONS.has(row.open?.action)?'That action stays the person\'s.':'');
+  if(by)toast(t('{0} changed this window.',by));
+  return {...opened,...aiDescribe()};
+ },
+ // The side rail (side-rail.js): Favourites, Recent and My Files, a star, opening an item, saving open pages as a group
+ // and renaming a saved group, with the functions its clicks run. Forgetting and deleting stay the person's.
+ side_rail:async({action,section,kind,key,starred,newWorkspace,name,pages,linkGroup},by)=>{
+  if(action==='list')return sideRail.sideRailForAI.list(section);
+  let done;
+  if(action==='star')done=await sideRail.sideRailForAI.star(kind,key,starred!==false);
+  else if(action==='open')done=await sideRail.sideRailForAI.open(kind,key,{newWorkspace:newWorkspace===true});
+  else if(action==='save_group')done=await sideRail.sideRailForAI.saveGroup({name,pages:Array.isArray(pages)?pages.map(String):[],linkGroup:linkGroup??null});
+  else if(action==='rename_group')done=await sideRail.sideRailForAI.renameGroup(key,name);
+  else throw new Error('List a section, star an item, open one, save a group or rename one.');
+  if(by)toast(t('{0} changed this window.',by));
+  return action==='open'?{...done,...aiDescribe()}:done;
+ },
+ // Save a snapshot of a window, as its Save button does (window-save.js): its content under a label, with its picture
+ // for the saved list. Copying the picture to the clipboard stays the person's.
+ save_snapshot:async({window,label=null},by)=>{
+  const b=aiBrowser(window),node=document.querySelector('[data-browser="'+b.id+'"]');
+  if(!node)throw new Error('That window is not on screen in this workspace.');
+  const saved=await saveWindow(b.id,node,b,label);
+  if(by)toast(t('{0} changed this window.',by));
+  return {saved:true,window:b.id,snapshot:saved.snapshotId};
  },
  save_workspace:async({action,workspace,name},by)=>{
   captureWorkspace();
@@ -2032,15 +2141,60 @@ function closeRetis(){
   window.close();
   setTimeout(()=>{if(!window.closed){ui.browsers=[];render();}},400);
 }
+// Unsaved work (Alvin, 2026-12-06): before a window closes or the app quits, every window is asked, and anything unsaved
+// is offered Save, Don't Save or Cancel. Each view says for itself what is unsaved and how to save it; this only gathers.
+let lastUnsaved='';
+unsavedWork=createUnsavedWork({
+  titleOf:root=>{const node=root.closest?.('[data-browser]'),b=node?ui.browsers.find(x=>x.id===node.dataset.browser):RETIS?ui.browsers[0]:null;return b?windowName(b):'';},
+  // Only the Terminal page saves the workspace.
+  workspace:()=>{
+    if(RETIS||windowHandedOver())return null;
+    if(workspaceSave)return {state:'saving',what:'',save:async()=>{try{await workspaceSave;}catch{}return !ui.storageError;}};
+    if(runtime.user&&ui.storageError)return {state:'failed',what:ui.storageError,save:()=>persist()};
+    return null;
+  },
+  // A Retis Window tells the Terminal page what it holds, whenever that changes.
+  onChange:()=>{if(!RETIS)return;const items=unsavedWork.local(),text=JSON.stringify(items);if(text===lastUnsaved)return;lastUnsaved=text;bus.send('unsaved',{key:retisKey,items});},
+  ignore:dialog=>dialog.hasAttribute('data-unsaved-ignore'),
+  // A popped-out Phema's own window is open while its placement says so; with every Phema in a window, the lock says.
+  stillOpen:key=>!!ownBrowser(key)&&(!SEPARATE()||retisOpen.has(key)),
+});
+// In a browser, leaving the page with unsaved work asks first (the browser's own box); the app asks with Save instead.
+guardLeaving(unsavedWork,{host:HOST,skip:()=>windowHandedOver()});
+/** The unsaved work of one Browser: its views here, or what its Retis Window reported. */
+function browserUnsaved(b){
+  const node=document.querySelector(`[data-browser="${CSS.escape(b.id)}"]`);
+  return [...(node?unsavedWork.local({within:node}):[]),...(ownWindow(b)?unsavedWork.remoteOf(b.previewId):[])];
+}
+// The Retis Terminal app asks before it closes a window or quits (retisHost v2, RetisTerminal.swift): what is unsaved
+// (this window's own, or every window's from the Terminal page), then Save for the ones the person chose.
+if(HOST&&typeof HOST.closing==='function')HOST.closing(async request=>{
+  const step=request?.step;
+  if(step==='list'){
+    // A workspace save on its way usually lands in a moment; wait for it before asking about it.
+    if(workspaceSave)await Promise.race([workspaceSave.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,5000))]);
+    return {items:request.scope==='self'||RETIS?unsavedWork.local():unsavedWork.items()};
+  }
+  if(step==='save')return {results:await unsavedWork.save((Array.isArray(request.ids)?request.ids:[]).map(String).slice(0,100),{saveRemote:saveInWindow})};
+  // "Open it": the window that holds the item comes forward.
+  if(step==='show'){const key=/^retis:([A-Za-z0-9_-]{1,80}):/.exec(String(request.id||''))?.[1];if(key&&!RETIS)bus.send('raise',{key});else HOST.raise();return {};}
+  return null;
+});
 if(RETIS){
   let leaderTimer=0,sentRemote=null;
+  // The Terminal page asks this window to save what it reported (its Close, or the app quitting).
+  bus.on('save-unsaved',async({id,key,ids})=>{
+    if(key!==retisKey||typeof id!=='string'||!Array.isArray(ids))return;
+    const results=await unsavedWork.save(ids.map(String).slice(0,50));
+    bus.send('unsaved-saved',{id,results:results.map(({id,saved,reason})=>({id,saved:saved===true,reason:String(reason||'')}))});
+  });
   const hello=()=>{const b=ui.browsers[0];sentRemote=b?remoteIdOf(b.id):null;bus.send('hello',{key:retisKey,remoteId:sentRemote});};
   bus.on('close',({key,keep})=>{if(key!==retisKey)return;if(keep&&ui.browsers[0])releaseBrowser(ui.browsers[0].id);closeRetis();});
   const toFront=()=>{if(HOST)HOST.raise();else window.focus();};
   bus.on('raise',({key})=>{if(key===retisKey)toFront();});
   // The Terminal page went away: it comes back within a few seconds when it only reloaded; otherwise this window closes too.
   bus.on('leader-gone',()=>{clearTimeout(leaderTimer);leaderTimer=setTimeout(closeRetis,8000);});
-  bus.on('leader-here',()=>{clearTimeout(leaderTimer);hello();persist();});
+  bus.on('leader-here',()=>{clearTimeout(leaderTimer);hello();persist();lastUnsaved='';unsavedWork.changed();});
   // Theme, language and display settings changed in the Terminal window: this window draws itself again with them.
   bus.on('settings-changed',message=>{if(message.except!==retisKey)location.reload();});
   // Settings and Command reference open in the front Retis Window (decision 7, 2026-12-01).
@@ -2104,6 +2258,15 @@ if(RETIS){
     setInterval(()=>{const b=ui.browsers[0],remote=b?remoteIdOf(b.id):null;if(remote!==sentRemote)hello();},2000);
   }
 }else{
+  // What each Retis Window reports it holds unsaved, and Save there when the person chooses it.
+  bus.on('unsaved',({key,items})=>{if(!windowHandedOver()&&ownBrowser(key))unsavedWork.setRemote(key,items);});
+  saveInWindow=(key,ids)=>new Promise(resolve=>{
+    const id=crypto.randomUUID();let stop=()=>{};
+    // A view's own save may take a while (its own 60 s limit); a window that doesn't answer saved nothing.
+    const timer=setTimeout(()=>{stop();resolve([]);},65000);
+    stop=bus.on('unsaved-saved',message=>{if(message.id!==id)return;clearTimeout(timer);stop();resolve(Array.isArray(message.results)?message.results:[]);});
+    bus.send('save-unsaved',{id,key,ids});
+  });
   bus.on('want',({key})=>{
     const b=windowHandedOver()?null:ownBrowser(key);if(!b)return;
     captureWorkspace();const w=currentWorkspace();
@@ -2128,6 +2291,14 @@ if(RETIS){
     if(b.design?.title+'|'+b.ticker!==shown)render();else persist();
   });
   bus.on('bring-back',({key})=>{const b=ownBrowser(key);if(b)bringBack(b);});
+  // A role workspace chosen in a Retis Window opens here, as a new workspace; checked again as the chooser checked it.
+  bus.on('open-template',({id,template,bundles})=>{
+    if(windowHandedOver()||typeof id!=='string'||id.length>64)return;
+    const checked=workspaceTemplate(template);if(!checked)return;
+    bus.send('open-template-taken',{id});
+    const valid=(Array.isArray(bundles)?bundles:[]).slice(0,1).flatMap(bundle=>{try{return [validateUIBundle(bundle)];}catch{return [];}});
+    openTemplateWorkspace({template:checked,bundles:valid}).catch(error=>toast(t('The role workspace could not open: {0}',String(error?.message||error))));
+  });
   // The Retis Window's own Close: the Phema closes, as Close does on the canvas.
   bus.on('close-phema',({key})=>{
     const b=ownBrowser(key);if(!b)return;
@@ -2222,6 +2393,101 @@ function feedbackFacts(){
  let host='';try{host=new URL(runtime.plaza?.url||'').host;}catch{}
  const front=active(),title=String(front?.design?.title||''),node=front&&document.querySelector(`[data-browser="${CSS.escape(front.id)}"]`);
  return {terminal_version:String(runtime.version||''),language:document.documentElement.lang||'en',plaza_host:host,phema_name:title&&node?scopedTranslate(node,title):title};
+}
+// Role workspaces: the workspace templates the App Consultant publishes (phemacast.core.workspace_template), listed
+// where workspaces are opened. Opening one makes a new workspace the person owns: the template's pages open through the
+// App Consultant's own selection, as Open in New Data Browser would, and the pages of one tab share one link group.
+// The Terminal chooses no role or page itself; it keeps the list only while this page is open.
+const roleWorkspaces={state:'idle',items:[],error:'',started:0,loadedAt:0,timer:null};
+const ROLE_LIST_SECONDS=60;
+// The App Consultant's workspace entry on this Plaza, resolved: its selector is where the templates are listed and opened.
+async function appConsultantEntry(){
+  const value=await api('/api/agent-workspaces');
+  if(!Array.isArray(value?.entries))throw new Error(t('Workspace discovery returned an invalid response.'));
+  const matches=value.entries.filter(e=>typeof e?.name==='string'&&e.name.trim().toLocaleLowerCase()==='app consultant'&&e.source_mode==='parameters'&&e.phema);
+  if(matches.length!==1)throw new Error(matches.length?t('More than one matching owner entry is available. Choose it in Agent workspaces.'):'App Consultant: '+t('No accessible owner entry is available.'));
+  return resolveWorkspaceEntry({entry:matches[0],request:api,toEntry:phemaToEntry,workspaceId:currentWorkspace().id});
+}
+const roleText=(item,text)=>resolveUIMessage(item.bundles||[],currentLocale(),text,(_locale,key)=>key);
+function roleWorkspacesHTML(){
+  const {state,items,error,started}=roleWorkspaces;
+  const heading=uiHTML`<div class="section-label">ROLE WORKSPACES <span>${items.length||''}</span></div>`;
+  if(state==='loading'&&!items.length)return heading+uiHTML`<p class="role-workspaces-status" role="status">${label('Loading role workspaces…')} <small data-role-elapsed>${label('{0} s',String(Math.max(0,Math.round((Date.now()-started)/1000))))}</small></p>`;
+  if(state==='error'&&!items.length)return heading+uiHTML`<p class="role-workspaces-status" role="alert">${label('Role workspaces could not load: {0}',error)} <button class="button subtle" data-action="reload-role-workspaces">Retry</button></p>`;
+  if(!items.length)return state==='ready'?heading+uiHTML`<p class="role-workspaces-status">No role workspaces are published on this Plaza.</p>`:'';
+  return heading+uiHTML`<div class="workspace-list role-workspace-list" aria-label="Role workspaces">${items.map(item=>{const name=roleText(item,item.template.name),tabs=item.template.tabs.map(tab=>roleText(item,tab.name)).join(' · ');
+    return uiHTML`<div class="workspace-entry role-workspace-entry"><button class="workspace-load" data-action="open-role-workspace" data-template-key="${esc(item.key)}" ${attribute('aria-label','Open the {0} workspace',name)} title="${esc(roleText(item,item.description))}">${icon('layers')}<span class="workspace-entry-text"><strong>${esc(name)}</strong><small>${esc(tabs)}</small></span>${icon('plus')}</button></div>`;}).join('')}</div>`;
+}
+function drawRoleWorkspaces(){const node=document.getElementById('role-workspaces');if(node)node.innerHTML=roleWorkspacesHTML();}
+// Read again each time Workspaces opens (at most once a minute); the last list stays shown while it is read.
+async function loadRoleWorkspaces({force=false}={}){
+  if(roleWorkspaces.state==='loading'||(!force&&roleWorkspaces.state==='ready'&&Date.now()-roleWorkspaces.loadedAt<ROLE_LIST_SECONDS*1000))return;
+  Object.assign(roleWorkspaces,{state:'loading',error:'',started:Date.now()});drawRoleWorkspaces();
+  clearInterval(roleWorkspaces.timer);
+  roleWorkspaces.timer=setInterval(()=>{const node=document.querySelector('[data-role-elapsed]');
+    if(node)node.innerHTML=label('{0} s',String(Math.round((Date.now()-roleWorkspaces.started)/1000)));},1000);
+  try{
+    const detail=await appConsultantEntry();
+    roleWorkspaces.items=await readWorkspaceTemplates({phema:detail.phema,request:api,toEntry:phemaToEntry,workspaceId:currentWorkspace().id,locale:currentLocale()});
+    Object.assign(roleWorkspaces,{state:'ready',loadedAt:Date.now()});
+  }catch(error){Object.assign(roleWorkspaces,{state:'error',error:String(error.message||error)});console.warn('Role workspaces:',error.message);}
+  finally{clearInterval(roleWorkspaces.timer);drawRoleWorkspaces();}
+}
+// New Data Browser: a chosen workspace template opens as a new workspace; any other Phema opens as before. A Retis
+// Window shows one Phema, so there the Terminal page opens the workspace and the window closes (12-09: in Separate
+// windows every page of a role workspace opened into the chooser window in turn, and only the last one stayed).
+async function openChosenPhema(args){
+  const found=args?.sourceMode==='parameters'?templateIn(args.phema):null;
+  if(!found)return openSelectedPhema(args);
+  if(!RETIS)return openTemplateWorkspace({...found,key:args.selectionKey||null});
+  const id=crypto.randomUUID();
+  const taken=await bus.request('open-template',{id,template:found.template,bundles:found.bundles},'open-template-taken',
+    {match:message=>message.id===id,timeoutMs:3000});
+  if(!taken){toast(t('The role workspace could not open: {0}',t('The Terminal window did not answer.')));return;}
+  if(!ui.browsers.length)closeRetis();
+}
+// The tiles with a short last row widened to fill it, so no corner of the new workspace is left empty.
+function filledRows(tiles,bounds){
+  if(tiles.length<2)return tiles;
+  const top=tiles.at(-1).y,last=tiles.filter(tile=>tile.y===top),columns=tiles.filter(tile=>tile.y===tiles[0].y).length;
+  if(last.length>=columns)return tiles;
+  const gap=12,width=(bounds.width-gap*(last.length-1))/last.length;
+  last.forEach((tile,index)=>Object.assign(tile,{x:index*(width+gap),width}));
+  return tiles;
+}
+async function openTemplateWorkspace({template,bundles=[]}){
+  if(ui.workspaces.length>=32){toast(t('This Terminal supports up to 32 workspaces.'));return;}
+  const item={bundles},base=roleText(item,template.name).trim().slice(0,56)||template.name.slice(0,56);
+  const clear=openingIndicator(t,'Opening workspace…');let opened;
+  try{
+    const plaza=(()=>{try{return new URL(runtime.plaza.url).host;}catch{return 'Plaza';}})();
+    clear.say('Finding {0} on {1}…','App Consultant',plaza);
+    const detail=await appConsultantEntry();
+    opened=await openWorkspaceTemplate({phema:detail.phema,request:api,toEntry:phemaToEntry,workspaceId:currentWorkspace().id,template,
+      onProgress:({index,total})=>clear.say('Reading {0} from {1} ({2} of {3})…',base,'App Consultant',String(index),String(total))});
+  }catch(error){toast(t('The role workspace could not open: {0}',error.message));return;}
+  finally{clear();}
+  const total=opened.tabs.reduce((n,tab)=>n+tab.phemas.length,0);
+  if(!total){toast(t('None of its Phemas is available to this account.'));return;}
+  // A new workspace of the person's own, named after the template (a number added when the name is taken).
+  captureWorkspace();let name=base;
+  for(let n=2;ui.workspaces.some(w=>w.name===name);n++)name=base.slice(0,52)+' '+n;
+  const w={id:crypto.randomUUID(),name,updatedAt:Date.now(),browsers:[],activeId:null,focus:false,arrange:false,terminalDraft:''};
+  ui.workspaces.push(w);if(ui.modal)closeModal();selectWorkspace(w);render();
+  // Each page opens straight into its own tile, tab after tab; a tab's pages join that tab's link group.
+  const tiles=filledRows(tileFrames(total,canvasBounds()),canvasBounds());let index=0;
+  for(const [number,tab] of opened.tabs.entries()){
+    const group=LINK_GROUPS[number]||null;
+    for(const {phema,key} of tab.phemas){
+      if(currentWorkspace()!==w)return;  // the viewer moved to another workspace meanwhile
+      await openSelectedPhema({phema,sourceMode:'parameters',target:'new',frame:tiles[index++],selectionKey:key});
+      const b=active();if(b&&group)joinGroup(b,group);
+    }
+  }
+  const first=w.browsers[0];
+  if(first&&currentWorkspace()===w){ui.activeId=first.id;first.z=++topZ;ui.focus=false;render();}
+  if(!await persist())toast(ui.storageError);
+  if(opened.skipped.length)toast(t('{0} of its pages are not available to this account.',String(opened.skipped.length)));
 }
 // The generic selector returns only an explicitly chosen, owner-resolved Phema.
 async function openSelectedPhema({phema,sourceMode,target,snapshotId=null,selectionKey=null,arrange,frame=null}){
@@ -2324,4 +2590,29 @@ async function openPhemaFrom(origin,{phema,parameters={},where='newPanel',link='
  if(link==='sameGroup'&&origin.linkGroup)opened.linkGroup=origin.linkGroup;
  if(typeof as==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(as)){const keeper=where==='replaceThis'?opened:origin;keeper.opened={...(keeper.opened||{}),[as]:thisWindow()+'|'+opened.id};}
  render();await persist();
+}
+// The side rail (Favourites, Recent, My Files) and saved page groups (side-rail.js): what it may use of this page.
+function installSideRail(){
+ sideRail.install({api,toast,render,persist,user:()=>runtime.user,workspaces:()=>ui.workspaces,current:currentWorkspace,
+  activeId:()=>ui.activeId,separate:SEPARATE,loadWorkspace,chooser:()=>phemaSelector.open({target:'new'}),
+  snapshot:list=>workspaceSnapshot({id:'',name:'',browsers:list,activeId:null}).browsers,
+  hydrate:pages=>workspaceFromSaved({id:'group',name:'',updatedAt:Date.now(),browsers:pages,activeIndex:0,focus:false}).browsers,
+  openPhema:(phema,selectionKey)=>openSelectedPhema({phema,sourceMode:'parameters',target:'new',selectionKey}),
+  // A library page Recent remembers by its catalog key opens from that library again, as search opens it.
+  openKey:async key=>{const at=key.indexOf(':');
+   if(at<1||!await phemaSelector.openByKey({key:key.slice(at+1),prefixes:[key.slice(0,at+1)],parameters:{},options:{arrange:false}}))
+    throw new Error(t('That page is no longer in its library; search again.'));},
+  // A saved group's pages join this workspace, or a new one named after the group, as they were left.
+  async addPages(browsers,{workspaceName}={}){
+   if(workspaceName){
+    if(ui.workspaces.length>=32)throw new Error(t('This Terminal supports up to 32 workspaces.'));
+    captureWorkspace();let name=workspaceName.slice(0,56);
+    for(let n=2;ui.workspaces.some(w=>w.name===name);n++)name=workspaceName.slice(0,52)+' '+n;
+    const w={id:crypto.randomUUID(),name,updatedAt:Date.now(),browsers:[],activeId:null,focus:false,arrange:false,terminalDraft:''};
+    ui.workspaces.push(w);selectWorkspace(w);
+   }
+   for(const b of browsers){b.z=++topZ;if(SEPARATE())b.openWindow=true;ui.browsers.push(b);}
+   ui.activeId=browsers.at(-1)?.id||ui.activeId;ui.focus=false;
+   render();await persist();
+  }});
 }

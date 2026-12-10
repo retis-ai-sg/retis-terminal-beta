@@ -13,6 +13,16 @@ const load=src=>{
  * `overlays` are pictures agent views drew of their own frames ({image, x, y, width, height} in the node's CSS pixels),
  * drawn over the capture where each frame is. */
 export async function toJpeg(node,options){
+ return (await toCanvas(node,options)).toDataURL('image/jpeg',options.quality??.82);
+}
+
+/** The same picture as a PNG file, for the clipboard (a window's Save and copy picture, window-save.js). */
+export async function toPngBlob(node,options){
+ const canvas=await toCanvas(node,options);
+ return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('The picture could not be made.')),'image/png'));
+}
+
+async function toCanvas(node,options){
  const url=await capture.toSvg(node,options);
  const documentCopy=new DOMParser().parseFromString(decodeURIComponent(url.slice(url.indexOf(',')+1)),'image/svg+xml');
  const foreign=documentCopy.documentElement.querySelector('foreignObject');
@@ -33,5 +43,5 @@ export async function toJpeg(node,options){
  context.drawImage(image,0,0,canvas.width,canvas.height);
  const x=canvas.width/options.width,y=canvas.height/options.height;
  for(const overlay of options.overlays||[])context.drawImage(await load(overlay.image),overlay.x*x,overlay.y*y,overlay.width*x,overlay.height*y);
- return canvas.toDataURL('image/jpeg',options.quality??.82);
+ return canvas;
 }

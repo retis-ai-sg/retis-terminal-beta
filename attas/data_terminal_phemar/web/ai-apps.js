@@ -6,7 +6,9 @@
 // decides nothing an app does beyond this.
 import {ui as html,label,t} from './i18n.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let api,signedIn=()=>false,preferences=()=>({}),approvals=[],elsewhere=[],loaded=false,available=true,warning='',timer=null,asking=new Set();
+// `asks`: whether this page asks (polls sign-in requests, shows the Allow card). Only the Terminal's own page does, so the
+// person sees one card; a Retis Window, Settings among them, still lists and revokes the apps (O18, 2026-12-09).
+let api,signedIn=()=>false,asks=()=>true,preferences=()=>({}),approvals=[],elsewhere=[],loaded=false,available=true,warning='',timer=null,asking=new Set();
 // A sign-in opens the AI app's waiting page in a new tab, which hides this one: a hidden window keeps checking, less
 // often, and flags its tab title, so the person can find the window that asks.
 export const VISIBLE_MS=3000,HIDDEN_MS=15000;
@@ -73,7 +75,7 @@ function flag(requests){
 }
 
 async function watch(now=Date.now()){
- if(!available||!signedIn()){flag([]);return;}
+ if(!available||!signedIn()||!asks()){flag([]);return;}
  if(document.hidden&&now-checked<HIDDEN_MS)return;
  checked=now;
  // Every window polls this one URL: never through the browser's cache, which lets one request per URL out at a time.
@@ -82,7 +84,7 @@ async function watch(now=Date.now()){
 }
 
 export function installAIApps(deps){
- ({api}=deps);if(deps.signedIn)signedIn=deps.signedIn;if(deps.preferences)preferences=deps.preferences;
+ ({api}=deps);if(deps.signedIn)signedIn=deps.signedIn;if(deps.asks)asks=deps.asks;if(deps.preferences)preferences=deps.preferences;
  document.addEventListener('click',async event=>{
   const revoke=event.target.closest('[data-revoke-ai-app]');
   if(revoke){revoke.disabled=true;

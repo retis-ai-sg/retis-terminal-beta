@@ -6,7 +6,9 @@ years, and Bonjour announces it with that certificate's SHA-256 (`phemacast.netw
 it keeps its last one (`door.json`) while that is free on every address, else takes one the system has free, and
 paired devices follow the port Bonjour announces. Every
 request is signed by a device's key; pairing requests wait for the owner (`devices.py`), and everything else needs an
-approved device and the owner's attachments for its role. The components themselves still serve only 127.0.0.1: the
+approved device and a component the owner switched on for devices. Every paired device may use all of a shared
+component, and only this computer manages it (start, stop, logs, settings, installs; `devices.py`). The components
+themselves still serve only 127.0.0.1: the
 door forwards an allowed request there exactly as it was signed, with `Host: 127.0.0.1:<port>` and no `Origin`, and
 never to the Manager itself, its private channel or the owner's Terminal. Each device has its own limits (two calls at
 a time, one stream, 300 calls a minute), below each component's own, so devices never crowd out this computer's
@@ -14,18 +16,33 @@ Terminal; a device's open streams close when its access changes. A call that fin
 its turn (up to 30 s, at most 16 waiting) instead of being turned away, since a page asks for several panels at once.
 Each request a device makes is one line of the door's own log (`door.log` beside the device records, about 3 MB at
 most): the device, what it asked for, the answer and how long it took; never what it sent or got.
+
+Every call and stream it forwards to a component says who asked (Alvin, 2026-12-05, Office LLM plan): the paired
+device and the Plaza account, each with its id and name, whichever are known, and how it came, signed with the key
+this Manager gives that component when it starts it (`phemacast.network.service` `X-Retis-Caller`; one key a component,
+made from this door's own `caller-key`). A component's owner-only operations (`devices.py` `admin_operations`, under
+`Manager: Configure`) never come from a paired device, and through Plaza only for the computer owner's own account:
+Plaza's grant says `same_owner` (Alvin, 2026-12-06, P2).
+
+This computer's own Terminal calls components directly, not through the door. It says which Plaza account is signed
+in to the window that asked with the Terminal key this Manager keeps (Office LLM phase 5, Alvin, 2026-12-09, "Manager
+gives Terminal a key"): made from the door's `caller-key`, kept in `terminal-key` (readable by this computer's user
+only), which the Terminal asks for with `mas_terminal_key`. Each component gets the key made from it for that component
+alone when it starts (`phemacast.network.service` `RETIS_TERMINAL_KEY`, `X-Retis-Local-Caller`).
 """
 from __future__ import annotations
 
 import asyncio
 import datetime
 import hashlib
+import hmac
 import ipaddress
 import json
 import logging
 from logging.handlers import RotatingFileHandler
 import os
 import platform
+import secrets
 import socket
 import ssl
 import time
@@ -39,6 +56,9 @@ from starlette.concurrency import run_in_threadpool
 
 from phemacast.network import paired
 from phemacast.network.discovery import PROTOCOL as LOCAL_PROTOCOL
+from phemacast.network.service import (CALLER_ENV, CALLER_HEADER, COMPONENT_ENV, TERMINAL_ENV, component_terminal_key,
+                                       sign_caller)
+from prompits.core.approved_access import SAME_OWNER
 from . import devices as D
 
 LOG = logging.getLogger(__name__)
@@ -57,11 +77,13 @@ NEVER_SHARED = frozenset({'terminal'})
 # Limits for Plaza callers are kept per account under this prefix; device ids start with `dev-`.
 PLAZA_PREFIX = 'plaza:'
 RELAY_EXTENSION = 'retis.mas_manager.relay'
+CALLER_KEY = 'caller-key'  # the door's own key; each component's is made from it
+TERMINAL_KEY = 'terminal-key'  # this computer's Terminal's key, made from it, for the file the Terminal reads
 
 
 def plaza_level(card: dict, levels: dict, names) -> str | None:
-    """The level a Plaza caller needs for these names of one call: 'read' when a read group covers each of them, 'write'
-    when a write group must, None when only control or configuration groups cover one (or none does)."""
+    """The level a Plaza caller needs for these names of one call: 'read' when a read (or audit) group covers each of
+    them, 'write' when a write group must, None when only control or configuration groups cover one (or none does)."""
     from prompits.core.access_roles import requirements
     need = 'read'
     for name in names:
@@ -70,7 +92,7 @@ def plaza_level(card: dict, levels: dict, names) -> str | None:
             return None
         for groups in needs:
             kinds = {levels.get(group) for group in groups}
-            if 'read' in kinds:
+            if kinds & {'read', 'audit'}:
                 continue
             if 'write' in kinds:
                 need = 'write'
@@ -78,6 +100,49 @@ def plaza_level(card: dict, levels: dict, names) -> str | None:
             return None
     return need
 CERTIFICATE, KEY = 'door-certificate.pem', 'door-key.pem'
+
+
+def caller_master(folder) -> str:
+    """The door's own key for saying who asked (made once, owner-only), as 64 hex digits."""
+    path = Path(folder) / CALLER_KEY
+    try:
+        value = path.read_text(encoding='ascii').strip()
+        if len(value) == 64 and all(c in '0123456789abcdef' for c in value):
+            return value
+    except OSError:
+        pass
+    value = secrets.token_hex(32)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, 'w', encoding='ascii') as handle:
+        handle.write(value + '\n')
+    return value
+
+
+def component_key(master: str, component: str) -> str:
+    """One component's key: what it checks who asked with, so no component can say who asked another one."""
+    return hmac.new(bytes.fromhex(master), b'retis-caller/' + component.encode(), hashlib.sha256).hexdigest()
+
+
+def terminal_master(master: str) -> str:
+    """This computer's Terminal's key, made from the door's own, so it stays the same across restarts."""
+    return hmac.new(bytes.fromhex(master), b'retis-terminal', hashlib.sha256).hexdigest()
+
+
+def terminal_key(folder, master: str) -> Path:
+    """The file holding this computer's Terminal's key, readable by this computer's user only; written again when it
+    is missing or differs."""
+    path = Path(folder) / TERMINAL_KEY
+    value = terminal_master(master)
+    try:
+        if path.read_text(encoding='ascii').strip() == value and not path.stat().st_mode & 0o077:
+            return path
+    except OSError:
+        pass
+    path.unlink(missing_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, 'w', encoding='ascii') as handle:
+        handle.write(value + '\n')
+    return path
 
 
 def certificate(folder) -> tuple[Path, Path, str]:
@@ -156,6 +221,8 @@ class Door:
         self.fixed_addresses = list(addresses) if addresses is not None else None  # tests: 127.0.0.1
         self.advertise, self.clock = advertise, clock
         self.cert_path, self.key_path, self.pin = certificate(self.folder)
+        self.caller_master = caller_master(self.folder)
+        self.terminal_key_file = terminal_key(self.folder, self.caller_master)
         self.nonces = paired.NonceCache()
         self.limits: dict[str, Limits] = {}
         self.closers: dict[str | None, set[asyncio.Event]] = {}
@@ -175,6 +242,33 @@ class Door:
         return {'state': self.state, 'addresses': list(self.addresses), 'port': self.port, 'pin': self.pin}
 
     # ----- components
+    def component_env(self, component: str) -> dict:
+        """What every start of a component is given (the supervisor's `component_env`): its key for who asked through
+        this door, and the one for the account this computer's Terminal names, with its id that key was made for."""
+        return {CALLER_ENV: component_key(self.caller_master, component),
+                TERMINAL_ENV: component_terminal_key(terminal_master(self.caller_master), component),
+                COMPONENT_ENV: component}
+
+    def caller_header(self, request, component: str, body: bytes) -> str:
+        """Who asked, for the component, signed: the paired device and the Plaza account together, whichever are known
+        (a paired device through Plaza is both), and how it came."""
+        grant = getattr(request.state, 'grant', None) or {}
+        user = grant.get('user') if isinstance(grant.get('user'), dict) else {}
+        relayed = (request.scope.get('extensions') or {}).get(RELAY_EXTENSION) is not None
+        caller = {'via': 'pipeline' if relayed else 'network'}
+        account_id = str(user.get('id') or (grant.get('callerId') if request.state.device is None else '') or '')
+        if account_id:
+            caller['account'] = {'id': account_id, 'name': str(user.get('display_name') or user.get('username') or 'Plaza account')}
+        device = request.state.device
+        if device:
+            entry = self.devices.data['devices'].get(device) or {}
+            caller['device'] = {'id': device, 'name': str(entry.get('name') or 'Device')}
+            caller.update(kind='device', **caller['device'])
+        else:
+            caller['account'] = caller.get('account') or {'id': 'plaza', 'name': 'Plaza account'}
+            caller.update(kind='account', **caller['account'])
+        return sign_caller(component_key(self.caller_master, component), caller, body)
+
     def component_port(self, component: str) -> int:
         """The port a component's own program listens on (its `--port`), from this Manager's records; never the
         Manager's own, its private channel's, the door's, or a component this computer keeps for itself."""
@@ -268,7 +362,7 @@ class Door:
         if cached and not force and cached[1] == port and time.monotonic() - cached[0] < DESCRIBE_EVERY:
             return port, cached[2]
         try:
-            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=5) as client:
+            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=5) as client:  # tls: loopback (a component on 127.0.0.1)
                 answer = await client.get(f'http://127.0.0.1:{port}/local/v2/resource', headers={'host': f'127.0.0.1:{port}'})
             descriptor = answer.json() if answer.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
@@ -276,8 +370,6 @@ class Door:
         if not isinstance(descriptor, dict) or descriptor.get('protocol') != LOCAL_PROTOCOL:
             raise HTTPException(503, f'{component} is not answering on this computer.')
         self.descriptors[component] = (time.monotonic(), port, descriptor)
-        card, levels = D.component_card(descriptor)
-        self.devices.sync_groups(component, card, levels)
         return port, descriptor
 
     def card(self, component: str) -> tuple[dict, dict]:
@@ -346,18 +438,19 @@ class Door:
                 return JSONResponse({'detail': str(error)}, 401)
             device = claims['device']
             if device not in self.limits and len(self.limits) >= 1000:  # keys made up by the thousand don't pile up here
-                for stale in [key for key in self.limits if self.devices.role_of(key) is None][:500]:
+                for stale in [key for key in self.limits if not self.devices.paired(key)][:500]:
                     self.limits.pop(stale, None)
             limits = self.limits.setdefault(device, Limits())
             request.state.device = device
             if not limits.count():
                 return JSONResponse({'detail': 'Too many requests from this device; wait a minute.'}, 429)
             if not pairing:
-                if self.devices.role_of(device) is None:
+                if not self.devices.paired(device):
                     return JSONResponse({'detail': 'This device is not paired with this computer.'}, 401)
                 self.devices.seen(device, 'network', request.client.host if request.client else None)
             request.state.device, request.state.body, request.state.limit = device, body, device
-            request.state.plaza = None
+            request.state.plaza = request.state.grant = None
+            request.state.via = 'network'
             request.state.key = paired.read_signed(request.headers[paired.HEADER])[1]
             response = await next(request)
             response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
@@ -365,13 +458,14 @@ class Door:
 
         async def relayed(request: Request, next, relay):
             """A request the Manager's Plaza link relayed from Pipeline (plaza_link.py): it came with Plaza's verified
-            grant, not over this network, so the LAN checks don't apply. A paired device's signed request gets that
-            device's role (sharing on, as on the LAN); any other is the granted account's, under Plaza's decision."""
+            grant, not over this network, so the LAN checks don't apply. A paired device's signed request is that
+            device's (sharing on, as on the LAN); any other is the granted account's, under Plaza's decision."""
             body = await request.body()
             if len(body) > MAX_BODY:
                 return JSONResponse({'detail': 'Request too large.'}, 413)
             header = request.headers.get(paired.HEADER, '')
-            request.state.plaza = None
+            request.state.plaza, request.state.via = None, 'pipeline'
+            request.state.grant = relay.get('claims') or {}
             if header:
                 if not self.devices.sharing:
                     return JSONResponse({'detail': 'This computer is not sharing with devices now.'}, 403)
@@ -384,7 +478,7 @@ class Door:
                 except PermissionError as error:
                     return JSONResponse({'detail': str(error)}, 401)
                 device = key = claims['device']
-                if self.devices.role_of(device) is None:
+                if not self.devices.paired(device):
                     return JSONResponse({'detail': 'This device is not paired with this computer.'}, 401)
                 self.devices.seen(device, 'pipeline')
                 request.state.key = paired.read_signed(header)[1]
@@ -396,7 +490,7 @@ class Door:
                 key = PLAZA_PREFIX + str((grant.get('user') or {}).get('id') or grant.get('callerId') or '')
                 request.state.plaza = grant
             if key not in self.limits and len(self.limits) >= 1000:
-                for stale in [k for k in self.limits if not k.startswith(PLAZA_PREFIX) and self.devices.role_of(k) is None][:500]:
+                for stale in [k for k in self.limits if not k.startswith(PLAZA_PREFIX) and not self.devices.paired(k)][:500]:
                     self.limits.pop(stale, None)
             limits = self.limits.setdefault(key, Limits())
             if not limits.count():
@@ -446,14 +540,16 @@ class Door:
                 raise HTTPException(403, 'Pairing happens on this computer\'s network only.')
             return self.devices.status(request.state.device)
 
+
         @app.get('/shared')
         async def shared(request: Request):
+            """What this device may use here: the Manager's page and each component switched on for devices."""
             if request.state.device is None and not request.url.path.startswith('/pair'):
                 raise HTTPException(403, 'Plaza callers find what this computer shares on its Plaza card.')
-            """What this device may use here: the Manager's page and each component switched on for its role."""
             device = request.state.device
             rows = []
-            for component in self._installed():
+            installed = self._installed()
+            for component in installed:
                 if not self.devices.visible(device, component):
                     continue
                 try:
@@ -463,16 +559,17 @@ class Door:
                 rows.append({'component': component, 'resourceId': descriptor.get('id'), 'name': descriptor.get('name'),
                              'kind': descriptor.get('kind') or '', 'origin': f'http://127.0.0.1:{port}'})
             manager = self.agent.resource
-            return {'manager': {'resourceId': manager.config['resourceId'], 'name': manager.config['name'],
-                                'kind': manager.config.get('kind', 'manager'), 'origin': manager.endpoint['url'],
-                                'computer': self.computer(),
-                                # The name the owner gave this computer (Sharing tab), when set.
-                                **({'location': place} if (place := (getattr(self.agent, 'plaza_link', None) and
-                                                                     self.agent.plaza_link.location())) else {})},
-                    'components': rows, 'role': self.devices.role_of(device)}
+            answer = {'manager': {'resourceId': manager.config['resourceId'], 'name': manager.config['name'],
+                                  'kind': manager.config.get('kind', 'manager'), 'origin': manager.endpoint['url'],
+                                  'computer': self.computer(),
+                                  # The name the owner gave this computer (Sharing tab), when set.
+                                  **({'location': place} if (place := (getattr(self.agent, 'plaza_link', None) and
+                                                                       self.agent.plaza_link.location())) else {})},
+                      'components': rows, 'role': self.devices.role_label(device)}
+            return answer
 
         # The Manager's own page: its descriptor, Phema and view files as this computer serves them; its one pulse runs
-        # here for the device, limited to what the device's role allows.
+        # here for the device, limited to the components shared with it.
         @app.get('/manager/local/v2/{rest:path}')
         async def manager_file(rest: str, request: Request):
             if not rest.startswith(('resource', 'phemas/', 'views/')):
@@ -510,7 +607,8 @@ class Door:
                 raise HTTPException(403, 'Call the operation by its own name.')
             port, _ = await self._allowed(request, component, None, operation=operation, parameters=parameters)
             async with self._slot(self.limits[request.state.limit]):
-                return await self._forward(port, 'POST', '/local/v2/call', request.state.body)
+                return await self._forward(port, 'POST', '/local/v2/call', request.state.body,
+                                           caller=self.caller_header(request, component, request.state.body))
 
         @app.post('/components/{component}/local/v2/stream')
         async def component_stream(component: str, request: Request):
@@ -519,7 +617,8 @@ class Door:
             if not isinstance(operation, str) or not isinstance(parameters, dict):
                 raise HTTPException(422, 'Invalid stream request.')
             port, _ = await self._allowed(request, component, None, operation=operation, parameters=parameters)
-            return await self._stream(request.state.limit, port, request.state.body)
+            return await self._stream(request.state.limit, port, request.state.body,
+                                      caller=self.caller_header(request, component, request.state.body))
 
     def never_shared(self) -> set[str]:
         """Programs this computer keeps for itself: the owner's Terminal and anything the host app bundles."""
@@ -547,25 +646,30 @@ class Door:
         return sorted(component for component, record in (self.agent.manager.state.read().get('components') or {}).items()
                       if component not in NEVER_SHARED and not (record or {}).get('bundled'))
 
+
     async def _allowed(self, request, component, names, *, operation=None, parameters=None) -> tuple[int, dict]:
         grant = getattr(request.state, 'plaza', None)
         if grant is not None:
-            return await self._plaza_allowed(grant, component, names, operation=operation, parameters=parameters)
+            return await self._plaza_allowed(request, grant, component, names, operation=operation, parameters=parameters)
         device = request.state.device
         if not self.devices.visible(device, component):
-            raise HTTPException(403, 'That component is not shared with this device.')
+            # Not paired, or not shared.
+            raise HTTPException(403, self.devices.refusal(device, component, {}, {}, []) or
+                                'That component is not shared with this device.')
         port, descriptor = await self.describe(component)
-        card, _ = D.component_card(descriptor)
+        card, levels = D.component_card(descriptor)
         if names is None:
             names = D.call_names(card, operation, parameters)
-        if not self.devices.allows(device, component, card, names):
-            raise HTTPException(403, "This device's role doesn't allow that here.")
+        refusal = self.devices.refusal(device, component, card, levels, names)
+        if refusal:
+            raise HTTPException(403, refusal)
         return port, card
 
-    async def _plaza_allowed(self, grant, component, names, *, operation=None, parameters=None) -> tuple[int, dict]:
+    async def _plaza_allowed(self, request, grant, component, names, *, operation=None, parameters=None) -> tuple[int, dict]:
         """Plaza's decision for an account (the grant: who may use this component, at which level) and this Manager's:
-        the owner switched the component on for Plaza, and the call needs no more than the granted level. Control and
-        configuration never come through Plaza."""
+        the owner switched the component on for Plaza, and the call needs no more than the granted level. Starting,
+        stopping and configuring never come through Plaza. A component's owner-only operations come only for the
+        computer owner's own account (the grant's basis is `same_owner`)."""
         from phemacast.network.relay import parse_operation
         link = getattr(self.agent, 'plaza_link', None)
         if link is None or not link.is_shared(component) or component in self.never_shared():
@@ -578,6 +682,11 @@ class Door:
         if names is None:
             names = D.call_names(card, operation, parameters)
         need = plaza_level(card, levels, names)
+        admin = set(D.admin_operations(descriptor))
+        if need is None and names and all(name in admin for name in names):
+            if grant.get('basis') == SAME_OWNER and str((grant.get('user') or {}).get('id') or ''):
+                return port, card
+            raise HTTPException(403, "Only this computer's owner may do that through Plaza.")
         if need is None:
             raise HTTPException(403, 'That is not shared on Plaza.')
         if need == 'write' and level != 'write':
@@ -616,12 +725,14 @@ class Door:
                 limits.calls.release()
         return Slot()
 
-    async def _forward(self, port: int, method: str, path: str, body: bytes) -> Response:
+    async def _forward(self, port: int, method: str, path: str, body: bytes, *, caller: str | None = None) -> Response:
         headers = {'host': f'127.0.0.1:{port}'}
         if method == 'POST':
             headers['content-type'] = 'application/json'
+        if caller:
+            headers[CALLER_HEADER] = caller
         try:
-            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=125) as client:
+            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=125) as client:  # tls: loopback (a component on 127.0.0.1)
                 async with client.stream(method, f'http://127.0.0.1:{port}{path}', content=body if method == 'POST' else None,
                                          headers=headers) as answer:
                     content = bytearray()
@@ -634,7 +745,7 @@ class Door:
         except httpx.TransportError as error:
             raise HTTPException(503, 'That program is not answering on this computer.') from error
 
-    async def _stream(self, device: str, port: int, body: bytes):
+    async def _stream(self, device: str, port: int, body: bytes, *, caller: str | None = None):
         limits = self.limits[device]
         try:
             await asyncio.wait_for(limits.streams.acquire(), timeout=0.05)
@@ -642,10 +753,11 @@ class Door:
             raise HTTPException(429, 'This device already has a stream open here.') from None
         closed = asyncio.Event()
         self.closers.setdefault(device, set()).add(closed)
-        client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(30, read=None))
+        client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(30, read=None))  # tls: loopback (a component on 127.0.0.1)
         try:
             request = client.build_request('POST', f'http://127.0.0.1:{port}/local/v2/stream', content=body,
-                                           headers={'host': f'127.0.0.1:{port}', 'content-type': 'application/json'})
+                                           headers={'host': f'127.0.0.1:{port}', 'content-type': 'application/json',
+                                                    **({CALLER_HEADER: caller} if caller else {})})
             answer = await client.send(request, stream=True)
         except httpx.TransportError as error:
             await client.aclose()

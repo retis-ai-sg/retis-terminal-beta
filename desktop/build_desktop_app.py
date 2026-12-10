@@ -21,11 +21,14 @@ What the app carries, so a user installs with a double-click and never needs a c
              outside the Python's site-packages: only the manager runs it, to install a component's hashed lock
   python/    a relocatable CPython 3.13 (python-build-standalone, pinned in config/releases/desktop-python.json) with
              only the libraries the Terminal imports, installed from config/releases/user-terminal-requirements.lock
-  a native shell: a menu-bar app on macOS (packaging/desktop/mac), a tray app on Windows (packaging/desktop/windows)
+  a native shell: a Dock app with a menu-bar item on macOS (packaging/desktop/mac), a tray app on Windows (packaging/desktop/windows)
 
-macOS: one universal .app (arm64 + x86_64) in a .dmg. Without --sign-identity it is signed ad hoc, which runs but
-shows Gatekeeper's "unidentified developer" screen; --sign-identity "Developer ID Application: ..." signs it for
-distribution and --notary-profile (an xcrun notarytool keychain profile) notarizes and staples the .dmg.
+macOS: one universal .app (arm64 + x86_64) in a .dmg, and the same app in an installer package (.pkg) whose
+distribution lists it under <must-close>: Apple's Installer asks a running Retis Terminal to quit first, which asks the
+person about unsaved work (Alvin, 2026-12-06), and installs nothing if it stays open. Without --sign-identity the app
+is signed ad hoc, which runs but shows Gatekeeper's "unidentified developer" screen; --sign-identity "Developer ID
+Application: ..." signs it for distribution, --installer-identity "Developer ID Installer: ..." signs the .pkg, and
+--notary-profile (an xcrun notarytool keychain profile) notarizes and staples the .dmg and a signed .pkg.
 Windows: one per-user Inno Setup installer that needs no administrator rights, in the Terminal's six languages
 (English, Traditional and Simplified Chinese, Japanese, Spanish, French) as Windows' display language says. The
 staging folder is built anywhere; the tray app and the installer compile on Windows (csc from .NET Framework 4.8 and
@@ -84,6 +87,17 @@ LICENSE = here('LICENSE', 'packaging/retis-terminal-beta/LICENSE')
 RUNTIME = ('attas', 'phemacast', 'prompits', 'scripts')
 PUBLIC_REPOSITORY = 'retis-ai-sg/retis-terminal-beta'
 PUBLIC_VERSION = re.compile(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')
+# The enterprise relay's files, which never ship in the app (AGENTS.md, "The relay is an enterprise part"): a copy of
+# build_user_terminal_package.NEVER_SHIP, since this script also builds from the public repository, which has no
+# builder (tests/test_relay_never_ships.py keeps the two equal).
+NEVER_SHIP = ('prompits/agents/pipeline.py', 'prompits/core/pipeline_plaza.py', 'prompits/core/pipeline_access.py',
+              'prompits/core/enterprise_roles.py')
+# The enterprise edition's marker, which the app never carries: a copy of build_user_terminal_package.EDITION_MARKER
+# (tests/test_open_edition.py keeps the two equal). Without it the app is the open version (prompits/edition.py).
+EDITION_MARKER = 'prompits/enterprise-edition.json'
+# A line scripts/edition_strip.py cuts or rewrites: one left in the app's kit means a file skipped the cut.
+EDITION_LINE = re.compile(r'^[ \t]*(?:#|//|/\*|<!--)[ \t]*enterprise:(?:begin|end|open)\b', re.M)
+EDITION_TEXT = ('.py', '.js', '.mjs', '.css', '.html', '.sh')
 # Libraries with no Intel Mac wheel whose compiled modules are optional accelerators of their own Python source:
 # the Mac app installs the arm64 wheel for both architectures and keeps only the Python source.
 MAC_PURE_PYTHON = ('zeroconf',)
@@ -163,8 +177,11 @@ def check_imports():
         terminal, _ = builder.terminal_closure(local_yfinance=False)
         first_party = set(builder.PACKAGES)
     wanted = {}
+    # The open version's text: a build from the source repository cuts the enterprise edition (scripts/edition_strip.py);
+    # the public repository carries only the open version.
+    read = (lambda p: p.read_text(encoding='utf-8')) if PUBLIC else __import__('edition_strip').source
     for path in terminal:
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'), str(path))):
+        for node in ast.walk(ast.parse(read(path), str(path))):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
                 [node.module] if isinstance(node, ast.ImportFrom) and not node.level and node.module else []
             for name in names:
@@ -272,16 +289,19 @@ def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None):
     details.pop('files', None)
     details['prebuilt'] = True
     details['groups'] = {**details.get('groups', {}), **shipped}
+    check_relay(kit)
     builder.seal(kit, details)
     return details
 
 
 # Components the app ships for the MAS Manager to install (D3, D9): their code only, versioned as the app, each with the
 # notices of the libraries Install downloads. Local AssetStorage, Local RSS with its RSS Viewer, Local LLM and Local
-# Analyst joined Local yfinance and Local OpenStreetMap on 2026-11-27 (Alvin). Local Calculator joined on 2026-12-03.
+# Analyst joined Local yfinance and Local OpenStreetMap on 2026-11-27 (Alvin). Local Calculator joined on 2026-12-03,
+# and Local Alerts on 2026-12-09 (LSEG Workspace gaps doc rank 3), walked before it shipped. Local QuantLib stays out
+# of the 2026-12-09 release (Alvin: "Leave it out today").
 # Local Trader stays out until a site the app reaches offers Trader View (Alvin, 2026-12-04).
 INCLUDED_COMPONENTS = ('local-yfinance', 'local-openstreetmap', 'local-asset-storage', 'local-rss', 'local-llm',
-                       'local-analyst', 'local-calculator')
+                       'local-analyst', 'local-calculator', 'local-alerts')
 # The other kit ships the same components (Alvin, 2026-11-27). This file is published with the app, so it names no
 # audience.
 TESTER_COMPONENTS = INCLUDED_COMPONENTS
@@ -295,10 +315,11 @@ def add_manager(kit, version, included=INCLUDED_COMPONENTS):
     import build_user_terminal_package as builder
     target = kit / 'manager'
     remove(target)
+    import edition_strip
     for path in sorted(components.manager_files()):
         destination = target / path.relative_to(ROOT)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, destination)
+        edition_strip.copy(path, destination)  # the open version's text
     shipped = {'masManager': builder.summary(components.modules_of('masManager'))}
     remove(kit / 'components')
     for component in included:
@@ -332,8 +353,25 @@ def public_payload(kit, *, version, site, feed, tools=None, cache=None):
     return details
 
 
+def check_relay(kit):
+    """Stop when the app's kit would carry the enterprise relay: every file, the Terminal's runtime/, the MAS Manager's
+    and the components' included, whichever repository builds it."""
+    names = [p.relative_to(kit).as_posix() for p in kit.rglob('*') if p.is_file()]
+    found = sorted(n for n in names if any(n == entry or n.endswith('/' + entry) for entry in NEVER_SHIP))
+    if found:
+        raise SystemExit('The app would ship the enterprise relay, which never ships (NEVER_SHIP, AGENTS.md):\n  ' +
+                         '\n  '.join(found))
+    marker = sorted(n for n in names if n == EDITION_MARKER or n.endswith('/' + EDITION_MARKER))
+    marker += sorted(n for n in names if n.endswith(EDITION_TEXT)
+                     and EDITION_LINE.search((kit / n).read_text(encoding='utf-8', errors='replace')))
+    if marker:
+        raise SystemExit('The app would ship the enterprise edition, which it never carries (EDITION_MARKER, '
+                         'prompits/edition.py):\n  ' + '\n  '.join(marker))
+
+
 def seal(kit, details):
     """package-manifest.json: the details and every file's SHA-256 (build_user_terminal_package.seal's rule)."""
+    check_relay(kit)
     files = {p.relative_to(kit).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
              for p in sorted(kit.rglob('*')) if p.is_file() and p.name not in ('package-manifest.json', PROVENANCE)
              and not {'.venv', '.runtime', '__pycache__', '.git'} & set(p.relative_to(kit).parts)}
@@ -612,7 +650,7 @@ def info_plist(version):
     entries = {'CFBundleName': PRODUCT, 'CFBundleDisplayName': PRODUCT, 'CFBundleIdentifier': BUNDLE_ID,
                'CFBundleExecutable': 'RetisTerminal', 'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'AppIcon',
                'CFBundleShortVersionString': numeric, 'CFBundleVersion': numeric, 'RetisTerminalVersion': version,
-               'LSMinimumSystemVersion': MAC_MINIMUM, 'LSUIElement': True, 'NSHighResolutionCapable': True,
+               'LSMinimumSystemVersion': MAC_MINIMUM, 'NSHighResolutionCapable': True,
                'LSApplicationCategoryType': 'public.app-category.finance',
                'CFBundleDevelopmentRegion': 'zh_TW', 'CFBundleLocalizations': ['zh_TW', 'zh-Hans', 'en'],
                'NSHumanReadableCopyright': 'Copyright © 2026 Retis. MIT License.'}
@@ -634,7 +672,61 @@ def sign_mac(app, identity, entitlements):
     run('codesign', '--verify', '--deep', '--strict', app)
 
 
-def build_mac(kit, out, *, version, cache, identity=None, notary_profile=None):
+def distribution_xml(version, component):
+    """The .pkg's distribution: one app, installed in /Applications, which must be closed first (<must-close>)."""
+    from xml.sax.saxutils import escape, quoteattr
+    numeric = version.split('-')[0]
+    return f'''<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>{escape(PRODUCT)} {escape(version)}</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check><allowed-os-versions><os-version min={quoteattr(MAC_MINIMUM)}/></allowed-os-versions></volume-check>
+    <choices-outline><line choice="default"><line choice={quoteattr(BUNDLE_ID)}/></line></choices-outline>
+    <choice id="default"/>
+    <choice id={quoteattr(BUNDLE_ID)} visible="false" title={quoteattr(PRODUCT)}><pkg-ref id={quoteattr(BUNDLE_ID + '.app')}/></choice>
+    <pkg-ref id={quoteattr(BUNDLE_ID + '.app')}><must-close><app id={quoteattr(BUNDLE_ID)}/></must-close></pkg-ref>
+    <pkg-ref id={quoteattr(BUNDLE_ID + '.app')} version={quoteattr(numeric)} onConclusion="none">{escape(component)}</pkg-ref>
+</installer-gui-script>
+'''
+
+
+def build_pkg(app, out, *, version, work, identity=None, notary_profile=None):
+    """Retis-Terminal-<version>.pkg: the signed app, put in /Applications, once a running Retis Terminal has quit.
+
+    The component is not relocatable, so it replaces /Applications/Retis Terminal.app even when another copy is
+    elsewhere, and not version-checked, so the same version installs again over a damaged copy.
+    """
+    import plistlib
+    work.mkdir(parents=True, exist_ok=True)
+    root = work / 'pkg-root'
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir()
+    run('ditto', app, root / app.name)
+    components = work / 'components.plist'
+    run('pkgbuild', '--analyze', '--root', root, components, stdout=subprocess.DEVNULL)
+    entries = plistlib.loads(components.read_bytes())
+    for entry in entries:
+        entry.update(BundleIsRelocatable=False, BundleIsVersionChecked=False, BundleHasStrictIdentifier=True,
+                     BundleOverwriteAction='upgrade')
+    components.write_bytes(plistlib.dumps(entries))
+    component = 'RetisTerminal-app.pkg'
+    run('pkgbuild', '--root', root, '--component-plist', components, '--install-location', '/Applications',
+        '--identifier', BUNDLE_ID + '.app', '--version', version.split('-')[0], work / component, stdout=subprocess.DEVNULL)
+    distribution = work / 'distribution.xml'
+    distribution.write_text(distribution_xml(version, component), encoding='utf-8', newline='\n')
+    pkg = out / f'Retis-Terminal-{version}.pkg'
+    pkg.unlink(missing_ok=True)
+    run('productbuild', '--distribution', distribution, '--package-path', work,
+        *(['--sign', identity, '--timestamp'] if identity else []), pkg, stdout=subprocess.DEVNULL)
+    if identity and notary_profile:
+        run('xcrun', 'notarytool', 'submit', pkg, '--keychain-profile', notary_profile, '--wait')
+        run('xcrun', 'stapler', 'staple', pkg)
+    shutil.rmtree(root)
+    return pkg
+
+
+def build_mac(kit, out, *, version, cache, identity=None, notary_profile=None, installer_identity=None):
     if platform.system() != 'Darwin':
         raise SystemExit('The macOS app is built on a Mac (lipo, codesign, iconutil, hdiutil).')
     work = out / 'mac-work'
@@ -671,6 +763,7 @@ def build_mac(kit, out, *, version, cache, identity=None, notary_profile=None):
     (contents / 'PkgInfo').write_text('APPL????', encoding='utf-8', newline='\n')
     mac_icon(resources, work)
     sign_mac(app, identity, DESKTOP / 'mac' / 'entitlements.plist')
+    pkg = build_pkg(app, out, version=version, work=work / 'pkg', identity=installer_identity, notary_profile=notary_profile)
     dmg = out / f'Retis-Terminal-{version}.dmg'
     root = work / 'dmg'
     root.mkdir()
@@ -686,7 +779,7 @@ def build_mac(kit, out, *, version, cache, identity=None, notary_profile=None):
         run('xcrun', 'notarytool', 'submit', dmg, '--keychain-profile', notary_profile, '--wait')
         run('xcrun', 'stapler', 'staple', dmg)
     shutil.rmtree(work)
-    return dmg
+    return dmg, pkg
 
 
 def smoke_imports(python, kit, pip=None):
@@ -882,7 +975,8 @@ def main():
     parser.add_argument('--agent-view-tools', type=Path, help='esbuild and QuickJS for prebuilding agent views (default: installed from their lock into --cache)')
     parser.add_argument('--cache', type=Path, default=Path.home() / '.cache' / 'retis-terminal-build')
     parser.add_argument('--sign-identity', help='macOS: a "Developer ID Application: ..." identity; without it, ad hoc.')
-    parser.add_argument('--notary-profile', help='macOS: an xcrun notarytool keychain profile; notarizes and staples the .dmg.')
+    parser.add_argument('--installer-identity', help='macOS: a "Developer ID Installer: ..." identity that signs the .pkg; without it, unsigned.')
+    parser.add_argument('--notary-profile', help='macOS: an xcrun notarytool keychain profile; notarizes and staples the .dmg and a signed .pkg.')
     parser.add_argument('--windows-sign-command', help="Windows: a signing command with {file}, e.g. 'signtool sign /fd SHA256 ... {file}'.")
     parser.add_argument('--compare', nargs=2, type=Path, metavar=('MANIFEST', 'OTHER'),
                         help="List the files two apps' kit/package-manifest.json disagree on, and stop.")
@@ -919,10 +1013,12 @@ def main():
         print(json.dumps(report, indent=2))
         return
     if args.platform == 'mac':
-        dmg = build_mac(kit, out, version=args.version, cache=args.cache, identity=args.sign_identity,
-                        notary_profile=args.notary_profile)
+        dmg, pkg = build_mac(kit, out, version=args.version, cache=args.cache, identity=args.sign_identity,
+                             notary_profile=args.notary_profile, installer_identity=args.installer_identity)
         report.update(dmg=str(dmg), sha256=checksum(dmg), megabytes=round(dmg.stat().st_size / 1e6, 1),
-                      signed=bool(args.sign_identity), notarized=bool(args.notary_profile))
+                      pkg=str(pkg), pkgSha256=checksum(pkg), pkgMegabytes=round(pkg.stat().st_size / 1e6, 1),
+                      signed=bool(args.sign_identity), pkgSigned=bool(args.installer_identity),
+                      notarized=bool(args.notary_profile))
     else:
         result = build_windows(kit, out, version=args.version, cache=args.cache, sign_command=args.windows_sign_command)
         report.update(result)

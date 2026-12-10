@@ -74,7 +74,7 @@ async def yahoo_events(tickers, sequence=None, factory=None):
         class VerifiedWebSocket(AsyncWebSocket):
             async def _connect(self):
                 if self._ws is None:
-                    self._ws = await connect(self.url, ssl=ssl.create_default_context(cafile=certifi.where()), max_size=500_000, open_timeout=15)
+                    self._ws = await connect(self.url, ssl=ssl.create_default_context(cafile=certifi.where()), max_size=500_000, open_timeout=15)  # tls: third-party (Yahoo Finance)
             async def close(self):
                 await super().close()
                 if self._heartbeat_task:
@@ -107,7 +107,13 @@ async def yahoo_events(tickers, sequence=None, factory=None):
             yield model_stream_event('yfinance', {'sequence': count, 'rows': list(rows.values()), 'status': 'live', 'snapshot': True}, SCHEMA, stream_id=stream_id)
 
 
-def install_stream_route(app, plaza_url, hub, connector=yahoo_events, client_factory=httpx.AsyncClient, auth_interval=30, agent=None):
+def plaza_client(**options):
+    """A client for Plaza's sign-in check: one of our own parts, at this process's level (prompits.core.tls)."""
+    from prompits.core import tls
+    return tls.async_client(trust_env=True, **options)
+
+
+def install_stream_route(app, plaza_url, hub, connector=yahoo_events, client_factory=plaza_client, auth_interval=30, agent=None):
     @app.get(PATH)
     async def stream(request: Request, schema: str = '', symbols: str = ''):
         if schema != SCHEMA:

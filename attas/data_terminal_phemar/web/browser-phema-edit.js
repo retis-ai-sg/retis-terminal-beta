@@ -9,7 +9,12 @@ import {openPhemaEditor} from './phema-editor.js';
 let controls;const busy=new Set();let gesture;
 const working=b=>b.customLayout||browserState(b).entry;
 export const phemaEditGesture=b=>gesture?.b===b;
-export function phemaEditToolbar(b){return b.editMode?html`<div class="phema-edit-toolbar" data-phema-browser="${esc(b.id)}"><strong>Phema Edit</strong><button data-phema-action="add">＋ ${label('Data block')}</button><button data-phema-action="media">＋ ${label('Media / Phema')}</button><label><input type="checkbox" data-phema-snap ${b.design.layout.snapToGrid!==false?'checked':''}>${label('Snap to grid')}</label><button data-phema-action="save">${label('Save Phema')}</button><button data-phema-action="load">${label('Load Phema')}</button><span role="status" data-edit-feedback></span></div>`:'';}
+// One source per schema: the Phema's default sources (the ▣ Phema content dialog) and whether blocks show their sources.
+function sourceTools(b){
+ const defaults=b.panelSources?.[':phema'];if(!defaults?.schemas?.length)return '';
+ return html`<button type="button" data-content-settings="${esc(b.id)}/">${label('Default sources…')}</button><label><input type="checkbox" data-source-display="${esc(b.id)}" ${defaults.showSource?'checked':''}>${label('Show source on blocks')}</label>`;
+}
+export function phemaEditToolbar(b){return b.editMode?html`<div class="phema-edit-toolbar" data-phema-browser="${esc(b.id)}"><strong>Phema Edit</strong><button data-phema-action="add">＋ ${label('Data block')}</button><button data-phema-action="media">＋ ${label('Media / Phema')}</button><label><input type="checkbox" data-phema-snap ${b.design.layout.snapToGrid!==false?'checked':''}>${label('Snap to grid')}</label>${sourceTools(b)}<button data-phema-action="save">${label('Save Phema')}</button><button data-phema-action="load">${label('Load Phema')}</button><span role="status" data-edit-feedback></span></div>`:'';}
 function errorDialog(b,error){const dialog=document.createElement('dialog');dialog.className='phema-edit-dialog';dialog.dataset.uiLocale=b.uiLanguage||'';dialog.innerHTML=html`<p role="alert">${label(error.message)}</p><button data-close>${label('Close')}</button>`;document.body.append(dialog);applyUI(dialog);dialog.showModal();dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();}
 export function togglePhemaEdit(b){
  if(!b.editMode&&browserState(b).sourceMode==='snapshot'){errorDialog(b,new Error('Switch to parameter mode before editing a Phema.'));return;}

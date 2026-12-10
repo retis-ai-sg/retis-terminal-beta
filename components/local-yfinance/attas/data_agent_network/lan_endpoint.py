@@ -27,7 +27,7 @@ def endpoint_descriptor(config):
     return {'url':f"https://{host}:{int(config['port'])}",'tlsFingerprintSha256':fingerprint}
 
 
-def source_endpoint_app(origin):
+def source_endpoint_app(origin, floor='classical'):
     app=FastAPI(docs_url=None,openapi_url=None)
     @app.api_route('/{path:path}',methods=['GET','HEAD','POST'])
     async def proxy(path:str,request:Request):
@@ -47,7 +47,7 @@ def source_endpoint_app(origin):
                 raise HTTPException(403,'This source operation is not exposed on the LAN.')
         drop={'host','connection','cookie','content-length','transfer-encoding','forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto'}
         headers={k:v for k,v in request.headers.items() if k.lower() not in drop}
-        client=httpx.AsyncClient(trust_env=False,follow_redirects=False,timeout=httpx.Timeout(120,connect=3))
+        client=httpx.AsyncClient(trust_env=False,follow_redirects=False,timeout=httpx.Timeout(120,connect=3))  # tls: loopback (the source on 127.0.0.1)
         try:
             upstream=await client.send(client.build_request(request.method,origin+'/'+path+('?' + request.url.query if request.url.query else ''),headers=headers,content=payload or None),stream=True)
             if 300<=upstream.status_code<400:
@@ -70,7 +70,7 @@ def install_lan_endpoint(source):
     source._lan_descriptor=endpoint_descriptor(config)
     # The source's existing Pulse/user authorization remains the enforcement
     # point. The TLS listener exposes no configuration or lifecycle routes.
-    server=uvicorn.Server(uvicorn.Config(source_endpoint_app(f'http://127.0.0.1:{source.port}'),host=config['address'],port=int(config['port']),
+    server=uvicorn.Server(uvicorn.Config(source_endpoint_app(f'http://127.0.0.1:{source.port}',config.get('link_floor') or 'classical'),host=config['address'],port=int(config['port']),
         ssl_certfile=config['certificate'],ssl_keyfile=config['private_key'],log_level='warning',access_log=False))
     server.install_signal_handlers=lambda:None
     server.capture_signals=nullcontext

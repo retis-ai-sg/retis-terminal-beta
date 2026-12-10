@@ -151,3 +151,13 @@ dialog.config-dialog>form{display:flex;flex-direction:column;flex:1 1 auto;min-w
 .config-pulse-choice {display:grid; gap:4px; text-align:left; padding:10px; border:1px solid var(--line); background:var(--surface); color:inherit; border-radius:4px; cursor:pointer;}
 .config-pulse-choice[aria-pressed="true"] {border-color:var(--accent);}
 .config-pulse-choice span,.config-pulse-choice small {opacity:.7;}
+/* Save changes before closing? (unsaved-prompt.js): each unsaved item on a line or two, compact. */
+.unsaved-dialog{width:min(440px,calc(100vw - 32px))}
+.unsaved-dialog .config-dialog-body{padding:14px 18px}
+.unsaved-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.unsaved-list li{display:grid;gap:2px;min-width:0}
+.unsaved-list li>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.unsaved-list span,.unsaved-list small{color:#91a6b8;font-size:12px}
+.unsaved-list [role="alert"]:empty{display:none}
+.unsaved-list [role="alert"]{color:#ff8a80;white-space:normal}
+.unsaved-dialog [data-wait]{margin:10px 0 0;font-size:12px}

@@ -247,9 +247,14 @@ def open_rows(source, schema, tables, ticker, symbol=None):
         return [{'ticker':ticker,'period':period,'reportedEps':number(head.get('基本每股盈餘(元)',head.get('基本每股盈餘'))),
                  'reportedRevenue':thousands(head.get('營業收入')),'epsBasis':'basic, year to date','currency':'TWD'}]
     if schema == 'company.margin.v1':
+        # TWSE writes a zero balance as an empty cell (2330.TW's 融券今日餘額 on 2026-12-04, after 19 shares were bought
+        # back and returned): a balance whose column is there but blank is 0; one whose column is missing stays unknown.
+        def balance(*keys):
+            key = next((k for k in keys if k in head), None)
+            return None if key is None else 0 if str(head[key] if head[key] is not None else '').strip() == '' else number(head[key])
         return [{'ticker':ticker,'timestamp':date_value(head.get('Date')) if head.get('Date') else None,
-                 'marginBalance':number(head.get('融資今日餘額',head.get('MarginPurchaseBalance'))),
-                 'shortBalance':number(head.get('融券今日餘額',head.get('ShortSaleBalance'))),'volumeUnit':'lots'}]
+                 'marginBalance':balance('融資今日餘額','MarginPurchaseBalance'),
+                 'shortBalance':balance('融券今日餘額','ShortSaleBalance'),'volumeUnit':'lots'}]
     raise ValueError('Unsupported open-data model: '+schema)
 
 

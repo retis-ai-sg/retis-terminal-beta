@@ -1,43 +1,79 @@
 {
   "entry": "scripts/run_local_llm.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "c3df02a000c707c0ee2b68bc553566ebf64d639beaf7b45aa55e969993950a74",
+    "THIRD_PARTY_NOTICES.txt": "298f406fa279a2606cf5d758b479843531118c7b2377083043ff43fa61373106",
     "phemacast/__init__.py": "332f01f4c28215f8b4f12ae810bdeace2c26bc134134d775e105f8c76867f575",
+    "phemacast/agent_view/__init__.py": "c33aa76c877bd890c2860e63df08dbe91f0636a9f7ae1fc0678cbd925de0f139",
+    "phemacast/agent_view/broker.py": "435aef165f89ffa02864909341287fa3155f19d3fbd6140d72a54192d3806ba8",
+    "phemacast/agent_view/contracts.py": "5fd0aad247e65b8eb7647925650ae37032b0aa709b9e81bed20aaa55361cedd2",
+    "phemacast/agent_view/kit/list-detail.css": "787f7e1041dc5beed8057db69c893dda7090e894be4be407e25a8e1fa46fbf26",
+    "phemacast/agent_view/kit/list-detail.mjs": "ebca3fe8f91129861a61d4421b18b1e5deff0af17102bdc2df852c5c48c551c1",
+    "phemacast/agent_view/list_detail.py": "5e2579295d5ad405f08d96e4c28cdf184afb8027577b2a89b6161fd6525558e5",
+    "phemacast/agent_view/release.py": "3f0fc9dc7e670e983b82aab9255cabf3b8cc9e9e69d4460a5080946574b5b999",
     "phemacast/agents/pulser.py": "e7bbb1e206abc1d1bcc4032174b7204dbc5e7f96e1ac0d21de71fab45a422c8a",
     "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
     "phemacast/configs/llm.pulser": "b31ee70ec2cb13c363c18cd6ed0d8c70f47bd1f37415d122e771529bc5f251a0",
+    "phemacast/core/composition.py": "45bea885911947fcbc6419d6079c14adf8b73973daa056023ce3720c6e0f3a57",
+    "phemacast/core/composition_contracts.py": "084cb9aa187ea04d5084e8555556b01de509122de2cfd0318ef59c70fccccee2",
+    "phemacast/core/composition_media.py": "4f291cc64cfd97a61a8ec3995d4d8bd2d50b37259106d37406e144581847d579",
+    "phemacast/core/composition_permissions.py": "33c925d7e62485cbc6dfe61ed1823a3c388f3076d70421070f8ed34d6365d684",
+    "phemacast/core/controls.py": "9154e746f03bd787f9ad208dd1e942d7dcffeb4f9bb14327bd5485d8f4aa1adb",
     "phemacast/core/data_requests.py": "5bd6b2781834e72f5766333f4979838952c309a3d4a1783adbdbff3f98e86cff",
+    "phemacast/core/display_format.py": "df986cc0c9656415215877e5a9ac5fee9441c30cb61b346881973534f2352480",
+    "phemacast/core/layout.py": "8ccfbdf6b9529ff24c506ff6ca9431ca122003813b73a1e40938b5a7f0db9f7f",
     "phemacast/core/llm_content.py": "a5f7dd53f9dd03442dee3e7d82413db072cbfafdd8d2511b7a38b8847937c0d2",
+    "phemacast/core/phema.py": "c828f156426cc76ab82fba8c6059128be08a0fcda732c6ff64b234cf7ab0bf82",
+    "phemacast/core/phema_picture.py": "8a0d280147f53a463ef938eeaa96f4b4b6d4cb041e5a7b58f04f8f41dcae955b",
     "phemacast/core/pulse_observability.py": "1571d7f104828ca66acb16b479e462088670e47868ce770d6c137582d6101c76",
     "phemacast/core/pulse_runtime.py": "fe291b40b8789889720ea09b7a9cfef7560eb944dc1baa45a93f912e988ad609",
+    "phemacast/core/schema_security.py": "7db7de8902b0fddb0b6a79cf526e1938e517c5e103ff97eda555b10c7bfe0d1c",
+    "phemacast/core/split_containers.py": "148a6f8fcdc9681112c17b6d6f3170769eb717abb40cee35f4e9a95b49ae9bdc",
+    "phemacast/core/ui_localization.py": "84e23a1596678541f411bd5ca58fe8736eb536761012040f780c9e7ea6bd3fee",
+    "phemacast/llm_chat/__init__.py": "2395265fd43d4b4ed5570db2b64fd0d3d08b1a2aacb06322386d782f8b64b39d",
+    "phemacast/llm_chat/contracts.py": "3478d2b031639be10c29feb62c9d3ba4343c87c89951781aa0408a96850c9be7",
+    "phemacast/llm_chat/documents.py": "a2a9ed9da1eb6a77f5aa0fbb8c7343d2eb25dfa1e0094ef612afd2979bd1c609",
+    "phemacast/llm_chat/pictures.py": "676a3eba93bec908697dd968ed00b0da0ec3570a39c6e3eaa89cc38b631658d1",
+    "phemacast/llm_chat/previews/local-chat.webp": "64ae5697f5590f67193302c30f763e96f39042fbeca8f997f1a7be9cde467982",
+    "phemacast/llm_chat/release.py": "33817792d8c043dd461dc0fd378a8af46f2934ab5201692223d586422b087268",
+    "phemacast/llm_chat/tools.py": "613d0b83b06a7ec2ed1e493da655c2bcba1866ff9cc474575f0f4694ebd80502",
+    "phemacast/llm_chat/view/admin.js": "e4ee805be921333f2118cf529653c1583f14ca49053a403e353d8b1ff5376771",
+    "phemacast/llm_chat/view/chat.js": "a7a0299659acc079219d8767769bb0af0a1e25299d39ab5288c49bb0ce1e75de",
+    "phemacast/llm_chat/view/local-chat.css": "5941536c17533f9f7441e2dca1ccb9c8ab2ad3409c16cbc33c8ba770a17ba62c",
+    "phemacast/llm_chat/view/markdown.js": "40bc0ee612dcf067493077ead35c246e7fc5423054432018c52e74f8cda349c1",
     "phemacast/models.py": "a1c8ecbfd9ecf1b705777443fbbc544ca87e94385a524b0a665df5c0e3048e9c",
     "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
+    "phemacast/network/client.py": "c1824228981a22cecb2f3c8de569f221314738ff8b38bfed572956e98bdfa340",
     "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
-    "phemacast/network/discovery.py": "21096a68561e93ec43740810599268ad06019101655541804b5d7be78bdbb53e",
+    "phemacast/network/discovery.py": "6278a83a18c01c440f938e008ed4af869d00a8fd493db9e5187908ed042b073d",
     "phemacast/network/mcp.py": "4b6a46c5dc6072acda134efac9ead264997266d7d02c92e379054e60094d2cf0",
-    "phemacast/network/pulser.py": "3826d5af67a39a05620542060c4e309b3e6a1d7581e05a9b4fee84a6a5aafb7a",
-    "phemacast/network/service.py": "824b7fddfbaa48f992b293205726caf0239b65bc3defccadde1cf77800e1bc21",
+    "phemacast/network/pulser.py": "86cceca8a6d5e81fea2617db3702d363e3e66b86e44f92cd7470bdb980dd66cb",
+    "phemacast/network/service.py": "f363f6e5fc61bed6104fe768ffea1bc2e85d21ca06535f6c4e80642a031feb13",
+    "phemacast/network/terminal_key.py": "fc9e8b116049b4629c6bba3941e56011c9d778e57f13b302b0a95b34adc6643a",
     "phemacast/practices/__init__.py": "698aeb5539f1a0787c712666c00c5d8944a6544998a5b8b9be51a247384e9249",
     "phemacast/practices/pulser.py": "90060691161b5e842165988ae82f3ca0ce1b330cb49781056b644410756f7559",
     "phemacast/practices/quote.py": "fe47660a194957508805b7b390354e62a239ab6b3e945862c855a3d86c370efc",
     "phemacast/pulsers/claude_pulser.py": "16f2f7facead46db39b3e5334cf2958f58157e1803bbafcf35fa858b94eb9f4c",
-    "phemacast/pulsers/llm_pulser.py": "fb4d6a846cedd0524b1fbc8e68abd7073f6abbf2f692a02448b0ac281e7e6bf2",
-    "phemacast/pulsers/local_models.py": "afe41fb66613e719c0eca641e95f2c89e67ab6a9284579375c0abbc44f19ea21",
-    "phemacast/pulsers/local_servers.py": "565bbf53626ac1e3ed687109faa30cf3edbbd6bf40fdfa926c25276d01f1ec57",
+    "phemacast/pulsers/llm_pulser.py": "6710e591adaadd2c4ecbde251ffcb6396bf00e4ea974985a854d1404a7fdb741",
+    "phemacast/pulsers/local_chat.py": "f017c968a35893afa0bcdea8d7f704aa3ccf754e795949498d60bf28a8ee1ef2",
+    "phemacast/pulsers/local_models.py": "d01d2a16ff80f4b81dc7ca26d122bf20926e1d9eb96bf8f78ab89ab1d3cd627e",
+    "phemacast/pulsers/local_servers.py": "551a3c863d60f579f771d58fb6f40314338ba9df3dce5e78e48f0110b3918b71",
+    "phemacast/schemas/phema/layout.schema.json": "8719bd3df422680244b25c08a489efde9aabf40f98651bff8e22181756c13c6a",
     "phemacast/system.py": "d63e6313d9bc9d2a1564231b98fc51ddc0ac9377ad80d09852a67531dc38688a",
     "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
-    "prompits/agents/base.py": "f369f912924c01c209dd8242cc39c3c55f04118de6b914ec5e635916d837d030",
+    "prompits/agents/base.py": "56409bfc780a4e359603dec5866a54ce4d885c9dd3518b4ef1594ffa8826c421",
     "prompits/agents/standby.py": "e1458270e2e1c7aa06f76fa4920c9da8b676adaea45c7d42fc5328a0f86f435d",
     "prompits/channels/__init__.py": "139e8eec7b1984cb5ff94ca32641e7b72d9201b165c42fb5d1a4e7ac2bcdd236",
-    "prompits/channels/notifications.py": "78d03a9ac862eb1526a9710e73da2b92b5c180fa396ec3d39675c797b92aad3f",
+    "prompits/channels/notifications.py": "1223ed98033b50f0eb345c83ade37d2e0a62f494c099b8ba623234fa8ebd69a2",
     "prompits/channels/runtime.py": "35f063dc60b179477513732d1cd9300c777fc1c7f0e1983456537012cb45e142",
     "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
+    "prompits/components/computer.py": "cf3a2b911a00e83d1673937f7adfcd8bbfb7814ba0bd81492183bd877c110d81",
     "prompits/components/health.py": "39d219682f4ab37ff1bd1cdf21573e3b984eb5769705c23b8b7555a18c811aac",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
     "prompits/components/settings.py": "e791f44e2c4d8b2112a361d99ebd4d89a78c5e6108b7099b227ffed48090fc4a",
     "prompits/core/access_roles.py": "fcf7eb4785e92b736eedf89a70f3fa1e89f354d1b8660930328610e5719b82a1",
-    "prompits/core/agent_config.py": "ab4cd19280b954c2ea2946a7a4e1ef469681d31569f21f5a5c2a595b3d11947e",
+    "prompits/core/agent_config.py": "d0e0d50bfedea472657fab63943e2b8de1738f8e3330f782027e7ace27357aa0",
     "prompits/core/approved_access.py": "ea837a6fdd5e6cd6ede2bbebfa045602203713cf000f3144f13dc180bc299baa",
+    "prompits/core/blueprint.py": "170ea8813a459d94a2c709a682dcdd034acb405f762679f54660b2d916b93515",
     "prompits/core/call_grants.py": "ec9bae7b833cf2236d190912797e3f82c01a2f171870cb9ae55831c0086e640d",
     "prompits/core/capabilities.py": "8a30bbd0040559dd5c89be442aa152e04d201936a30a957eae0c0715945f46df",
     "prompits/core/directory_runtime.py": "2df14cf60db67ea50af08c8fe22fcb8c5afd9d1f21c3d7bf1ffefe1db5cb2238",
@@ -51,20 +87,24 @@
     "prompits/core/message.py": "84ea326d812d9243c39650175fc5dbb8df4ae3185258842523f0fb83bfc6c241",
     "prompits/core/observability.py": "5973d901b66e12565fea0e4c9291c0006b4d3b631328bc29774cd577b16dbb25",
     "prompits/core/observability_routes.py": "4762c601cca7c7e85f79b28a22bc4e61f40ceb61c50d509d7cfdb46e2a3e3f28",
-    "prompits/core/pit.py": "ba8c3659fbca8972c1a2fe96622c1a0842237872598585197f1e3d81d7b86b8d",
+    "prompits/core/operation_contracts.py": "0b2e580d6904329375f5d0cbacfc41c14fc613b1f9a1af9506a50bd10cf4cf2c",
+    "prompits/core/operation_input.py": "a7c8a409454de3e75f58922aafd033e8b040b54d72487c17cacb010b9a94cdf2",
+    "prompits/core/pit.py": "14be2bce506f10524af51001bfb2b4786502a2281554b1260301679fa67b18d1",
     "prompits/core/plaza_jobs.py": "4593aee1c7d0303e1c1db7930afe5dbc368e5923e28d894dc88ca3a556adc76f",
     "prompits/core/pool.py": "b68d640413b3e6338969d6bcb374dd643f5efa0019733aa7bc84ad19e52269c5",
     "prompits/core/practice.py": "f2c78c398a502b17c5618cbc65768ce7814083a0dd0be1d0843e1ccf551fc9c7",
     "prompits/core/process_utils.py": "2f43f9170834747796a23809498c3e0a8dcab88f1e9ec2bd48258bef505947bb",
     "prompits/core/pulse_mapping.py": "5b49f650f6df82d4426cd54f31fdb65a2d78cee3476e0a196b3f75d2f5af5531",
+    "prompits/core/resource_registry.py": "337f2d6ad3afdfab1ddd94b11492ff5c5759263fe480cc616808aefa55e6cbb8",
     "prompits/core/schema.py": "b712e3abe793527abde5232d1e934d8c8072bd144edf3b928e8969db93e9929c",
+    "prompits/core/tls.py": "7478a3228c1432b13a09e64993bfb4fea35f27fff1e30ec3c09584640c8b454c",
     "prompits/mcp/__init__.py": "7c4e695f20d48f725de1e8d04b1c5e76a5f9072f8ecba79bd01f2541e48fb042",
     "prompits/mcp/client.py": "3132c3dfd4ffe46bf23cba59196e027f47e584bf0040e1fdbae0592b765d5ee9",
     "prompits/mcp/server.py": "d96b3d068f5e25e60b59ed88f1e8a685fd12326f24b97b5170ce305fdb319640",
     "prompits/practices/__init__.py": "62ced013e74813246af027247e3bbf373453091aae95847d4ee6bde6f54087cc",
     "prompits/practices/plaza.py": "d57014ea70fd71fbc5cce792db1ea41911c2603be2740b5238f0048da7c48428",
-    "requirements.lock": "62a89f464a778e18948c04cdc51b5e07920e483a1e617dc200dd31fbd4b548e7",
-    "scripts/run_local_llm.py": "3ad54c994e03b710354bf25f566ee1569757d9b4ed2896bf202fe7eb8cdc6f23",
+    "requirements.lock": "7e8319afa34affd7a20252b47ec1aa80a6866da56e83408dbed76829fe33ac06",
+    "scripts/run_local_llm.py": "f09ff0c4f3ae8a6e5568d7d4dea2b0615f507f72ca0cf8ff33e5e22cc0ccc354",
     "start.py": "350f70faa5224c80c90f9678981e5a9f64a0207df1fafeb6ec70c51bb60f009c"
   },
   "id": "local-llm",
@@ -273,6 +313,12 @@
         "license": "MIT",
         "name": "PyJWT",
         "version": "2.14.0"
+      },
+      {
+        "homepage": "https://pypdf.readthedocs.io/en/latest/",
+        "license": "BSD-3-Clause",
+        "name": "pypdf",
+        "version": "6.19.0"
       },
       {
         "homepage": "https://github.com/Kludex/python-multipart",
@@ -809,9 +855,203 @@
         },
         "pattern": "[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,199}",
         "type": "text"
+      },
+      {
+        "default": [],
+        "descriptions": {
+          "en": "Local Chat offers only these models, one per line. Empty: every model found.",
+          "zh-Hant": "本機對話只提供這些模型，每行一個。留空則提供找到的所有模型。"
+        },
+        "id": "allowed_models",
+        "max_items": 32,
+        "max_length": 200,
+        "names": {
+          "en": "Models people may use",
+          "zh-Hant": "可使用的模型"
+        },
+        "pattern": "[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,199}",
+        "type": "list"
+      },
+      {
+        "default": 90,
+        "descriptions": {
+          "en": "Each person's conversations, on this computer.",
+          "zh-Hant": "每個人的對話，保存在這台電腦上。"
+        },
+        "id": "history_days",
+        "integer": true,
+        "maximum": 3650,
+        "minimum": 1,
+        "names": {
+          "en": "Keep conversations (days)",
+          "zh-Hant": "對話保留天數"
+        },
+        "type": "number"
+      },
+      {
+        "default": 1,
+        "descriptions": {
+          "en": "Others wait in line.",
+          "zh-Hant": "其他人依序等候。"
+        },
+        "id": "answers_per_server",
+        "integer": true,
+        "maximum": 8,
+        "minimum": 1,
+        "names": {
+          "en": "Answers at a time per server",
+          "zh-Hant": "每台伺服器同時回答數"
+        },
+        "type": "number"
+      },
+      {
+        "default": 300,
+        "descriptions": {
+          "en": "An answer still writing then stops.",
+          "zh-Hant": "超過時間仍在回答就會停止。"
+        },
+        "id": "longest_answer",
+        "integer": true,
+        "maximum": 3600,
+        "minimum": 10,
+        "names": {
+          "en": "Longest answer (seconds)",
+          "zh-Hant": "最長回答時間（秒）"
+        },
+        "type": "number"
+      },
+      {
+        "default": 600,
+        "descriptions": {
+          "en": "A question still waiting then gives up.",
+          "zh-Hant": "超過時間仍在排隊的問題會放棄。"
+        },
+        "id": "longest_wait",
+        "integer": true,
+        "maximum": 3600,
+        "minimum": 10,
+        "names": {
+          "en": "Longest wait in line (seconds)",
+          "zh-Hant": "最長排隊時間（秒）"
+        },
+        "type": "number"
+      },
+      {
+        "default": 24000,
+        "descriptions": {
+          "en": "As much of the conversation as the model's context allows.",
+          "zh-Hant": "在模型的上下文長度內附帶的對話內容。"
+        },
+        "id": "context_chars",
+        "integer": true,
+        "maximum": 400000,
+        "minimum": 1000,
+        "names": {
+          "en": "Recent messages sent with a question (characters)",
+          "zh-Hant": "每次提問附帶的近期訊息（字元）"
+        },
+        "type": "number"
+      },
+      {
+        "default": false,
+        "descriptions": {
+          "en": "Who asked, when, which model, the question and the answer, on this computer. Local Chat says so while it is on.",
+          "zh-Hant": "在這台電腦上記錄提問者、時間、模型、問題與回答。開啟時本機對話會顯示提示。"
+        },
+        "id": "log_on",
+        "names": {
+          "en": "Log questions and answers",
+          "zh-Hant": "記錄問題與回答"
+        },
+        "type": "boolean"
+      },
+      {
+        "default": 365,
+        "id": "log_days",
+        "integer": true,
+        "maximum": 3650,
+        "minimum": 1,
+        "names": {
+          "en": "Keep the log (days)",
+          "zh-Hant": "紀錄保留天數"
+        },
+        "type": "number"
+      },
+      {
+        "default": "on",
+        "descriptions": {
+          "en": "A model that can use tools may search the office library, the conversation's documents and the person's own conversations, tell the time, calculate, and read the person's open Terminal windows through their Terminal. Every tool only reads. Ask: each call waits for the person's OK.",
+          "zh-Hant": "能使用工具的模型可搜尋辦公室文件庫、對話的文件與使用者自己的對話、查看時間、計算，並透過使用者的終端機讀取其開啟的視窗。所有工具都只讀取。詢問：每次呼叫都要等使用者同意。"
+        },
+        "id": "chat_tools",
+        "names": {
+          "en": "Tools in answers",
+          "zh-Hant": "回答時使用工具"
+        },
+        "options": [
+          {
+            "names": {
+              "en": "On",
+              "zh-Hant": "開啟"
+            },
+            "value": "on"
+          },
+          {
+            "names": {
+              "en": "Ask before each call",
+              "zh-Hant": "每次呼叫前詢問"
+            },
+            "value": "ask"
+          },
+          {
+            "names": {
+              "en": "Ask once a conversation",
+              "zh-Hant": "每個對話詢問一次"
+            },
+            "value": "ask_once"
+          },
+          {
+            "names": {
+              "en": "Off",
+              "zh-Hant": "關閉"
+            },
+            "value": "off"
+          }
+        ],
+        "type": "choice"
+      },
+      {
+        "default": "",
+        "descriptions": {
+          "en": "For documents in Local Chat: an embedding model a model server on this computer has, such as nomic-embed-text or bge-m3. Empty: a document is read only when it fits whole.",
+          "zh-Hant": "供本機對話的文件使用：這台電腦上模型伺服器已有的嵌入模型，例如 nomic-embed-text 或 bge-m3。留空則只在文件能整份放入時才讀取。"
+        },
+        "id": "embedding_model",
+        "max_length": 200,
+        "names": {
+          "en": "Embedding model",
+          "zh-Hant": "嵌入模型"
+        },
+        "pattern": "[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,199}",
+        "type": "text"
+      },
+      {
+        "default": "",
+        "descriptions": {
+          "en": "PDF, Word and text files everyone may ask about in Local Chat; each folder in it is a collection. Kept in Local AssetStorage. Empty: no library.",
+          "zh-Hant": "大家可在本機對話中詢問的 PDF、Word 與文字檔；其中每個資料夾是一個集合。內容保存在本機資產儲存。留空則不使用文件庫。"
+        },
+        "id": "library_folder",
+        "max_length": 400,
+        "names": {
+          "en": "Office library folder",
+          "zh-Hant": "辦公室文件庫資料夾"
+        },
+        "pattern": "(/|~/|[A-Za-z]:[\\\\/])[^\\x00]{0,398}",
+        "type": "text"
       }
     ],
-    "version": "0.1.13-beta"
+    "version": "0.2.0-beta"
   },
-  "version": "0.1.13-beta"
+  "version": "0.2.0-beta"
 }

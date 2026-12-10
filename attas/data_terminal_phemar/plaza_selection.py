@@ -86,9 +86,11 @@ class PlazaSelection:
         self.stack = AsyncExitStack()
         self.context_lock = asyncio.Lock()
         self.closed = False
-        # Tests replace only this factory; production never inherits proxy env or credentials.
-        from .tls import verify
-        self.http_factory = lambda **options: httpx.AsyncClient(trust_env=False, verify=verify(), follow_redirects=False, timeout=8, **options)
+        # Tests replace only this factory; production never inherits proxy env or credentials. LinkTransport goes at the
+        # window's level and says it, so a Plaza with a stricter floor answers the first read of its connection file
+        # too.
+        from prompits.core.tls import LinkTransport
+        self.http_factory = lambda **options: httpx.AsyncClient(trust_env=False, transport=LinkTransport(), follow_redirects=False, timeout=8, **options)
 
     def selected(self, window):
         if not window:return self.default
@@ -160,7 +162,7 @@ class PlazaSelection:
                 from .public_transport import PublicNetworkTransport
                 def make_client(**options):
                     transport = PublicNetworkTransport(connection)
-                    client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=15, transport=transport, **options)
+                    client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=15, transport=transport, **options)  # tls: PublicNetworkTransport's LinkTransport
                     client.public_network = transport
                     return client
             else:make_client = self.http_factory

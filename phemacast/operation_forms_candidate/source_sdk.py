@@ -23,7 +23,9 @@ def protected_content_request(phema, body):
     if operation in OPERATIONS:
         return True
     # 'source' sets the data source of the Browser's data panels, or of one (`reference`); it refreshes nothing itself.
-    if operation not in (None, 'configure', 'capture', 'view', 'interact', 'source'):
+    # 'source-default', 'source-block' and 'source-display' keep one source per schema (a Phema default, one block's own,
+    # whether blocks show their sources); they refresh nothing themselves either.
+    if operation not in (None, 'configure', 'capture', 'view', 'interact', 'source', 'source-default', 'source-block', 'source-display'):
         raise ValueError('Unknown content operation cannot fall through to refresh.')
     declared = reference_paths(phema)
     refs = body.get('references', [])

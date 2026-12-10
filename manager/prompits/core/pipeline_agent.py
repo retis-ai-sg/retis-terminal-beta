@@ -53,10 +53,12 @@ def key_record(private_key) -> dict:
     return {"keyId": key_id_for(public), "publicKey": service_tickets.key_text(public)}
 
 
-def use_pipeline(agent) -> Optional["AgentPipeline"]:
-    """Let `agent` be called through Pipeline while it takes no inbound connections; None when PROMPITS_PIPELINE=off.
+def use_pipeline(agent, *, psk_lookup=None) -> Optional["AgentPipeline"]:
+    """Let `agent` be called through Pipeline while it takes no inbound connections; None when
+    PROMPITS_PIPELINE=off.
 
-    Adds BaseAgent hooks: its card carries the identity key and endpoint, and its heartbeat answers bring Plaza's offer.
+    Adds BaseAgent hooks: its card carries the identity key and endpoint, and its heartbeat answers bring
+    Plaza's offer. `psk_lookup` is passed over: this copy has no device keys.
     """
     if not enabled():
         return None
@@ -88,7 +90,8 @@ class AgentPipeline:
 
     def card_meta(self) -> dict:
         """What the card registers: the identity key, and the Pipeline endpoint while attached."""
-        return {"identity_key": key_record(self.identity), "endpoints": [dict(self.endpoint)] if self.endpoint else []}
+        return {"identity_key": key_record(self.identity),
+                "endpoints": [dict(self.endpoint)] if self.endpoint else []}
 
     def sync_card(self, meta: dict, accepts_inbound: bool) -> None:
         """BaseAgent's card hook: only an agent that takes no inbound connections registers these."""

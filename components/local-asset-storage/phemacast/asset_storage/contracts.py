@@ -8,8 +8,8 @@ PULSE = 'asset_console'
 REFERENCE = 'asset-console'
 VIEW_ID = 'asset-storage'
 PHEMA_ID = 'asset-storage'
-# What the view reads, what it changes in assets, and how it changes stores. A paired device's role decides each group
-# (scripts/run_local_asset_storage.py LOCAL_PERMISSION_GROUPS).
+# What the view reads, what it changes in assets and how it changes stores. Retis MAS Manager decides each group
+# (scripts/run_local_asset_storage.py PERMISSION_GROUPS, ADMIN_OPERATIONS).
 READS = ('overview', 'list', 'get', 'rows', 'vectors', 'graph')
 CHANGES = ('update', 'delete')
 STORES = ('store_add', 'store_change', 'store_remove')

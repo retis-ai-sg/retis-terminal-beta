@@ -54,12 +54,17 @@ def decode_service(info, own=None):
 
 
 async def answers(row, timeout=2.0):
-    """The program at the row's address is the advertised resource (it answers its descriptor with the same id)."""
+    """The program at the row's address is the advertised resource (it answers its descriptor with the same id): True;
+    False when nothing listens there, another program answers or the answer is not one; None when it did not answer
+    in time (busy for a moment, or stopped without closing its port)."""
     import httpx
     try:
+        # tls: loopback (the row's address is http://127.0.0.1, checked above)
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout) as client:
             response = await client.get(row['url'] + '/local/v2/resource')
             return response.status_code == 200 and response.json().get('id') == row['id']
+    except httpx.TimeoutException:
+        return None
     except (httpx.HTTPError, ValueError):
         return False
 
@@ -72,6 +77,10 @@ class Discovery:
         # is unreachable, and Bonjour reports no change when an identical advert
         # returns, so rescans keep resolving these names to bring it back.
         self.names = set()
+        # Listed services whose program was slow to answer at the last look. One slow answer keeps a program listed
+        # until the next round, so a panel calling it doesn't say it stopped and reload while it was only busy for a
+        # moment (Local Chat's frame, walk round 8, 2026-12-09); slow twice in a row, it leaves the list.
+        self.slow = set()
         self.status = 'stopped'
         self.zc = self.browser = self.maintenance = None
         self.addresses = set()  # this computer's addresses when browsing began
@@ -108,7 +117,7 @@ class Discovery:
         self.zc = AsyncZeroconf(**({'interfaces': self.interfaces} if self.interfaces else {}))
         def change(zeroconf, service_type, name, state_change):
             if state_change == ServiceStateChange.Removed:
-                self.names.discard(name); self.rows.pop(name, None)
+                self.names.discard(name); self.rows.pop(name, None); self.slow.discard(name)
             elif len(self.tasks) < 32:
                 if len(self.names) < 256:self.names.add(name)
                 task = asyncio.create_task(self.resolve(name))
@@ -145,12 +154,17 @@ class Discovery:
             info = await self.zc.async_get_service_info(SERVICE, name, timeout=2000)
             if info:
                 row = decode_service(info)
-                if (len(self.rows) < 256 or name in self.rows) and await answers(row):
+                answered = (len(self.rows) < 256 or name in self.rows) and await answers(row)
+                if answered:
                     self.rows[name] = (time.monotonic() + 120, row)
+                    self.slow.discard(name)
+                elif answered is None and name in self.rows and self.rows[name][1] == row and name not in self.slow:
+                    # Listed, at the same address, and slow this once: it stays listed until the next round.
+                    self.slow.add(name)
                 else:
-                    self.rows.pop(name, None)
+                    self.rows.pop(name, None); self.slow.discard(name)
         except (ValueError, UnicodeError, OSError):
-            self.rows.pop(name, None)
+            self.rows.pop(name, None); self.slow.discard(name)
 
     def resources(self):
         now = time.monotonic()

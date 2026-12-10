@@ -30,6 +30,23 @@ COMMON = (param('universe', UNIVERSE, True, 'LSEG instrument identifiers (RICs),
 PARAMETERS = param('parameters', {'oneOf': [STR, {'type': 'object'}]})
 TIME = (param('start'), param('end'))
 COUNT = param('count', {'type': 'integer', 'minimum': 1, 'maximum': 10000})
+# The views lseg.data 2.1 searches (lseg.data.content.search.Views); search metadata describes one at a time.
+SEARCH_VIEWS = ('BondFutOptQuotes', 'CdsInstruments', 'CdsQuotes', 'CmoInstruments', 'CmoQuotes', 'CommodityQuotes',
+                'DealsMergersAndAcquisitions', 'DerivativeInstruments', 'DerivativeQuotes', 'EquityDerivativeInstruments',
+                'EquityDerivativeQuotes', 'EquityInstruments', 'EquityQuotes', 'FixedIncomeInstruments', 'FixedIncomeQuotes',
+                'FundQuotes', 'GovCorpInstruments', 'GovCorpQuotes', 'IndexInstruments', 'IndexQuotes', 'IndicatorQuotes',
+                'Instruments', 'IRDQuotes', 'LoanInstruments', 'LoanQuotes', 'MoneyQuotes', 'MortgageInstruments',
+                'MortQuotes', 'MunicipalInstruments', 'MunicipalQuotes', 'Organisations', 'People', 'PhysicalAssets',
+                'Quotes', 'QuotesAndSTIRs', 'SearchAll', 'STIRs', 'VesselPhysicalAssets', 'YieldCurveContQuotes', 'RCS',
+                'Investors', 'CatalogItems', 'Entities')
+# Each property of a view, nested ones by their dotted path, with the flags Workspace gives it.
+PROPERTIES = {'type': 'object', 'properties': {
+    'view': STR, 'count': {'type': 'integer', 'minimum': 0},
+    'properties': {'type': 'array', 'items': {'type': 'object', 'properties': {
+        'Property': STR, 'Type': {'type': 'string'}, **{flag: {'type': 'boolean'} for flag in
+                                                         ('Searchable', 'Sortable', 'Navigable', 'Groupable', 'Exact', 'Symbol')}},
+        'required': ['Property', 'Type']}},
+}, 'required': ['view', 'count', 'properties']}
 
 
 def endpoints():
@@ -59,6 +76,13 @@ def endpoints():
          tuple(param(k) for k in ['query','view','filter','order_by','boost','select','group_by','scope','terms','navigators']) +
          (param('top', {'type': 'integer', 'minimum': 1, 'maximum': 1000}), param('skip', {'type': 'integer', 'minimum': 0, 'maximum': 10000})),
          'Search instrument metadata to resolve the correct listing; no guessed exchange suffix.', 'index.html', TABLE),
+        ('discovery.search_metadata', 'Search view properties', 'Discovery',
+         (param('view', {'type': 'string', 'enum': list(SEARCH_VIEWS)}, True,
+                'The search view to describe, for example EquityQuotes or Instruments.'),),
+         'Describe every property of one search view: its name (a nested one by its dotted path), its type, and '
+         'whether it can be searched, sorted, navigated, grouped, matched exactly or is a symbol. These are the names '
+         'discovery.search takes in select, filter and order_by.',
+         'index.html', PROPERTIES),
         ('discovery.convert_symbols', 'Symbol conversion', 'Symbology',
          (param('symbols', UNIVERSE, True), param('from_symbol_type'), param('to_symbol_types', STRINGS), param('preferred_country_code')),
          'Convert explicit identifier types using the vendor symbology service.', 'index.html', TABLE),

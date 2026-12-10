@@ -21,6 +21,10 @@ LOG = logging.getLogger(__name__)
 
 
 def reason(error):
+    from .public_transport import site_refusal
+    busy = site_refusal(getattr(error, 'response', None))
+    if busy:
+        return busy['detail']  # the site gateway refused before anything was sent on; nothing ran
     detail = getattr(error, 'detail', None)
     return str(detail if isinstance(detail, str) else error)[:300] or type(error).__name__
 
@@ -44,23 +48,26 @@ async def source_data(network, store, user, agent_id, pulse, parameters):
     return await service_routes.answer(routes, lambda item: source_call(network, store, user, item, pulse, parameters))
 
 
+async def _routed(network, store, user, agent, pulse, parameters):
+    """A source call that goes to the source itself, not through an own key: its answer and how it was reached."""
+    from . import local_sources
+    if agent.get('localId'):
+        # A program on this computer or one shared with it is called directly; Plaza never prices or pays it.
+        return await local_sources.call(network, user, agent, pulse, parameters), 'local'
+    return await network.execute(agent, pulse, parameters, user, store), 'source'
+
+
 async def source_call(network, store, user, item, pulse, parameters):
     """One place's answer to a source call, as `source_data` returns it."""
     from .source_keys import source_of
-    from . import local_sources
     agent = item['entry']
     await network.require_trusted(agent, user['token'])
     if item['connection'] == 'own':
         from phemacast.core.own_key import resolve_own_key
         result = await resolve_own_key(network, agent, user, parameters, item['own'])
         connection = 'own'
-    elif agent.get('localId'):
-        # A program on this computer or one shared with it is called directly; Plaza never prices or pays it.
-        result = await local_sources.call(network, user, agent, pulse, parameters)
-        connection = 'local'
     else:
-        result = await network.execute(agent, pulse, parameters, user, store)
-        connection = 'source'
+        result, connection = await _routed(network, store, user, agent, pulse, parameters)
     if not isinstance(result, dict) or result.get('status') in {'failed', 'error', 'unavailable', 'auth_required', 'credential_required'}:
         error = (result or {}).get('error') if isinstance(result, dict) else ''
         raise HTTPException(502, (agent.get('name') or agent['id']) + ': ' + (error or 'the source did not provide the requested data.'))
@@ -132,7 +139,8 @@ async def source_list(network, store, user, models):
     mappings = await model_mappings(network, user['token'])
     listed = {s['sourceId']: s for s in mappings['sources'] if isinstance(s, dict) and isinstance(s.get('sourceId'), str)}
     rows = []
-    # The sources Plaza trusts for this account that offer data_fetch, and this computer's own (Network.data_sources).
+    # The sources Plaza trusts for this account that offer data_fetch or publish only definitions for the person's own
+    # key, and this computer's own (Network.data_sources).
     for agent in await network.data_sources(user['token']):
         profile = source_of(agent)
         offered = listed.get(profile.get('source_id'))

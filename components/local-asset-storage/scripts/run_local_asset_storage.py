@@ -26,8 +26,10 @@ SITE_CONFIG = ROOT / 'phemacast/configs/asset_storage.pulser'
 PULSES = ('asset_put', 'asset_put_part', 'asset_get', 'asset_list', 'asset_update', 'asset_delete', 'asset_usage',
           'asset_rows_put', 'asset_rows_query', 'asset_vectors_put', 'asset_vectors_search', 'asset_graph_put',
           'asset_graph_query', 'asset_stores', 'asset_console')
-# What a paired device may do here, as Retis MAS Manager decides it by the device's role: read what is kept, store and
-# change it, or change where each kind is kept (the stores). The view's calls are placed by their operation.
+# What a paired device may do here, as Retis MAS Manager decides it: read what is kept, and store and change it. Where
+# each kind is kept (the stores) is its administrators' alone (ADMIN_OPERATIONS, under the Manager's Configure): this
+# computer and the owner's own account through Plaza (Alvin, 2026-12-06, permissions plan P2). The view's calls are
+# placed by their operation.
 READS = ['asset_get', 'asset_list', 'asset_usage', 'asset_rows_query', 'asset_vectors_search', 'asset_graph_query',
          'asset_stores:list', *('asset_console:' + name for name in ('overview', 'list', 'get', 'rows', 'vectors', 'graph'))]
 WRITES = ['asset_put', 'asset_put_part', 'asset_update', 'asset_delete', 'asset_rows_put', 'asset_vectors_put',
@@ -38,9 +40,8 @@ PERMISSION_GROUPS = [
     {'name': 'Read files', 'level': 'read', 'description': 'List and read the files, tables, vectors and graphs kept here, and their usage.',
      'operations': READS},
     {'name': 'Store files', 'level': 'write', 'description': 'Store, change and delete files, tables, vectors and graphs here.',
-     'operations': WRITES},
-    {'name': 'Configure stores', 'level': 'write', 'description': 'Add, change and remove the stores each kind is kept in.',
-     'operations': STORE_CHANGES}]
+     'operations': WRITES}]
+ADMIN_OPERATIONS = list(STORE_CHANGES)
 # The user's own disk: a larger store than a site's, and it always leaves room for the computer itself.
 LIMITS = {'max_total_bytes': 20 * 1024 ** 3, 'min_free_bytes': 2 * 1024 ** 3}
 # What it says beside its row in Retis MAS Manager, in English and Traditional Chinese (prompits.components.health
@@ -96,6 +97,8 @@ def prepare(state, port):
         document['location'] = chosen['location'].strip()  # the files move there when it starts (settle_location)
     write(path, document)
     return path
+
+
 
 
 # Where the files are kept: the index and the files themselves, in the state folder unless the user chose a location.
@@ -203,21 +206,23 @@ def pulser_config(path, document):
     site = json.loads(SITE_CONFIG.read_text())
     state = Path(path).parent
     store = store_root(path, document)  # the index and the files: the chosen location, else the state folder
-    return {'name': NAME, 'host': '127.0.0.1', 'port': document['local_network']['port'], 'plaza_url': '',
-            'role': 'pulser', 'description': 'Files you keep on this computer.', 'tags': site['tags'],
-            'pools': [{'type': 'FileSystemPool', 'name': 'local_asset_storage', 'root_path': str(state / 'agent')}],
-            'asset_storage': {'mode': 'local', 'sweep_seconds': 3600, 'limits': document['limits'],
-                              # The built-in tables, vectors and graph stores move with the files; the list of stores
-                              # stays in the state folder.
-                              'collections_root': str(store / 'collections'), 'stores_file': str(state / 'stores.json'),
-                              'settings_place': 'manager',
-                              'metadata_pool': {'type': 'SQLitePool', 'name': 'asset_metadata',
-                                                'db_path': str(store / 'assets.sqlite')},
-                              'blob_pool': {'type': 'FileSystemPool', 'name': 'asset_blobs',
-                                            'root_path': str(store / 'blobs')}},
-            'supported_pulses': copy.deepcopy([p for p in site['supported_pulses'] if p['name'] in PULSES]),
-            'local_network': {**document['local_network'], 'pulses': list(PULSES),
-                              'permission_groups': copy.deepcopy(PERMISSION_GROUPS)}}
+    config = {'name': NAME, 'host': '127.0.0.1', 'port': document['local_network']['port'], 'plaza_url': '',
+              'role': 'pulser', 'description': 'Files you keep on this computer.', 'tags': site['tags'],
+              'pools': [{'type': 'FileSystemPool', 'name': 'local_asset_storage', 'root_path': str(state / 'agent')}],
+              'asset_storage': {'mode': 'local', 'sweep_seconds': 3600, 'limits': document['limits'],
+                                # The built-in tables, vectors and graph stores move with the files; the list of stores
+                                # stays in the state folder.
+                                'collections_root': str(store / 'collections'), 'stores_file': str(state / 'stores.json'),
+                                'settings_place': 'manager',
+                                'metadata_pool': {'type': 'SQLitePool', 'name': 'asset_metadata',
+                                                  'db_path': str(store / 'assets.sqlite')},
+                                'blob_pool': {'type': 'FileSystemPool', 'name': 'asset_blobs',
+                                              'root_path': str(store / 'blobs')}},
+              'supported_pulses': copy.deepcopy([p for p in site['supported_pulses'] if p['name'] in PULSES]),
+              'local_network': {**document['local_network'], 'pulses': list(PULSES),
+                                'permission_groups': copy.deepcopy(PERMISSION_GROUPS),
+                                'admin_operations': list(ADMIN_OPERATIONS)}}
+    return config
 
 
 def build(path):
@@ -229,7 +234,8 @@ def build(path):
     document = json.loads(Path(path).read_text())
     pulser = AssetStoragePulser(config=pulser_config(path, document), auto_register=False)
     views, phemas = local_publication(pulser, pulser.raw_config['local_network'], Path(path).parent / 'view-releases')
-    return pulser, install_pulser_local(pulser, views=views, phemas=phemas)
+    resource = install_pulser_local(pulser, views=views, phemas=phemas)
+    return pulser, resource
 
 
 def network_mounts():

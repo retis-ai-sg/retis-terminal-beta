@@ -9,6 +9,10 @@ export function normalizeContentOverrides(value){
   if(['retain','unavailable'].includes(policy.onFailure))clean.onFailure=policy.onFailure;
   // The data source the viewer chose for a data panel (an agent identity).
   if(typeof policy.sourceAgentId==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test(policy.sourceAgentId))clean.sourceAgentId=policy.sourceAgentId;
+  // One source per schema: a page's own source for each of its schemas ({schema: agent}), and under ':phema' the
+  // Phema's default for each schema and whether blocks show their sources.
+  if(policy.sources&&typeof policy.sources==='object'&&!Array.isArray(policy.sources)){const sources={};for(const [schema,agent] of Object.entries(policy.sources).slice(0,32))if(/^[A-Za-z0-9_.:-]{1,120}$/.test(schema)&&typeof agent==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test(agent))sources[schema]=agent;if(Object.keys(sources).length)clean.sources=sources;}
+  if(path===':phema'&&policy.showSource===true)clean.showSource=true;
   if(Object.keys(clean).length)result[path]=clean;
  }
  return result;

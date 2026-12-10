@@ -16,7 +16,8 @@ class PinnedPublisherTransport:
         if not agent_id:raise PermissionError('Verified publisher identity required.')
         self.agent_id=agent_id;self.origin=origin(accepted_origin,allow_local=allow_local)
         self.owned_client=client is None
-        self.client=client or httpx.AsyncClient(timeout=15,follow_redirects=False,trust_env=False)
+        from prompits.core import tls
+        self.client=client or tls.async_client(timeout=15,follow_redirects=False)  # the agent, at the asking window's level
 
     async def manifest(self,path,limit):
         """The manifest bytes at an owner-relative path, at most `limit` bytes."""

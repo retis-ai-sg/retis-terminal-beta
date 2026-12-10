@@ -63,16 +63,17 @@ def lan_endpoint(candidate, networks):
         return None
 
 
-async def pinned_context(candidate):
-    """Probe without credentials, then trust only that exact leaf for real I/O.
+async def pinned_context(candidate, level=None):
+    """Probe without credentials, then trust only that exact leaf for real I/O, at `level` (the current edition's
+    when None; `prompits.core.tls`).
 
     The actual request performs its own verified TLS handshake; this avoids a
     probe/request race that would exist if verification were merely disabled.
     """
+    from prompits.core import tls
+    level = tls.current_level() if level is None else tls.level_id(level)
     url = urlsplit(candidate['url'])
-    probe = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    probe.check_hostname = False
-    probe.verify_mode = ssl.CERT_NONE
+    probe = tls.probe_context(level)
     reader, writer = await asyncio.wait_for(asyncio.open_connection(url.hostname,url.port,ssl=probe,server_hostname=url.hostname),2)
     try:
         certificate = writer.get_extra_info('ssl_object').getpeercert(binary_form=True)
@@ -81,11 +82,4 @@ async def pinned_context(candidate):
         await writer.wait_closed()
     if hashlib.sha256(certificate).hexdigest() != candidate['tlsFingerprintSha256']:
         raise ValueError('Local endpoint certificate does not match the paired resource.')
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False  # Literal IP authenticated by the exact approved leaf.
-    context.verify_mode = ssl.CERT_REQUIRED
-    context.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(certificate))
-    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    return context
-
+    return tls.pinned_context(certificate, level, minimum=ssl.TLSVersion.TLSv1_2)

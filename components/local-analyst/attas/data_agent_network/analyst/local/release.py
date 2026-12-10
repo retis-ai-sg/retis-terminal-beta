@@ -6,6 +6,7 @@ from prompits.core.capabilities import digest
 from phemacast.agent_view.contracts import CAPABILITY
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY
+from phemacast.core import phema_picture
 from phemacast.core.layout import GRAMMAR, from_layout
 
 from .contracts import (ENTRY, ENVELOPE, LIST_SOURCE, MAX_LISTS, MAX_RULE_LISTS, MAX_SENTIMENT_RULES, MAX_SOURCES, MAX_STATIC_ENTRIES,
@@ -205,7 +206,9 @@ def phema(publisher, owner=''):
 
 def shipped(publisher):
     """The Phemas this component ships, as install_pulser_local takes them."""
-    return {VIEW_ID: {'name': TITLE, 'revision': PHEMA_REVISION, 'phema': phema(publisher)}}
+    # With the picture of what it shows, which the Terminal's Phema chooser draws before it is opened.
+    return {VIEW_ID: {'name': TITLE, 'revision': PHEMA_REVISION, 'phema': phema(publisher),
+                      'picture': phema_picture.beside(__file__, VIEW_ID)}}
 
 
 __all__ = ['NAME', 'PHEMA_REVISION', 'VIEW', 'phema', 'shipped']

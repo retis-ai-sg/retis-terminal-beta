@@ -2,12 +2,22 @@
 
 A parts list travels as an envelope::
 
-    {"payload": {...}, "signatures": [{"key_id": "...", "algorithm": "ed25519", "signature": "<base64>"}]}
+    {"payload": {...},
+     "signatures": [{"key_id": "...", "algorithm": "ed25519", "signature": "<base64>"}],
+     "signature_list": [{"alg": "ed25519", "kid": "ed25519:...", "sig": "<base64url>"}, ...]}
 
-The signature covers the canonical JSON of `payload` (sorted keys, no spaces, UTF-8). It is checked on top
-of HTTPS, so a mirror or a tampered download cannot change what gets installed. `payload.sequence` only
-grows: a manager refuses a list older than the newest one it has accepted, so an old list (with old,
-vulnerable versions) cannot be replayed.
+Both cover the canonical JSON of `payload` (sorted keys, no spaces, UTF-8). They are checked on top of HTTPS, so a
+mirror or an altered download cannot change what gets installed. `payload.sequence` only grows: a manager refuses a
+list older than the newest one it has accepted, so an old list (with old, vulnerable versions) cannot be replayed.
+
+- `signatures` is the first format: one Ed25519 signature over the canonical bytes, by a key id the manager was given.
+  Older managers read only this, and skip entries that aren't Ed25519.
+- `signature_list` is a `prompits.core.signing` list for the purpose `prompits.parts-list/1`, made by the
+  publisher's Ed25519 key and any other key it holds. This manager counts the Ed25519 entry and skips
+  entries of algorithms it doesn't know.
+
+What a manager needs (`verify`): the list's Ed25519 entry verifies, or the `signatures` Ed25519 entry
+does, as before.
 
 Payload, schema `prompits.parts-list/1`::
 
@@ -33,15 +43,22 @@ import base64
 import json
 import re
 import string
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping
 
 from cryptography.exceptions import InvalidSignature
 
 from prompits.components.settings import SettingsError, parse_fields
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from prompits.core import signing
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 SCHEMA = "prompits.parts-list/1"
+PURPOSE = "prompits.parts-list/1"
+STANDARD = "standard"
+LEVELS = (STANDARD,)
+ED25519 = signing.Requirement([["ed25519"]])  # what the signature list must meet
+# Key id -> the publisher's Ed25519 public key, raw 32 bytes or a cryptography public key object.
+TrustedKeys = Mapping[str, Any]
 ARCHIVE_FORMATS = ("zip", "tar.gz")
 PLACEHOLDERS = frozenset({"python", "component_dir", "data_dir", "port"})
 
@@ -101,6 +118,8 @@ class PartsList:
     sequence: int
     issued_at: str
     components: tuple[Component, ...]
+    # The strongest level its signatures met when it was verified (`verify`); empty for a payload parsed unchecked.
+    signed_level: str = ""
 
     def component(self, component_id: str) -> Component | None:
         return next((item for item in self.components if item.id == component_id), None)
@@ -110,46 +129,98 @@ def canonical_bytes(payload: Mapping[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def sign(payload: Mapping[str, Any], private_key: Ed25519PrivateKey, key_id: str) -> dict[str, Any]:
-    """Wrap `payload` in a signed envelope (release tooling)."""
+def sign(payload: Mapping[str, Any], private_key, key_id: str, **more_keys: Any) -> dict[str, Any]:
+    """Wrap `payload` in a signed envelope (release tooling): `private_key` is the publisher's Ed25519 private
+    key (a cryptography key object), which makes the `signatures` entry. This copy signs with no other key."""
+    if any(more_keys.values()):
+        raise PartsListError("this copy signs parts lists with the Ed25519 key alone")
     parse_payload(payload)
     signature = private_key.sign(canonical_bytes(payload))
-    return {
+    envelope = {
         "payload": payload,
         "signatures": [{"key_id": key_id, "algorithm": "ed25519", "signature": base64.b64encode(signature).decode("ascii")}],
     }
+    return envelope
 
 
-def verify(envelope: Mapping[str, Any], trusted_keys: Mapping[str, bytes | Ed25519PublicKey],
-           *, min_sequence: int = 0) -> PartsList:
-    """Check the envelope's signature against `trusted_keys` (key id -> raw 32-byte Ed25519 public key) and parse it.
+def publisher_keys(trusted_keys: TrustedKeys, public_keys: Any = ()) -> signing.PublicKeySet:
+    """The publisher's keys for `signature_list`: the Ed25519 keys the manager trusts for `signatures` (the
+    same keys, named by their `ed25519:` ids there). This copy takes no other key, so `public_keys` is
+    passed over."""
+    found: dict[str, signing.PublicKey] = {}
+    try:
+        for value in trusted_keys.values():
+            key = signing.PublicKey("ed25519", _raw(value))
+            found.setdefault(key.kid, key)
+        return signing.PublicKeySet(found.values())
+    except (signing.SigningError, TypeError) as error:
+        raise PartsListError(f"a parts list key is not usable: {error}") from error
 
-    Raises PartsListError unless one signature by a trusted key verifies and `sequence >= min_sequence`.
+
+def verify(envelope: Mapping[str, Any], trusted_keys: TrustedKeys, *, min_sequence: int = 0, public_keys: Any = (),
+           level: str = STANDARD) -> PartsList:
+    """Check the envelope's signatures and parse it.
+
+    `trusted_keys` maps the `signatures` key ids to raw 32-byte Ed25519 public keys. `level` is what this
+    manager needs: `standard`, the only level here. Raises PartsListError unless the signatures meet it and
+    `sequence >= min_sequence`.
     """
+    if level not in LEVELS:
+        raise PartsListError(f"unknown signature level {level!r}")
     if not isinstance(envelope, Mapping) or not isinstance(envelope.get("payload"), Mapping):
         raise PartsListError("parts list has no payload")
     payload = envelope["payload"]
+    try:
+        signed_level = _check_list(envelope, payload, publisher_keys(trusted_keys, public_keys), STANDARD)
+    except PartsListError as error:
+        if not _legacy_verified(envelope, payload, trusted_keys):
+            raise PartsListError(f"parts list is not signed by a trusted key ({error})") from None
+        signed_level = STANDARD
+    return _parsed(payload, min_sequence, signed_level)
+
+
+def _parsed(payload: Mapping[str, Any], min_sequence: int, signed_level: str) -> PartsList:
+    """The verified payload parsed, unless it is older than `min_sequence`."""
+    parts = parse_payload(payload)
+    if parts.sequence < min_sequence:
+        raise PartsListError(f"parts list sequence {parts.sequence} is older than accepted {min_sequence}")
+    return replace(parts, signed_level=signed_level)
+
+
+def _check_list(envelope: Mapping[str, Any], payload: Mapping[str, Any], keys: signing.PublicKeySet,
+                level: str) -> str:
+    """Verify `signature_list` to `level`; the strongest level it meets."""
+    if "signature_list" not in envelope:
+        raise PartsListError("it has no signature list")
+    try:
+        signing.verify_json(payload, PURPOSE, envelope["signature_list"], keys, ED25519)
+    except signing.SignatureUnverifiable:
+        raise PartsListError(f"this computer can't check {level} signatures; it needs a newer app") from None
+    except (signing.SignatureRejected, signing.SigningError) as error:
+        raise PartsListError(f"its signature list doesn't meet {level}: {error}") from None
+    return STANDARD
+
+
+def _raw(value: Any) -> bytes:
+    return value.public_bytes_raw() if hasattr(value, "public_bytes_raw") else bytes(value)
+
+
+def _legacy_verified(envelope: Mapping[str, Any], payload: Mapping[str, Any], trusted_keys: TrustedKeys) -> bool:
+    """The first format: one Ed25519 signature by a trusted key id, checked exactly as managers before step 4a do."""
     message = canonical_bytes(payload)
-    verified = False
     for entry in envelope.get("signatures") or ():
         if not isinstance(entry, Mapping) or entry.get("algorithm") != "ed25519":
             continue
         key = trusted_keys.get(str(entry.get("key_id") or ""))
         if key is None:
             continue
-        public_key = key if isinstance(key, Ed25519PublicKey) else Ed25519PublicKey.from_public_bytes(bytes(key))
         try:
-            public_key.verify(base64.b64decode(str(entry.get("signature") or ""), validate=True), message)
+            signature = base64.b64decode(str(entry.get("signature") or ""), validate=True)
+            Ed25519PublicKey.from_public_bytes(_raw(key)).verify(signature, message)
         except (InvalidSignature, ValueError):
             continue
-        verified = True
-        break
-    if not verified:
-        raise PartsListError("parts list is not signed by a trusted key")
-    parts = parse_payload(payload)
-    if parts.sequence < min_sequence:
-        raise PartsListError(f"parts list sequence {parts.sequence} is older than accepted {min_sequence}")
-    return parts
+        return True
+    return False
 
 
 def parse_payload(payload: Mapping[str, Any]) -> PartsList:

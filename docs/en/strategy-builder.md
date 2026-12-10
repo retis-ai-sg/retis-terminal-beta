@@ -34,20 +34,33 @@ To practice editing, select the fast EMA block, change its period to 10 in the *
 
 ## 3. Follow the strategy one bar at a time
 
-1. Open **Walk** and select **History**. Enter `2330.TW`, choose daily bars, and select **From – to** under **Period**. Use roughly six months of recent data so both averages have time to warm up.
+1. Open **Walk**. Under **Start**, enter `2330.TW` as the **Ticker** and select **History**. Choose daily bars and select **From – to** under **Period**. Use roughly six months of recent data so both averages have time to warm up.
 2. Under **Data for each input**, choose an available source for price history. If needed, install [Local yfinance](local-yfinance.md) in Retis MAS Manager, then return to the Builder and reload sources.
-3. Check the points shown on the **Walk** button before running. When it finishes, use **Next step** to follow the closing price, the two averages, the crossover conditions, and the resulting position. The record under the canvas shows the values bar by bar. You can step through or replay the completed run for free.
+3. Check the points shown on the **Walk** button before running: a history walk costs what a backtest does. When it finishes, use **Next step** to follow the closing price, the two averages, the crossover conditions, and the resulting position. The record under the canvas shows the values bar by bar. You can step through or replay the completed run for free.
 4. Choose **Save record** to keep this run in the Terminal and find it again under **Records**.
 
 **Warm-up** is the history a calculation needs before it can give a usable value. If no crossover happens in your chosen period, the strategy can remain flat. Look at the crossover values in the record to see what happened.
 
 ## 4. Save it and open it in Strategy Monitor
 
-1. Choose **Save as…**, select a storage location offered by the Builder, and save the strategy. Use **Open…** to find it again. **Save record** keeps one run’s values, while **Save as…** keeps the reusable strategy.
+1. Choose **Save as…** and, under **Keep it in**, choose **Local AssetStorage** (on your computer; install it in [Retis MAS Manager](local-components.md#local-assetstorage) first if it isn't there). Until you save it, a draft is kept in this window only. **Open…** finds it again; it also opens strategies from this window, the Strategy Producer, the Calculator, a Strategy Monitor or a template. **Save record** keeps one run’s values, while **Save as…** keeps the reusable strategy.
 2. Open **Strategy Monitor** from **New Data Browser** in the same Terminal.
 3. Return to Strategy Builder and choose **Send to Strategy Monitor**. Select a destination if asked. If the Builder asks for access to other panels, open its **♧** permissions control, allow that access, and send again.
 4. Switch to Strategy Monitor. The strategy appears within about 15 seconds, stopped. Start a backtest there when ready. [Strategy Monitor basics](strategy-monitor.md)
 
+A sent draft stays connected (**⇄**): each change in the Builder goes to Strategy Monitor, and a change made in Strategy Monitor's settings is drawn in the Builder. A running strategy takes the change when it stops. **Disconnect** ends the link. **Open from Monitor** brings a Strategy Monitor strategy back as blocks, connected the same way.
+
 The Builder’s **Walk** is for inspecting how the rules behave on individual bars. Strategy Monitor is where you run backtests and paper trading.
+
+## More tools
+
+- **Arrange** lays the blocks out along the wires, or snaps them to the grid.
+- **Assemble…** turns the chosen blocks into one block; **Disassemble one level** opens it up again.
+- **Save as reusable block…** keeps an assembled block or a Data source block in **My blocks**, to use in other strategies.
+- **New → Blank calculation** starts a calculation instead of a strategy: the values wired into **End** are its outputs, and **Add as block** puts it into a strategy as one block.
+- **👁 Watch** on a chosen block keeps its value in the watch line above the record.
+- **Live walk:** choose **Live** under **Start** to walk the newest bars as they come. It spends points at each update, so stop it when you are done.
+- Results are marked **Simulation only, not investment advice**.
+- If you close the Builder or quit Retis Terminal with an unsaved draft, it asks whether to save first.
 
 [Connect an AI app to Retis Terminal with MCP](mcp.md)

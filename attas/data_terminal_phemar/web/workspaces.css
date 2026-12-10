@@ -48,6 +48,14 @@
 .workspace-error:empty{display:none}
 .workspace-manager button:focus-visible,.workspace-manager input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
+/* Role workspaces: the templates the App Consultant publishes, opened as a new workspace of the person's own. */
+.role-workspaces{min-width:0;margin-top:17px}
+.role-workspaces:empty{display:none}
+.role-workspace-list{max-height:min(240px,30dvh)}
+.role-workspaces-status{display:flex;align-items:center;gap:8px;margin:0;color:var(--muted);font-size:10px;line-height:1.6;overflow-wrap:anywhere}
+.role-workspaces-status small{color:var(--dim);font-family:var(--mono);font-size:9px}
+.role-workspaces-status button{min-height:26px;padding:4px 9px;font-size:9px}
+
 @media(max-width:720px){
   .top-actions .workspace-control .workspace-toggle{display:inline-flex;width:28px;height:29px}
   .workspace-control .workspace-toggle .icon{width:15px;height:15px}

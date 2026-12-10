@@ -9,12 +9,12 @@ with its id, the computer's name and its certificate's SHA-256 (`pin`). A device
    a random value (`commitment`); the Manager answers with its own random value, and the device reveals its value.
 2. Both screens show the same six-digit code (`pairing_code`) made from both values, both keys and the pin. Each side
    committed to its value before seeing the other's, so someone else on the network can't choose a code that matches.
-3. The request waits until the owner approves it in the Manager's page, with a role (Viewer, Operator or Admin).
+3. The request waits until the owner approves it in the Manager's page.
 
 Every request the device sends is signed by its key (`sign_request`): method, path, query, the digest of the exact
 body bytes, a nonce, the time, and the Manager's id and pin, so a signature is good for one request to one Manager,
-once. TLS pins the Manager; the signature pins the device. The Manager decides every call by the device's role and the
-components the owner switched on for it; the components themselves still serve only 127.0.0.1.
+once. TLS pins the Manager; the signature pins the device. The Manager decides every call by the components the owner
+switched on for paired devices; the components themselves still serve only 127.0.0.1.
 
 This module is the protocol both sides share, the Manager's advert, and the device's side: finding Managers on the
 LAN, pairing, and the rows a Terminal lists for a paired computer's resources.
@@ -119,6 +119,8 @@ def sign_request(private_key, *, manager_id: str, pin: str, method: str, path: s
     return b64(_canonical({'claims': claims, 'key': b64(public_raw(private_key)), 'signature': b64(signature)}))
 
 
+
+
 class NonceCache:
     """Nonces seen in the last 2 x SKEW_SECONDS; a repeat is a replay."""
 
@@ -156,25 +158,31 @@ def unb64_long(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
 
 
+
+
 def verify_request(header: str, *, manager_id: str, pin: str, method: str, path: str, query: str, body: bytes,
-                   key_for, nonces: NonceCache, clock=time.time) -> dict:
-    """The request's claims once its device signed it for this Manager, now, once. `key_for(device_id, key)` returns the
-    public key the Manager trusts for that device (the stored one; while pairing, the one the request carries), or None.
-    Raises PermissionError otherwise."""
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    claims, key, signature = read_signed(header)
-    if claims['schema'] != REQUEST_SCHEMA or not isinstance(claims['device'], str) or not DEVICE_ID.match(claims['device']):
+                   key_for, nonces: NonceCache, clock=time.time,
+                   ) -> dict:
+    """The request's claims once its device signed it for this Manager, now, once: `key_for(device_id, key)` returns
+    the public key the Manager trusts for that device (the stored one; while pairing, the one the request carries), or
+    None. Raises PermissionError otherwise."""
+    claims, key, proof = read_signed(header)
+    if not isinstance(claims['device'], str) or not DEVICE_ID.match(claims['device']):
         raise PermissionError('The device signature is malformed.')
-    if claims['device'] != device_id(key):
-        raise PermissionError('The device key does not match its id.')
-    trusted = key_for(claims['device'], key)
-    if trusted is None or not hmac.compare_digest(bytes(trusted), key):
-        raise PermissionError('This device is not paired with this computer.')
-    try:
-        Ed25519PublicKey.from_public_bytes(key).verify(signature, _canonical(claims))
-    except (InvalidSignature, ValueError) as error:
-        raise PermissionError('The device signature does not verify.') from error
+    if key is not None:  # the device's Ed25519 signature
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        if claims['schema'] != REQUEST_SCHEMA:
+            raise PermissionError('The device signature is malformed.')
+        if claims['device'] != device_id(key):
+            raise PermissionError('The device key does not match its id.')
+        trusted = key_for(claims['device'], key)
+        if trusted is None or not hmac.compare_digest(bytes(trusted), key):
+            raise PermissionError('This device is not paired with this computer.')
+        try:
+            Ed25519PublicKey.from_public_bytes(key).verify(proof, _canonical(claims))
+        except (InvalidSignature, ValueError) as error:
+            raise PermissionError('The device signature does not verify.') from error
     if claims['manager'] != manager_id or claims['pin'] != pin:
         raise PermissionError('This request was signed for another computer.')
     if not isinstance(claims['ts'], int) or abs(clock() - claims['ts']) > SKEW_SECONDS:
@@ -276,35 +284,49 @@ class PairedSession:
 
     def __init__(self, key, manager_id: str, pin: str, address: str, port: int):
         self.key, self.manager_id, self.pin = key, manager_id, pin
+        self.address = address
         self.base = f'https://{address}:{int(port)}'
-        self._context = None
+        self._contexts = {}
 
-    async def context(self):
-        if self._context is None:
+
+    def _level(self, level=None) -> str:
+        from prompits.core import tls
+        if level is not None:
+            return tls.level_id(level)
+        return tls.current_level()
+
+
+    async def context(self, level=None):
+        """The context at `level` (the current link level when None, `prompits.core.tls`), made once per level and
+        pinned to the certificate."""
+        level = self._level(level)
+        if level not in self._contexts:
             from .tls import pinned_context
-            self._context = await pinned_context({'url': self.base, 'tlsFingerprintSha256': self.pin})
-        return self._context
+            self._contexts[level] = await pinned_context({'url': self.base, 'tlsFingerprintSha256': self.pin}, level)
+        return self._contexts[level]
 
-    async def client(self, timeout=120):
+    async def client(self, timeout=120, level=None):
         import httpx
+        level = self._level(level)
         try:
-            context = await self.context()
+            context = await self.context(level)
         except OSError as problem:  # not on this network now (asyncio's timeout is an OSError): nothing was sent
             raise httpx.ConnectError(f'{self.base} is not answering on this network.') from problem
         # A computer that left this network is given up on quickly, so its call can go through Plaza instead.
-        return httpx.AsyncClient(verify=context, trust_env=False, follow_redirects=False,
+        from prompits.core import tls
+        return httpx.AsyncClient(verify=context, trust_env=False, follow_redirects=False, headers={tls.HEADER: level},
                                  timeout=httpx.Timeout(timeout, connect=min(timeout, CONNECT_SECONDS)))
 
     def sign(self, method: str, path: str, body: bytes = b'', query: str = '') -> dict:
         return {HEADER: sign_request(self.key, manager_id=self.manager_id, pin=self.pin, method=method, path=path,
                                      query=query, body=body)}
 
-    async def send(self, method: str, path: str, body=None, *, timeout=10) -> dict:
+    async def send(self, method: str, path: str, body=None, *, timeout=10, level=None) -> dict:
         content = json.dumps(body, separators=(',', ':')).encode() if body is not None else b''
         headers = self.sign(method, path, content)
         if body is not None:
             headers['content-type'] = 'application/json'
-        async with await self.client(timeout) as client:
+        async with await self.client(timeout, level) as client:
             answer = await client.request(method, self.base + path, content=content or None, headers=headers)
         try:
             value = answer.json()
@@ -324,6 +346,28 @@ class PairingError(RuntimeError):
 # What a system calls a device that has no name of its own (iOS gives every app "localhost"): never a device's name.
 PLACEHOLDER_NAMES = frozenset({'localhost', 'localhost.localdomain', 'unknown'})
 NAME_NEEDED = 'Name this device before pairing.'
+
+
+class Signer:
+    """This device's signature for one paired computer when its requests go another way (through Pipeline). Read from
+    this device's records at each call, so a forgotten computer's is no longer offered. The address is never used, only
+    the Manager's id and certificate pin."""
+
+    def __init__(self, pairings: 'Pairings', computer_id: str):
+        self.pairings, self.computer_id = pairings, computer_id
+
+    def _session(self) -> PairedSession:
+        computer = self.pairings.state()['computers'].get(self.computer_id)
+        if not isinstance(computer, dict) or not computer.get('pin'):
+            raise PairingError('This device is no longer paired with that computer.')
+        return PairedSession(self.pairings.key(), computer['id'], computer['pin'], '127.0.0.1', 1)
+
+
+    def sign(self, method: str, path: str, body: bytes = b'', query: str = '') -> dict:
+        return self._session().sign(method, path, body, query)
+
+
+
 
 
 def device_name(value) -> str:
@@ -491,7 +535,8 @@ class Pairings:
 
     async def _session(self, computer: dict) -> PairedSession:
         known = self.sessions.get(computer['id'])
-        if known and known.pin == computer['pin']:
+        same = known is not None and known.pin == computer['pin']
+        if same:
             return known
         key, error = self.key(), None
         for address in computer['addresses']:
@@ -506,6 +551,11 @@ class Pairings:
         raise PairingError(f"{computer['name']} isn't answering on this network." if not isinstance(error, ValueError)
                            else f"{computer['name']} answers with another certificate. Pair with it again.")
 
+    def signer(self, computer: dict) -> 'Signer':
+        """What signs this device's requests to `computer` when they go another way (through Pipeline; Signer)."""
+        return Signer(self, computer['id'])
+
+
     # ----- pairing
     async def ask(self, manager_id: str, name) -> dict:
         """Ask a Manager found on this network to pair, under the name the person gave this device; its owner approves
@@ -516,13 +566,14 @@ class Pairings:
             raise PairingError('That computer is not on this network now.', 404)
         key, nonce = self.key(), secrets.token_bytes(32)
         self.sessions.pop(manager_id, None)
-        session = await self._session(row)
+        kept = {}
+        session = await self._session({**row, **kept})
         answer = await session.send('POST', '/pair', {'name': name, 'platform': self.platform,
                                                       'commitment': commitment(nonce), **self.told()})
         state = self.state()
         state['name'] = name
         computer = {'id': row['id'], 'name': row['name'], 'pin': row['pin'], 'addresses': row['addresses'],
-                    'port': row['port'], 'state': answer.get('state', 'pending'), 'asked': self.clock()}
+                    'port': row['port'], 'state': answer.get('state', 'pending'), 'asked': self.clock(), **kept}
         if computer['state'] == 'pending':
             manager_nonce = unb64(str(answer.get('manager_nonce') or ''), 32)
             await session.send('POST', '/pair/reveal', {'nonce': b64(nonce)})

@@ -144,11 +144,24 @@ def _kalman(intercept, x, y, window, delta):
 
 
 def _pvalues(statistics, variables):
-    from statsmodels.tsa.adfvalues import mackinnonp
+    """MacKinnon p-values of ADF statistics, each what statsmodels' mackinnonp gives it, worked out for the whole array
+    at once from mackinnonp's own tables: one scipy call, not one per window."""
+    from statsmodels.tsa import adfvalues
+    statistics = np.asarray(statistics, dtype=float)
     output = np.full(len(statistics), np.nan)
-    for i, value in enumerate(statistics):
-        if math.isfinite(value):
-            output[i] = mackinnonp(float(value), regression='c', N=variables)
+    finite = np.flatnonzero(np.isfinite(statistics))
+    try:
+        n = variables - 1
+        high, low, star = adfvalues._tau_maxs['c'][n], adfvalues._tau_mins['c'][n], adfvalues._tau_stars['c'][n]
+        small, large = adfvalues._tau_smallps['c'][n], adfvalues._tau_largeps['c'][n]
+    except (AttributeError, KeyError, IndexError):  # a statsmodels without these tables: one value at a time
+        for i in finite:
+            output[i] = adfvalues.mackinnonp(float(statistics[i]), regression='c', N=variables)
+        return output
+    from scipy.stats import norm
+    value = statistics[finite]
+    found = norm.cdf(np.where(value <= star, np.polyval(small[::-1], value), np.polyval(large[::-1], value)))
+    output[finite] = np.where(value > high, 1.0, np.where(value < low, 0.0, found))
     return output
 
 

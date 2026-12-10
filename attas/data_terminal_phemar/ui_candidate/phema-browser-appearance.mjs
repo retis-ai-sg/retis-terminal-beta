@@ -15,13 +15,41 @@ configureRendererUI((host,context={})=>{const locale=host?resolvedLocale(host):c
 // A kept result names when it was fetched: the time today, the date and time before today.
 const keptTime=at=>displayDateTime(at).slice(0,10)===displayDateTime(Date.now()).slice(0,10)?displayTime(at):displayDateTime(at);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// A data panel's own source menu, as the Semiconductor Watch has one on each block: Automatic, then each source this
-// viewer can use for the panel's data (the Terminal's per-panel choice). It shows when there is a choice to make.
+// One source per schema (AGENTS.md): each block reads each of its schemas from its own choice, else the Phema's default
+// for that schema, else the automatic choice. The menus show only in Phema Edit; outside it a block names its source
+// when the Phema's "Show source on blocks" is on. Each list holds only the sources serving that schema, by place.
+const PHEMA=':phema';
+function sourceName(rows,id){return (rows||[]).find(row=>row.id===id)?.name||'';}
+function placeOptions(rows,chosen){
+ const places=[...new Set((rows||[]).map(row=>row.place||'This Plaza'))];
+ const option=row=>uiHTML`<option value="${esc(row.id)}" ${row.id===chosen?'selected':''}>${esc(row.name)}</option>`;
+ if(places.length<2)return (rows||[]).map(option).join('');
+ return places.map(place=>uiHTML`<optgroup label="${esc(translate(currentLocale(),place))}">${rows.filter(row=>(row.place||'This Plaza')===place).map(option).join('')}</optgroup>`).join('');
+}
+// {schema: {agentId, name, from}}: what each of a block's schemas reads from now ('block' or 'phema'); unnamed is automatic.
+export function panelSourceChoices(menu){
+ const result={};
+ for(const schema of menu?.schemas||[]){const id=schema.chosen||schema.default;if(id)result[schema.id]={agentId:id,name:sourceName(schema.sources,id)||id,from:schema.chosen?'block':'phema'};}
+ return result;
+}
+function schemaSelect(target,schema){
+ const fallback=schema.default?sourceName(schema.sources,schema.default)||schema.default:translate(currentLocale(),'Automatic');
+ return uiHTML`<select data-source-block="${esc(target)}" data-schema="${esc(schema.id)}" class="${schema.chosen?'':'source-follows'}" aria-label="${esc(translate(currentLocale(),'Source for {0}',translate(currentLocale(),schema.label||schema.id)))}"><option value="">${label('Phema default · {0}',fallback)}</option>${placeOptions(schema.sources,schema.chosen)}</select>`;
+}
 export function sourceMenu(panel,browser,sourceMode){
- const menu=panel.referenceId?browser.panelSources?.[panel.referenceId]:null,rows=Array.isArray(menu?.sources)?menu.sources:[];
- if(!rows.length||(rows.length<2&&!menu.chosen))return '';
- const chosen=rows.some(row=>row.id===menu.chosen)?menu.chosen:'';
- return uiHTML`<label class="panel-source" title="Data source"><span>${label('Source')}</span><select data-panel-source="${esc(browser.id+'/'+panel.referenceId)}" aria-label="Data source" ${sourceMode==='snapshot'?'disabled':''}><option value="">${label('Automatic')}</option>${rows.map(row=>uiHTML`<option value="${esc(row.id)}" ${row.id===chosen?'selected':''}>${esc(row.name)}${row.local?uiHTML` · ${label('Local')}`:''}</option>`).join('')}</select></label>`;
+ const menu=panel.referenceId?browser.panelSources?.[panel.referenceId]:null,schemas=Array.isArray(menu?.schemas)?menu.schemas:[];
+ if(!schemas.length)return '';
+ const target=browser.id+'/'+panel.referenceId;
+ if(!browser.editMode){
+  // Outside Phema Edit: the source's name when the Phema shows sources; a page with several schemas names its own.
+  if(!browser.panelSources?.[PHEMA]?.showSource||schemas.length!==1)return '';
+  const chosen=panelSourceChoices(menu)[schemas[0].id];
+  return uiHTML`<span class="muted panel-source-name" title="Data source">· ${chosen?esc(chosen.name):label('Automatic')}</span>`;
+ }
+ if(sourceMode==='snapshot')return '';
+ if(schemas.length===1)return uiHTML`<label class="panel-source" title="Data source">${schemaSelect(target,schemas[0])}</label>`;
+ const own=schemas.filter(schema=>schema.chosen).length;
+ return uiHTML`<details class="panel-sources"><summary>${label('Sources · {0}',schemas.length)}${own?uiHTML` <span class="muted">(${label('{0} own',own)})</span>`:''}</summary><div class="panel-sources-pop" role="group" aria-label="Data sources"><strong>${label('Sources for {0}',panel.title||'')}</strong>${schemas.map(schema=>uiHTML`<label><span>${label(schema.label||schema.id)}</span>${schemaSelect(target,schema)}</label>`).join('')}<small>${label('Each list holds only sources that have that data. Phema default follows the Phema’s default sources.')}</small></div></details>`;
 }
 // The references a control binds ({"$result": …}), besides the panel's own.
 function boundReferences(value,found=new Set(),depth=0){
@@ -61,20 +89,33 @@ export function contentPanel(panel,browser,state,style){
  const body=referenceStatus==='unavailable'&&result?.reason===NOT_ANSWERING?uiHTML`<p class="panel-note" role="status">${notAnsweringLabel(result.message)}</p>`:referenceStatus==='blocked'&&result?.reason==='trust-unconfirmed'?uiHTML`<div class="panel-approval" role="status"><strong>Can’t confirm trust, retrying…</strong><p>Plaza hasn’t confirmed this layout’s agents yet. It reloads by itself in a few seconds.</p></div>`:referenceStatus==='blocked'?uiHTML`<div class="panel-approval" role="note"><strong>Approval required</strong><p>Approve this layout in Phema permissions to load its panels.</p><button type="button" class="button" data-phema-permissions="${esc(browser.id)}">Approve</button>${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}</div>`:unavailable&&result?.reason==='manual'?uiHTML`<p class="panel-note">Refresh content</p>`:unavailable&&panel.fallback?mediaHTML('text',panel.fallback):waiting?uiHTML`<div class="content-loading" role="status" aria-live="polite"><span class="content-loading-spinner" aria-hidden="true"></span><span>Loading data…</span></div>`:missing?failureMessage(result?.reason||state.error)?uiHTML`<p class="panel-note">${label(failureMessage(result?.reason||state.error))}</p>`:result?.reason||state.error?mediaHTML('text',{text:result?.reason||state.error}):uiHTML`<p class="panel-note">Data unavailable. Refresh to try again.</p>`:custom?customBody||uiHTML`<p class="panel-note">Renderer unavailable</p>`:mediaHTML(panel.type,value,{label:key=>translate(browser.uiLanguage||currentLocale(),key),uiLabel:label,uiAttribute:attribute,resourcePolicy:state.security});
  // A panel showing a result kept from an earlier fetch says when it was fetched, until ↻ fetches it anew.
  const keptAt=sourceMode!=='snapshot'&&result?.status==='ready'&&result.kept===true&&result.resolvedAt?result.resolvedAt:null;
- const renderKey=JSON.stringify([panel,value,referenceStatus,result?.reason,state.error,browser.editMode,style,sourceMode,currentDisplayFormat(),displayTimezone(),keptAt,panel.referenceId?browser.panelSources?.[panel.referenceId]:null]);
- return uiHTML`<section data-panel-id="${esc(panel.id)}" data-content-render="${esc(renderKey)}" data-content-interaction="${esc(browser.id+'/'+(panel.referenceId||''))}" class="template-panel composition-content ${esc(appearanceClass(appearance))} panel-${esc(panel.type)}" style="${esc(style)}"><div class="panel-heading">${uiHTML`<h3>${label(panel.title)}</h3>`}${panel.referenceId?uiHTML`<button type="button" class="block-refresh-button" data-content-refresh="${esc(browser.id+'/'+panel.referenceId)}" title="Refresh content" aria-label="Refresh content" ${sourceMode==='snapshot'||result?.status==='resolving'?'disabled':''}>↻</button>`:''}${sourceMenu(panel,browser,sourceMode)}${browser.editMode?uiHTML`<button type="button" class="block-refresh-button" data-content-config="${esc(browser.id+'/'+(panel.referenceId||''))}" title="Configure component" aria-label="Phema content">⚙</button>`:''}<span class="muted" title="${esc(keptAt?displayTimeTitle(keptAt):failureText(result?.reason,result?.message))}">${keptAt?label('Updated {0}',keptTime(keptAt)):label(sourceMode==='snapshot'?'Snapshot':({pending:'Pending',resolving:'Resolving',ready:'Ready',stale:'Stale',unavailable:'Unavailable',failed:'Failed'})[referenceStatus]||'Static content')}</span></div>${body}${unavailable&&panel.fallback?uiHTML`<small class="panel-note">Fallback content</small>`:''}</section>`;
+ const renderKey=JSON.stringify([panel,value,referenceStatus,result?.reason,state.error,browser.editMode,style,sourceMode,currentDisplayFormat(),displayTimezone(),keptAt,panel.referenceId?browser.panelSources?.[panel.referenceId]:null,browser.panelSources?.[PHEMA]||null]);
+ // A page an agent draws refreshes itself: its heading has no ↻ or status, and it learns its sources by schema here.
+ const agentView=panel.type==='custom'&&panel.capability?.id==='phemacast:agent-view';
+ const viewSources=agentView&&panel.referenceId?JSON.stringify({sources:panelSourceChoices(browser.panelSources?.[panel.referenceId]),showSource:!!browser.panelSources?.[PHEMA]?.showSource}):'';
+ return uiHTML`<section data-panel-id="${esc(panel.id)}" data-content-render="${esc(renderKey)}" data-content-interaction="${esc(browser.id+'/'+(panel.referenceId||''))}" ${viewSources?uiHTML`data-view-sources="${esc(viewSources)}"`:''} class="template-panel composition-content ${esc(appearanceClass(appearance))} panel-${esc(panel.type)}" style="${esc(style)}"><div class="panel-heading">${uiHTML`<h3>${label(panel.title)}</h3>`}${panel.referenceId&&!agentView?uiHTML`<button type="button" class="block-refresh-button" data-content-refresh="${esc(browser.id+'/'+panel.referenceId)}" title="Refresh content" aria-label="Refresh content" ${sourceMode==='snapshot'||result?.status==='resolving'?'disabled':''}>↻</button>`:''}${sourceMenu(panel,browser,sourceMode)}${browser.editMode?uiHTML`<button type="button" class="block-refresh-button" data-content-config="${esc(browser.id+'/'+(panel.referenceId||''))}" title="Configure component" aria-label="Phema content">⚙</button>`:''}${agentView&&panel.referenceId?'':uiHTML`<span class="muted" title="${esc(keptAt?displayTimeTitle(keptAt):failureText(result?.reason,result?.message))}">${keptAt?label('Updated {0}',keptTime(keptAt)):label(sourceMode==='snapshot'?'Snapshot':({pending:'Pending',resolving:'Resolving',ready:'Ready',stale:'Stale',unavailable:'Unavailable',failed:'Failed'})[referenceStatus]||'Static content')}</span>`}</div>${body}${unavailable&&panel.fallback?uiHTML`<small class="panel-note">Fallback content</small>`:''}</section>`;
 }
 export function mountContent(root=document){mountScenes(root);mountMedia(root);mountCustom(root);}
 const SNAPSHOT_STATUS={ready:'Ready',partial:'Partial',completed:'Complete',loading:'Loading',waiting:'Waiting',unavailable:'Unavailable'};
 export async function openContentSnapshots(id,request,onSaved=null,onSources=null){
  const dialog=document.createElement('dialog');dialog.className='config-dialog';
- dialog.innerHTML=uiHTML`<div class="config-dialog-header"><h2>Phema content</h2><button type="button" data-close aria-label="Close">×</button></div><div class="config-dialog-body"><label data-source-choice hidden>Data source<select name="source"></select></label><label>Source mode<select name="mode"><option value="parameters">Parameters</option><option value="snapshot">Snapshot</option></select></label><label>Snapshot<select name="snapshot"></select></label><div class="phema-snapshot-actions"><button type="button" data-view>View Content</button><button type="button" data-save>Save snapshot</button><button type="button" data-use>Apply</button></div><p role="status"></p><pre hidden></pre></div>`;
+ dialog.innerHTML=uiHTML`<div class="config-dialog-header"><h2>Phema content</h2><button type="button" data-close aria-label="Close">×</button></div><div class="config-dialog-body"><fieldset class="default-sources" data-source-choice hidden><legend>Default sources</legend><div class="default-source-rows"></div><small>Each list holds only sources that have that data. Blocks follow these unless they choose their own.</small><label class="default-source-show"><input type="checkbox" name="show-source"> Show source on blocks</label></fieldset><label>Source mode<select name="mode"><option value="parameters">Parameters</option><option value="snapshot">Snapshot</option></select></label><label>Snapshot<select name="snapshot"></select></label><div class="phema-snapshot-actions"><button type="button" data-view>View Content</button><button type="button" data-save>Save snapshot</button><button type="button" data-use>Apply</button></div><p role="status"></p><pre hidden></pre></div>`;
  document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.showModal();
- const route='/api/instances/'+id+'/content',source=dialog.querySelector('[name=source]'),mode=dialog.querySelector('[name=mode]'),select=dialog.querySelector('[name=snapshot]'),status=dialog.querySelector('[role=status]'),preview=dialog.querySelector('pre');
+ const route='/api/instances/'+id+'/content',sources=dialog.querySelector('[data-source-choice]'),mode=dialog.querySelector('[name=mode]'),select=dialog.querySelector('[name=snapshot]'),status=dialog.querySelector('[role=status]'),preview=dialog.querySelector('pre');
  // Saved times read like Find layouts' list, in the Terminal's time zone, and the state in the interface language.
- // Data panels can read from any source this Terminal can use for their data, including a paired local copy.
- function showSources(choices){const rows=choices?.sources||[];source.replaceChildren(new Option(translate(currentLocale(),'Automatic'),''),...rows.map(row=>new Option(row.panels<choices.panels?`${row.name} · ${row.panels}/${choices.panels}`:row.name,row.id)));source.value=rows.some(row=>row.id===choices?.chosen)?choices.chosen:'';source.closest('label').hidden=!rows.length;}
- source.addEventListener('change',async()=>{source.disabled=true;try{const result=await request(route,{method:'POST',body:{operation:'source',source:source.value||null}});showSources(result.dataSources);onSources?.(result.contentOverrides);status.textContent='';}catch(e){status.textContent=e.message;}finally{source.disabled=false;}});
+ // The Phema's default source for each schema its blocks read (one source per schema), from any source this Terminal
+ // can use for that schema, including a paired local copy; and whether blocks show their sources.
+ function showSources(choices){
+  const defaults=choices?.byPanel?.[PHEMA],rows=Array.isArray(defaults?.schemas)?defaults.schemas:[];
+  sources.querySelector('.default-source-rows').innerHTML=rows.map(schema=>uiHTML`<label><span>${label(schema.label||schema.id)}</span><select data-default-schema="${esc(schema.id)}"><option value="">${label('Automatic')}</option>${placeOptions(schema.sources,schema.chosen)}</select></label>`).join('');
+  sources.querySelector('[name=show-source]').checked=!!defaults?.showSource;sources.hidden=!rows.length;applyUI(sources);
+ }
+ async function post(body){const result=await request(route,{method:'POST',body});showSources(result.dataSources);onSources?.(result.contentOverrides,result.dataSources);status.textContent='';}
+ sources.addEventListener('change',async event=>{
+  const control=event.target;control.disabled=true;
+  try{await post(control.name==='show-source'?{operation:'source-display',show:control.checked}:{operation:'source-default',schema:control.dataset.defaultSchema,source:control.value||null});}
+  catch(e){status.textContent=e.message;}finally{control.disabled=false;}
+ });
  async function load(){const result=await request(route);showSources(result.dataSources);mode.value=result.sourceMode||'parameters';select.innerHTML=result.snapshots.map(s=>`<option value="${esc(s.id)}">${esc(displayDateTime(new Date(s.createdAt*1000).toISOString()))} · ${esc(translate(currentLocale(),SNAPSHOT_STATUS[s.status]||s.status))}</option>`).join('');if(result.snapshots.some(s=>s.id===result.current?.snapshotId))select.value=result.current.snapshotId;}
  // One action at a time: the dialog stays locked until it finishes, so a result always belongs to the action that asked for it.
  let busy=false;

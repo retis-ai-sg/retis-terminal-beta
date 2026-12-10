@@ -16,6 +16,10 @@ A model's price assumes the pulser's limits, so every adapter keeps them: output
 For a viewer who brings their own key, the card publishes each provider as a declarative endpoint
 (`meta.llm_providers`), and the viewer's Terminal calls the vendor itself with it; that key never reaches this
 pulser or any other agent.
+Only a provider this pulser can answer now (`serves`: a model server on this computer, or a vendor whose site key is
+configured) is offered on the site's key: its models carry their price in points, and the site's model (`llm_site`)
+is one of them. A vendor without a site key is still published for viewers' own keys, with no price, so no picker
+offers it as the site's (a site without that vendor's key would otherwise list its models, and every call to them would fail).
 """
 
 import copy
@@ -234,9 +238,9 @@ class LLMPulser(Pulser):
         return next((p for p in providers if p["id"] == site.get("provider")), providers[0] if providers else None)
 
     def site_choice(self) -> Dict[str, str]:
-        """The model the site offers viewers who don't bring a key."""
+        """The model the site offers viewers who don't bring a key: one this pulser can answer now; {} when none."""
         model = _text(self.raw_config.get("site_model"))
-        providers = self.providers()
+        providers = [p for p in self.providers() if self.serves(p)]
         provider = next((p for p in providers if any(m["id"] == model for m in p["models"])), providers[0] if providers else None)
         if provider is None:
             return {}
@@ -255,6 +259,11 @@ class LLMPulser(Pulser):
 
     def site_key(self, provider: Mapping[str, Any]) -> str:
         return _text(os.environ.get(_text(provider.get("key_env")))) if _text(provider.get("key_env")) else ""
+
+    def serves(self, provider: Mapping[str, Any]) -> bool:
+        """Whether a call on the site's key can run on this provider now: a model server on this computer needs no
+        key; a vendor needs its site key configured. Only whether a key is set is read, never the key itself."""
+        return provider.get("local") is True or bool(self.site_key(provider))
 
     def timeout_seconds(self, provider: Mapping[str, Any]) -> float:
         try:
@@ -286,22 +295,26 @@ class LLMPulser(Pulser):
 
     def http(self) -> httpx.Client:
         if self._http is None:
-            self._http = httpx.Client(follow_redirects=False, trust_env=False)
+            self._http = httpx.Client(follow_redirects=False, trust_env=False)  # tls: third-party (LLM providers and model servers)
         return self._http
 
     # --- publication --------------------------------------------------------------------------------------
 
     def provider_publication(self) -> List[Dict[str, Any]]:
-        """What a viewer's Terminal needs to call each provider with the viewer's own key: hosts, models, endpoint."""
+        """What a viewer's Terminal needs to call each provider with the viewer's own key: hosts, models, endpoint.
+        A model's price per call on the site's key (`points`) is published only for a provider this pulser serves now,
+        so a provider without a site key is offered on a viewer's own key alone."""
         rows = []
         for provider in self.providers():
             if provider.get("local") is True:
                 continue  # a model on this computer is reached only through this pulser
             endpoint = ADAPTERS[provider["adapter"]].endpoint(provider)
             endpoint["timeoutSeconds"] = int(self.timeout_seconds(provider))
+            served = self.serves(provider)
             rows.append({"schema": PROVIDER_SCHEMA, "id": provider["id"], "name": provider["name"],
                          "directAccess": {"hosts": [_host(provider["base_url"])]},
-                         "models": [{"id": m["id"], "name": m["name"], "points": m["points"]} for m in provider["models"]],
+                         "models": [{"id": m["id"], "name": m["name"], **({"points": m["points"]} if served else {})}
+                                    for m in provider["models"]],
                          "defaultModel": provider["default_model"], "endpoint": endpoint})
         return rows
 

@@ -57,6 +57,27 @@ def validate_connection(value):
 
 
 from phemacast.network.tls import interface_networks, lan_endpoint, pinned_context
+from prompits.core.tls import HEADER as tls_header
+
+
+def site_refusal(response):
+    """The site gateway's own refusal (attas-web agent-network.mjs): it refused before forwarding anything and says which
+    of its limits and when to try again. {limit, retryAfter, detail}, or None for any other answer, an agent's or Plaza's
+    own 429 included (the gateway passes no X-Attas-* header from upstream)."""
+    if getattr(response, 'status_code', None) != 429:
+        return None
+    limit = response.headers.get('x-attas-limit', '')
+    if not re.fullmatch(r'[a-z][a-z-]{0,31}', limit):
+        return None
+    try:
+        wait = max(1, min(3600, int(response.headers.get('retry-after', '1'))))
+    except ValueError:
+        wait = 1
+    return {'limit': limit, 'retryAfter': wait, 'detail': busy_detail(limit, wait)}
+
+
+def busy_detail(limit, wait):
+    return f'The site is busy (its {limit} limit). Try again in {wait} s.'
 
 
 class PublicNetworkTransport(httpx.AsyncBaseTransport):
@@ -65,8 +86,9 @@ class PublicNetworkTransport(httpx.AsyncBaseTransport):
         self.routes = {}
         self.apply(connection)
         self.local_origins = set(local_origins)
-        from .tls import verify
-        self.http = transport or httpx.AsyncHTTPTransport(trust_env=False, verify=verify())
+        from prompits.core import tls
+        # Each request goes out at its window's level (prompits.core.tls), through one pool per level.
+        self.http = transport or tls.LinkTransport(trust_env=False)
         self.network_reader = network_reader
         self.prefer_local = True
         self.verified = {}
@@ -145,19 +167,24 @@ class PublicNetworkTransport(httpx.AsyncBaseTransport):
         target = row['endpoint']
         transport = self.http
         if self.prefer_local and row.get('kind')=='source' and row.get('agentId'):
+            from prompits.core import tls
+            try:
+                level = tls.current_level()
+            except tls.LinkUnavailable as error:
+                raise httpx.ConnectError(str(error), request=request) from error
             networks = await asyncio.to_thread(self.network_reader)
             for raw in row.get('localEndpoints',[])[:8]:
                 candidate = lan_endpoint(raw,networks)
                 if not candidate or raw.get('agentId',row['agentId']) != row['agentId']:
                     continue
-                key = (candidate['url'],candidate['tlsFingerprintSha256'])
+                key = (candidate['url'],candidate['tlsFingerprintSha256'],level)
                 async with self.locks.setdefault(key,asyncio.Lock()):
                     cached = self.verified.get(key)
                     if not cached or cached[0] < time.monotonic():
                         try:
-                            context = await pinned_context(candidate)
+                            context = await pinned_context(candidate, level)
                             if cached:await cached[1].aclose()
-                            cached = (time.monotonic()+60,httpx.AsyncHTTPTransport(verify=context,trust_env=False))
+                            cached = (time.monotonic()+60,httpx.AsyncHTTPTransport(verify=context,trust_env=False))  # tls: pinned_context at the window's level
                             self.verified[key] = cached
                         except (OSError,ValueError,asyncio.TimeoutError,ssl.SSLError):
                             continue
@@ -167,6 +194,8 @@ class PublicNetworkTransport(httpx.AsyncBaseTransport):
             url = httpx.URL(destination+original.path).copy_with(query=original.query or None)
             headers = request.headers.copy()
             headers['host'] = url.netloc.decode()
+            if url.scheme == 'https' and target != row['endpoint']:
+                headers[tls_header] = level  # a LAN endpoint, reached at the window's level
             # Session cookies belong to the local UI, never an agent service.
             headers.pop('cookie',None)
             return httpx.Request(request.method,url,headers=headers,stream=request.stream,extensions=request.extensions)

@@ -6,6 +6,8 @@ const MESSAGES={
  'local-source-unreachable':'Your local data source is not responding. Start it again in Retis MAS Manager, or choose another source for this panel.',
  'source-timeout':'The data source took too long. Try ↻ again.',
  'source-busy':'The data source is busy. Try ↻ again shortly.',
+ // The site's own gateway refused the call at one of its limits; the data source was not asked.
+ 'site-busy':'The site is busy. Try ↻ again shortly.',
  'source-unavailable':'The data source does not offer this data.',
  'access-denied':'Your account has no access to this data.',
  'authentication-required':'Your Plaza sign-in expired or is being renewed. Press ↻ again in a few seconds; if it repeats, sign in again.',
@@ -35,9 +37,16 @@ export function notAnswering(message){
  const named=typeof message==='string'&&NAMED.exec(message);
  return named?{key:NAMED_PROGRAM,args:[named[1]]}:{key:PROGRAM,args:[]};
 }
+// The site gateway refused at one of its limits before anything ran (public_transport.site_refusal): the window, a
+// refused item and a check all say so in the window's language, with the limit as the gateway names it.
+const SITE_BUSY_KEY='The site is busy (its {0} limit). Try again in {1} s.';
+const SITE_BUSY=/^The site is busy \(its ([a-z][a-z-]{0,31}) limit\)\. Try again in (\d{1,4}) s\.$/;
+/** The site-busy sentence in the window's language, or null for any other text. */
+export function siteBusy(text){const found=typeof text==='string'&&SITE_BUSY.exec(text);return found?t(SITE_BUSY_KEY,found[1],found[2]):null;}
 /** Tooltip text: the sentence with the code kept for reports, or any other reason as it is. */
 export function failureText(reason,message){
  if(reason===NOT_ANSWERING){const said=notAnswering(message);return t(said.key,...said.args);}
+ const busy=siteBusy(reason);if(busy)return busy;
  const key=failureMessage(reason);return key?t(key)+' ('+reason+')':String(reason||'');
 }
 /** A failed request as the viewer reads it: the Terminal's own transport failure in the interface language. The failed
@@ -53,6 +62,21 @@ const REFUSED_SETTING=/^This page does not accept the setting “(.{1,120})”, 
 export function refusedSetting(detail){const found=typeof detail==='string'&&REFUSED_SETTING.exec(detail);return found?found[1]:null;}
 /** The settings a window left out when it opened, because its page no longer takes them. */
 export function leftOutText(names){return t('This page no longer accepts the setting “{0}”, so it was left out.',names.join(', '));}
+// Plaza's answers about the devices on Plaza (prompits/core/pipeline_access.py), said to the owner in the window's
+// language, as the MAS Manager's page says them (attas/mas_manager/ui/manager.js PLAZA_WORDS). Plaza says "1 device"
+// since 2026-12-08 and "1 devices" before; the owner's words carry no count noun (Alvin, 2026-12-08, the relay walk's
+// finding 1). Plaza's fixed sentences read through the message table below like any other.
+const RELAY_WORDS=[[/^(.{1,120}) has no free seat: its owner allows (\d+) devices?\. Its owner can remove a device or raise the limit\.$/,
+  'No free seat on {0}: its limit is {1}. Remove a device or raise the limit.'],
+ [/^.{1,120}'s owner has used every seat the account allows \((\d+)\)\. Its owner can remove a device or ask for a larger allowance\.$/,
+  'Every seat your account allows ({0}) is used. Remove a device from one of your agents first.'],
+ [/^Your agents' limits would add up to (\d+) devices?; your account allows (\d+)\.$/,
+  'Your agents\' limits would add up to {0}, more than your account allows ({1}).']];
+/** Plaza's sentence about the devices on Plaza as the owner reads it, or null for any other answer. */
+export function relayRefusal(detail){
+ for(const [pattern,key] of RELAY_WORDS){const found=typeof detail==='string'&&pattern.exec(detail);if(found)return t(key,...found.slice(1));}
+ return null;
+}
 export function requestFailure(detail){
   // A Terminal answer with its own plain sentence above (a snapshot that no longer matches its layout) reads as that
   // sentence, in the window's language; the window title and the Browser showed the raw answer.
@@ -75,6 +99,9 @@ export function requestFailure(detail){
   const paired=typeof detail==='string'&&PAIRED.exec(detail);
   if(paired)return t(PAIRED_PROGRAM,paired[1],paired[2]);
   if(detail===KIT_ACCESS)return t('To sign in, open this Terminal from the address that "python3 terminal.py up" printed, or run "python3 terminal.py open".');
+  // Plaza's answers about the devices on Plaza (Settings, Connections, Devices on Plaza).
+  const relay=relayRefusal(detail);if(relay)return relay;
+  const busy=siteBusy(detail);if(busy)return busy;
   // Each account approves this Terminal for itself.
   if(detail===NOT_APPROVED||detail===WRONG_ACCOUNT)return t(detail);
   // Any other sentence this Terminal or Plaza says in its own words (an expired sign-in, an account the Plaza owner

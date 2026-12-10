@@ -53,6 +53,15 @@ async def resolve_reference(network, store, user, ref, inputs):
         raise HTTPException(410, 'Use an owner-published typed operation reference.')
     from .source_choice import FIELD, model_of
     choice = ref.get(FIELD) if kind == 'pulse' and target['pulse'] == 'data_fetch' else None
+    fallback = ref.get('sourceDefaultAgentId') if kind == 'pulse' and target['pulse'] == 'data_fetch' and not choice else None
+    if fallback:
+        # The Phema's default source for this panel's schema: used where it still serves it, else the automatic choice.
+        try:
+            default = agent if fallback == agent['id'] else await network.agent(fallback, user['token'], **wanted)
+            await network.require_trusted(default, user['token'])
+            choice = fallback if model_of(default, inputs.get('target_model')) else None
+        except HTTPException:
+            choice = None
     if choice:
         # The viewer chose this panel's source in the Browser: ask it for the same model, at the version it serves.
         chosen = agent if choice == agent['id'] else await network.agent(choice, user['token'], **wanted)

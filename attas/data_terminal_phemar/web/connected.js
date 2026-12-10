@@ -34,6 +34,7 @@ import {retisKey} from './window-bus.js';
 import {workspaceHistorySettingsHTML,workspaceHistoryValues} from './workspace-history.js';
 import {agentTrustHTML,installAgentTrust} from './agent-trust.js';
 import {agentAccessHTML,installAgentAccess,noteRequestsWaiting} from './agent-access.js';
+import {relayDevicesHTML,installRelayDevices,noteDevicesWaiting} from './relay-devices.js';
 import {watchRefresh,failedRefreshes} from './refresh-outcome.js';
 import {observeLinks,publishPort,setPanelParameters} from './link-groups.js';
 import {configureAgentChoices} from './agent-choices.js';
@@ -63,6 +64,10 @@ export async function api(path, options={}) {
   // And how many requests to use this account's agents wait (agent-access.js).
   const asked=response.headers?.get?.('X-Plaza-Requests');
   if(asked!=null&&requestedBy&&runtime.user?.id===requestedBy)noteRequestsWaiting(Number(asked));
+  // And how many devices wait for this account to allow them on Plaza (relay-devices.js); a Plaza without the relay
+  // sends none.
+  const devicesWaiting=response.headers?.get?.('X-Plaza-Devices');
+  if(devicesWaiting!=null&&requestedBy&&runtime.user?.id===requestedBy)noteDevicesWaiting(Number(devicesWaiting));
   const body=await response.json();
   if(response.ok&&requestedBy&&/\/api\/instances(?:\/|\?|$)/.test(path))notePaidResults(body);
   // A guest request can finish after sign-in. It must not discard the newly
@@ -421,15 +426,16 @@ export function settingsHTML(tab='all') {
  const restricted=runtime.user?uiHTML`<h3>Agent settings</h3><p>Only this agent’s owner can change its configuration, layouts, and data-source connections.</p>`:uiHTML`<p>Sign in to Plaza to manage connections and save settings.</p>`;
  const sections={
   workspace:languageSettingsHTML()+(canConfigure?uiHTML`${timezoneSettingsHTML(p.displayTimezone,p.specifiedTimezone)}${displayFormatSettingsHTML(p.displayFormat)}${marketSettingsHTML(p.marketAppearance)}${workspaceHistorySettingsHTML(p.workspaceHistory)}`:''),
-  connections:(runtime.user&&!runtime.plaza.localOnly?agentAccessHTML()+agentTrustHTML():uiHTML`<p>Sign in to Plaza to see the agents you trust and your connection history.</p>`)+uiHTML`<p>Open an agent workspace to manage its connections and data policy.</p>`,
+  connections:(runtime.user&&!runtime.plaza.localOnly?agentAccessHTML()+relayDevicesHTML()+agentTrustHTML():uiHTML`<p>Sign in to Plaza to see the agents you trust and your connection history.</p>`)+uiHTML`<p>Open an agent workspace to manage its connections and data policy.</p>`,
   sources:runtime.user||runtime.plaza.localOnly?sourceSettingsHTML():uiHTML`<p>Sign in to Plaza to manage connections and save settings.</p>`,
   runs:runtime.user||runtime.plaza.localOnly?scheduledRunsHTML():uiHTML`<p>Sign in to Plaza to see this window's scheduled runs.</p>`,
   plaza:uiHTML`<h3>Plaza account</h3>${!runtime.plaza.localOnly&&(runtime.plaza.url||runtime.plaza.canChangeAddress)?(runtime.plaza.canChangeAddress&&!hosted?uiHTML`<form class="plaza-address-form" data-plaza-address-form><label>Plaza address<input name="url" type="url" value="${esc(runtime.plaza.url)}" data-plaza-address required autocomplete="url" spellcheck="false" ${runtime.user?'disabled':''}></label><button type="submit" class="button" ${runtime.user?'disabled':''}>Connect</button><p data-plaza-address-status role="status">${runtime.user?label('Sign out of this window before changing its Plaza address.'):!runtime.plaza.url?label('Enter a Plaza address to connect this Terminal.'):''}</p></form>`:uiHTML`<dl class="plaza-login-address"><dt>Plaza address</dt><dd data-plaza-address>${esc(runtime.plaza.url)}</dd></dl>`):''}${runtime.plaza.delegatedLogin?uiHTML`<section data-trusted-plazas><h3>Trusted Plazas</h3><div data-trusted-plazas-list></div><p data-trusted-plazas-status role="status"></p><details><summary>How to connect</summary><p>Request access, wait for the Plaza owner to approve this Terminal, then sign in. Each window uses one Plaza at a time; choose Connect beside a trusted Plaza to switch this window. Each Plaza keeps its own approval and credentials.</p></details></section>`:''}${runtime.kind==='data-terminal'?uiHTML`<p>Each Terminal window has its own Plaza login, settings and open Phemas.</p>`:''}${account}${runtime.user&&runtime.plaza.delegatedLogin&&!runtime.plaza.trusted?uiHTML`<button class="button" data-connect-plaza>Request access</button><p data-connect-status role="status"></p>`:''}${runtime.user?uiHTML`<p><a class="button" href="./account.html#profile" target="_blank" rel="noopener">Account profile ↗</a> <a class="button" href="./account.html#transactions" target="_blank" rel="noopener">Transaction history ↗</a></p>`:''}${canConfigure?uiHTML`<h3 data-points-spending>Points spending</h3><p>Execution payments use Plaza points. Each owning agent controls its operations, permissions and data policy.</p>${pointsSpendingHTML()}`:''}${runtime.plaza.localOnly?'':legalLinksHTML()}`
  };
  // Built only when shown: it asks this Terminal for the window's approved AI apps.
  if(tab==='ai')sections.ai=runtime.user||runtime.plaza.localOnly?aiAppsHTML():uiHTML`<p>Sign in to Plaza to let AI apps control this window.</p>`;
- const local=runtime.plaza.localDiscovery?localResourcesHTML():'';
- const content=tab==='all'?sections.workspace+local+sections.connections+sections.sources+sections.plaza:(tab==='connections'?local:'')+(sections[tab]||'');
+ // What Connections starts with: this device's and local computers' programs.
+ let lead=runtime.plaza.localDiscovery?localResourcesHTML():'';
+ const content=tab==='all'?sections.workspace+lead+sections.connections+sections.sources+sections.plaza:(tab==='connections'?lead:'')+(sections[tab]||'');
  return uiHTML`<section class="connected-settings">${content}<p data-connected-feedback role="status"></p></section>`;
 }
 document.addEventListener('submit',async event=>{
@@ -711,6 +717,22 @@ document.addEventListener('change',async event=>{
  }catch(error){notice(error.message);rendering();}
  finally{select.disabled=false;}
 });
+// One source per schema: a block's own source for one of its schemas (its menu in Phema Edit), and whether blocks show
+// their sources (the Phema Edit toolbar). The Browser keeps both with its saved settings.
+document.addEventListener('change',async event=>{
+ const control=event.target?.closest?.('select[data-source-block],input[data-source-display]');if(!control)return;
+ const [browserId,...parts]=(control.dataset.sourceBlock||control.dataset.sourceDisplay).split('/'),reference=parts.join('/');
+ const entry=nodes.get(browserId),b=latest.find(item=>item.id===browserId);
+ if(!entry?.remoteId||!b){notice(t('This layout is still opening. Press ↻ again in a moment.'));return;}
+ const body=control.dataset.sourceBlock?{operation:'source-block',reference,schema:control.dataset.schema,source:control.value||null}:{operation:'source-display',show:control.checked};
+ control.disabled=true;
+ try{
+  const answer=await api('/api/instances/'+entry.remoteId+'/content',{method:'POST',body});
+  b.contentOverrides=normalizeContentOverrides(answer.contentOverrides);b.panelSources=answer.dataSources?.byPanel||b.panelSources;
+  document.dispatchEvent(new CustomEvent('browser:interaction'));rendering();
+ }catch(error){notice(error.message);rendering();}
+ finally{control.disabled=false;}
+});
 function retryUnconfirmedTrust(b,state){
  if(!state?.security?.trustUnconfirmed||trustRetries.has(b.id))return;
  trustRetries.set(b.id,setTimeout(()=>{trustRetries.delete(b.id);document.querySelector('[data-action="reload-phema"][data-id="'+CSS.escape(b.id)+'"]')?.click();},5000));
@@ -728,7 +750,7 @@ document.addEventListener('click',async event=>{
   if(!entry?.remoteId){notice(entry?.state?.error||t('This layout is still opening. Press ↻ again in a moment.'));return;}
  }
  if(!entry?.remoteId){if(button.dataset.phemaPermissions)notice(t('Permissions open once this layout has loaded.'));else if(button.dataset.contentRefresh)notice(t('This layout is still opening. Press ↻ again in a moment.'));return;}
- try{if(button.dataset.phemaPermissions){await openPhemaPermissions(entry.remoteId,api,change=>reloadAfterPermission(entry,latest.find(b=>b.id===browserId),change),button.closest('[data-browser]'));}else if(button.dataset.contentConfig){await openContentPolicy(entry.remoteId,reference,api,values=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);document.dispatchEvent(new CustomEvent('browser:interaction'));}});}else if(reference){button.disabled=true;const answer=await api('/api/instances/'+entry.remoteId+'/content',{method:'POST',body:{references:[reference]}});watchRefresh(refreshWatches,browserId,entry.remoteId,reference,answer);rendering();}else await openContentSnapshots(entry.remoteId,api,snapshotId=>saveSnapshotScreenshot(browserId,snapshotId),values=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);document.dispatchEvent(new CustomEvent('browser:interaction'));}});}
+ try{if(button.dataset.phemaPermissions){await openPhemaPermissions(entry.remoteId,api,change=>reloadAfterPermission(entry,latest.find(b=>b.id===browserId),change),button.closest('[data-browser]'));}else if(button.dataset.contentConfig){await openContentPolicy(entry.remoteId,reference,api,values=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);document.dispatchEvent(new CustomEvent('browser:interaction'));}});}else if(reference){button.disabled=true;const answer=await api('/api/instances/'+entry.remoteId+'/content',{method:'POST',body:{references:[reference]}});watchRefresh(refreshWatches,browserId,entry.remoteId,reference,answer);rendering();}else await openContentSnapshots(entry.remoteId,api,snapshotId=>saveSnapshotScreenshot(browserId,snapshotId),(values,sources)=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);if(sources?.byPanel)b.panelSources=sources.byPanel;document.dispatchEvent(new CustomEvent('browser:interaction'));rendering();}});}
  catch(error){button.title=error.message;
   // A ↻ that can't reach its data says so, and the layout shows it still has the earlier data.
   if(button.dataset.contentRefresh&&reference){notice(t('Couldn’t get new data. The panel still shows earlier data; press ↻ again once the connection is back.'));if(entry.state&&(!error.status||error.status>=500)){entry.state.transport='Reconnecting';rendering();}}}
@@ -1042,7 +1064,7 @@ document.addEventListener('phemacast:control-action',async event=>{
 // The agents a viewer may choose for a pulse ($agents); a newly read list redraws the panels that show it.
 configureAgentChoices({request:api,changed:()=>rendering?.()});
 installSourceSettings({api});
-installAgentTrust({api});installAgentAccess({api,notice});
+installAgentTrust({api});installAgentAccess({api,notice});installRelayDevices({api,notice});
 installScheduledRuns({api,signedIn:()=>!!(runtime.user||runtime.plaza.localOnly),onChange:()=>document.dispatchEvent(new CustomEvent('scheduled-runs:changed'))});
 // AI apps' sign-in cards show in the Terminal page, not in its Retis Windows (window-bus.js).
-installAIApps({api,signedIn:()=>!retisKey&&!!((runtime.user||runtime.plaza.localOnly)&&terminalWindow()),preferences:()=>runtime.settings?.preferences||{}});
+installAIApps({api,signedIn:()=>!!((runtime.user||runtime.plaza.localOnly)&&terminalWindow()),asks:()=>!retisKey,preferences:()=>runtime.settings?.preferences||{}});

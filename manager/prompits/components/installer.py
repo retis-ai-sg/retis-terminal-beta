@@ -197,6 +197,67 @@ def _same_libraries(lock: Path, previous: Path, tag: str) -> bool:
     return marker.read_text(encoding="utf-8").splitlines()[:2] == [tag, hashlib.sha256(lock.read_bytes()).hexdigest()]
 
 
+def library_tag(lib: Path) -> str:
+    """The interpreter a `lib/` was installed for, from its marker ('' when it has none)."""
+    marker = Path(lib) / MARKER
+    try:
+        return marker.read_text(encoding="utf-8").splitlines()[0].strip() if marker.is_file() else ""
+    except (OSError, IndexError):
+        return ""
+
+
+def _aside(tag: str) -> str:
+    return "lib." + "".join(c if c.isalnum() or c in "._-" else "-" for c in (tag or "unknown"))
+
+
+def rebuild_libraries(root, python: str, *, libraries: Libraries | None = None, tag: str | None = None,
+                      pip: Sequence[str] | None = None) -> dict[str, str]:
+    """Give each installed component's current version libraries for `python`, the interpreter that runs the manager
+    and so every component. A component's `lib/` holds compiled packages for the interpreter that installed it, so a
+    host that moves the manager to another Python (a kit or a developer's manager moving from 3.12 to 3.13) runs this
+    first, while the manager is down.
+
+    A `lib/` built for another interpreter moves aside to `lib.<its tag>`; one already aside for this interpreter comes
+    back, so moving back costs nothing; otherwise the version's `requirements.lock` installs again, by hash and from
+    wheels only (`pip_libraries`). A failed install puts the old `lib/` back and is reported, never raised. Bundled
+    components (kept in the host app) and versions without a lock are left alone. Returns {component: "installed",
+    "restored" or "failed: <why>"} for the components it changed or tried to."""
+    root = Path(root)
+    if not (root / "state.json").is_file():
+        return {}
+    tag = python_tag(python) if tag is None else tag
+    if not tag:
+        raise InstallError(f"{python} did not say its interpreter tag")
+    install = libraries or pip_libraries(python, pip=pip)
+    layout, done = Layout(root), {}
+    for component_id, record in sorted((State(root).read().get("components") or {}).items()):
+        if not isinstance(record, dict) or not record.get("current") or record.get("location"):
+            continue
+        folder = layout.version_dir(component_id, record["current"])
+        lib = folder / "lib"
+        if not (folder / LOCK).is_file() or (lib.is_dir() and library_tag(lib) == tag):
+            continue
+        previous = folder / _aside(library_tag(lib)) if lib.is_dir() else None
+        if previous is not None:
+            shutil.rmtree(previous, ignore_errors=True)
+            lib.rename(previous)
+        back = folder / _aside(tag)
+        if back.is_dir() and library_tag(back) == tag:
+            back.rename(lib)
+            done[component_id] = "restored"
+            continue
+        try:
+            install(folder)
+        except Exception as error:  # one component's failure must not stop the others or the manager
+            shutil.rmtree(lib, ignore_errors=True)
+            if previous is not None:
+                previous.rename(lib)
+            done[component_id] = f"failed: {error}"[:300]
+            continue
+        done[component_id] = "installed"
+    return done
+
+
 def copy_included(source: Path, target: Path):
     """Copy a component the host app ships: plain files and folders only, without bytecode or an old `lib/`."""
     if not source.is_dir():

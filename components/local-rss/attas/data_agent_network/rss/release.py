@@ -34,7 +34,14 @@ RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
 # panel asks it to follow. `feeds` and `groups` stay, read once, so an earlier copy's list moves into Local RSS.
 # 6: translating a story with a Plaza model costs points: the `rss_local` reference may spend up to TRANSLATE_POINTS
 # on one call (one part of a story), which the viewer allows in the Phema's permission review (♧). Every other call is free.
-PHEMA_REVISION = 6
+# 7: its name and description in Traditional Chinese (DOCUMENT_UI), so the Terminal's Phema chooser shows them.
+PHEMA_REVISION = 7
+NAME = 'RSS Viewer'
+DESCRIPTION = 'Read the RSS and Atom feeds you subscribe to in Local RSS; browse and follow feed groups.'
+# The Phema's own name and description in the viewer's language (the chooser and the window title read them).
+DOCUMENT_UI = {'version': 1, 'defaultLocale': 'en', 'messages': {
+    NAME: {'zh-Hant': 'RSS 閱讀器'},
+    DESCRIPTION: {'zh-Hant': '閱讀您在 Local RSS 訂閱的 RSS 與 Atom 新聞來源；瀏覽並追蹤訂閱群組。'}}}
 TRANSLATE_POINTS = 20
 MAX_FEEDS = 100  # the viewer reads them INPUT's 20 at a time; 100 feeds stay well under a panel value's 32 KB
 MAX_GROUPS = 40
@@ -300,7 +307,7 @@ def phema(publisher, owner=''):
     refs = [{'id': LOCAL_REFERENCE, 'kind': 'pulse', 'target': {'agentId': publisher, 'pulse': LOCAL_PULSE},
              'inputs': {}, 'interaction': {'inputSchema': deepcopy(LOCAL_ENVELOPE)}, 'refresh': {'trigger': 'manual'},
              'maxAgeSeconds': 0, 'timeoutSeconds': 120, 'onFailure': 'retain'}]
-    document = {'id': VIEW_ID, 'name': 'RSS Viewer', 'description': 'Read the RSS and Atom feeds you subscribe to in Local RSS; browse and follow feed groups.',
+    document = {'id': VIEW_ID, 'name': NAME, 'description': DESCRIPTION, 'extensions': {'phemacast:ui': deepcopy(DOCUMENT_UI)},
         'design': {'schemaVersion': GRAMMAR, 'id': VIEW_ID, 'title': 'RSS Viewer', 'params': params, 'dataRequirements': [],
             'layout': {'id': 'rss-layout', 'type': 'grid', 'columns': 12, 'children': [
                 {'id': 'reader', 'title': 'RSS Viewer', 'renderer': deepcopy(RENDERER),

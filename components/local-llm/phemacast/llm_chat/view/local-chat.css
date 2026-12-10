@@ -1,0 +1,158 @@
+/* Local Chat. The page fills its window; the list-detail kit's panes (list-detail.css, before this) scroll inside it,
+   and so does the conversation, with the message box at its foot. */
+:root,html{height:100%}
+body{height:100%;margin:0}
+body>main{height:100%}
+#local-chat{--bg:#12151b;--surface:#181c24;--raised:#1f2430;--line:#2c3342;--text:#e6e9ef;--muted:#9aa3b2;--accent:#5aa9ff;
+ --accent-bg:rgba(90,169,255,.16);--danger:#ff6b6b;--mine:#1d2a3d;
+ height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg);color:var(--text);
+ font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#local-chat[data-theme=light]{--bg:#f6f7f9;--surface:#fff;--raised:#eef1f5;--line:#d7dce4;--text:#1d2330;--muted:#5d6676;--accent:#1f6fd1;
+ --accent-bg:rgba(31,111,209,.12);--danger:#c62828;--mine:#e8f0fb}
+#local-chat{--chip:var(--accent-bg);--bad:var(--danger)}
+#local-chat *{box-sizing:border-box}
+#local-chat button{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:5px;padding:3px 9px;cursor:pointer}
+#local-chat button:hover{border-color:var(--accent)}
+#local-chat button:disabled{opacity:.5;cursor:default}
+#local-chat .lc-on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}
+#local-chat .lc-ghost{background:transparent}
+#local-chat .lc-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+#local-chat .lc-danger{border-color:var(--danger);color:var(--danger);background:transparent}
+.lc-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lc-title{margin:0;font-size:15px;font-weight:600}
+.lc-tabs{display:flex;gap:2px}
+.lc-spacer{flex:1}
+.lc-status{margin:0;color:var(--muted);font-size:12px;min-width:0;overflow-wrap:anywhere}
+.lc-status:empty{display:none}
+.lc-error{color:var(--danger)}
+.lc-help{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+.lc-help p{margin:4px 0}
+/* My instructions: the box takes the panel's width. */
+.lc-help textarea{display:block;width:100%;box-sizing:border-box;min-height:64px;resize:vertical}
+.lc-pane{flex:1;min-height:0;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px;overflow:hidden;
+ display:flex;flex-direction:column;gap:6px}
+#local-chat [hidden]{display:none!important}
+.lc-fill{display:flex;flex-direction:column;min-height:0}
+.lc-pane>.lc-fill,.lc-fill>.lc-fill{flex:1}
+/* The model picker: one menu, the models under a heading for each server of this computer. */
+.lc-picker{position:relative}
+.lc-picker-button{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* fixed height: a menu over the page, never taller than half of it */
+.lc-menu{position:absolute;z-index:5;top:calc(100% + 4px);left:0;min-width:220px;max-width:340px;max-height:50vh;overflow:auto;
+ background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.lc-menu h4{margin:6px 6px 2px;font-size:11px;font-weight:600;color:var(--muted);text-transform:none}
+#local-chat .lc-menu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px 8px;border-radius:4px;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#local-chat .lc-menu button:hover,#local-chat .lc-menu .lc-chosen{background:var(--accent-bg);color:var(--accent)}
+/* The conversation: its messages scroll; the message box stays at its foot. */
+.lc-thread{height:100%;display:flex;flex-direction:column;gap:6px;min-height:0}
+.lc-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:2px 2px 6px}
+.lc-msg{border:1px solid var(--line);border-radius:8px;padding:6px 9px;max-width:92%;background:var(--raised)}
+.lc-msg.lc-mine{align-self:flex-end;background:var(--mine)}
+.lc-who{font-size:11px;color:var(--muted);margin-bottom:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.lc-who>span{white-space:nowrap}
+.lc-text{white-space:pre-wrap;word-break:break-word;margin:0;font:inherit}
+/* An answer drawn from its Markdown (markdown.js): compact, its lines kept as written inside paragraphs and items. */
+.lc-text.lc-md{white-space:normal}
+.lc-md>:first-child{margin-top:0}
+.lc-md>:last-child{margin-bottom:0}
+.lc-md p,.lc-md li{white-space:pre-wrap;margin:4px 0}
+.lc-md .lc-md-h{margin:8px 0 4px;font-weight:600;line-height:1.3;font-size:13px}
+.lc-md .lc-md-h1{font-size:15px}
+.lc-md .lc-md-h2{font-size:14px}
+.lc-md .lc-md-del{text-decoration:line-through}
+.lc-md ul,.lc-md ol{margin:4px 0;padding-left:20px}
+.lc-md li>ul,.lc-md li>ol{margin:2px 0}
+.lc-md .lc-md-quote{margin:4px 0;padding:0 8px;border-left:3px solid var(--line);color:var(--muted)}
+.lc-md .lc-md-rule{border-top:1px solid var(--line);margin:8px 0}
+.lc-md code.lc-md-code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);
+ border-radius:4px;padding:0 3px}
+.lc-md pre.lc-md-pre{margin:6px 0;padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:6px;overflow:auto;
+ font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre}
+.lc-md .lc-md-table{overflow:auto;margin:6px 0}
+.lc-md table{border-collapse:collapse;font-size:12px}
+.lc-md th,.lc-md td{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top}
+.lc-md th{background:var(--surface);font-weight:600}
+.lc-md .lc-md-right{text-align:right}
+.lc-md .lc-md-center{text-align:center}
+.lc-md .lc-md-link{color:var(--accent);text-decoration:underline}
+.lc-md .lc-md-link[role=link]{cursor:pointer}
+.lc-note{font-size:12px;color:var(--muted);margin:2px 0 0}
+.lc-msg .lc-note.lc-error{color:var(--danger)}
+.lc-empty{color:var(--muted);margin:auto;text-align:center;max-width:360px}
+.lc-composer{display:flex;gap:6px;align-items:flex-end}
+.lc-input{flex:1;min-width:0;resize:none;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;
+ padding:6px 8px;line-height:1.4}
+.lc-input:focus{outline:none;border-color:var(--accent)}
+.lc-actions{display:flex;flex-direction:column;gap:4px}
+.lc-logged{margin:0;font-size:11px;color:var(--muted)}
+.lc-logged:empty{display:none}
+/* The admin page: its sections, each a list beside its detail. */
+.lc-admin-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.lc-label{font-size:11px;color:var(--muted)}
+.lc-steps{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0}
+.lc-detail{height:100%;overflow:auto;padding:2px 4px}
+.lc-detail h3{margin:0 0 4px;font-size:14px}
+.lc-original{white-space:pre-wrap;word-break:break-word;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);
+ border:1px solid var(--line);border-radius:6px;padding:6px;margin:4px 0;user-select:text}
+.lc-confirm{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+/* Phases 1 to 3: the conversation's head and its panels (rename, settings, export), a message's tools and versions, an
+   answer's thinking, sources and how it went, the documents attached, the context meter, and the admin page's preset
+   fields and library files. */
+.lc-head{display:flex;align-items:center;gap:6px;min-width:0}
+.lc-name{margin:0;flex:1;min-width:0;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc-tools{display:flex;gap:4px;flex-wrap:wrap}
+.lc-panel{flex:0 1 auto;max-height:45%;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;
+ display:flex;flex-direction:column;gap:4px}
+.lc-panel .lc-original.lc-export{margin:0}
+.lc-box{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:4px 8px;min-width:0}
+.lc-panel .lc-box,.lc-panel .lc-input{background:var(--surface)}
+.lc-box:focus{outline:none;border-color:var(--accent)}
+.lc-field-group{display:flex;flex-direction:column;gap:3px;min-width:0}
+.lc-setup{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px 12px}
+.lc-shelf{display:flex;flex-direction:column;gap:2px}
+.lc-check{display:flex;gap:6px;align-items:center;font-size:12px}
+.lc-msg-tools{margin-left:auto;display:flex;gap:2px;opacity:.55}
+.lc-msg:hover .lc-msg-tools,.lc-msg-tools:focus-within{opacity:1}
+#local-chat .lc-msg-tools button,#local-chat .lc-versions button{padding:0 6px;font-size:11px;border-color:transparent;white-space:nowrap}
+#local-chat .lc-msg-tools button:hover,#local-chat .lc-versions button:hover{border-color:var(--accent)}
+.lc-versions{display:inline-flex;gap:2px;align-items:center;font-variant-numeric:tabular-nums}
+.lc-msg>.lc-input{width:100%;margin:2px 0}
+.lc-think{margin:2px 0 4px;font-size:12px;color:var(--muted)}
+.lc-think summary{cursor:pointer}
+.lc-think-text{white-space:pre-wrap;word-break:break-word;border-left:2px solid var(--line);padding-left:8px;margin-top:2px}
+.lc-sources{font-size:12px;color:var(--muted);margin:4px 0 0;overflow-wrap:anywhere}
+.lc-stats{font-size:11px;color:var(--muted);margin:2px 0 0;font-variant-numeric:tabular-nums}
+.lc-files{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.lc-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;background:var(--accent-bg);border-radius:12px;padding:1px 3px 1px 9px;
+ font-size:12px}
+.lc-chip.lc-chip-note{background:var(--raised)}
+.lc-chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#local-chat .lc-chip button{padding:0 6px;font-size:11px;border-radius:10px}
+.lc-meter{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+.lc-meter-bar{flex:0 0 120px;height:4px;background:var(--raised);border-radius:2px;overflow:hidden}
+.lc-meter-fill{display:block;height:100%;background:var(--accent)}
+.lc-meter-fill.lc-meter-full{background:var(--danger)}
+.lc-meter-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.lc-detail .lc-field-group{margin:4px 0}
+.lc-files-table{display:flex;flex-direction:column;gap:2px;font-size:12px}
+.lc-file-row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:2px 0}
+.lc-file-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.lc-file-state{color:var(--muted)}
+/* Phase 4: a question's pictures (thumbnails on the frame's canvas; a click shows one larger), the pictures waiting for
+   the next question, the menu's mark for models that read pictures, and an answer's tool calls folded above it. */
+.lc-pics{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin:2px 0 4px}
+.lc-pics.lc-pending{margin:0;padding:4px 6px;background:var(--bg);border:1px dashed var(--line);border-radius:6px}
+.lc-pics.lc-pending .ld-wait{margin:0;font-size:12px;color:var(--muted)}
+.lc-pic{display:block;max-width:100%;border:1px solid var(--line);border-radius:4px;background:var(--bg);cursor:zoom-in}
+.lc-pic.lc-pic-large{cursor:zoom-out}
+.lc-pic.lc-pic-gone{opacity:.35}
+.lc-pic-chip{display:inline-flex;align-items:flex-start;gap:2px}
+#local-chat .lc-pic-chip button{padding:0 5px;font-size:11px;line-height:16px}
+.lc-pics .lc-note{flex-basis:100%;margin:0}
+.lc-tag{margin-left:6px;padding:0 5px;border-radius:8px;background:var(--accent-bg);color:var(--accent);font-size:10px}
+.lc-calls{display:flex;flex-direction:column;gap:2px;margin:2px 0 4px}
+.lc-call .lc-think{margin:0}
+.lc-call .lc-think summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc-call.lc-call-error .lc-think summary{color:var(--danger)}
+.lc-call .lc-confirm{margin:2px 0 4px 14px}

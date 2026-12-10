@@ -38,6 +38,7 @@ from prompits.channels.notifications import store_forward_summary_from_card
 from prompits.core.message import Message
 from prompits.core.access_roles import OPEN_GROUPS, normalize_groups as normalize_permission_groups
 from prompits.core import directory_search as directory_search_rule
+from prompits.core import tls  # links to Plaza; loaded with the agent, so every package that carries it uses it
 from prompits.core.init_schema import agent_practices_table_schema
 from prompits.core.pit import Pit, PitAddress
 from prompits.core.practice import Practice
@@ -2486,7 +2487,8 @@ class BaseAgent(Pit, ABC):
         retry_count = self.PLAZA_REQUEST_RETRIES if retries is None else max(int(retries), 0)
         last_response: Optional[httpx.Response] = None
 
-        async with httpx.AsyncClient() as client:
+        # Plaza is one of our own parts: its link goes at this process's level (prompits.core.tls).
+        async with httpx.AsyncClient(verify=tls.client_context(), headers=tls.link_headers()) as client:
             for attempt in range(retry_count + 1):
                 try:
                     response = await client.request(
@@ -4767,6 +4769,13 @@ class BaseAgent(Pit, ABC):
         except Exception as e:
             self.logger.error(f"Failed to send message to {target_url}: {e}")
             return False
+
+    def stop_plaza(self) -> None:
+        """Stop talking to Plaza as the agent stops for now: no more heartbeats, reconnects or registrations, and its
+        directory entry stays (Plaza counts it stopped once its heartbeats end). The same identity registers again
+        when it starts next, keeping what Plaza holds for it, such as its verified owner. `leave_plaza` is for an agent
+        that leaves for good: a site may refuse an identity it no longer holds."""
+        self._leaving_plaza = True
 
     def leave_plaza(self, *, timeout: float = 10.0) -> bool:
         """Leave Plaza's directory for good, as the agent stops: no more heartbeats, reconnects or registrations, then

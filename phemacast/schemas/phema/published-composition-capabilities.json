@@ -1,0 +1,2623 @@
+[
+  {
+    "configurationSchema": {
+      "properties": {
+        "profile": {
+          "const": "phemacast:composition/1"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    "dependencies": [],
+    "description": "Interpret portable composition Phemas without executing supplied code.",
+    "examples": [],
+    "extensions": {
+      "phemacast:conformance": {
+        "protocol": "capability-evidence/1",
+        "suite": "phemacast/tests/test_composition.py",
+        "verification": "declared"
+      },
+      "phemacast:provenance": {
+        "publisherNamespace": "phemacast",
+        "spec": "urn:phemacast:composition:1"
+      }
+    },
+    "id": "phemacast:composition",
+    "inputSchema": {
+      "$defs": {
+        "component": {
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            "inputs": {
+              "type": "object"
+            },
+            "phema": {
+              "$ref": "#"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "phema"
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "phema"
+          ],
+          "type": "object"
+        },
+        "composition": {
+          "properties": {
+            "capabilities": {
+              "items": {
+                "required": [
+                  "id",
+                  "version"
+                ],
+                "type": "object"
+              },
+              "maxItems": 128,
+              "type": "array"
+            },
+            "components": {
+              "items": {
+                "$ref": "#/$defs/component"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "presentation": {
+              "properties": {
+                "document": {
+                  "type": "object"
+                },
+                "grammar": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "grammar",
+                "document"
+              ],
+              "type": "object"
+            },
+            "references": {
+              "items": {
+                "$ref": "#/$defs/reference"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "type": {
+              "const": "phemacast:composition"
+            },
+            "version": {
+              "const": "1.0.0"
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "presentation",
+            "capabilities"
+          ],
+          "type": "object"
+        },
+        "reference": {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "pulse"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agentId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "pulse": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agentId",
+                      "pulse"
+                    ],
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "api"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agentId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "operation": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agentId",
+                      "operation"
+                    ],
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "channel"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agentId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "pulse": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agentId",
+                      "pulse"
+                    ],
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "phemar-snapshot"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agentId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "snapshotId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agentId",
+                      "snapshotId"
+                    ],
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "phemar-generate"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agentId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "phemaId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agentId",
+                      "phemaId"
+                    ],
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "asset"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "target": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "assetId": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "version": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "assetId",
+                      "version"
+                    ],
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "dependsOn": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            "inputs": {
+              "type": "object"
+            },
+            "interaction": {
+              "properties": {
+                "inputSchema": {
+                  "type": "object"
+                },
+                "submitLabel": {
+                  "maxLength": 80,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "inputSchema"
+              ],
+              "type": "object"
+            },
+            "kind": {
+              "enum": [
+                "pulse",
+                "api",
+                "channel",
+                "phemar-snapshot",
+                "phemar-generate",
+                "asset"
+              ]
+            },
+            "maxAgeSeconds": {
+              "maximum": 31536000,
+              "minimum": 0,
+              "type": "number"
+            },
+            "onFailure": {
+              "enum": [
+                "retain",
+                "unavailable"
+              ]
+            },
+            "outputSchema": {
+              "type": "object"
+            },
+            "refresh": {
+              "properties": {
+                "seconds": {
+                  "maximum": 86400,
+                  "minimum": 60,
+                  "type": "integer"
+                },
+                "trigger": {
+                  "enum": [
+                    "open",
+                    "change",
+                    "manual",
+                    "interval"
+                  ]
+                }
+              },
+              "required": [
+                "trigger"
+              ],
+              "type": "object"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "select": {
+              "type": "object"
+            },
+            "target": {
+              "type": "object"
+            },
+            "timeoutSeconds": {
+              "exclusiveMinimum": 0,
+              "maximum": 120,
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "target"
+          ],
+          "type": "object"
+        }
+      },
+      "$id": "urn:phemacast:composition:1",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "input_schema": {
+          "type": "object"
+        },
+        "meta": {
+          "properties": {
+            "profile": {
+              "const": "phemacast:composition/1"
+            }
+          },
+          "required": [
+            "profile"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sections": {
+          "items": {
+            "properties": {
+              "content": {
+                "items": {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "phemacast:composition"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ]
+                  },
+                  "then": {
+                    "$ref": "#/$defs/composition"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "content"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "sections",
+        "meta"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "components": {
+          "type": "object"
+        },
+        "phemaId": {
+          "type": "string"
+        },
+        "results": {
+          "type": "object"
+        },
+        "schema": {
+          "const": "phemacast:resolved-composition/1"
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "partial",
+            "pending"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "phemaId",
+        "status",
+        "results"
+      ],
+      "type": "object"
+    },
+    "version": "1.1.0"
+  },
+  {
+    "configurationSchema": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pulse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "api"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "operation": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "operation"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "channel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-snapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "snapshotId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "snapshotId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-generate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "phemaId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "phemaId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "asset"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "version": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "dependsOn": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "type": "string"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "interaction": {
+          "properties": {
+            "inputSchema": {
+              "type": "object"
+            },
+            "submitLabel": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          "required": [
+            "inputSchema"
+          ],
+          "type": "object"
+        },
+        "kind": {
+          "const": "pulse"
+        },
+        "maxAgeSeconds": {
+          "maximum": 31536000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "onFailure": {
+          "enum": [
+            "retain",
+            "unavailable"
+          ]
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "refresh": {
+          "properties": {
+            "seconds": {
+              "maximum": 86400,
+              "minimum": 60,
+              "type": "integer"
+            },
+            "trigger": {
+              "enum": [
+                "open",
+                "change",
+                "manual",
+                "interval"
+              ]
+            }
+          },
+          "required": [
+            "trigger"
+          ],
+          "type": "object"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "select": {
+          "type": "object"
+        },
+        "target": {
+          "type": "object"
+        },
+        "timeoutSeconds": {
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target"
+      ],
+      "type": "object"
+    },
+    "dependencies": [
+      {
+        "id": "phemacast:composition",
+        "version": "1.1.0"
+      }
+    ],
+    "description": "Resolve registered pulse targets using host authentication and billing.",
+    "examples": [],
+    "extensions": {
+      "phemacast:conformance": {
+        "protocol": "capability-evidence/1",
+        "suite": "phemacast/tests/test_composition.py",
+        "verification": "declared"
+      },
+      "phemacast:provenance": {
+        "publisherNamespace": "phemacast",
+        "spec": "urn:phemacast:composition:1"
+      }
+    },
+    "id": "phemacast:resolve.pulse",
+    "inputSchema": {
+      "properties": {
+        "dependencies": {
+          "type": "object"
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "provenance": {
+          "type": "object"
+        },
+        "receivedAt": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "resolving",
+            "ready",
+            "stale",
+            "unavailable",
+            "failed"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "version": "1.1.0"
+  },
+  {
+    "configurationSchema": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pulse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "api"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "operation": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "operation"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "channel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-snapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "snapshotId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "snapshotId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-generate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "phemaId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "phemaId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "asset"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "version": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "dependsOn": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "type": "string"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "interaction": {
+          "properties": {
+            "inputSchema": {
+              "type": "object"
+            },
+            "submitLabel": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          "required": [
+            "inputSchema"
+          ],
+          "type": "object"
+        },
+        "kind": {
+          "const": "api"
+        },
+        "maxAgeSeconds": {
+          "maximum": 31536000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "onFailure": {
+          "enum": [
+            "retain",
+            "unavailable"
+          ]
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "refresh": {
+          "properties": {
+            "seconds": {
+              "maximum": 86400,
+              "minimum": 60,
+              "type": "integer"
+            },
+            "trigger": {
+              "enum": [
+                "open",
+                "change",
+                "manual",
+                "interval"
+              ]
+            }
+          },
+          "required": [
+            "trigger"
+          ],
+          "type": "object"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "select": {
+          "type": "object"
+        },
+        "target": {
+          "type": "object"
+        },
+        "timeoutSeconds": {
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target"
+      ],
+      "type": "object"
+    },
+    "dependencies": [
+      {
+        "id": "phemacast:composition",
+        "version": "1.1.0"
+      }
+    ],
+    "description": "Resolve registered api targets using host authentication and billing.",
+    "examples": [],
+    "extensions": {
+      "phemacast:conformance": {
+        "protocol": "capability-evidence/1",
+        "suite": "phemacast/tests/test_composition.py",
+        "verification": "declared"
+      },
+      "phemacast:provenance": {
+        "publisherNamespace": "phemacast",
+        "spec": "urn:phemacast:composition:1"
+      }
+    },
+    "id": "phemacast:resolve.api",
+    "inputSchema": {
+      "properties": {
+        "dependencies": {
+          "type": "object"
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "provenance": {
+          "type": "object"
+        },
+        "receivedAt": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "resolving",
+            "ready",
+            "stale",
+            "unavailable",
+            "failed"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "version": "1.1.0"
+  },
+  {
+    "configurationSchema": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pulse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "api"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "operation": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "operation"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "channel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-snapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "snapshotId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "snapshotId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-generate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "phemaId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "phemaId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "asset"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "version": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "dependsOn": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "type": "string"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "interaction": {
+          "properties": {
+            "inputSchema": {
+              "type": "object"
+            },
+            "submitLabel": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          "required": [
+            "inputSchema"
+          ],
+          "type": "object"
+        },
+        "kind": {
+          "const": "channel"
+        },
+        "maxAgeSeconds": {
+          "maximum": 31536000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "onFailure": {
+          "enum": [
+            "retain",
+            "unavailable"
+          ]
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "refresh": {
+          "properties": {
+            "seconds": {
+              "maximum": 86400,
+              "minimum": 60,
+              "type": "integer"
+            },
+            "trigger": {
+              "enum": [
+                "open",
+                "change",
+                "manual",
+                "interval"
+              ]
+            }
+          },
+          "required": [
+            "trigger"
+          ],
+          "type": "object"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "select": {
+          "type": "object"
+        },
+        "target": {
+          "type": "object"
+        },
+        "timeoutSeconds": {
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target"
+      ],
+      "type": "object"
+    },
+    "dependencies": [
+      {
+        "id": "phemacast:composition",
+        "version": "1.1.0"
+      }
+    ],
+    "description": "Resolve registered channel targets using host authentication and billing.",
+    "examples": [],
+    "extensions": {
+      "phemacast:conformance": {
+        "protocol": "capability-evidence/1",
+        "suite": "phemacast/tests/test_composition.py",
+        "verification": "declared"
+      },
+      "phemacast:provenance": {
+        "publisherNamespace": "phemacast",
+        "spec": "urn:phemacast:composition:1"
+      }
+    },
+    "id": "phemacast:resolve.channel",
+    "inputSchema": {
+      "properties": {
+        "dependencies": {
+          "type": "object"
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "provenance": {
+          "type": "object"
+        },
+        "receivedAt": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "resolving",
+            "ready",
+            "stale",
+            "unavailable",
+            "failed"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "version": "1.1.0"
+  },
+  {
+    "configurationSchema": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pulse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "api"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "operation": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "operation"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "channel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-snapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "snapshotId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "snapshotId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-generate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "phemaId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "phemaId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "asset"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "version": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "dependsOn": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "type": "string"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "interaction": {
+          "properties": {
+            "inputSchema": {
+              "type": "object"
+            },
+            "submitLabel": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          "required": [
+            "inputSchema"
+          ],
+          "type": "object"
+        },
+        "kind": {
+          "const": "phemar-snapshot"
+        },
+        "maxAgeSeconds": {
+          "maximum": 31536000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "onFailure": {
+          "enum": [
+            "retain",
+            "unavailable"
+          ]
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "refresh": {
+          "properties": {
+            "seconds": {
+              "maximum": 86400,
+              "minimum": 60,
+              "type": "integer"
+            },
+            "trigger": {
+              "enum": [
+                "open",
+                "change",
+                "manual",
+                "interval"
+              ]
+            }
+          },
+          "required": [
+            "trigger"
+          ],
+          "type": "object"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "select": {
+          "type": "object"
+        },
+        "target": {
+          "type": "object"
+        },
+        "timeoutSeconds": {
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target"
+      ],
+      "type": "object"
+    },
+    "dependencies": [
+      {
+        "id": "phemacast:composition",
+        "version": "1.1.0"
+      }
+    ],
+    "description": "Resolve registered phemar-snapshot targets using host authentication and billing.",
+    "examples": [],
+    "extensions": {
+      "phemacast:conformance": {
+        "protocol": "capability-evidence/1",
+        "suite": "phemacast/tests/test_composition.py",
+        "verification": "declared"
+      },
+      "phemacast:provenance": {
+        "publisherNamespace": "phemacast",
+        "spec": "urn:phemacast:composition:1"
+      }
+    },
+    "id": "phemacast:resolve.phemar-snapshot",
+    "inputSchema": {
+      "properties": {
+        "dependencies": {
+          "type": "object"
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "provenance": {
+          "type": "object"
+        },
+        "receivedAt": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "resolving",
+            "ready",
+            "stale",
+            "unavailable",
+            "failed"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "version": "1.1.0"
+  },
+  {
+    "configurationSchema": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pulse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "api"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "operation": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "operation"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "channel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-snapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "snapshotId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "snapshotId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-generate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "phemaId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "phemaId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "asset"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "version": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "dependsOn": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "type": "string"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "interaction": {
+          "properties": {
+            "inputSchema": {
+              "type": "object"
+            },
+            "submitLabel": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          "required": [
+            "inputSchema"
+          ],
+          "type": "object"
+        },
+        "kind": {
+          "const": "phemar-generate"
+        },
+        "maxAgeSeconds": {
+          "maximum": 31536000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "onFailure": {
+          "enum": [
+            "retain",
+            "unavailable"
+          ]
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "refresh": {
+          "properties": {
+            "seconds": {
+              "maximum": 86400,
+              "minimum": 60,
+              "type": "integer"
+            },
+            "trigger": {
+              "enum": [
+                "open",
+                "change",
+                "manual",
+                "interval"
+              ]
+            }
+          },
+          "required": [
+            "trigger"
+          ],
+          "type": "object"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "select": {
+          "type": "object"
+        },
+        "target": {
+          "type": "object"
+        },
+        "timeoutSeconds": {
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target"
+      ],
+      "type": "object"
+    },
+    "dependencies": [
+      {
+        "id": "phemacast:composition",
+        "version": "1.1.0"
+      }
+    ],
+    "description": "Resolve registered phemar-generate targets using host authentication and billing.",
+    "examples": [],
+    "extensions": {
+      "phemacast:conformance": {
+        "protocol": "capability-evidence/1",
+        "suite": "phemacast/tests/test_composition.py",
+        "verification": "declared"
+      },
+      "phemacast:provenance": {
+        "publisherNamespace": "phemacast",
+        "spec": "urn:phemacast:composition:1"
+      }
+    },
+    "id": "phemacast:resolve.phemar-generate",
+    "inputSchema": {
+      "properties": {
+        "dependencies": {
+          "type": "object"
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "provenance": {
+          "type": "object"
+        },
+        "receivedAt": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "resolving",
+            "ready",
+            "stale",
+            "unavailable",
+            "failed"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "version": "1.1.0"
+  },
+  {
+    "configurationSchema": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pulse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "api"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "operation": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "operation"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "channel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pulse": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "pulse"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-snapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "snapshotId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "snapshotId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "phemar-generate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "phemaId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "phemaId"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "asset"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "version": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assetId",
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "dependsOn": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "type": "string"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "interaction": {
+          "properties": {
+            "inputSchema": {
+              "type": "object"
+            },
+            "submitLabel": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          "required": [
+            "inputSchema"
+          ],
+          "type": "object"
+        },
+        "kind": {
+          "const": "asset"
+        },
+        "maxAgeSeconds": {
+          "maximum": 31536000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "onFailure": {
+          "enum": [
+            "retain",
+            "unavailable"
+          ]
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "refresh": {
+          "properties": {
+            "seconds": {
+              "maximum": 86400,
+              "minimum": 60,
+              "type": "integer"
+            },
+            "trigger": {
+              "enum": [
+                "open",
+                "change",
+                "manual",
+                "interval"
+              ]
+            }
+          },
+          "required": [
+            "trigger"
+          ],
+          "type": "object"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "select": {
+          "type": "object"
+        },
+        "target": {
+          "type": "object"
+        },
+        "timeoutSeconds": {
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target"
+      ],
+      "type": "object"
+    },
+    "dependencies": [
+      {
+        "id": "phemacast:composition",
+        "version": "1.1.0"
+      }
+    ],
+    "description": "Resolve registered asset targets using host authentication and billing.",
+    "examples": [],
+    "extensions": {
+      "phemacast:conformance": {
+        "protocol": "capability-evidence/1",
+        "suite": "phemacast/tests/test_composition.py",
+        "verification": "declared"
+      },
+      "phemacast:provenance": {
+        "publisherNamespace": "phemacast",
+        "spec": "urn:phemacast:composition:1"
+      }
+    },
+    "id": "phemacast:resolve.asset",
+    "inputSchema": {
+      "properties": {
+        "dependencies": {
+          "type": "object"
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "provenance": {
+          "type": "object"
+        },
+        "receivedAt": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "resolving",
+            "ready",
+            "stale",
+            "unavailable",
+            "failed"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "version": "1.1.0"
+  }
+]

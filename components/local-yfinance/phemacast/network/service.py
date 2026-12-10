@@ -4,22 +4,166 @@ It listens on 127.0.0.1 only, so nothing on another computer can reach it, and a
 Terminal finds it at once (`discovery.py`). There is no account, token, pairing or certificate: being on this
 computer is the trust. A web page can't reach it either: a request that carries an `Origin` header (every browser
 fetch from a page does) or names any `Host` but `127.0.0.1:<port>` (DNS rebinding) is refused, and bodies are JSON.
+
+**Who asked** (Alvin, 2026-12-05, Office LLM plan). A call from a program on this computer is this computer's
+(`CALLER`). A call Retis MAS Manager forwards for a paired device or a Plaza account carries who asked in
+`X-Retis-Caller`: the device's or the account's name and id, signed with the key the Manager gave this component in
+`RETIS_CALLER_KEY` when it started it, bound to the call's body and its time. A component reads who asked only from
+there: a header that doesn't check out is refused, and one this component has no key for (it was started by a Manager
+from before the rule) says only that a Manager forwarded the call (`manager-unverified`).
+
+The note also carries, when known, the device and the account together (`device`, `account`: each `{id, name}`; a
+paired device through Plaza is both; Alvin, 2026-12-06). `kind`, `id` and `name` stay the device's when there is one,
+else the account's.
+
+**The account behind this computer's Terminal** (Office LLM phase 5, Alvin, 2026-12-09: "Manager gives Terminal a
+key"). A call from this computer's Terminal may say which Plaza account is signed in to the window that asked, in
+`X-Retis-Local-Caller`: the account's id and name, whether it owns that Terminal, the program it is for and the call's
+body, valid 60 seconds, signed with a key made for this component alone (`component_terminal_key`). Retis MAS Manager
+gives the component that key when it starts it (`RETIS_TERMINAL_KEY`, with its component id in `RETIS_COMPONENT`) and
+keeps the Terminal key it is made from in a file only this computer's user reads, which the Terminal asks it for. The
+descriptor names the component and the key's mark, so the Terminal signs only for a component whose key it has. The
+call stays this computer's (`this-computer`, with the same rights), now naming the account; a component without the key
+leaves the note unread, and a call with no note is this computer's as before. A note that doesn't check out is refused.
 """
 import asyncio
+import base64
 from contextlib import nullcontext
+import hashlib
+import hmac
 import ipaddress
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import time
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+
 from .discovery import Advertisement, PROTOCOL
 
 LOOPBACK = '127.0.0.1'
 CALLER = {'authentication': 'this-computer'}
+# Who asked, as a manager on this computer tells the component it forwards a call to (see the module's notes).
+CALLER_ENV = 'RETIS_CALLER_KEY'
+CALLER_HEADER = 'x-retis-caller'
+CALLER_SECONDS = 60
+CALLER_KINDS = ('device', 'account')
+CALLER_VIA = ('network', 'pipeline')
+UNVERIFIED = {'authentication': 'manager-unverified'}
+_KEY = re.compile(r'^[0-9a-f]{64}$')
+# The account behind this computer's Terminal (see the module's notes).
+TERMINAL_ENV = 'RETIS_TERMINAL_KEY'
+COMPONENT_ENV = 'RETIS_COMPONENT'
+LOCAL_CALLER_HEADER = 'x-retis-local-caller'
+_COMPONENT = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
+UNCHECKED = 'Who asked could not be checked.'
+
+
+def caller_key(value):
+    """The key a manager gave this component (64 hex digits), or None."""
+    return value if isinstance(value, str) and _KEY.fullmatch(value) else None
+
+
+def _caller_text(value, most):
+    text = ' '.join(str(value or '').split())
+    return text[:most] if text and not any(ord(c) < 32 for c in text) else ''
+
+
+def _party(value):
+    """A device or an account in a note: {id, name}, or None."""
+    if not isinstance(value, dict):
+        return None
+    identity = _caller_text(value.get('id'), 128)
+    return {'id': identity, 'name': _caller_text(value.get('name'), 80)} if identity else None
+
+
+
+
+def sign_caller(key, caller, body=b'', *, clock=time.time):
+    """The header a manager adds to a call it forwards: who asked (`{kind, id, name, via}`, and when known `device` and
+    `account`), with the call's body and the time, signed with the key it gave the component."""
+    claims = {'caller': {'kind': caller['kind'], 'id': str(caller['id'])[:128], 'name': _caller_text(caller.get('name'), 80),
+                         'via': caller.get('via') if caller.get('via') in CALLER_VIA else 'network'},
+              'at': int(clock()), 'body': hashlib.sha256(body or b'').hexdigest()}
+    for party in ('device', 'account'):
+        if _party(caller.get(party)):
+            claims['caller'][party] = _party(caller.get(party))
+    payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(',', ':'), sort_keys=True).encode()).decode().rstrip('=')
+    return payload + '.' + hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def read_caller(header, body, key, *, clock=time.time):
+    """Who asked, from a manager's signed header; PermissionError when it isn't one, for this body, now."""
+    payload, _, mac = str(header or '').partition('.')
+    if not payload or len(header) > 2000 or not hmac.compare_digest(
+            mac, hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()):
+        raise PermissionError('Who asked could not be checked.')
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+        caller, at = claims['caller'], int(claims['at'])
+    except (ValueError, KeyError, TypeError):
+        raise PermissionError('Who asked could not be checked.') from None
+    if abs(clock() - at) > CALLER_SECONDS or claims.get('body') != hashlib.sha256(body or b'').hexdigest():
+        raise PermissionError('Who asked could not be checked.')
+    identity, name = _caller_text(caller.get('id'), 128), _caller_text(caller.get('name'), 80)
+    if caller.get('kind') not in CALLER_KINDS or not identity or caller.get('via') not in CALLER_VIA:
+        raise PermissionError('Who asked could not be checked.')
+    found = {'authentication': 'manager', 'kind': caller['kind'], 'id': identity, 'name': name, 'via': caller['via']}
+    for party in ('device', 'account'):
+        if _party(caller.get(party)):
+            found[party] = _party(caller.get(party))
+    return found
+
+
+def component_id(value):
+    """A component's id as Retis MAS Manager names it (`local-llm`), or None."""
+    return value if isinstance(value, str) and _COMPONENT.fullmatch(value) else None
+
+
+def component_terminal_key(terminal_key, component):
+    """The key one component checks the Terminal's notes with, made from the Terminal key the Manager keeps and the
+    component's id: the Terminal makes it for each component it calls, and no component can make another's."""
+    return hmac.new(bytes.fromhex(terminal_key), b'retis-terminal/' + component.encode(), hashlib.sha256).hexdigest()
+
+
+def key_mark(key):
+    """What a component's descriptor says of its key: enough to see a Terminal has the same one, never to sign with."""
+    return hashlib.sha256(b'retis-terminal-mark/' + bytes.fromhex(key)).hexdigest()[:16]
+
+
+def sign_local_caller(key, account, *, to, body=b'', owner=False, clock=time.time):
+    """The header this computer's Terminal adds to a call: the account signed in to the window that asked
+    (`{id, name}`), whether it owns that Terminal, the program it is for (`to`, its resource id) and the call's body,
+    signed with that program's key (`component_terminal_key`)."""
+    claims = {'account': {'id': str(account['id'])[:128], 'name': _caller_text(account.get('name'), 80)},
+              'owner': owner is True, 'to': str(to)[:128], 'at': int(clock()),
+              'body': hashlib.sha256(body or b'').hexdigest()}
+    payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(',', ':'), sort_keys=True).encode()).decode().rstrip('=')
+    return payload + '.' + hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def read_local_caller(header, body, key, *, to, clock=time.time):
+    """Who asked, from this computer's Terminal's signed header: this computer, naming the account (and `owner` when
+    it owns that Terminal). PermissionError when it isn't one, for this program and body, now."""
+    payload, _, mac = str(header or '').partition('.')
+    if not payload or len(header) > 2000 or not hmac.compare_digest(
+            mac, hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()):
+        raise PermissionError(UNCHECKED)
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+        at, account = int(claims['at']), _party(claims['account'])
+    except (ValueError, KeyError, TypeError):
+        raise PermissionError(UNCHECKED) from None
+    if (account is None or claims.get('to') != to or abs(clock() - at) > CALLER_SECONDS
+            or claims.get('body') != hashlib.sha256(body or b'').hexdigest()):
+        raise PermissionError(UNCHECKED)
+    found = {**CALLER, 'account': account}
+    if claims.get('owner') is True:
+        found['owner'] = True
+    return found
 LOG = logging.getLogger(__name__)
 # How often a running resource checks its settings and this computer's addresses for its Bonjour advert.
 ADVERT_CHECK_SECONDS = 5
@@ -72,12 +216,18 @@ class LocalResource:
     def __init__(self, config, describe, handlers, *, streams=None, views=None, phemas=None):
         """`views` maps an agent-view release digest to the folder holding its files (`/local/v2/views/<release>/<file>`).
         `phemas` maps a Phema id to `{'name', 'revision', 'phema'}`: Phemas this resource ships, which the Terminal
-        keeps in its own library (`/local/v2/phemas/<id>`)."""
+        keeps in its own library (`/local/v2/phemas/<id>`), each with the `picture` of what it shows when it has one
+        (phemacast.core.phema_picture), which the Terminal's Phema chooser draws and never keeps."""
         self.config, self.describe, self.handlers = config, describe, handlers
         self.streams = streams or {}
         self.views = views if views is not None else {}
         self.phemas = {key: value for key, value in (phemas or {}).items() if PHEMA_ID.fullmatch(key)}
         self.endpoint = endpoint(config)
+        # The key the manager that started this program gave it, to check who asked on the calls it forwards.
+        self.caller_key = caller_key(os.environ.get(CALLER_ENV))
+        # And the one it checks this computer's Terminal's notes with, beside the component id it was made for.
+        self.component = component_id(os.environ.get(COMPONENT_ENV))
+        self.terminal_key = caller_key(os.environ.get(TERMINAL_ENV)) if self.component else None
         self.app = FastAPI(docs_url=None, openapi_url=None, redoc_url=None)
         self.advertisement = Advertisement(config) if config.get('advertiseBonjour') else None
         self.server = self.task = self.settings_task = None
@@ -100,7 +250,9 @@ class LocalResource:
     def descriptor(self):
         return {'protocol': PROTOCOL, 'id': self.config['resourceId'], 'name': self.config['name'], 'kind': self.config['kind'],
                 'operations': sorted(self.handlers), 'streams': sorted(self.streams), 'resource': self.describe(),
-                'phemas': [phema_summary(key, value) for key, value in sorted(self.phemas.items())]}
+                'phemas': [phema_summary(key, value) for key, value in sorted(self.phemas.items())],
+                # Which key this program checks the Terminal's notes with: the Terminal signs only when it has it.
+                **({'caller': {'component': self.component, 'mark': key_mark(self.terminal_key)}} if self.terminal_key else {})}
 
     def _install(self):
         counts, inflight = [time.monotonic(), 0], asyncio.Semaphore(4)
@@ -125,6 +277,21 @@ class LocalResource:
                 payload.extend(chunk)
                 if len(payload) > 1_000_000:return JSONResponse({'detail': 'Request too large.'}, 413)
             request._body = bytes(payload)
+            # Who asked: this computer, unless a manager forwarded the call and says who (see the module's notes).
+            header, request.state.caller = request.headers.get(CALLER_HEADER), None
+            if header is not None:
+                if not self.caller_key:
+                    request.state.caller = dict(UNVERIFIED)
+                else:
+                    try:request.state.caller = read_caller(header, request._body, self.caller_key)
+                    except PermissionError as error:return JSONResponse({'detail': str(error)}, 403)
+            # Or this computer's Terminal says which account is signed in to the window that asked. A program without
+            # the key leaves the note unread, as one from before the note did; a call carries one note at most.
+            local = request.headers.get(LOCAL_CALLER_HEADER)
+            if local is not None and self.terminal_key:
+                if header is not None:return JSONResponse({'detail': UNCHECKED}, 403)
+                try:request.state.caller = read_local_caller(local, request._body, self.terminal_key, to=self.config['resourceId'])
+                except PermissionError as error:return JSONResponse({'detail': str(error)}, 403)
             response = await next(request)
             response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer'})
             return response
@@ -146,7 +313,8 @@ class LocalResource:
         async def phema(phema_id: str):
             value = self.phemas.get(phema_id) if PHEMA_ID.fullmatch(phema_id) else None
             if value is None:raise HTTPException(404, 'Phema unavailable.')
-            return {**phema_summary(phema_id, value), 'phema': value['phema']}
+            return {**phema_summary(phema_id, value), 'phema': value['phema'],
+                    **({'picture': value['picture']} if isinstance(value.get('picture'), dict) else {})}
 
         @self.app.get('/local/v2/views/{release}/{name}')
         async def view_file(release: str, name: str):
@@ -165,8 +333,9 @@ class LocalResource:
             if handler is None:raise HTTPException(403, 'This resource has no such stream.')
             try:await asyncio.wait_for(stream_limit.acquire(), timeout=.05)
             except asyncio.TimeoutError:raise HTTPException(429, 'Stream capacity reached.')
+            asked = dict(getattr(request.state, 'caller', None) or CALLER)
             async def events():
-                iterator = handler(value['parameters'], dict(CALLER))
+                iterator = handler(value['parameters'], asked)
                 pending = None
                 try:
                     while True:
@@ -199,7 +368,8 @@ class LocalResource:
             try:await asyncio.wait_for(inflight.acquire(), timeout=.05)
             except asyncio.TimeoutError:raise HTTPException(429, 'Resource is busy.')
             try:
-                result = await asyncio.wait_for(handler(value['parameters'], dict(CALLER)), 120)
+                asked = dict(getattr(request.state, 'caller', None) or CALLER)
+                result = await asyncio.wait_for(handler(value['parameters'], asked), 120)
                 if len(json.dumps(result, default=str)) > 16_000_000:raise HTTPException(413, 'Result too large.')
                 return result
             except asyncio.TimeoutError:raise HTTPException(504, 'Local operation timed out; it was not replayed.')

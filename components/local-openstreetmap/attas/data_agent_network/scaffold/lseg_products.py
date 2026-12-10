@@ -236,7 +236,7 @@ class ProductClient:
     def execute(self,endpoint,parameters,credential):
         result=lambda status,data=None,error='',warnings=():EndpointExecutionResult(status=status,endpoint_id=endpoint.endpoint_id,data=data or {},data_schema=endpoint.response_schema,cost=endpoint.cost,error=error,warnings=warnings)
         with self.lock:
-            client=self.http or httpx.Client(follow_redirects=False)
+            client=self.http or httpx.Client(follow_redirects=False)  # tls: third-party (LSEG)
             id=None;row=None;scope=None;fingerprint=None
             try:
                 reject_secrets(parameters)

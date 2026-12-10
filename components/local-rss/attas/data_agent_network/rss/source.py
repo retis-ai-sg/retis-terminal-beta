@@ -33,7 +33,7 @@ from ..scaffold.models import (EndpointExecutionResult, EndpointParameterSpec, E
                                VendorSpecSource)
 from ..scaffold.sources import AbstractDataSource
 from .contracts import (ARTICLE_INPUT, FEED, FEEDS_INPUT, GROUPS_ENDPOINT_ID, GROUPS_INPUT, INPUT, NEWS_LIST_INPUT, PULSE,
-                        STOCK_NEWS_INPUT, VIEW_ID, check, checked, definition)
+                        STOCK_NEWS_INPUT, VIEW_ID, MONITOR_VIEW_ID, check, checked, definition)
 from .feeds import MAX_RESULT_BYTES, fetch, read_feeds
 from .news import News
 from . import local as local_operations
@@ -263,11 +263,12 @@ class RSSDataSource(AbstractDataSource):
     # What a paired device may do with Local RSS (phemacast/network/paired.py): reading stories, or changing what this
     # computer keeps (subscriptions, notes, translations, refreshed stories). Only in the local descriptor.
     LOCAL_PERMISSION_GROUPS = [
-        {'name': 'Read articles', 'level': 'read', 'description': 'Read feeds, stories, groups, tags and notes.',
-         'operations': ['rss_fetch', *['rss_local:rss_sources', 'rss_local:rss_subscriptions', 'rss_local:rss_articles', 'rss_local:rss_article', 'rss_local:rss_directory', 'rss_local:rss_llms', 'rss_local:rss_stores', 'rss_local:rss_tags', 'rss_local:rss_note']]},
+        {'name': 'Read articles', 'level': 'read', 'description': 'Read feeds, stories, groups, tags and notes, and search them in the News Monitor.',
+         'operations': ['rss_fetch', *['rss_local:rss_sources', 'rss_local:rss_subscriptions', 'rss_local:rss_articles', 'rss_local:rss_article', 'rss_local:rss_directory', 'rss_local:rss_llms', 'rss_local:rss_stores', 'rss_local:rss_tags', 'rss_local:rss_note', 'rss_local:rss_monitor']]},
         {'name': 'Feeds and notes', 'level': 'write',
-         'description': 'Follow, add, change and remove feeds, refresh them, translate stories and save notes.',
-         'operations': ['rss_local:rss_refresh', 'rss_local:rss_follow', 'rss_local:rss_set_group', 'rss_local:rss_add_feed', 'rss_local:rss_update_feed', 'rss_local:rss_remove_feed', 'rss_local:rss_import', 'rss_local:rss_translate', 'rss_local:rss_save_note']},
+         'description': 'Follow, add, change and remove feeds, refresh them, translate stories, save notes, and add an alert '
+                        'on a News Monitor query (Local Alerts on the computer keeps and watches it).',
+         'operations': ['rss_local:rss_refresh', 'rss_local:rss_follow', 'rss_local:rss_set_group', 'rss_local:rss_add_feed', 'rss_local:rss_update_feed', 'rss_local:rss_remove_feed', 'rss_local:rss_import', 'rss_local:rss_translate', 'rss_local:rss_save_note', 'rss_local:rss_news_alert']},
     ]
     """Public RSS and Atom feeds. `getter(url, validators)` stands in for feeds.fetch in tests and checks."""
 
@@ -409,8 +410,9 @@ class RSSDataSource(AbstractDataSource):
     def local_extras(self, config) -> Mapping[str, Any]:
         """What this source's local resource offers beside the data pulses (local_resources.source_local): rss_fetch and,
         when it keeps subscriptions, rss_local; the RSS Viewer's Phema and its two view releases (the reader its Phema
-        names now, and the earlier viewer that copies from before revision 5 still name). Releases are captured in
-        `view_releases`, outside the checkout."""
+        names now, and the earlier viewer that copies from before revision 5 still name), and, when it keeps
+        subscriptions, the News Monitor's Phema and view (monitor_release.py). Releases are captured in `view_releases`,
+        outside the checkout."""
         pulses = (PULSE, local_operations.LOCAL_PULSE) if self.local else (PULSE,)
         folder = self._config_data.get('view_releases')
         publisher = 'local-' + config['resourceId']
@@ -419,15 +421,25 @@ class RSSDataSource(AbstractDataSource):
         if not folder:
             return {'pulses': pulses}
         from phemacast.network.service import endpoint
-        from .release import PHEMA_REVISION, READER, VIEW, phema
+        from phemacast.core import phema_picture
+        from .release import NAME, PHEMA_REVISION, READER, VIEW, phema
         origin = endpoint(config)['url'].rstrip('/')
         views = {}
-        for release in (VIEW, READER):
+        # Each with the picture of what it shows, which the Terminal's Phema chooser draws before it is opened.
+        # RSS Viewer has none yet: its picture waits for the owner's permission review (Alvin, 2026-12-09).
+        phemas = {VIEW_ID: {'name': NAME, 'revision': PHEMA_REVISION, 'phema': phema(publisher)}}
+        releases = [VIEW, READER]
+        if self.local:
+            from . import monitor_release
+            releases.append(monitor_release.MONITOR)
+            phemas[MONITOR_VIEW_ID] = {'name': monitor_release.TITLE, 'revision': monitor_release.PHEMA_REVISION,
+                                       'phema': monitor_release.phema(publisher),
+                                       'picture': phema_picture.beside(__file__, MONITOR_VIEW_ID)}
+        for release in releases:
             directory, manifest = release.capture(publisher, origin, Path(folder), dependencies=None)
             release.advertise(self.agent_card, manifest)
             views[manifest['release']] = directory
-        return {'pulses': pulses, 'views': views,
-                'phemas': {VIEW_ID: {'name': 'RSS Viewer', 'revision': PHEMA_REVISION, 'phema': phema(publisher)}}}
+        return {'pulses': pulses, 'views': views, 'phemas': phemas}
 
     def start_reader(self):
         """Read the subscribed feeds in the background while this Local RSS runs."""

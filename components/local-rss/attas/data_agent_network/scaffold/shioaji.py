@@ -1211,7 +1211,7 @@ def execute_shioaji_endpoint(
             import httpx
 
             loopback = _is_loopback((urlparse(base_url).hostname or "").lower())
-            client = httpx.Client(timeout=timeout_sec, follow_redirects=False, trust_env=not loopback)
+            client = httpx.Client(timeout=timeout_sec, follow_redirects=False, trust_env=not loopback)  # tls: third-party (the Shioaji gateway)
         response = client.request(route.method, base_url + path, **options)
         status_code = int(getattr(response, "status_code", 0) or 0)
         if status_code in {401, 403}:

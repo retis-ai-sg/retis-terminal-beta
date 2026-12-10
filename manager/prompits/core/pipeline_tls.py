@@ -13,13 +13,13 @@ A byte stream is any object with `async recv() -> bytes` (b"" at the end), `asyn
 from __future__ import annotations
 
 import asyncio
-import datetime
 import hmac
 import os
-import secrets
 import shutil
 import ssl
 import tempfile
+
+from . import signing, tls
 
 HANDSHAKE_SECONDS = 10.0
 READ_BYTES = 64 * 1024
@@ -28,26 +28,11 @@ ALPN = ["http/1.1"]
 
 def identity_certificate(private_key, common_name: str, *, days: int = 30) -> tuple:
     """`(certificate PEM, key PEM)`: a certificate self-signed with the agent's Ed25519 identity key."""
-    from cryptography import x509
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.x509.oid import NameOID
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, (common_name or "prompits-agent")[:64])])
-    now = datetime.datetime.now(datetime.timezone.utc)
-    certificate = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
-                   .public_key(private_key.public_key()).serial_number(int.from_bytes(secrets.token_bytes(16), "big") >> 1)
-                   .not_valid_before(now - datetime.timedelta(hours=1)).not_valid_after(now + datetime.timedelta(days=days))
-                   .sign(private_key, algorithm=None))
-    key = private_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                    serialization.NoEncryption())
-    return certificate.public_bytes(serialization.Encoding.PEM), key
-
-
+    return signing.self_signed_certificate(signing.SigningKey("ed25519", private_key), common_name, days=days)
 def server_context(private_key, common_name: str) -> ssl.SSLContext:
-    """The callee's TLS 1.3 context, serving its identity certificate."""
+    """The callee's TLS 1.3 context, serving its identity certificate (`prompits.core.tls.server_context`)."""
+    alpn = ALPN
     certificate, key = identity_certificate(private_key, common_name)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_3
-    context.set_alpn_protocols(ALPN)
     # ssl loads certificate chains only from files: write both to a private folder, load, and remove it.
     folder = tempfile.mkdtemp(prefix="prompits-tls-")
     try:
@@ -57,34 +42,26 @@ def server_context(private_key, common_name: str) -> ssl.SSLContext:
             descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(data)
-        context.load_cert_chain(certificate_path, key_path)
+        return tls.server_context(certificate_path, key_path, alpn=alpn, minimum=ssl.TLSVersion.TLSv1_3)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    return context
 
 
-def client_context() -> ssl.SSLContext:
-    """The caller's TLS 1.3 context. It trusts no authority; `connect_pinned` checks the callee's exact key."""
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    context.minimum_version = ssl.TLSVersion.TLSv1_3
-    context.set_alpn_protocols(ALPN)
-    return context
+def client_context(level=None) -> ssl.SSLContext:
+    """The caller's TLS 1.3 context at `level` (the current link's when None). It trusts no authority;
+    `connect_pinned` checks the callee's exact key."""
+    return tls.unverified_context(level, alpn=ALPN, minimum=ssl.TLSVersion.TLSv1_3)
 
 
 def peer_public_key(ssl_object) -> bytes:
     """The raw Ed25519 public key in the peer's certificate; raises PermissionError for any other key."""
-    from cryptography import x509
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     der = ssl_object.getpeercert(binary_form=True)
     if not der:
         raise PermissionError("The callee presented no certificate.")
-    key = x509.load_der_x509_certificate(der).public_key()
-    if not isinstance(key, Ed25519PublicKey):
-        raise PermissionError("The callee's certificate is not its Ed25519 identity.")
-    return key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    try:
+        return signing.certificate_key(der).raw
+    except signing.SigningError:
+        raise PermissionError("The callee's certificate is not its Ed25519 identity.") from None
 
 
 class TLSStream:
@@ -153,6 +130,16 @@ class TLSStream:
             view = view[written:]
             await self._flush()
 
+    async def read_exactly(self, size: int) -> bytes:
+        """Exactly `size` bytes; ConnectionError when the stream ends first. Reads no further than that."""
+        data = b""
+        while len(data) < size:
+            chunk = await self.recv(min(size - len(data), READ_BYTES))
+            if not chunk:
+                raise ConnectionError("The stream ended early.")
+            data += chunk
+        return data
+
     async def aclose(self) -> None:
         if self.closed:
             return
@@ -168,9 +155,10 @@ class TLSStream:
         await self.inner.aclose()
 
 
-async def connect_pinned(inner, expected_key: bytes, *, timeout: float = HANDSHAKE_SECONDS) -> TLSStream:
-    """TLS to a callee over `inner`, accepted only when its identity key is exactly `expected_key`."""
-    stream = await TLSStream.handshake(inner, client_context(), server_side=False,
+async def connect_pinned(inner, expected_key: bytes, *, timeout: float = HANDSHAKE_SECONDS,
+                         level=None) -> TLSStream:
+    """TLS to a callee over `inner` at `level`, accepted only when its identity key is exactly `expected_key`."""
+    stream = await TLSStream.handshake(inner, client_context(level), server_side=False,
                                        server_hostname="agent.pipeline.invalid", timeout=timeout)
     try:
         presented = peer_public_key(stream.ssl)

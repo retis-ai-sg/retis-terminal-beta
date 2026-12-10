@@ -7693,6 +7693,13 @@ export const MESSAGES = {
     "es": "La fuente de datos está ocupada. Vuelve a pulsar ↻ en un momento.",
     "fr": "La source de données est occupée. Réessayez ↻ dans un instant."
   },
+  "The site is busy. Try ↻ again shortly.": {
+    "zh-Hant": "網站目前忙碌中，請稍後再按 ↻。",
+    "zh-Hans": "网站当前繁忙，请稍后再按 ↻。",
+    "ja": "サイトが混み合っています。少し待ってから ↻ を押してください。",
+    "es": "El sitio está ocupado. Vuelve a pulsar ↻ en un momento.",
+    "fr": "Le site est occupé. Réessayez ↻ dans un instant."
+  },
   "The data source does not offer this data.": {
     "zh-Hant": "資料來源沒有提供這項資料。",
     "zh-Hans": "数据来源没有提供这项数据。",
@@ -9568,6 +9575,13 @@ export const MESSAGES = {
     "ja": "ターミナルウィンドウ",
     "es": "Ventana de Terminal",
     "fr": "Fenêtre du Terminal"
+  },
+  "The Terminal window did not answer.": {
+    "zh-Hant": "終端視窗沒有回應。",
+    "zh-Hans": "终端窗口没有响应。",
+    "ja": "ターミナルウィンドウが応答しませんでした。",
+    "es": "La ventana de Terminal no respondió.",
+    "fr": "La fenêtre du Terminal n’a pas répondu."
   },
   "Terminal window settings": {
     "zh-Hant": "終端視窗設定",
@@ -13747,5 +13761,1496 @@ export const MESSAGES = {
     "ja": "このページは設定「{0}」を受け付けなくなったため、省きました。",
     "es": "Esta página ya no acepta el ajuste «{0}», así que se omitió.",
     "fr": "Cette page n’accepte plus le réglage « {0} », il a donc été omis."
+  },
+  ", ": {
+    "zh-Hant": "、",
+    "zh-Hans": "、",
+    "ja": "、",
+    "es": ", ",
+    "fr": ", "
+  },
+  "Access": {
+    "zh-Hant": "存取",
+    "zh-Hans": "访问",
+    "ja": "アクセス",
+    "es": "Acceso",
+    "fr": "Accès"
+  },
+  "Account": {
+    "zh-Hant": "帳號",
+    "zh-Hans": "账号",
+    "ja": "アカウント",
+    "es": "Cuenta",
+    "fr": "Compte"
+  },
+  "All": {
+    "zh-Hant": "全部",
+    "zh-Hans": "全部",
+    "ja": "すべて",
+    "es": "Todos",
+    "fr": "Tous"
+  },
+  "Allowed": {
+    "zh-Hant": "已允許",
+    "zh-Hans": "已允许",
+    "ja": "許可済み",
+    "es": "Permitido",
+    "fr": "Autorisé"
+  },
+  "Allowed on": {
+    "zh-Hant": "允許時間",
+    "zh-Hans": "允许时间",
+    "ja": "許可日時",
+    "es": "Permitido el",
+    "fr": "Autorisé le"
+  },
+  "Asked": {
+    "zh-Hant": "要求時間",
+    "zh-Hans": "请求时间",
+    "ja": "要求日時",
+    "es": "Solicitado",
+    "fr": "Demandé"
+  },
+  "Block device": {
+    "zh-Hant": "封鎖",
+    "zh-Hans": "屏蔽",
+    "ja": "ブロック",
+    "es": "Bloquear",
+    "fr": "Bloquer"
+  },
+  "Blocked": {
+    "zh-Hant": "已封鎖",
+    "zh-Hans": "已屏蔽",
+    "ja": "ブロック済み",
+    "es": "Bloqueado",
+    "fr": "Bloqué"
+  },
+  "Choose a whole number of devices.": {
+    "zh-Hant": "請輸入整數個裝置。",
+    "zh-Hans": "请输入整数个设备。",
+    "ja": "デバイス数を整数で入力してください。",
+    "es": "Elija un número entero de dispositivos.",
+    "fr": "Choisissez un nombre entier d’appareils."
+  },
+  "Computer": {
+    "zh-Hant": "電腦",
+    "zh-Hans": "电脑",
+    "ja": "コンピューター",
+    "es": "Computadora",
+    "fr": "Ordinateur"
+  },
+  "Device": {
+    "zh-Hant": "裝置",
+    "zh-Hans": "设备",
+    "ja": "デバイス",
+    "es": "Dispositivo",
+    "fr": "Appareil"
+  },
+  "Devices": {
+    "zh-Hant": "裝置",
+    "zh-Hans": "设备",
+    "ja": "デバイス",
+    "es": "Dispositivos",
+    "fr": "Appareils"
+  },
+  "Devices on Plaza": {
+    "zh-Hant": "Plaza 上的裝置",
+    "zh-Hans": "Plaza 上的设备",
+    "ja": "Plaza 上のデバイス",
+    "es": "Dispositivos en Plaza",
+    "fr": "Appareils sur Plaza"
+  },
+  "Filter devices": {
+    "zh-Hant": "篩選裝置",
+    "zh-Hans": "筛选设备",
+    "ja": "デバイスを絞り込む",
+    "es": "Filtrar dispositivos",
+    "fr": "Filtrer les appareils"
+  },
+  "Last used": {
+    "zh-Hant": "最後使用",
+    "zh-Hans": "最后使用",
+    "ja": "最終使用",
+    "es": "Último uso",
+    "fr": "Dernière utilisation"
+  },
+  "Limit": {
+    "zh-Hant": "上限",
+    "zh-Hans": "上限",
+    "ja": "上限",
+    "es": "Límite",
+    "fr": "Limite"
+  },
+  "Manage devices": {
+    "zh-Hant": "管理裝置",
+    "zh-Hans": "管理设备",
+    "ja": "デバイスを管理",
+    "es": "Gestionar dispositivos",
+    "fr": "Gérer les appareils"
+  },
+  "No agents match.": {
+    "zh-Hant": "沒有符合的代理。",
+    "zh-Hans": "没有符合的代理。",
+    "ja": "一致するエージェントはありません。",
+    "es": "Ningún agente coincide.",
+    "fr": "Aucun agent ne correspond."
+  },
+  "No device has used this agent through Plaza yet.": {
+    "zh-Hant": "尚無裝置經由 Plaza 使用這個代理。",
+    "zh-Hans": "尚无设备经由 Plaza 使用这个代理。",
+    "ja": "Plaza 経由でこのエージェントを使ったデバイスはまだありません。",
+    "es": "Ningún dispositivo ha usado aún este agente a través de Plaza.",
+    "fr": "Aucun appareil n’a encore utilisé cet agent via Plaza."
+  },
+  "No devices match.": {
+    "zh-Hant": "沒有符合的裝置。",
+    "zh-Hans": "没有符合的设备。",
+    "ja": "一致するデバイスはありません。",
+    "es": "Ningún dispositivo coincide.",
+    "fr": "Aucun appareil ne correspond."
+  },
+  "None of your agents has been used through Plaza yet.": {
+    "zh-Hant": "你的代理尚未有裝置經由 Plaza 使用。",
+    "zh-Hans": "你的代理尚未有设备经由 Plaza 使用。",
+    "ja": "あなたのエージェントはまだ Plaza 経由で使われていません。",
+    "es": "Ninguno de sus agentes se ha usado aún a través de Plaza.",
+    "fr": "Aucun de vos agents n’a encore été utilisé via Plaza."
+  },
+  "Not used yet": {
+    "zh-Hant": "尚未使用",
+    "zh-Hans": "尚未使用",
+    "ja": "未使用",
+    "es": "Sin usar aún",
+    "fr": "Pas encore utilisé"
+  },
+  "Remove {0}? It asks again at its next call.": {
+    "zh-Hant": "移除 {0}？它下次呼叫時會再次要求。",
+    "zh-Hans": "移除 {0}？它下次调用时会再次请求。",
+    "ja": "{0} を削除しますか？次の呼び出しで再び要求します。",
+    "es": "¿Quitar {0}? Volverá a pedir acceso en su próxima llamada.",
+    "fr": "Retirer {0} ? Il redemandera l’accès à son prochain appel."
+  },
+  "Request ends": {
+    "zh-Hant": "要求到期",
+    "zh-Hans": "请求到期",
+    "ja": "要求の期限",
+    "es": "La solicitud vence",
+    "fr": "La demande expire"
+  },
+  "Saving… {0} s": {
+    "zh-Hant": "儲存中… {0} 秒",
+    "zh-Hans": "保存中… {0} 秒",
+    "ja": "保存中… {0} 秒",
+    "es": "Guardando… {0} s",
+    "fr": "Enregistrement… {0} s"
+  },
+  "Seat frees": {
+    "zh-Hant": "席位釋出",
+    "zh-Hans": "席位释放",
+    "ja": "席の解放",
+    "es": "El puesto se libera",
+    "fr": "Place libérée le"
+  },
+  "Seats: {0} of {1} used": {
+    "zh-Hant": "席位：已用 {0} / {1}",
+    "zh-Hans": "席位：已用 {0} / {1}",
+    "ja": "席：{1} 席中 {0} 席使用",
+    "es": "Puestos: {0} de {1} usados",
+    "fr": "Places : {0} sur {1} utilisées"
+  },
+  "Showing the first 50 agents.": {
+    "zh-Hant": "只顯示前 50 個代理。",
+    "zh-Hans": "只显示前 50 个代理。",
+    "ja": "最初の 50 件のエージェントを表示しています。",
+    "es": "Se muestran los primeros 50 agentes.",
+    "fr": "Affichage des 50 premiers agents."
+  },
+  "This Plaza keeps no device lists.": {
+    "zh-Hant": "這個 Plaza 沒有裝置清單。",
+    "zh-Hans": "这个 Plaza 没有设备列表。",
+    "ja": "この Plaza はデバイス一覧を持っていません。",
+    "es": "Este Plaza no guarda listas de dispositivos.",
+    "fr": "Ce Plaza ne tient pas de listes d’appareils."
+  },
+  "This Terminal could not load its list. Reload the page.": {
+    "zh-Hant": "這個終端無法載入清單。請重新載入頁面。",
+    "zh-Hans": "这个终端无法加载列表。请重新加载页面。",
+    "ja": "このターミナルは一覧を読み込めませんでした。ページを再読み込みしてください。",
+    "es": "Este terminal no pudo cargar la lista. Recargue la página.",
+    "fr": "Ce terminal n’a pas pu charger la liste. Rechargez la page."
+  },
+  "Times": {
+    "zh-Hant": "時間",
+    "zh-Hans": "时间",
+    "ja": "日時",
+    "es": "Fechas",
+    "fr": "Dates"
+  },
+  "Unnamed device": {
+    "zh-Hant": "未命名裝置",
+    "zh-Hans": "未命名设备",
+    "ja": "名前のないデバイス",
+    "es": "Dispositivo sin nombre",
+    "fr": "Appareil sans nom"
+  },
+  "Waiting first": {
+    "zh-Hant": "等待核准優先",
+    "zh-Hans": "等待批准优先",
+    "ja": "承認待ちを先に",
+    "es": "Pendientes primero",
+    "fr": "En attente d’abord"
+  },
+  "Waiting for you": {
+    "zh-Hant": "等待你核准",
+    "zh-Hans": "等待你批准",
+    "ja": "あなたの承認待ち",
+    "es": "Esperando su decisión",
+    "fr": "En attente de votre décision"
+  },
+  "Your account: {0} of {1} seats across your agents": {
+    "zh-Hant": "你的帳號：所有代理共用，已用 {0} / {1} 個席位",
+    "zh-Hans": "你的账号：所有代理共用，已用 {0} / {1} 个席位",
+    "ja": "あなたのアカウント：全エージェントで {1} 席中 {0} 席使用",
+    "es": "Su cuenta: {0} de {1} puestos entre sus agentes",
+    "fr": "Votre compte : {0} places sur {1} pour vos agents"
+  },
+  "Your agents": {
+    "zh-Hant": "你的代理",
+    "zh-Hans": "你的代理",
+    "ja": "あなたのエージェント",
+    "es": "Sus agentes",
+    "fr": "Vos agents"
+  },
+  "Your own device": {
+    "zh-Hant": "你自己的裝置",
+    "zh-Hans": "你自己的设备",
+    "ja": "あなた自身のデバイス",
+    "es": "Su propio dispositivo",
+    "fr": "Votre propre appareil"
+  },
+  "Your own device waits only when no seat is free: remove a device or raise the limit.": {
+    "zh-Hant": "你自己的裝置只有在沒有空席位時才會等待：請移除一個裝置或提高上限。",
+    "zh-Hans": "你自己的设备只有在没有空席位时才会等待：请移除一个设备或提高上限。",
+    "ja": "あなた自身のデバイスは空き席がない場合にのみ待ちます。デバイスを削除するか上限を上げてください。",
+    "es": "Su propio dispositivo solo espera cuando no hay puestos libres: quite un dispositivo o suba el límite.",
+    "fr": "Votre propre appareil n’attend que s’il n’y a plus de place : retirez un appareil ou augmentez la limite."
+  },
+  "{0} devices wait for you to allow them on Plaza. Open Settings, Connections, Devices on Plaza.": {
+    "zh-Hant": "有 {0} 個裝置等待你在 Plaza 上允許。請開啟「設定」、「連線」、「Plaza 上的裝置」。",
+    "zh-Hans": "有 {0} 个设备等待你在 Plaza 上允许。请打开“设置”、“连接”、“Plaza 上的设备”。",
+    "ja": "{0} 台のデバイスが Plaza での許可を待っています。「設定」、「接続」、「Plaza 上のデバイス」を開いてください。",
+    "es": "{0} dispositivos esperan que los permita en Plaza. Abra Configuración, Conexiones, Dispositivos en Plaza.",
+    "fr": "{0} appareils attendent votre autorisation sur Plaza. Ouvrez Paramètres, Connexions, Appareils sur Plaza."
+  },
+  "{0} devices wait for you to allow them.": {
+    "zh-Hant": "{0} 個裝置等待你允許。",
+    "zh-Hans": "{0} 个设备等待你允许。",
+    "ja": "{0} 台のデバイスが許可を待っています。",
+    "es": "{0} dispositivos esperan su permiso.",
+    "fr": "{0} appareils attendent votre autorisation."
+  },
+  "{0} of {1} seats": {
+    "zh-Hant": "已用 {0} / {1} 席",
+    "zh-Hans": "已用 {0} / {1} 席",
+    "ja": "{1} 席中 {0}",
+    "es": "{0} de {1} puestos",
+    "fr": "{0} places sur {1}"
+  },
+  "{0} waiting": {
+    "zh-Hant": "{0} 個等待中",
+    "zh-Hans": "{0} 个等待中",
+    "ja": "{0} 件待ち",
+    "es": "{0} en espera",
+    "fr": "{0} en attente"
+  },
+  "No free seat on {0}: its limit is {1}. Remove a device or raise the limit.": {
+    "zh-Hant": "沒有空席位：{0} 最多允許 {1} 個裝置。請移除一個裝置或提高上限。",
+    "zh-Hans": "没有空席位：{0} 最多允许 {1} 个设备。请移除一个设备或提高上限。",
+    "ja": "{0} に空き席がありません（上限 {1}）。デバイスを削除するか上限を上げてください。",
+    "es": "No hay puestos libres en {0}: su límite es {1}. Quite un dispositivo o suba el límite.",
+    "fr": "Plus de place libre sur {0} : sa limite est de {1}. Retirez un appareil ou augmentez la limite."
+  },
+  "Every seat your account allows ({0}) is used. Remove a device from one of your agents first.": {
+    "zh-Hant": "你的帳號允許的 {0} 個席位都已使用。請先從你的某個代理移除一個裝置。",
+    "zh-Hans": "你的账号允许的 {0} 个席位都已使用。请先从你的某个代理移除一个设备。",
+    "ja": "アカウントで使える {0} 席はすべて使用中です。まずいずれかのエージェントからデバイスを削除してください。",
+    "es": "Su cuenta ya usa todos sus puestos ({0}). Quite primero un dispositivo de uno de sus agentes.",
+    "fr": "Toutes les places de votre compte ({0}) sont utilisées. Retirez d’abord un appareil de l’un de vos agents."
+  },
+  "Your agents' limits would add up to {0}, more than your account allows ({1}).": {
+    "zh-Hant": "你的代理上限加總將達 {0} 個裝置；你的帳號只允許 {1} 個。",
+    "zh-Hans": "你的代理上限加总将达 {0} 个设备；你的账号只允许 {1} 个。",
+    "ja": "エージェントの上限の合計が {0} になり、アカウントで使える数（{1}）を超えます。",
+    "es": "Los límites de sus agentes sumarían {0}, más de lo que permite su cuenta ({1}).",
+    "fr": "Les limites de vos agents atteindraient {0}, au-delà de ce que permet votre compte ({1})."
+  },
+  "That agent is not one you manage.": {
+    "zh-Hant": "那不是你管理的代理。",
+    "zh-Hans": "那不是你管理的代理。",
+    "ja": "そのエージェントはあなたの管理対象ではありません。",
+    "es": "Ese agente no es uno que usted administre.",
+    "fr": "Vous ne gérez pas cet agent."
+  },
+  "The site's own agents keep no device list.": {
+    "zh-Hant": "站台自己的代理不需要裝置清單。",
+    "zh-Hans": "站点自己的代理不需要设备列表。",
+    "ja": "サイト自身のエージェントにはデバイス一覧がありません。",
+    "es": "Los agentes propios del sitio no guardan lista de dispositivos.",
+    "fr": "Les agents du site lui-même n’ont pas de liste d’appareils."
+  },
+  "No such device on this agent.": {
+    "zh-Hant": "此代理沒有這個裝置。",
+    "zh-Hans": "此代理没有这个设备。",
+    "ja": "このエージェントにそのデバイスはありません。",
+    "es": "Este agente no tiene ese dispositivo.",
+    "fr": "Cet agent n’a pas cet appareil."
+  },
+  "Choose a limit from 0 to 1000 devices.": {
+    "zh-Hant": "請選擇 0 到 1000 個裝置的上限。",
+    "zh-Hans": "请选择 0 到 1000 个设备的上限。",
+    "ja": "上限は 0〜1000 台の範囲で選んでください。",
+    "es": "Elija un límite de 0 a 1000 dispositivos.",
+    "fr": "Choisissez une limite de 0 à 1000 appareils."
+  },
+  "A device paired with that computer is paired and revoked there.": {
+    "zh-Hant": "與那台電腦配對的裝置，要在那台電腦上配對與撤銷。",
+    "zh-Hans": "与那台电脑配对的设备，要在那台电脑上配对与撤销。",
+    "ja": "そのコンピュータとペアリングしたデバイスは、そのコンピュータでペアリングと取り消しを行います。",
+    "es": "Un dispositivo vinculado con ese equipo se vincula y se revoca allí.",
+    "fr": "Un appareil associé à cet ordinateur s’associe et se révoque sur celui-ci."
+  },
+  "Plaza is temporarily unavailable. Try again.": {
+    "zh-Hant": "Plaza 暫時無法使用，請再試一次。",
+    "zh-Hans": "Plaza 暂时无法使用，请再试一次。",
+    "ja": "Plaza は一時的に利用できません。もう一度お試しください。",
+    "es": "Plaza no está disponible temporalmente. Inténtelo de nuevo.",
+    "fr": "Plaza est temporairement indisponible. Réessayez."
+  },
+  "Plaza refused this.": {
+    "zh-Hant": "Plaza 拒絕了這個要求。",
+    "zh-Hans": "Plaza 拒绝了这个请求。",
+    "ja": "Plaza がこの操作を拒否しました。",
+    "es": "Plaza rechazó esta acción.",
+    "fr": "Plaza a refusé cette action."
+  },
+  "One device waits for you to allow it.": {
+    "zh-Hant": "1 個裝置等待你允許。",
+    "zh-Hans": "1 个设备等待你允许。",
+    "ja": "1 台のデバイスが許可を待っています。",
+    "es": "Un dispositivo espera su permiso.",
+    "fr": "Un appareil attend votre autorisation."
+  },
+  "One device waits for you to allow it on Plaza. Open Settings, Connections, Devices on Plaza.": {
+    "zh-Hant": "有 1 個裝置等待你在 Plaza 上允許。請開啟「設定」、「連線」、「Plaza 上的裝置」。",
+    "zh-Hans": "有 1 个设备等待你在 Plaza 上允许。请打开“设置”、“连接”、“Plaza 上的设备”。",
+    "ja": "1 台のデバイスが Plaza での許可を待っています。「設定」、「接続」、「Plaza 上のデバイス」を開いてください。",
+    "es": "Un dispositivo espera que lo permita en Plaza. Abra Configuración, Conexiones, Dispositivos en Plaza.",
+    "fr": "Un appareil attend votre autorisation sur Plaza. Ouvrez Paramètres, Connexions, Appareils sur Plaza."
+  },
+  "Save changes before closing?": {
+    "zh-Hant": "關閉前要儲存變更嗎？",
+    "zh-Hans": "关闭前要保存更改吗？",
+    "ja": "閉じる前に変更を保存しますか？",
+    "es": "¿Guardar los cambios antes de cerrar?",
+    "fr": "Enregistrer les modifications avant de fermer ?"
+  },
+  "Don't Save": {
+    "zh-Hant": "不儲存",
+    "zh-Hans": "不保存",
+    "ja": "保存しない",
+    "es": "No guardar",
+    "fr": "Ne pas enregistrer"
+  },
+  "Changes not applied": {
+    "zh-Hant": "變更尚未套用",
+    "zh-Hans": "更改尚未应用",
+    "ja": "変更は未適用です",
+    "es": "Cambios sin aplicar",
+    "fr": "Modifications non appliquées"
+  },
+  "Open it to save": {
+    "zh-Hant": "請開啟它再儲存",
+    "zh-Hans": "请打开它再保存",
+    "ja": "開いてから保存してください",
+    "es": "Ábrelo para guardar",
+    "fr": "Ouvrez-le pour enregistrer"
+  },
+  "Couldn't save: {0}": {
+    "zh-Hant": "無法儲存：{0}",
+    "zh-Hans": "无法保存：{0}",
+    "ja": "保存できませんでした：{0}",
+    "es": "No se pudo guardar: {0}",
+    "fr": "Impossible d’enregistrer : {0}"
+  },
+  "Not saved.": {
+    "zh-Hant": "尚未儲存。",
+    "zh-Hans": "尚未保存。",
+    "ja": "保存されていません。",
+    "es": "No se guardó.",
+    "fr": "Non enregistré."
+  },
+  "Dialog": {
+    "zh-Hant": "對話框",
+    "zh-Hans": "对话框",
+    "ja": "ダイアログ",
+    "es": "Diálogo",
+    "fr": "Boîte de dialogue"
+  },
+  "Pages": {
+    "zh-Hant": "頁面",
+    "zh-Hans": "页面",
+    "ja": "ページ",
+    "es": "Páginas",
+    "fr": "Pages"
+  },
+  "Recent": {
+    "zh-Hant": "最近",
+    "zh-Hans": "最近",
+    "ja": "最近",
+    "es": "Recientes",
+    "fr": "Récents"
+  },
+  "Open in": {
+    "zh-Hant": "開啟於",
+    "zh-Hans": "打开于",
+    "ja": "開く画面",
+    "es": "Abrir en",
+    "fr": "Ouvrir dans"
+  },
+  "Finding pages…": {
+    "zh-Hant": "正在尋找頁面…",
+    "zh-Hans": "正在查找页面…",
+    "ja": "ページを探しています…",
+    "es": "Buscando páginas…",
+    "fr": "Recherche de pages…"
+  },
+  "No page opens on this yet.": {
+    "zh-Hant": "目前沒有頁面可開啟此項目。",
+    "zh-Hans": "目前没有页面可打开此项目。",
+    "ja": "これを開けるページはまだありません。",
+    "es": "Aún no hay ninguna página que abra esto.",
+    "fr": "Aucune page ne l’ouvre encore."
+  },
+  "No matches. Enter searches agent workspaces.": {
+    "zh-Hant": "沒有符合項目。按 Enter 搜尋代理工作區。",
+    "zh-Hans": "没有匹配项。按 Enter 搜索代理工作区。",
+    "ja": "一致するものはありません。Enter でエージェントのワークスペースを検索します。",
+    "es": "Sin coincidencias. Enter busca en los espacios de agentes.",
+    "fr": "Aucun résultat. Entrée cherche dans les espaces des agents."
+  },
+  "Type to search pages, instruments, agents and workspaces.": {
+    "zh-Hant": "輸入以搜尋頁面、商品、代理與工作區。",
+    "zh-Hans": "输入以搜索页面、商品、代理与工作区。",
+    "ja": "ページ、銘柄、エージェント、ワークスペースを検索します。",
+    "es": "Escriba para buscar páginas, instrumentos, agentes y espacios.",
+    "fr": "Tapez pour chercher pages, instruments, agents et espaces."
+  },
+  "↑↓ choose · Enter open · Tab pages for it · Esc close": {
+    "zh-Hant": "↑↓ 選擇 · Enter 開啟 · Tab 相關頁面 · Esc 關閉",
+    "zh-Hans": "↑↓ 选择 · Enter 打开 · Tab 相关页面 · Esc 关闭",
+    "ja": "↑↓ 選択 · Enter 開く · Tab 関連ページ · Esc 閉じる",
+    "es": "↑↓ elegir · Enter abrir · Tab páginas · Esc cerrar",
+    "fr": "↑↓ choisir · Entrée ouvrir · Tab pages · Échap fermer"
+  },
+  "↑↓ choose · Enter open · Esc close": {
+    "zh-Hant": "↑↓ 選擇 · Enter 開啟 · Esc 關閉",
+    "zh-Hans": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+    "ja": "↑↓ 選択 · Enter 開く · Esc 閉じる",
+    "es": "↑↓ elegir · Enter abrir · Esc cerrar",
+    "fr": "↑↓ choisir · Entrée ouvrir · Échap fermer"
+  },
+  "Saved workspace": {
+    "zh-Hant": "已儲存的工作區",
+    "zh-Hans": "已保存的工作区",
+    "ja": "保存済みワークスペース",
+    "es": "Espacio guardado",
+    "fr": "Espace enregistré"
+  },
+  "That page is no longer in its library; search again.": {
+    "zh-Hant": "此頁面已不在其資料庫中；請重新搜尋。",
+    "zh-Hans": "此页面已不在其资料库中；请重新搜索。",
+    "ja": "このページはライブラリにありません。もう一度検索してください。",
+    "es": "Esa página ya no está en su biblioteca; busque de nuevo.",
+    "fr": "Cette page n’est plus dans sa bibliothèque ; cherchez à nouveau."
+  },
+  "Agents could not be searched now.": {
+    "zh-Hant": "目前無法搜尋代理。",
+    "zh-Hans": "目前无法搜索代理。",
+    "ja": "現在エージェントを検索できません。",
+    "es": "No se pueden buscar agentes ahora.",
+    "fr": "Impossible de chercher les agents pour l’instant."
+  },
+  "no answer": {
+    "zh-Hant": "沒有回應",
+    "zh-Hans": "没有响应",
+    "ja": "応答なし",
+    "es": "sin respuesta",
+    "fr": "pas de réponse"
+  },
+  "Code": {
+    "zh-Hant": "代碼",
+    "zh-Hans": "代码",
+    "ja": "コード",
+    "es": "Código",
+    "fr": "Code"
+  },
+  "Opens on": {
+    "zh-Hant": "開啟對象",
+    "zh-Hans": "打开对象",
+    "ja": "対象",
+    "es": "Se abre con",
+    "fr": "S’ouvre sur"
+  },
+  "Exchange": {
+    "zh-Hant": "交易所",
+    "zh-Hans": "交易所",
+    "ja": "取引所",
+    "es": "Bolsa",
+    "fr": "Place"
+  },
+  "Region": {
+    "zh-Hant": "地區",
+    "zh-Hans": "地区",
+    "ja": "地域",
+    "es": "Región",
+    "fr": "Région"
+  },
+  "A block an agent kept for you": {
+    "zh-Hant": "代理程式為您保留的區塊",
+    "zh-Hans": "代理程序为您保留的区块",
+    "ja": "エージェントが保存したブロック",
+    "es": "Un bloque que un agente guardó para usted",
+    "fr": "Un bloc qu’un agent a conservé pour vous"
+  },
+  "A group holds up to {0} pages.": {
+    "zh-Hant": "一個群組最多 {0} 個頁面。",
+    "zh-Hans": "一个群组最多 {0} 个页面。",
+    "ja": "グループには最大 {0} ページまで入れられます。",
+    "es": "Un grupo tiene hasta {0} páginas.",
+    "fr": "Un groupe contient au plus {0} pages."
+  },
+  "A program on this computer": {
+    "zh-Hant": "這台電腦上的程式",
+    "zh-Hans": "这台电脑上的程序",
+    "ja": "このコンピュータのプログラム",
+    "es": "Un programa de este equipo",
+    "fr": "Un programme de cet ordinateur"
+  },
+  "App Consultant": {
+    "zh-Hant": "App Consultant",
+    "zh-Hans": "App Consultant",
+    "ja": "App Consultant",
+    "es": "App Consultant",
+    "fr": "App Consultant"
+  },
+  "Changed": {
+    "zh-Hant": "變更時間",
+    "zh-Hans": "更改时间",
+    "ja": "変更日時",
+    "es": "Modificado",
+    "fr": "Modifié"
+  },
+  "Choose at least one page.": {
+    "zh-Hant": "請至少選擇一個頁面。",
+    "zh-Hans": "请至少选择一个页面。",
+    "ja": "ページを 1 つ以上選んでください。",
+    "es": "Elija al menos una página.",
+    "fr": "Choisissez au moins une page."
+  },
+  "Close the side rail": {
+    "zh-Hant": "關閉側邊欄",
+    "zh-Hans": "关闭侧边栏",
+    "ja": "サイドレールを閉じる",
+    "es": "Cerrar el panel lateral",
+    "fr": "Fermer le panneau latéral"
+  },
+  "Comes with the Terminal": {
+    "zh-Hant": "終端內建",
+    "zh-Hans": "终端内置",
+    "ja": "ターミナルに付属",
+    "es": "Incluida en la terminal",
+    "fr": "Fournie avec le terminal"
+  },
+  "Delete {0}?": {
+    "zh-Hant": "刪除「{0}」？",
+    "zh-Hans": "删除“{0}”？",
+    "ja": "「{0}」を削除しますか？",
+    "es": "¿Eliminar {0}?",
+    "fr": "Supprimer {0} ?"
+  },
+  "Delete {0}? Its pages stay open; only the saved group goes, and it cannot be undone.": {
+    "zh-Hant": "刪除「{0}」？已開啟的頁面不受影響，只刪除儲存的群組，且無法復原。",
+    "zh-Hans": "删除“{0}”？已打开的页面不受影响，只删除保存的群组，且无法撤销。",
+    "ja": "「{0}」を削除しますか？開いているページはそのままで、保存したグループだけが削除されます。元に戻せません。",
+    "es": "¿Eliminar {0}? Sus páginas siguen abiertas; solo se elimina el grupo guardado y no se puede deshacer.",
+    "fr": "Supprimer {0} ? Ses pages restent ouvertes ; seul le groupe enregistré disparaît, sans retour possible."
+  },
+  "Deleted {0}.": {
+    "zh-Hant": "已刪除「{0}」。",
+    "zh-Hans": "已删除“{0}”。",
+    "ja": "「{0}」を削除しました。",
+    "es": "{0} eliminado.",
+    "fr": "{0} supprimé."
+  },
+  "Drag to resize, or use Left and Right": {
+    "zh-Hant": "拖曳調整寬度，或用左右鍵",
+    "zh-Hans": "拖动调整宽度，或用左右键",
+    "ja": "ドラッグするか左右キーで幅を変更",
+    "es": "Arrastre para cambiar el tamaño, o use Izquierda y Derecha",
+    "fr": "Faites glisser pour redimensionner, ou utilisez Gauche et Droite"
+  },
+  "Each page its own": {
+    "zh-Hant": "各頁面各自設定",
+    "zh-Hans": "各页面各自设置",
+    "ja": "ページごと",
+    "es": "Cada página la suya",
+    "fr": "Chaque page la sienne"
+  },
+  "Favourites": {
+    "zh-Hant": "我的最愛",
+    "zh-Hans": "收藏",
+    "ja": "お気に入り",
+    "es": "Favoritos",
+    "fr": "Favoris"
+  },
+  "Favourites, Recent and My Files": {
+    "zh-Hant": "我的最愛、最近與我的檔案",
+    "zh-Hans": "收藏、最近与我的文件",
+    "ja": "お気に入り・最近・マイファイル",
+    "es": "Favoritos, Recientes y Mis archivos",
+    "fr": "Favoris, Récents et Mes fichiers"
+  },
+  "Group": {
+    "zh-Hant": "群組",
+    "zh-Hans": "群组",
+    "ja": "グループ",
+    "es": "Grupo",
+    "fr": "Groupe"
+  },
+  "Group name": {
+    "zh-Hant": "群組名稱",
+    "zh-Hans": "群组名称",
+    "ja": "グループ名",
+    "es": "Nombre del grupo",
+    "fr": "Nom du groupe"
+  },
+  "Groups": {
+    "zh-Hant": "群組",
+    "zh-Hans": "群组",
+    "ja": "グループ",
+    "es": "Grupos",
+    "fr": "Groupes"
+  },
+  "Just now": {
+    "zh-Hant": "剛剛",
+    "zh-Hans": "刚刚",
+    "ja": "たった今",
+    "es": "Ahora mismo",
+    "fr": "À l’instant"
+  },
+  "Kept since": {
+    "zh-Hant": "保留自",
+    "zh-Hans": "保留自",
+    "ja": "保存開始",
+    "es": "Guardada desde",
+    "fr": "Conservée depuis"
+  },
+  "Kind": {
+    "zh-Hant": "類型",
+    "zh-Hans": "类型",
+    "ja": "種類",
+    "es": "Tipo",
+    "fr": "Type"
+  },
+  "Link group": {
+    "zh-Hant": "連動群組",
+    "zh-Hans": "联动群组",
+    "ja": "リンクグループ",
+    "es": "Grupo vinculado",
+    "fr": "Groupe lié"
+  },
+  "MY FILES": {
+    "zh-Hant": "我的檔案",
+    "zh-Hans": "我的文件",
+    "ja": "マイファイル",
+    "es": "MIS ARCHIVOS",
+    "fr": "MES FICHIERS"
+  },
+  "My Files": {
+    "zh-Hant": "我的檔案",
+    "zh-Hans": "我的文件",
+    "ja": "マイファイル",
+    "es": "Mis archivos",
+    "fr": "Mes fichiers"
+  },
+  "Nothing matches.": {
+    "zh-Hant": "沒有符合的項目。",
+    "zh-Hans": "没有符合的项目。",
+    "ja": "一致する項目はありません。",
+    "es": "Nada coincide.",
+    "fr": "Aucun résultat."
+  },
+  "Nothing saved yet.": {
+    "zh-Hant": "尚未儲存任何項目。",
+    "zh-Hans": "尚未保存任何项目。",
+    "ja": "まだ何も保存されていません。",
+    "es": "Todavía no hay nada guardado.",
+    "fr": "Rien n’est encore enregistré."
+  },
+  "Open a page first, then save it in a group.": {
+    "zh-Hant": "請先開啟頁面，再將其存成群組。",
+    "zh-Hans": "请先打开页面，再将其保存为群组。",
+    "ja": "先にページを開いてから、グループとして保存してください。",
+    "es": "Abra primero una página y luego guárdela en un grupo.",
+    "fr": "Ouvrez d’abord une page, puis enregistrez-la dans un groupe."
+  },
+  "Open here": {
+    "zh-Hant": "在此開啟",
+    "zh-Hans": "在此打开",
+    "ja": "ここで開く",
+    "es": "Abrir aquí",
+    "fr": "Ouvrir ici"
+  },
+  "Open in a new workspace": {
+    "zh-Hant": "在新工作區開啟",
+    "zh-Hans": "在新工作区打开",
+    "ja": "新しいワークスペースで開く",
+    "es": "Abrir en un espacio de trabajo nuevo",
+    "fr": "Ouvrir dans un nouvel espace de travail"
+  },
+  "Opened": {
+    "zh-Hant": "開啟時間",
+    "zh-Hans": "打开时间",
+    "ja": "開いた日時",
+    "es": "Abierto",
+    "fr": "Ouvert"
+  },
+  "Opened {0}.": {
+    "zh-Hant": "已開啟「{0}」。",
+    "zh-Hans": "已打开“{0}”。",
+    "ja": "「{0}」を開きました。",
+    "es": "{0} abierto.",
+    "fr": "{0} ouvert."
+  },
+  "Opening {0}…": {
+    "zh-Hant": "正在開啟「{0}」…",
+    "zh-Hans": "正在打开“{0}”…",
+    "ja": "「{0}」を開いています…",
+    "es": "Abriendo {0}…",
+    "fr": "Ouverture de {0}…"
+  },
+  "Opening {0}… {1} s": {
+    "zh-Hant": "正在開啟「{0}」… {1} 秒",
+    "zh-Hans": "正在打开“{0}”… {1} 秒",
+    "ja": "「{0}」を開いています… {1} 秒",
+    "es": "Abriendo {0}… {1} s",
+    "fr": "Ouverture de {0}… {1} s"
+  },
+  "Page": {
+    "zh-Hant": "頁面",
+    "zh-Hans": "页面",
+    "ja": "ページ",
+    "es": "Página",
+    "fr": "Page"
+  },
+  "Pages ({0} at most)": {
+    "zh-Hant": "頁面（最多 {0} 個）",
+    "zh-Hans": "页面（最多 {0} 个）",
+    "ja": "ページ（最大 {0}）",
+    "es": "Páginas ({0} como máximo)",
+    "fr": "Pages ({0} au plus)"
+  },
+  "Pages in this group": {
+    "zh-Hant": "此群組的頁面",
+    "zh-Hans": "此群组的页面",
+    "ja": "このグループのページ",
+    "es": "Páginas de este grupo",
+    "fr": "Pages de ce groupe"
+  },
+  "Pages, groups and workspaces you open appear here.": {
+    "zh-Hant": "您開啟的頁面、群組與工作區會顯示在這裡。",
+    "zh-Hans": "您打开的页面、群组与工作区会显示在这里。",
+    "ja": "開いたページ、グループ、ワークスペースがここに表示されます。",
+    "es": "Aquí aparecen las páginas, grupos y espacios de trabajo que abre.",
+    "fr": "Les pages, groupes et espaces de travail que vous ouvrez apparaissent ici."
+  },
+  "Remove from the list": {
+    "zh-Hant": "從清單移除",
+    "zh-Hans": "从列表移除",
+    "ja": "リストから削除",
+    "es": "Quitar de la lista",
+    "fr": "Retirer de la liste"
+  },
+  "Remove star": {
+    "zh-Hant": "取消星號",
+    "zh-Hans": "取消星标",
+    "ja": "スターを外す",
+    "es": "Quitar estrella",
+    "fr": "Retirer l’étoile"
+  },
+  "Rename": {
+    "zh-Hant": "重新命名",
+    "zh-Hans": "重命名",
+    "ja": "名前を変更",
+    "es": "Cambiar nombre",
+    "fr": "Renommer"
+  },
+  "Renamed to {0}.": {
+    "zh-Hant": "已重新命名為「{0}」。",
+    "zh-Hans": "已重命名为“{0}”。",
+    "ja": "「{0}」に名前を変更しました。",
+    "es": "Nombre cambiado a {0}.",
+    "fr": "Renommé en {0}."
+  },
+  "Save group": {
+    "zh-Hant": "儲存群組",
+    "zh-Hans": "保存群组",
+    "ja": "グループを保存",
+    "es": "Guardar grupo",
+    "fr": "Enregistrer le groupe"
+  },
+  "Save open pages as a group": {
+    "zh-Hant": "將開啟的頁面存成群組",
+    "zh-Hans": "将打开的页面保存为群组",
+    "ja": "開いているページをグループとして保存",
+    "es": "Guardar las páginas abiertas como grupo",
+    "fr": "Enregistrer les pages ouvertes comme groupe"
+  },
+  "Saved {0}.": {
+    "zh-Hant": "已儲存「{0}」。",
+    "zh-Hans": "已保存“{0}”。",
+    "ja": "「{0}」を保存しました。",
+    "es": "{0} guardado.",
+    "fr": "{0} enregistré."
+  },
+  "Sign in to save groups.": {
+    "zh-Hant": "請登入以儲存群組。",
+    "zh-Hans": "请登录以保存群组。",
+    "ja": "グループを保存するにはサインインしてください。",
+    "es": "Inicie sesión para guardar grupos.",
+    "fr": "Connectez-vous pour enregistrer des groupes."
+  },
+  "Sign in to use your files.": {
+    "zh-Hant": "請登入以使用您的檔案。",
+    "zh-Hans": "请登录以使用您的文件。",
+    "ja": "ファイルを使うにはサインインしてください。",
+    "es": "Inicie sesión para usar sus archivos.",
+    "fr": "Connectez-vous pour utiliser vos fichiers."
+  },
+  "Star": {
+    "zh-Hant": "加星號",
+    "zh-Hans": "加星标",
+    "ja": "スターを付ける",
+    "es": "Destacar",
+    "fr": "Ajouter une étoile"
+  },
+  "Star a page, group or workspace to keep it here.": {
+    "zh-Hant": "為頁面、群組或工作區加上星號，就會保留在這裡。",
+    "zh-Hans": "为页面、群组或工作区加星标，就会保留在这里。",
+    "ja": "ページ、グループ、ワークスペースにスターを付けるとここに表示されます。",
+    "es": "Destaque una página, grupo o espacio de trabajo para tenerlo aquí.",
+    "fr": "Ajoutez une étoile à une page, un groupe ou un espace de travail pour le garder ici."
+  },
+  "The pages join this link group now. The group keeps their places, page values and link group.": {
+    "zh-Hant": "這些頁面會立即加入此連動群組。群組會保留它們的位置、頁面參數與連動群組。",
+    "zh-Hans": "这些页面会立即加入此联动群组。群组会保留它们的位置、页面参数与联动群组。",
+    "ja": "ページはすぐにこのリンクグループに入ります。グループは位置、ページの値、リンクグループを保存します。",
+    "es": "Las páginas se unen ahora a este grupo vinculado. El grupo guarda sus posiciones, valores y grupo vinculado.",
+    "fr": "Les pages rejoignent ce groupe lié dès maintenant. Le groupe garde leurs places, leurs valeurs et leur groupe lié."
+  },
+  "This Terminal does not keep this page. It opens from New Data Browser.": {
+    "zh-Hant": "此終端未保留這個頁面，請從「新增資料瀏覽器」開啟。",
+    "zh-Hans": "此终端未保留这个页面，请从“新建数据浏览器”打开。",
+    "ja": "このターミナルはこのページを保存していません。新しいデータブラウザーから開きます。",
+    "es": "Esta terminal no guarda esta página. Se abre desde Nuevo navegador de datos.",
+    "fr": "Ce terminal ne conserve pas cette page. Elle s’ouvre depuis Nouveau navigateur de données."
+  },
+  "This workspace has room for {0} more pages. Open the group in a new workspace.": {
+    "zh-Hant": "此工作區只能再放 {0} 個頁面，請在新工作區開啟此群組。",
+    "zh-Hans": "此工作区只能再放 {0} 个页面，请在新工作区打开此群组。",
+    "ja": "このワークスペースにはあと {0} ページしか入りません。新しいワークスペースで開いてください。",
+    "es": "Este espacio de trabajo admite {0} páginas más. Abra el grupo en un espacio de trabajo nuevo.",
+    "fr": "Cet espace de travail peut accueillir {0} pages de plus. Ouvrez le groupe dans un nouvel espace de travail."
+  },
+  "This group is no longer saved.": {
+    "zh-Hant": "此群組已不再儲存。",
+    "zh-Hans": "此群组已不再保存。",
+    "ja": "このグループはもう保存されていません。",
+    "es": "Este grupo ya no está guardado.",
+    "fr": "Ce groupe n’est plus enregistré."
+  },
+  "This page is no longer kept.": {
+    "zh-Hant": "此頁面已不再保留。",
+    "zh-Hans": "此页面已不再保留。",
+    "ja": "このページはもう保存されていません。",
+    "es": "Esta página ya no se guarda.",
+    "fr": "Cette page n’est plus conservée."
+  },
+  "This workspace is no longer open in this window.": {
+    "zh-Hant": "此工作區已不在這個視窗中。",
+    "zh-Hans": "此工作区已不在这个窗口中。",
+    "ja": "このワークスペースはこのウィンドウにありません。",
+    "es": "Este espacio de trabajo ya no está en esta ventana.",
+    "fr": "Cet espace de travail n’est plus dans cette fenêtre."
+  },
+  "Where it opens": {
+    "zh-Hant": "開啟方式",
+    "zh-Hans": "打开方式",
+    "ja": "開き方",
+    "es": "Dónde se abre",
+    "fr": "Où elle s’ouvre"
+  },
+  "You are in this workspace": {
+    "zh-Hant": "您目前在此工作區",
+    "zh-Hans": "您当前在此工作区",
+    "ja": "このワークスペースを表示中",
+    "es": "Está en este espacio de trabajo",
+    "fr": "Vous êtes dans cet espace de travail"
+  },
+  "{0} group": {
+    "zh-Hant": "{0} 群組",
+    "zh-Hans": "{0} 群组",
+    "ja": "{0} グループ",
+    "es": "Grupo {0}",
+    "fr": "Groupe {0}"
+  },
+  "{0} h ago": {
+    "zh-Hant": "{0} 小時前",
+    "zh-Hans": "{0} 小时前",
+    "ja": "{0} 時間前",
+    "es": "Hace {0} h",
+    "fr": "Il y a {0} h"
+  },
+  "{0} min ago": {
+    "zh-Hant": "{0} 分鐘前",
+    "zh-Hans": "{0} 分钟前",
+    "ja": "{0} 分前",
+    "es": "Hace {0} min",
+    "fr": "Il y a {0} min"
+  },
+  "Notifications": {
+    "zh-Hant": "通知",
+    "zh-Hans": "通知",
+    "ja": "通知",
+    "es": "Notificaciones",
+    "fr": "Notifications"
+  },
+  "Notifications, {0} unread": {
+    "zh-Hant": "通知，{0} 則未讀",
+    "zh-Hans": "通知，{0} 条未读",
+    "ja": "通知、未読 {0} 件",
+    "es": "Notificaciones, {0} sin leer",
+    "fr": "Notifications, {0} non lues"
+  },
+  "1 new notification.": {
+    "zh-Hant": "1 則新通知。",
+    "zh-Hans": "1 条新通知。",
+    "ja": "新しい通知が 1 件あります。",
+    "es": "1 notificación nueva.",
+    "fr": "1 nouvelle notification."
+  },
+  "{0} new notifications.": {
+    "zh-Hant": "{0} 則新通知。",
+    "zh-Hans": "{0} 条新通知。",
+    "ja": "新しい通知が {0} 件あります。",
+    "es": "{0} notificaciones nuevas.",
+    "fr": "{0} nouvelles notifications."
+  },
+  "Mark all read": {
+    "zh-Hant": "全部標為已讀",
+    "zh-Hans": "全部标为已读",
+    "ja": "すべて既読にする",
+    "es": "Marcar todo como leído",
+    "fr": "Tout marquer comme lu"
+  },
+  "Clear all": {
+    "zh-Hant": "全部清除",
+    "zh-Hans": "全部清除",
+    "ja": "すべて削除",
+    "es": "Borrar todo",
+    "fr": "Tout effacer"
+  },
+  "Keep for": {
+    "zh-Hant": "保留",
+    "zh-Hans": "保留",
+    "ja": "保存期間",
+    "es": "Conservar",
+    "fr": "Conserver"
+  },
+  "Keep notifications for": {
+    "zh-Hant": "通知保留時間",
+    "zh-Hans": "通知保留时间",
+    "ja": "通知の保存期間",
+    "es": "Conservar notificaciones durante",
+    "fr": "Conserver les notifications pendant"
+  },
+  "Unread": {
+    "zh-Hant": "未讀",
+    "zh-Hans": "未读",
+    "ja": "未読",
+    "es": "Sin leer",
+    "fr": "Non lues"
+  },
+  "Filter notifications": {
+    "zh-Hant": "篩選通知",
+    "zh-Hans": "筛选通知",
+    "ja": "通知を絞り込む",
+    "es": "Filtrar notificaciones",
+    "fr": "Filtrer les notifications"
+  },
+  "Notification": {
+    "zh-Hant": "通知",
+    "zh-Hans": "通知",
+    "ja": "通知",
+    "es": "Notificación",
+    "fr": "Notification"
+  },
+  "Received": {
+    "zh-Hant": "收到時間",
+    "zh-Hans": "收到时间",
+    "ja": "受信日時",
+    "es": "Recibida",
+    "fr": "Reçue"
+  },
+  "Unread first": {
+    "zh-Hant": "未讀優先",
+    "zh-Hans": "未读优先",
+    "ja": "未読を先に",
+    "es": "Sin leer primero",
+    "fr": "Non lues d’abord"
+  },
+  "No notifications yet. Alerts from your agents and the Terminal’s own notices appear here.": {
+    "zh-Hant": "尚無通知。代理人的警示與 Terminal 自己的通知會顯示在這裡。",
+    "zh-Hans": "暂无通知。代理的提醒和 Terminal 自己的通知会显示在这里。",
+    "ja": "通知はまだありません。エージェントのアラートと Terminal 自身のお知らせがここに表示されます。",
+    "es": "Aún no hay notificaciones. Aquí aparecen las alertas de sus agentes y los avisos del propio Terminal.",
+    "fr": "Aucune notification pour l’instant. Les alertes de vos agents et les avis du Terminal apparaissent ici."
+  },
+  "No notifications match.": {
+    "zh-Hant": "沒有符合的通知。",
+    "zh-Hans": "没有符合的通知。",
+    "ja": "一致する通知はありません。",
+    "es": "Ninguna notificación coincide.",
+    "fr": "Aucune notification ne correspond."
+  },
+  "{0} unread of {1}": {
+    "zh-Hant": "{1} 則中 {0} 則未讀",
+    "zh-Hans": "{1} 条中 {0} 条未读",
+    "ja": "{1} 件中 {0} 件が未読",
+    "es": "{0} sin leer de {1}",
+    "fr": "{0} non lues sur {1}"
+  },
+  "{0} notifications, all read": {
+    "zh-Hant": "{0} 則通知，全部已讀",
+    "zh-Hans": "{0} 条通知，全部已读",
+    "ja": "{0} 件の通知、すべて既読",
+    "es": "{0} notificaciones, todas leídas",
+    "fr": "{0} notifications, toutes lues"
+  },
+  "1 day": {
+    "zh-Hant": "1 天",
+    "zh-Hans": "1 天",
+    "ja": "1 日",
+    "es": "1 día",
+    "fr": "1 jour"
+  },
+  "{0} days": {
+    "zh-Hant": "{0} 天",
+    "zh-Hans": "{0} 天",
+    "ja": "{0} 日",
+    "es": "{0} días",
+    "fr": "{0} jours"
+  },
+  "Information": {
+    "zh-Hant": "資訊",
+    "zh-Hans": "信息",
+    "ja": "情報",
+    "es": "Información",
+    "fr": "Information"
+  },
+  "Alert": {
+    "zh-Hant": "警示",
+    "zh-Hans": "提醒",
+    "ja": "アラート",
+    "es": "Alerta",
+    "fr": "Alerte"
+  },
+  "Warning": {
+    "zh-Hant": "警告",
+    "zh-Hans": "警告",
+    "ja": "警告",
+    "es": "Advertencia",
+    "fr": "Avertissement"
+  },
+  "Read": {
+    "zh-Hant": "已讀",
+    "zh-Hans": "已读",
+    "ja": "既読",
+    "es": "Leída",
+    "fr": "Lue"
+  },
+  "Happened": {
+    "zh-Hant": "發生時間",
+    "zh-Hans": "发生时间",
+    "ja": "発生日時",
+    "es": "Ocurrió",
+    "fr": "Survenue"
+  },
+  "Mark unread": {
+    "zh-Hant": "標為未讀",
+    "zh-Hans": "标为未读",
+    "ja": "未読にする",
+    "es": "Marcar como no leída",
+    "fr": "Marquer comme non lue"
+  },
+  "Mark read": {
+    "zh-Hant": "標為已讀",
+    "zh-Hans": "标为已读",
+    "ja": "既読にする",
+    "es": "Marcar como leída",
+    "fr": "Marquer comme lue"
+  },
+  "Delete every notification kept here? The agents keep their own records.": {
+    "zh-Hant": "刪除這裡保留的所有通知？代理人仍保有自己的紀錄。",
+    "zh-Hans": "删除这里保留的所有通知？代理仍保留自己的记录。",
+    "ja": "ここに保存されたすべての通知を削除しますか？エージェントは自身の記録を保持します。",
+    "es": "¿Eliminar todas las notificaciones guardadas aquí? Los agentes conservan sus propios registros.",
+    "fr": "Supprimer toutes les notifications conservées ici ? Les agents gardent leurs propres enregistrements."
+  },
+  "Delete all": {
+    "zh-Hant": "全部刪除",
+    "zh-Hans": "全部删除",
+    "ja": "すべて削除",
+    "es": "Eliminar todo",
+    "fr": "Tout supprimer"
+  },
+  "Step {0} of {1}": {
+    "zh-Hant": "第 {0} 步，共 {1} 步",
+    "zh-Hans": "第 {0} 步，共 {1} 步",
+    "ja": "ステップ {0} / {1}",
+    "es": "Paso {0} de {1}",
+    "fr": "Étape {0} sur {1}"
+  },
+  "Skip": {
+    "zh-Hant": "略過",
+    "zh-Hans": "跳过",
+    "ja": "スキップ",
+    "es": "Omitir",
+    "fr": "Passer"
+  },
+  "Save a snapshot and copy a picture": {
+    "zh-Hant": "儲存快照並複製圖片",
+    "zh-Hans": "保存快照并复制图片",
+    "ja": "スナップショットを保存して画像をコピー",
+    "es": "Guardar una instantánea y copiar una imagen",
+    "fr": "Enregistrer un instantané et copier une image"
+  },
+  "Save and copy picture": {
+    "zh-Hant": "儲存並複製圖片",
+    "zh-Hans": "保存并复制图片",
+    "ja": "保存して画像をコピー",
+    "es": "Guardar y copiar imagen",
+    "fr": "Enregistrer et copier l’image"
+  },
+  "Window": {
+    "zh-Hant": "視窗",
+    "zh-Hans": "窗口",
+    "ja": "ウィンドウ",
+    "es": "Ventana",
+    "fr": "Fenêtre"
+  },
+  "Nothing is showing to copy; bring the window to the front first.": {
+    "zh-Hant": "沒有可複製的畫面；請先把視窗移到最前面。",
+    "zh-Hans": "没有可复制的画面；请先把窗口移到最前面。",
+    "ja": "コピーできる表示がありません。先にウィンドウを前面に出してください。",
+    "es": "No se muestra nada para copiar; primero traiga la ventana al frente.",
+    "fr": "Rien n’est affiché à copier ; mettez d’abord la fenêtre au premier plan."
+  },
+  "This browser can’t copy pictures.": {
+    "zh-Hant": "此瀏覽器無法複製圖片。",
+    "zh-Hans": "此浏览器无法复制图片。",
+    "ja": "このブラウザーは画像をコピーできません。",
+    "es": "Este navegador no puede copiar imágenes.",
+    "fr": "Ce navigateur ne peut pas copier d’images."
+  },
+  "The picture could not be copied.": {
+    "zh-Hant": "無法複製圖片。",
+    "zh-Hans": "无法复制图片。",
+    "ja": "画像をコピーできませんでした。",
+    "es": "No se pudo copiar la imagen.",
+    "fr": "L’image n’a pas pu être copiée."
+  },
+  "This window is still opening. Try again in a moment.": {
+    "zh-Hant": "此視窗仍在開啟中，請稍後再試。",
+    "zh-Hans": "此窗口仍在打开中，请稍后再试。",
+    "ja": "このウィンドウはまだ開いています。しばらくしてからもう一度お試しください。",
+    "es": "Esta ventana aún se está abriendo. Inténtelo de nuevo en un momento.",
+    "fr": "Cette fenêtre est encore en cours d’ouverture. Réessayez dans un instant."
+  },
+  "The window could not be saved.": {
+    "zh-Hant": "無法儲存此視窗。",
+    "zh-Hans": "无法保存此窗口。",
+    "ja": "ウィンドウを保存できませんでした。",
+    "es": "No se pudo guardar la ventana.",
+    "fr": "La fenêtre n’a pas pu être enregistrée."
+  },
+  "Saved as a snapshot of this page. The picture is copied.": {
+    "zh-Hant": "已儲存為此頁的快照，圖片已複製。",
+    "zh-Hans": "已保存为此页的快照，图片已复制。",
+    "ja": "このページのスナップショットとして保存し、画像をコピーしました。",
+    "es": "Guardado como instantánea de esta página. La imagen está copiada.",
+    "fr": "Enregistré comme instantané de cette page. L’image est copiée."
+  },
+  "Saved as a snapshot of this page. The picture wasn’t copied: {0}": {
+    "zh-Hant": "已儲存為此頁的快照，但圖片未複製：{0}",
+    "zh-Hans": "已保存为此页的快照，但图片未复制：{0}",
+    "ja": "このページのスナップショットとして保存しましたが、画像はコピーされませんでした：{0}",
+    "es": "Guardado como instantánea de esta página. La imagen no se copió: {0}",
+    "fr": "Enregistré comme instantané de cette page. L’image n’a pas été copiée : {0}"
+  },
+  "The picture is copied, but the window wasn’t saved: {0}": {
+    "zh-Hant": "圖片已複製，但視窗未儲存：{0}",
+    "zh-Hans": "图片已复制，但窗口未保存：{0}",
+    "ja": "画像はコピーしましたが、ウィンドウは保存されませんでした：{0}",
+    "es": "La imagen está copiada, pero la ventana no se guardó: {0}",
+    "fr": "L’image est copiée, mais la fenêtre n’a pas été enregistrée : {0}"
+  },
+  "The window wasn’t saved: {0}": {
+    "zh-Hant": "視窗未儲存：{0}",
+    "zh-Hans": "窗口未保存：{0}",
+    "ja": "ウィンドウは保存されませんでした：{0}",
+    "es": "La ventana no se guardó: {0}",
+    "fr": "La fenêtre n’a pas été enregistrée : {0}"
+  },
+  "ROLE WORKSPACES": {
+    "zh-Hant": "角色工作區",
+    "zh-Hans": "角色工作区",
+    "ja": "ロール別ワークスペース",
+    "es": "ESPACIOS POR ROL",
+    "fr": "ESPACES PAR RÔLE"
+  },
+  "Role workspaces": {
+    "zh-Hant": "角色工作區",
+    "zh-Hans": "角色工作区",
+    "ja": "ロール別ワークスペース",
+    "es": "Espacios de trabajo por rol",
+    "fr": "Espaces de travail par rôle"
+  },
+  "Loading role workspaces…": {
+    "zh-Hant": "正在載入角色工作區…",
+    "zh-Hans": "正在加载角色工作区…",
+    "ja": "ロール別ワークスペースを読み込み中…",
+    "es": "Cargando espacios por rol…",
+    "fr": "Chargement des espaces par rôle…"
+  },
+  "Role workspaces could not load: {0}": {
+    "zh-Hant": "無法載入角色工作區：{0}",
+    "zh-Hans": "无法加载角色工作区：{0}",
+    "ja": "ロール別ワークスペースを読み込めませんでした：{0}",
+    "es": "No se pudieron cargar los espacios por rol: {0}",
+    "fr": "Impossible de charger les espaces par rôle : {0}"
+  },
+  "No role workspaces are published on this Plaza.": {
+    "zh-Hant": "此 Plaza 尚未發布角色工作區。",
+    "zh-Hans": "此 Plaza 尚未发布角色工作区。",
+    "ja": "この Plaza にはロール別ワークスペースが公開されていません。",
+    "es": "Este Plaza no publica espacios por rol.",
+    "fr": "Ce Plaza ne publie aucun espace par rôle."
+  },
+  "Open the {0} workspace": {
+    "zh-Hant": "開啟「{0}」工作區",
+    "zh-Hans": "打开“{0}”工作区",
+    "ja": "「{0}」ワークスペースを開く",
+    "es": "Abrir el espacio {0}",
+    "fr": "Ouvrir l’espace {0}"
+  },
+  "The role workspace could not open: {0}": {
+    "zh-Hant": "無法開啟角色工作區：{0}",
+    "zh-Hans": "无法打开角色工作区：{0}",
+    "ja": "ロール別ワークスペースを開けませんでした：{0}",
+    "es": "No se pudo abrir el espacio por rol: {0}",
+    "fr": "Impossible d’ouvrir l’espace par rôle : {0}"
+  },
+  "{0} of its pages are not available to this account.": {
+    "zh-Hant": "其中 {0} 個頁面此帳號無法使用。",
+    "zh-Hans": "其中 {0} 个页面此账号无法使用。",
+    "ja": "そのうち {0} ページはこのアカウントでは使えません。",
+    "es": "{0} de sus páginas no están disponibles para esta cuenta.",
+    "fr": "{0} de ses pages ne sont pas disponibles pour ce compte."
+  },
+  "This Terminal supports up to 32 workspaces.": {
+    "zh-Hant": "此 Terminal 最多支援 32 個工作區。",
+    "zh-Hans": "此 Terminal 最多支持 32 个工作区。",
+    "ja": "この Terminal で使えるワークスペースは 32 個までです。",
+    "es": "Este Terminal admite hasta 32 espacios de trabajo.",
+    "fr": "Ce Terminal prend en charge jusqu’à 32 espaces de travail."
+  },
+  "Phema default · {0}": {
+    "zh-Hant": "Phema 預設 · {0}",
+    "zh-Hans": "Phema 默认 · {0}",
+    "ja": "Phema の既定 · {0}",
+    "es": "Predeterminado del Phema · {0}",
+    "fr": "Par défaut du Phema · {0}"
+  },
+  "Sources · {0}": {
+    "zh-Hant": "來源 · {0}",
+    "zh-Hans": "来源 · {0}",
+    "ja": "ソース · {0}",
+    "es": "Fuentes · {0}",
+    "fr": "Sources · {0}"
+  },
+  "{0} own": {
+    "zh-Hant": "{0} 個自選",
+    "zh-Hans": "{0} 个自选",
+    "ja": "独自 {0}",
+    "es": "{0} propias",
+    "fr": "{0} propres"
+  },
+  "Sources for {0}": {
+    "zh-Hant": "{0} 的來源",
+    "zh-Hans": "{0} 的来源",
+    "ja": "{0} のソース",
+    "es": "Fuentes de {0}",
+    "fr": "Sources de {0}"
+  },
+  "Default sources…": {
+    "zh-Hant": "預設來源…",
+    "zh-Hans": "默认来源…",
+    "ja": "既定のソース…",
+    "es": "Fuentes predeterminadas…",
+    "fr": "Sources par défaut…"
+  },
+  "Default sources": {
+    "zh-Hant": "預設來源",
+    "zh-Hans": "默认来源",
+    "ja": "既定のソース",
+    "es": "Fuentes predeterminadas",
+    "fr": "Sources par défaut"
+  },
+  "Show source on blocks": {
+    "zh-Hant": "在區塊上顯示來源",
+    "zh-Hans": "在区块上显示来源",
+    "ja": "ブロックにソースを表示",
+    "es": "Mostrar la fuente en los bloques",
+    "fr": "Afficher la source sur les blocs"
+  },
+  "Each list holds only sources that have that data. Phema default follows the Phema’s default sources.": {
+    "zh-Hant": "每個清單只列出有該資料的來源。「Phema 預設」依照 Phema 的預設來源。",
+    "zh-Hans": "每个列表只列出有该数据的来源。“Phema 默认”遵循 Phema 的默认来源。",
+    "ja": "各リストにはそのデータを持つソースだけを表示します。「Phema の既定」は Phema の既定ソースに従います。",
+    "es": "Cada lista muestra solo las fuentes que tienen esos datos. «Predeterminado del Phema» sigue sus fuentes predeterminadas.",
+    "fr": "Chaque liste ne montre que les sources qui ont ces données. « Par défaut du Phema » suit ses sources par défaut."
+  },
+  "Each list holds only sources that have that data. Blocks follow these unless they choose their own.": {
+    "zh-Hant": "每個清單只列出有該資料的來源。區塊會沿用這些來源，除非區塊自選。",
+    "zh-Hans": "每个列表只列出有该数据的来源。区块会沿用这些来源，除非区块自选。",
+    "ja": "各リストにはそのデータを持つソースだけを表示します。ブロックは独自に選ばない限りこれに従います。",
+    "es": "Cada lista muestra solo las fuentes que tienen esos datos. Los bloques las siguen salvo que elijan otra.",
+    "fr": "Chaque liste ne montre que les sources qui ont ces données. Les blocs les suivent sauf s’ils choisissent la leur."
+  },
+  "Order book": {
+    "zh-Hant": "委託簿",
+    "zh-Hans": "委托簿",
+    "ja": "板情報",
+    "es": "Libro de órdenes",
+    "fr": "Carnet d’ordres"
+  },
+  "Time and sales": {
+    "zh-Hant": "成交明細",
+    "zh-Hans": "成交明细",
+    "ja": "歩み値",
+    "es": "Operaciones",
+    "fr": "Transactions"
+  },
+  "Price history": {
+    "zh-Hant": "價格歷史",
+    "zh-Hans": "价格历史",
+    "ja": "価格履歴",
+    "es": "Historial de precios",
+    "fr": "Historique des cours"
+  },
+  "Margin trading": {
+    "zh-Hant": "融資融券",
+    "zh-Hans": "融资融券",
+    "ja": "信用取引",
+    "es": "Operaciones con margen",
+    "fr": "Achats sur marge"
+  },
+  "Warrants": {
+    "zh-Hant": "權證",
+    "zh-Hans": "权证",
+    "ja": "ワラント",
+    "es": "Warrants",
+    "fr": "Warrants"
+  },
+  "FX forwards": {
+    "zh-Hant": "遠期外匯",
+    "zh-Hans": "远期外汇",
+    "ja": "為替予約",
+    "es": "Forwards de divisas",
+    "fr": "Changes à terme"
+  },
+  "Bonds": {
+    "zh-Hant": "債券",
+    "zh-Hans": "债券",
+    "ja": "債券",
+    "es": "Bonos",
+    "fr": "Obligations"
+  },
+  "Exchange rates": {
+    "zh-Hant": "匯率",
+    "zh-Hans": "汇率",
+    "ja": "為替レート",
+    "es": "Tipos de cambio",
+    "fr": "Taux de change"
+  },
+  "Interest rates": {
+    "zh-Hant": "利率",
+    "zh-Hans": "利率",
+    "ja": "金利",
+    "es": "Tipos de interés",
+    "fr": "Taux d’intérêt"
+  },
+  "From the library it came from.": {
+    "zh-Hant": "從它所屬的資料庫開啟。",
+    "zh-Hans": "从它所属的资料库打开。",
+    "ja": "元のライブラリから開きます。",
+    "es": "Desde la biblioteca de la que procede.",
+    "fr": "Depuis la bibliothèque d’où elle vient."
+  },
+  "Instrument": {
+    "zh-Hant": "金融商品",
+    "zh-Hans": "金融标的",
+    "ja": "金融商品",
+    "es": "Instrumento",
+    "fr": "Instrument"
+  },
+  "Loading the picture… {0} s": {
+    "zh-Hant": "正在載入圖片… {0} 秒",
+    "zh-Hans": "正在加载图片… {0} 秒",
+    "ja": "画像を読み込み中… {0} 秒",
+    "es": "Cargando la imagen… {0} s",
+    "fr": "Chargement de l’image… {0} s"
+  },
+  "Picture from its publisher": {
+    "zh-Hant": "發布者提供的圖片",
+    "zh-Hans": "发布者提供的图片",
+    "ja": "提供元による画像",
+    "es": "Imagen de su publicador",
+    "fr": "Image fournie par son éditeur"
+  },
+  "Sample data, not live data": {
+    "zh-Hant": "範例資料，非即時資料",
+    "zh-Hans": "示例数据，非实时数据",
+    "ja": "サンプルデータ（リアルタイムではありません）",
+    "es": "Datos de ejemplo, no en vivo",
+    "fr": "Données d’exemple, pas en direct"
+  },
+  "The site is busy (its {0} limit). Try again in {1} s.": {
+    "zh-Hant": "網站忙碌中（已達 {0} 上限），請於 {1} 秒後再試。",
+    "zh-Hans": "网站繁忙（已达 {0} 上限），请于 {1} 秒后再试。",
+    "ja": "サイトが混み合っています（{0} の上限）。{1} 秒後にもう一度お試しください。",
+    "es": "El sitio está ocupado (su límite de {0}). Vuelva a intentarlo en {1} s.",
+    "fr": "Le site est occupé (sa limite {0}). Réessayez dans {1} s."
   }
 };

@@ -21,7 +21,8 @@ from prompits.components import monitor
 from prompits.components import settings as component_settings
 from prompits.components.report import write_report
 from prompits.components.installer import InstallError, Installer, Opener, https_opener, pip_libraries
-from prompits.components.parts_list import Component, PartsList, PartsListError, parse_component, parse_payload, verify
+from prompits.components.parts_list import (STANDARD, Component, PartsList, PartsListError, parse_component,
+                                            parse_payload, publisher_keys, verify)
 from prompits.components.platforms import current_platform
 from prompits.components.state import Layout, State
 from prompits.components.supervisor import Supervisor, SupervisorError
@@ -39,13 +40,20 @@ def _term_key(term: Mapping[str, Any]) -> str:
 
 
 class ComponentManager:
-    def __init__(self, root, trusted_keys: Mapping[str, bytes], *, platform: str | None = None,
+    def __init__(self, root, trusted_keys: Mapping[str, bytes], *, public_keys: Sequence[Mapping[str, str]] = (),
+                 platform: str | None = None,
                  opener: Opener = https_opener, python: str = sys.executable, clock: Callable[[], float] = time.time,
                  probe: Callable[..., health_checks.HealthReport] = health_checks.probe, start_grace: float = 60.0,
                  install_libraries: bool = True, pip: Sequence[str] | None = None, **supervisor_options: Any):
         self.layout = Layout(root)
         self.state = State(root)
         self.trusted_keys = dict(trusted_keys)
+        # The publisher's other public keys ({alg, kid, key}) for the parts list's signature list (step 4a).
+        self.public_keys = [dict(key) for key in public_keys]
+        try:
+            publisher_keys(self.trusted_keys, self.public_keys)
+        except PartsListError as error:
+            raise ManagerError(str(error)) from error
         self.platform = platform or current_platform()
         self.clock = clock
         self.probe = probe
@@ -60,18 +68,24 @@ class ComponentManager:
         self.data_jobs = monitor.DataJobs(clock)
 
     # ----- parts list
-    def accept_parts_list(self, envelope: Mapping[str, Any]) -> dict[str, Any]:
-        """Verify a signed parts list and keep it if it is at least as new as the one already accepted."""
+    def accept_parts_list(self, envelope: Mapping[str, Any], *, level: str = STANDARD) -> dict[str, Any]:
+        """Verify a signed parts list and keep it if it is at least as new as the one already accepted.
+
+        `level` is the signatures this manager needs (parts_list.verify): `standard`. The level the kept list met is kept
+        with it."""
         current = self.state.read().get("parts_list") or {}
         try:
-            parts = verify(envelope, self.trusted_keys, min_sequence=int(current.get("sequence") or 0))
+            parts = verify(envelope, self.trusted_keys, min_sequence=int(current.get("sequence") or 0),
+                           public_keys=self.public_keys, level=level)
         except PartsListError as error:
             raise ManagerError(str(error)) from error
         with self.state.edit() as data:
             data["parts_list"] = {"sequence": parts.sequence, "publisher": parts.publisher,
-                                  "issued_at": parts.issued_at, "payload": dict(envelope["payload"])}
-        self.state.record_event("parts_list_accepted", None, sequence=parts.sequence)
-        return {"sequence": parts.sequence, "components": [item.id for item in parts.components]}
+                                  "issued_at": parts.issued_at, "signed_level": parts.signed_level,
+                                  "payload": dict(envelope["payload"])}
+        self.state.record_event("parts_list_accepted", None, sequence=parts.sequence, level=parts.signed_level)
+        return {"sequence": parts.sequence, "signed_level": parts.signed_level,
+                "components": [item.id for item in parts.components]}
 
     def parts_list(self) -> PartsList | None:
         accepted = self.state.read().get("parts_list") or {}

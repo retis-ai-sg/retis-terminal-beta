@@ -14,6 +14,23 @@ from .window_sessions import window_context, window_return
 from .remembered_login import LIFETIME
 
 
+def installation_proof(store, scope):
+    """The installation's own approved trust request as {id, code_verifier}: an account's own request sends it
+    (terminalProof), so Plaza counts every account on this installation as one device and no other Terminal can claim
+    to be it. The same proof this installation already sends that Plaza at every status check and claim. None until
+    the installation is approved."""
+    try:
+        saved = store.decrypt(store.get('_installation', 'enrollment', hashlib.sha256(scope.encode()).hexdigest())['secret'])
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        return None
+    state = (saved or {}).get('state') or {}
+    if state.get('status') != 'approved' or not state.get('id') or not saved.get('verifier'):
+        return None
+    return {'id': state['id'], 'code_verifier': saved['verifier']}
+
+
 class TerminalEnrollment:
     # The access status should report an unreachable Plaza quickly; reads keep a normal limit.
     STATUS_TIMEOUT = httpx.Timeout(10.0, connect=3.0)
@@ -23,12 +40,16 @@ class TerminalEnrollment:
     # requests at every expiry.
     RENEW_BEFORE = 90
 
-    def __init__(self, store, client, registration, scope, connection, expected_owner=None, terminal=None):
+    # How long to wait before offering Plaza the installation's proof again after it didn't bind (an older Plaza).
+    BIND_AGAIN = 3600
+
+    def __init__(self, store, client, registration, scope, connection, expected_owner=None, terminal=None, terminal_proof=None):
         self.store, self.client, self.registration = store, client, registration
         self.scope, self.connection = scope, connection
         # An account's own request (account_access.py) must be made by that account, and names the installation it
-        # belongs to, so the Plaza owner can block the whole Terminal.
-        self.expected_owner, self.terminal = expected_owner, terminal
+        # belongs to, so the Plaza owner can block the whole Terminal; it proves it with the installation's own proof
+        # (`terminal_proof`, installation_proof), so Plaza counts it as that installation's device.
+        self.expected_owner, self.terminal, self.terminal_proof = expected_owner, terminal, terminal_proof
         self.key = hashlib.sha256(scope.encode()).hexdigest()
         self.root = connection['plazaOrigin'] + '/api/agent-trust'
         self.lock = asyncio.Lock()
@@ -85,8 +106,9 @@ class TerminalEnrollment:
                 saved['returnState'] = hashlib.sha256(returned.encode()).hexdigest()
                 saved.pop('ticket', None)
             self.save(saved)  # Save before sending; a lost response can be retried.
+            proof = self.terminal_proof() if self.terminal and self.terminal_proof else None
             state = await self.post('/begin', {'agentIdentity': self.scope.rsplit('|', 1)[-1],
-                **({'terminal': self.terminal} if self.terminal else {}),
+                **({'terminal': self.terminal} if self.terminal else {}), **({'terminalProof': proof} if proof else {}),
                 'agentName': self.registration.agent_name[:80], 'code_challenge': challenge(saved['verifier']),
                 **({'return_to': here + '/api/auth/connect/return?state=' + returned + window_return(window)} if returned else {})})
             saved['state'] = state
@@ -154,6 +176,8 @@ class TerminalEnrollment:
                 self.save({'verifier': saved['verifier']})
                 from .account_access import WRONG_ACCOUNT
                 raise HTTPException(409, WRONG_ACCOUNT)
+            await self._bind(saved)
+            state = saved['state']
             if state['status'] == 'draft' and saved.get('ticket'):
                 try:state = await self.confirm(saved)
                 except (httpx.HTTPError, HTTPException):return {**self.public(saved), 'offline': True}
@@ -211,6 +235,30 @@ class TerminalEnrollment:
                     await self.registration.start()
                 return {**self.public(saved), 'status': 'signed-in'}
             return self.public(saved)
+
+    async def _bind(self, saved):
+        """An account's own approved request that Plaza says is not tied to this installation yet (one made before
+        Terminals sent the installation's proof): offer the proof, so Plaza counts this account as this Terminal. An
+        older Plaza says nothing about it, and is not asked."""
+        state = saved.get('state') or {}
+        if (not self.terminal or not self.terminal_proof or state.get('status') != 'approved' or state.get('terminalBound') is not False
+                or saved.get('bindAfter', 0) > time.time()):
+            return
+        proof = self.terminal_proof()
+        if not proof:
+            return
+        try:
+            state = await self.post('/bind', {'id': state['id'], 'code_verifier': saved['verifier'], 'terminalProof': proof},
+                                    timeout=self.STATUS_TIMEOUT)
+        except (httpx.HTTPError, HTTPException):
+            state = None
+        if state:
+            saved['state'] = state
+        if not (state or {}).get('terminalBound'):
+            saved['bindAfter'] = time.time() + self.BIND_AGAIN
+        else:
+            saved.pop('bindAfter', None)
+        self.save(saved)
 
     async def forget_requester(self, account):
         """The account that asked for this Terminal's access was deleted (account_deletion.py), and Plaza removed its

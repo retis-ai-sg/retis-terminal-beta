@@ -217,7 +217,7 @@ class EnterpriseClient:
 
     def _request(self, method,url,**kwargs):
         if self.http is not None: return self.http.request(method,url,**kwargs)
-        with httpx.Client(timeout=30,follow_redirects=False) as c: return c.request(method,url,**kwargs)
+        with httpx.Client(timeout=30,follow_redirects=False) as c: return c.request(method,url,**kwargs)  # tls: third-party (the vendor's API)
 
     def read_transport(self,item,raw):
         mode=item.get('transport','file')

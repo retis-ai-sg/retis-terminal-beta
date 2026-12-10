@@ -25,13 +25,20 @@ import sys
 
 from jsonschema import Draft202012Validator
 
-from .index import MAX_ROWS, moment
+from datetime import datetime, timedelta, timezone
+
+from .index import MAX_ROWS, MAX_TAG_ROWS, moment
 
 SOURCE_ID = 'local_analyst'
 SOURCE_NAME = 'Local Analyst'
 OPINIONS = 'analyst.stock_opinions'
+# Alvin, 2026-12-09 ("Add both sentiment and tags alert, build and refine analyst data source"): the tags analysts gave
+# news items and each stock's sentiment over a window, read as this source's own rows; Local Alerts watches them.
+TAGS = 'analyst.news_tags'
+SENTIMENT = 'analyst.stock_sentiment'
+MAX_HOURS = 24 * 30
 PARSER_VERSION = 'LocalAnalystCatalog:1'
-REVIEWED_AT = '2026-11-26T00:00:00+00:00'
+REVIEWED_AT = '2026-12-09T00:00:00+00:00'
 DATA_PULSES = ('data_spec', 'data_availability', 'data_fetch')
 CANONICAL_REFUSED = ('Local Analyst answers its own endpoints only. The Data Consultant plans how its opinions become '
                      'canonical news sentiment, and the program that asked runs that plan.')
@@ -88,6 +95,89 @@ ENDPOINTS = [{
     'extensions': {'attas.schema_provenance': 'source_defined', 'attas.specification_only': False},
 }]
 
+# One row is one news item an analyst's tagging rule tagged.
+TAG_ROW = {'type': 'object', 'properties': {
+    'news_id': {**TEXT, 'description': 'The news item, the same for every analyst that tagged it.'},
+    'title': {**TEXT, 'description': "The news item's headline."},
+    'url': {**TEXT, 'description': "The news item's address."},
+    'published_at': {**TEXT, 'description': 'When the news item was published, ISO 8601 in UTC.'},
+    'tagged_at': {**TEXT, 'description': 'When the analyst tagged it, ISO 8601 in UTC.'},
+    'rule': {**TEXT, 'description': 'The tagging rule that tagged it.'},
+    'analyst_id': {**TEXT, 'description': 'The analyst (a Persona) that tagged it.'},
+    'analyst_name': {**TEXT, 'description': 'The analyst as the Terminal names it.'},
+    'tags': {'type': 'array', 'items': TEXT, 'description': 'The tags the analyst gave it.'},
+    'summary': {**TEXT, 'description': "The news item's summary as the analyst read it, at most 2,000 characters; empty when it had none."},
+    'instruments': {'type': 'array', 'items': {'type': 'object', 'properties': {'code': TEXT, 'name': TEXT, 'list': TEXT}},
+                    'description': 'The named-list members it is about, as the analyst found them.'},
+}}
+
+# One row is one listing's opinions over the window.
+SENTIMENT_ROW = {'type': 'object', 'properties': {
+    'instrument': {**TEXT, 'description': "The listing's code as the named list holds it."},
+    'member_name': {**TEXT, 'description': 'The name the named list gives the listing.'},
+    'opinions': {'type': 'integer', 'description': 'How many opinions became known in the window.'},
+    'average': {'type': 'number', 'minimum': -100, 'maximum': 100, 'description': 'Their average score, -100 to +100.'},
+    'low': {'type': 'number', 'description': 'The lowest score.'},
+    'high': {'type': 'number', 'description': 'The highest score.'},
+    'latest_at': {**TIME, 'description': 'When the latest opinion became known.'},
+    'latest_score': {'type': ['number', 'null'], 'description': "The latest opinion's score."},
+}}
+
+WINDOW_END = parameter('end', 'The window ends at this time, ISO 8601 (exclusive); now when left out.', TIME,
+                       examples=['2026-12-09T06:00:00Z'])
+
+ENDPOINTS += [{
+    'endpoint_id': TAGS, 'vendor_id': SOURCE_ID, 'name': 'News tags',
+    'description': ("The news items this computer's tagging rules tagged, oldest first by when each was tagged: only those "
+                    'with the tag, about the listing and holding the words when named. At most '
+                    f'{MAX_TAG_ROWS} rows; `more` says there are '
+                    'newer ones to read from the last row on. Kept for 90 days.'),
+    'category': 'News tags', 'transport': 'local_pulser', 'operation': TAGS,
+    'parameters': [
+        parameter('tag', 'Only items with this tag (any case).', {'type': 'string', 'minLength': 1, 'maxLength': 80},
+                  examples=['earnings']),
+        parameter('instrument', 'Only items about this listing, by its code as a named list holds it.',
+                  {'type': 'string', 'minLength': 1, 'maxLength': 40}, examples=['2330.TW']),
+        parameter('words', 'Only items whose headline or summary holds every one of these words (any case; space-separated, '
+                  'at most 8; a phrase in a language without spaces is one word).',
+                  {'type': 'string', 'minLength': 1, 'maxLength': 120, 'pattern': '\\S'}, examples=['TSMC capex']),
+        parameter('start', 'Items tagged from this time, ISO 8601 (inclusive).', TIME, examples=['2026-12-08T00:00:00Z']),
+        parameter('end', 'Items tagged before this time, ISO 8601 (exclusive).', TIME, examples=['2026-12-09T00:00:00Z']),
+    ],
+    'response_schema': {'type': 'object', 'properties': {
+        'more': {'type': 'boolean'}, 'items': {'type': 'array', 'maxItems': MAX_TAG_ROWS, 'items': TAG_ROW}}},
+    'authentication': {'required': False, 'scheme': 'none'},
+    'cost': {'amount': 0, 'currency': 'USD', 'model': 'free', 'notes': [], 'provider_cost': 'Kept on this computer.', 'unit': 'request'},
+    'quality': {'status': 'source_defined', 'notes': [
+        'Only what tagging rules tagged since they started; a story is tagged once.']},
+    'documentation_url': '', 'executable': True, 'pulse_name': 'data_fetch',
+    'extensions': {'attas.schema_provenance': 'source_defined', 'attas.specification_only': False},
+}, {
+    'endpoint_id': SENTIMENT, 'vendor_id': SOURCE_ID, 'name': 'Stock sentiment',
+    'description': ("Each listing's sentiment over a window: how many opinions this computer's stock rules kept, their "
+                    'average, lowest, highest and latest score. A listing with no opinions in the window has no row.'),
+    'category': 'News sentiment', 'transport': 'local_pulser', 'operation': SENTIMENT,
+    'parameters': [
+        parameter('instruments', 'The listings, by their codes as a named list holds them.',
+                  {'type': 'array', 'minItems': 1, 'maxItems': 100, 'items': {'type': 'string', 'minLength': 1, 'maxLength': 40}},
+                  required=True, examples=[['2330.TW']]),
+        parameter('hours', f'How long the window is, in hours (1 to {MAX_HOURS}; 6 when left out).',
+                  {'type': 'integer', 'minimum': 1, 'maximum': MAX_HOURS}, examples=[6]),
+        WINDOW_END,
+        parameter('analyst_id', "Only this analyst's opinions.", {'type': 'string', 'minLength': 1, 'maxLength': 128}),
+        parameter('min_confidence', 'Only opinions given with at least this confidence (0 to 1).',
+                  {'type': 'number', 'minimum': 0, 'maximum': 1}, examples=[0.5]),
+    ],
+    'response_schema': {'type': 'object', 'properties': {
+        'start': TEXT, 'end': TEXT, 'items': {'type': 'array', 'maxItems': 100, 'items': SENTIMENT_ROW}}},
+    'authentication': {'required': False, 'scheme': 'none'},
+    'cost': {'amount': 0, 'currency': 'USD', 'model': 'free', 'notes': [], 'provider_cost': 'Kept on this computer.', 'unit': 'request'},
+    'quality': {'status': 'source_defined', 'notes': [
+        'Built from the kept opinions only; a window before the stock rules started has none.']},
+    'documentation_url': '', 'executable': True, 'pulse_name': 'data_fetch',
+    'extensions': {'attas.schema_provenance': 'source_defined', 'attas.specification_only': False},
+}]
+
 
 def content_hash(endpoints=ENDPOINTS):
     """The catalog's content hash: the endpoints as JSON with sorted keys, as a source's snapshot hashes them."""
@@ -107,7 +197,8 @@ def snapshot_metadata():
 def profile():
     """The card's `data_source`: what the Terminal lists it by. It maps no canonical model itself."""
     return {'source_id': SOURCE_ID, 'source_name': SOURCE_NAME, 'provider': SOURCE_ID,
-            'description': "Opinions this computer's stock rules kept: one analyst's score of one news item for one listing.",
+            'description': ("Opinions this computer's stock rules kept (one analyst's score of one news item for one listing), "
+                            "each stock's sentiment over a window, and the tags its tagging rules gave news items."),
             'connectivity': {'status': 'ready', 'transport': 'local_pulser', 'pulse_name': 'data_availability',
                              'authentication': 'none', 'configuration_required': [], 'notes': [],
                              'data_access': {'status': 'available', 'attempt_ready': True}},
@@ -125,9 +216,9 @@ def pulse_definitions():
                 'tags': ['attas', 'data', 'local'], 'cost': 0, 'cost_points': 0, 'output_schema': {'type': 'object'},
                 'input_schema': {'type': 'object', 'properties': properties}}
     return [defined('data_spec', "Local Analyst's endpoints.", {'endpoint_id': TEXT, 'query': TEXT}),
-            defined('data_availability', 'How many opinions are kept for each listing, and from when to when.',
+            defined('data_availability', 'How many opinions are kept for each listing and how many tagged items, from when to when.',
                     {'instruments': {'type': 'array', 'maxItems': 100, 'items': TEXT}}),
-            defined('data_fetch', "One endpoint's rows, such as a listing's kept opinions over a span.",
+            defined('data_fetch', "One endpoint's rows: a listing's kept opinions over a span, stocks' sentiment over a window, or tagged news.",
                     {'endpoint_id': TEXT, 'parameters': {'type': 'object'}, 'canonical': {'type': 'boolean'}})]
 
 
@@ -166,6 +257,19 @@ def opinion(row):
             'analyst_name': row['persona_name'], 'score': row['score'], 'confidence': row['confidence']}
 
 
+def tag_row(row):
+    return {'news_id': row['news_id'], 'title': row['title'] or '', 'url': row['url'] or '', 'published_at': row['published_at'] or '',
+            'tagged_at': row['tagged_at'] or '', 'rule': row['rule'], 'analyst_id': row['persona_id'] or '',
+            'analyst_name': row['persona_name'] or '', 'tags': row['tags'], 'summary': row.get('summary') or '',
+            'instruments': [m for m in row['entities'] if m.get('code')]}
+
+
+def sentiment_row(row):
+    return {'instrument': row['instrument'], 'member_name': row['member_name'] or '', 'opinions': int(row['opinions']),
+            'average': round(float(row['average']), 2), 'low': float(row['low']), 'high': float(row['high']),
+            'latest_at': row['latest_at'], 'latest_score': row['latest_score']}
+
+
 def public_source():
     return {key: value for key, value in profile().items() if key in ('source_id', 'source_name', 'provider', 'description')}
 
@@ -183,7 +287,8 @@ def data_availability(data, index):
         raise ValueError('Name up to 100 listings.')
     return {'status': 'completed', 'source': public_source(), 'snapshot': snapshot_metadata(),
             'endpoints': [{'endpoint_id': e['endpoint_id'], 'name': e['name'], 'executable': e['executable']} for e in ENDPOINTS],
-            'coverage': index.coverage(instruments) if index is not None else []}
+            'coverage': index.coverage(instruments) if index is not None else [],
+            'tags': index.tag_coverage() if index is not None else {'items': 0, 'first': None, 'last': None}}
 
 
 def data_fetch(data, index):
@@ -192,9 +297,21 @@ def data_fetch(data, index):
         return {'status': 'failed', 'source': public_source(), 'data': {'items': []}, 'error': CANONICAL_REFUSED}
     spec = endpoint(str(data.get('endpoint_id') or data.get('dataset_id') or ''))
     parameters = checked(spec, data.get('parameters') if isinstance(data.get('parameters'), dict) else {})
-    start, end = when(parameters.get('start'), 'start'), when(parameters.get('end'), 'end')
+    end = when(parameters.get('end'), 'end')
+    done = {'status': 'completed', 'source': public_source(), 'endpoint_id': spec['endpoint_id']}
+    if spec['endpoint_id'] == SENTIMENT:
+        end = end or datetime.now(timezone.utc)
+        start = end - timedelta(hours=int(parameters.get('hours') or 6))
+        rows = [] if index is None else index.sentiment(list(dict.fromkeys(parameters['instruments'])), start, end,
+                                                       parameters.get('analyst_id'), parameters.get('min_confidence'))
+        return {**done, 'data': {'start': stamp(start), 'end': stamp(end), 'items': [sentiment_row(row) for row in rows]}}
+    start = when(parameters.get('start'), 'start')
     if start and end and end < start:
         raise ValueError('The end comes before the start.')
+    if spec['endpoint_id'] == TAGS:
+        rows, more = ([], False) if index is None else index.tagged(start, end, parameters.get('tag'), parameters.get('instrument'),
+                                                                       words=parameters.get('words'))
+        return {**done, 'data': {'more': more, 'items': [tag_row(row) for row in rows]}}
     if index is None:
         rows, more = [], False
     else:
@@ -202,9 +319,12 @@ def data_fetch(data, index):
     if more:
         return {'status': 'failed', 'source': public_source(), 'endpoint_id': spec['endpoint_id'], 'data': {'items': []},
                 'error': f'More than {MAX_ROWS:,} opinions on {parameters["instrument"]} in this span; choose a shorter one.'}
-    return {'status': 'completed', 'source': public_source(), 'endpoint_id': spec['endpoint_id'],
-            'data': {'instrument': parameters['instrument'], **{k: parameters[k] for k in ('start', 'end') if k in parameters},
-                     'items': [opinion(row) for row in rows]}}
+    return {**done, 'data': {'instrument': parameters['instrument'], **{k: parameters[k] for k in ('start', 'end') if k in parameters},
+                             'items': [opinion(row) for row in rows]}}
+
+
+def stamp(value):
+    return value.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
 def answer(pulse, data, index):

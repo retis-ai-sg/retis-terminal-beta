@@ -34,6 +34,7 @@ from typing import Callable, Optional
 import httpx
 from fastapi import HTTPException, Request
 
+from . import tls
 from .capabilities import canonical, digest
 from .resource_registry import reference, validate_ref
 
@@ -301,7 +302,7 @@ class RegisteredNativeAuthority:
 
     def __init__(self, plaza, *, client_factory=None, timeout: float = 5.0, clock=time.time):
         self.plaza, self.timeout, self.clock = plaza, timeout, clock
-        self.client_factory = client_factory or (lambda: httpx.Client(trust_env=False, follow_redirects=False,
+        self.client_factory = client_factory or (lambda: tls.sync_client(follow_redirects=False,
                                                                       timeout=self.timeout))
         self.proved_at: dict = {}
         self.fetched_at: dict = {}

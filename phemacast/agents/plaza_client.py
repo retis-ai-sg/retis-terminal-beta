@@ -30,6 +30,12 @@ REJECTION_GRACE_SECONDS = 300
 PORTABLE_ID = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._:-]{0,126}[A-Za-z0-9])?$")
 
 
+
+def _link_client(plaza_url):
+    """A client for Plaza at the current link level (`prompits.core.tls`), keeping the environment's proxies."""
+    from prompits.core import tls
+    return tls.async_client(base_url=plaza_url, timeout=httpx.Timeout(5.0), trust_env=True)
+
 class CredentialError(RuntimeError):
     """Saved Plaza credentials exist but cannot be safely reused."""
 
@@ -128,7 +134,7 @@ class PlazaClient:
         self.public_url = str(public_url).rstrip("/")
         self.credentials = CredentialStore(credential_path)
         self._client_factory = client_factory or (
-            lambda: httpx.AsyncClient(base_url=self.plaza_url, timeout=httpx.Timeout(5.0))
+            lambda: _link_client(self.plaza_url)
         )
         self._clock = clock
         default_name = self.default_agent_name

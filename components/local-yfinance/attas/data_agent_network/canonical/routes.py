@@ -17,7 +17,8 @@ def install_model_routes(source):
             chain = body.get('chain', [])
             if not isinstance(chain, list) or not 1 <= len(chain) <= 3:
                 raise ValueError('Provide one to three exact mapping references.')
-            async with httpx.AsyncClient(timeout=15) as client:
+            from prompits.core import tls  # Plaza is one of our own parts
+            async with httpx.AsyncClient(timeout=15, verify=tls.client_context(), headers=tls.link_headers()) as client:
                 response = await client.post(source.plaza_url.rstrip('/') + '/api/schema-query',
                     json={'refs': chain}, headers={'Authorization': 'Bearer ' + token})
                 if not response.is_success:

@@ -40,18 +40,34 @@ PARAMETERS = {
 # stopping, restarting, rolling back, removing, data downloads and problem reports act on this computer, and accepting a
 # component's terms is the person's, so none is offered.
 # ai-actions: none, for every other component setting: Local LLM's model servers (whether each is used, its address and
-# the other servers) are connections, and its default model may name a model served from elsewhere; AssetStorage's
-# location decides where the person's files go (they move there) and its limits are storage ceilings. Nor for Remove's
+# the other servers) are connections, and its default model and embedding model may name a model served from elsewhere;
+# of Local Chat's settings, which models people may use is an access decision for everyone this computer serves, keeping
+# conversations or the log fewer days deletes them, whether questions and answers are logged decides what is recorded
+# of everyone who asks (trust), and the office library's folder decides which files everyone may read (sharing).
+# AssetStorage's location decides where the person's files go (they move there) and its limits are storage ceilings;
+# keeping its audit trail fewer years deletes days of it, and whether the trail records listings decides what the
+# owner's record of who did what covers (trust). Nor for Remove's
 # Keep data box and the terms an install or update asks to accept. Nor for the Devices tab: sharing, approving or
-# denying a device, its role, revoking it and which roles may use a component are trust and approval decisions; nor for
+# denying a device, revoking it and which components devices may use are trust and approval decisions; nor for
 # Sharing's Plaza section: linking to a site and approving there, leaving it and Share on Plaza are trust and sharing
 # decisions, and the computer's name is what sites and devices show of this computer; nor for a key setting (a secret),
 # which only the person types.
-AI_SETTINGS = {'local-analyst': ('name',)}
+# Local Chat's limits joined Local Analyst's name on 2026-12-09 (Alvin: "mcp should be provided before release", MCP
+# gap 9): how many answers a server writes at a time, the longest answer and wait, and the recent messages sent along.
+AI_SETTINGS = {'local-analyst': ('name',),
+               'local-llm': ('answers_per_server', 'longest_answer', 'longest_wait', 'context_chars')}
 # The settings in AI_SETTINGS, by field id, as the components declare them (scripts/build_components.py).
 SETTING_VALUES = {
     'name': {'type': 'string', 'maxLength': 60, 'pattern': '^[^\\u0000-\\u001f\\u007f]*$',
              'description': "Local Analyst's name as this computer's Terminal lists it; empty: Local Analyst."},
+    'answers_per_server': {'type': 'integer', 'minimum': 1, 'maximum': 8,
+                           'description': "Local LLM: answers Local Chat has a model server write at a time; others wait in line."},
+    'longest_answer': {'type': 'integer', 'minimum': 10, 'maximum': 3600,
+                       'description': 'Local LLM: seconds after which an answer still being written stops.'},
+    'longest_wait': {'type': 'integer', 'minimum': 10, 'maximum': 3600,
+                     'description': 'Local LLM: seconds after which a question still waiting in line gives up.'},
+    'context_chars': {'type': 'integer', 'minimum': 1000, 'maximum': 400000,
+                      'description': "Local LLM: characters of recent messages sent with a question, within the model's context."},
 }
 COMPONENT = {'type': 'string', 'minLength': 1, 'maxLength': 80,
              'description': 'A component as its row names it (e.g. Local Analyst), or its id (e.g. local-analyst).'}
@@ -70,8 +86,9 @@ VIEW_ACTIONS = {'version': '1.0.0', 'actions': [
               'version, state, an update waiting, its last error, a data download, its CPU, memory and disk use, and the '
               'settings an AI app may change; then the alerts and recent events. Nothing changes.', 'read', {}),
     ai_action('set_settings', 'Change a component setting',
-              'Changes a stopped component\'s settings as its Settings form\'s Save does: today only Local Analyst\'s '
-              'name. Refused while the component runs, since saving restarts it (stop it in the window first), and while '
+              'Changes a stopped component\'s settings as its Settings form\'s Save does: Local Analyst\'s name, and '
+              'Local LLM\'s Local Chat limits (answers at a time per server, the longest answer and the longest wait in '
+              'seconds, the characters of recent messages sent with a question). Refused while the component runs, since saving restarts it (stop it in the window first), and while '
               'its settings are open in the window. Answers with the values before and after.', 'edit',
               {'component': COMPONENT, 'values': {'type': 'object', 'additionalProperties': False, 'minProperties': 1,
                                                   'properties': deepcopy(SETTING_VALUES),

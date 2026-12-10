@@ -66,9 +66,32 @@ def save(store, owner, *, phema, key, revision, name, description='', kind='app-
     return summary(store.put(owner, KIND, record_id(key), payload))
 
 
+def _own_text(row):
+    """The kept Phema's own description when the record has none (a local Phema is kept with its name only), and its
+    own translations of the name and description, as the Phema carries them (`phemacast:ui`). Nothing is rewritten."""
+    from phemacast.core.composition import composition
+    try:
+        document = composition(row['phema'])['presentation']['document']
+    except (KeyError, TypeError, ValueError):
+        return row.get('description', ''), None
+    description = row.get('description') or next((text.strip()[:1000] for text in (document.get('description'),
+                                                  (row.get('phema') or {}).get('description')) if isinstance(text, str) and text.strip()), '')
+    bundle = (document.get('extensions') or {}).get('phemacast:ui')
+    messages = (bundle or {}).get('messages') if isinstance(bundle, dict) and bundle.get('version') == 1 else None
+    found = {key: {code: text for code, text in messages[key].items() if isinstance(code, str) and isinstance(text, str) and len(text) <= 1000}
+             for key in dict.fromkeys((row.get('name'), description))
+             if isinstance(key, str) and key and isinstance(messages, dict) and isinstance(messages.get(key), dict)}
+    found = {key: value for key, value in found.items() if value}
+    default = bundle.get('defaultLocale') if isinstance(bundle, dict) and isinstance(bundle.get('defaultLocale'), str) else 'en'
+    return description, ({'version': 1, 'defaultLocale': default, 'messages': found} if found else None)
+
+
 def summary(row):
-    value = {'id': row['id'], 'name': row.get('name'), 'description': row.get('description', ''),
+    description, ui = _own_text(row)
+    value = {'id': row['id'], 'name': row.get('name'), 'description': description,
              'source': row.get('source'), 'savedAt': row.get('updatedAt')}
+    if ui:
+        value['extensions'] = {'phemacast:ui': ui}  # the chooser shows its name and description in the viewer's language
     if (row.get('source') or {}).get('kind') == BLOCK and isinstance(row.get('block'), dict):
         value['block'] = row['block']  # its panel kind and tags, for a badge and a search
     return value
@@ -262,6 +285,25 @@ def install_phema_library_routes(app, store, principal, folder: Path = SEEDS, ne
         value = await network.local_clients.phema(item['resource'], item['id'])
         return save(store, user['id'], phema=value['phema'], key=item['key'], revision=int(value.get('revision') or item['revision']),
                     name=item['name'], kind='local')
+
+    @app.get('/api/kept-phemas/{identity}/picture')
+    async def picture(identity: str, request: Request):
+        """The picture of what a Phema kept here shows (phemacast.core.phema_picture), for the chooser: read from the
+        component on this computer that ships it, each time, never kept. None for any other Phema, or when the
+        component ships none or is not running."""
+        from phemacast.core.phema_picture import checked
+        user = await principal(request)
+        source = store.get(user['id'], KIND, identity).get('source') or {}
+        if source.get('kind') != 'local':
+            return {'picture': None}
+        item = next((o for o in await offers(user) if o['key'] == source.get('key')), None)
+        if item is None:
+            return {'picture': None}
+        try:
+            value = await network.local_clients.phema(item['resource'], item['id'])
+        except HTTPException:
+            return {'picture': None}
+        return {'picture': checked(value.get('picture'))}
 
     @app.get('/api/kept-phemas/{identity}')
     async def kept(identity: str, request: Request):

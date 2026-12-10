@@ -153,7 +153,8 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
         pulse=session.manifest.get('extensions',{}).get('phemacast:dependencyAdmission',{}).get('pulse')
         if not await advertises(network,peer,pulse,context['user']['token']):raise PermissionError('Current publisher no longer advertises its compiler.')
         return await network.pulse(peer,pulse,value,context['user']['token'])
-    issuer=VerifiedOperationGrantIssuer(httpx.AsyncClient(base_url=network.plaza,timeout=15,trust_env=False),
+    from prompits.core import tls
+    issuer=VerifiedOperationGrantIssuer(tls.async_client(base_url=network.plaza,timeout=15),
         user_context=lambda actor:(actor,{'Authorization':'Bearer '+current[actor]['user']['token']}),
         service_headers=lambda:{'X-Agent-Token':network.registration._token},service_actor_id=network.registration.agent_id,dependency_admission=dependency_admission)
     async def issue(**kwargs):

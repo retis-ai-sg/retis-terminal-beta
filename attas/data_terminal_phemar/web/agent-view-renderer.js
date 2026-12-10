@@ -39,8 +39,16 @@ installAgentViewRenderer({register:registerRenderer,openPhema:openViewPage,reque
   // The other open Phemas, once the viewer allows this Phema to see them (its permission review, ♧).
   panels:{...otherPanelsFor(root.closest('[data-browser]')?.dataset.browser||''),
    access:async()=>{const id=compositionViewInstance(root).instance?.remoteId;if(!id)throw Error('This view is not open in a Browser.');return (await api('/api/instances/'+encodeURIComponent(id)+'/permissions'))?.panelAccess||{declared:null,allowed:false};}}}),
- presentation:(root,context,reference)=>{const plazas=plazasFor(reference);
-  return {locale:root.isConnected?resolvedLocale(root):context.locale||resolvedLocale(root),timezone:timezone(),theme:document.documentElement.dataset.theme||'dark',colors:hostColors(),density:'compact',format:currentDisplayFormat(),...(plazas?{plazas}:{})};}});
+ presentation:(root,context,reference)=>{const plazas=plazasFor(reference),sources=viewSources(root);
+  return {locale:root.isConnected?resolvedLocale(root):context.locale||resolvedLocale(root),timezone:timezone(),theme:document.documentElement.dataset.theme||'dark',colors:hostColors(),density:'compact',format:currentDisplayFormat(),...(plazas?{plazas}:{}),...sources};}});
+// One source per schema: the source the viewer chose for each schema the page declares ({dataSources: {schema: {agentId,
+// name, from}}}, from the block's choice or the Phema default; a schema not named reads automatically), and whether the
+// Phema shows sources on its blocks. The Browser writes them on the page's block; choosing again draws the block anew.
+function viewSources(root){
+ const text=root.closest?.('[data-view-sources]')?.dataset.viewSources;if(!text)return {};
+ try{const value=JSON.parse(text);return {dataSources:value.sources&&typeof value.sources==='object'?value.sources:{},showSource:value.showSource===true};}
+ catch{return {};}
+}
 // Open agent views follow the Terminal's theme and language, and a browser's own language, without reopening; the
 // generic host listens for this event and asks `presentation` again. Views get the base (dark or light) and the main
 // colors, which a view may use as --host-accent, --host-background, --host-surface and --host-text (theme.js writes

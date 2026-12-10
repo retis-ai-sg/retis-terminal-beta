@@ -1,4 +1,5 @@
-"""Row-set calculations over rows a caller pushes: filter, pivot, totals, nearest window and bar resampling.
+"""Row-set calculations over rows a caller pushes: filter, pivot, totals, nearest window, bar resampling, derived
+columns, ranking and group statistics.
 
 Generic table arithmetic for pages that lay out rows the viewer's Terminal read.
 Every field is named by the caller, parameters are plain values (no expressions
@@ -22,6 +23,10 @@ rows_studies (chart catch-up plan P1b, agreed with the chart kit 2026-12-03) run
 every indicator one chart dataset draws in one call: each study is a `calculate`
 variant over named row fields, computed with the same engine over the whole history
 (so warm-up is exact), and `from` keeps only the rows the chart draws.
+
+rows_derive, rows_rank and rows_stats (LSEG Workspace gaps 1 and 4, 2026-12-08) serve the screener and the peers
+page: a derived column such as market cap (shares × close), a percentile score over several fields, and an industry's
+medians with where one listing stands among them. Each is a fixed operation on named fields, never an expression.
 """
 import bisect
 import copy
@@ -105,6 +110,17 @@ STUDY = record({'id': {'type': 'string', 'pattern': '^[a-z][a-z0-9_]{0,23}$'},
 ROWS_TIME = {'type': ['string', 'number'], 'maxLength': 64}
 
 
+MAX_DERIVED = 16
+MAX_RANK_FIELDS = 8
+DERIVE_OPS = ['add', 'subtract', 'multiply', 'divide', 'change_percent', 'ratio_percent']
+STATS = ['count', 'min', 'max', 'mean', 'median', 'p25', 'p75']
+DERIVED = {**record({'name': FIELD, 'op': {'enum': DERIVE_OPS}, 'left': FIELD, 'right': FIELD, 'value': {'type': 'number'}},
+                    ['name', 'op', 'left']),
+           'oneOf': [{'required': ['right'], 'not': {'required': ['value']}}, {'required': ['value'], 'not': {'required': ['right']}}]}
+RANKED = record({'field': FIELD, 'prefer': {'enum': ['high', 'low'], 'default': 'high'},
+                 'weight': {'type': 'number', 'exclusiveMinimum': 0, 'maximum': 100, 'default': 1}}, ['field'])
+
+
 ROW_CALCULATIONS = {c['name']: c for c in [
     calculation('rows_filter', 'Filter rows', {
         'conditions': {'type': 'array', 'maxItems': MAX_CONDITIONS, 'items': CONDITION, 'default': []},
@@ -172,6 +188,37 @@ ROW_CALCULATIONS = {c['name']: c for c in [
         'from (a time) keeps only the rows at or after it. Times are ISO 8601 with a UTC offset, epoch seconds or a date '
         '(that day\'s UTC midnight); rows without one are skipped and a repeated time fails. Each instrument is computed '
         'apart when instrument names its field. Values match calculate exactly: the same engine.', RESAMPLE_MAX_ROWS),
+    calculation('rows_derive', 'Derive columns', {
+        'columns': {'type': 'array', 'minItems': 1, 'maxItems': MAX_DERIVED, 'items': DERIVED},
+        'fields': fields(MAX_FIELDS + MAX_DERIVED)}, ['columns'],
+        'Every input row with each derived column added (or replaced) in order: all fields, or the chosen fields in that order.',
+        'Add up to 16 columns, each one fixed operation on a row\'s numbers: add, subtract, multiply, divide (left op right), '
+        'change_percent ((left - right) / right × 100) and ratio_percent (left / right × 100). right names another field, or '
+        'value gives a constant. A column is null when an operand is null or not a number, or a divisor is 0. Columns are '
+        'made in order, so a later one may use an earlier one. Input order is kept.'),
+    calculation('rows_rank', 'Rank rows', {
+        'by': {'type': 'array', 'minItems': 1, 'maxItems': MAX_RANK_FIELDS, 'items': RANKED},
+        'score_field': {**FIELD, 'default': 'score'}, 'rank_field': {**FIELD, 'default': 'rank'},
+        'limit': LIMIT, 'fields': fields(MAX_FIELDS + MAX_RANK_FIELDS + 2)}, ['by'],
+        'The rows best first, each with <field>_percentile for every ranked field, score_field and rank_field; or the '
+        'chosen fields in that order.',
+        'Rank rows on up to 8 numeric fields at once. Each field gives every row that has a number a percentile from 0 to '
+        '100 among those rows (ties share the average; one row alone is 100), turned round when prefer is low. score_field '
+        'is the weighted mean of the percentiles a row has (a row with none scores null); rank_field counts from 1 for the '
+        'best score, equal scores sharing a rank. Sorted by score, nulls last, input order between equals; limit after.'),
+    calculation('rows_stats', 'Group statistics', {
+        'group_by': {**fields(MAX_GROUP_FIELDS, 0), 'default': []}, 'fields': fields(),
+        'stats': {'type': 'array', 'minItems': 1, 'maxItems': len(STATS), 'uniqueItems': True, 'items': {'enum': STATS},
+                  'default': ['count', 'median']},
+        'focus': record({'field': FIELD, 'value': SCALAR}, ['field', 'value']),
+        'sort': SORT, 'limit': LIMIT}, ['fields'],
+        'The group_by fields, then <field>_<stat> for each field and stat. With focus, also <field>_focus, '
+        '<field>_vs_median_percent and <field>_focus_percentile.',
+        'Group rows by the group_by fields (none: one group of every row) and describe each numeric field per group: count, '
+        'min, max, mean, median, p25 and p75 (linear between the nearest values); nulls are ignored and a group with no '
+        'numbers gives null. focus names one row (the first whose field equals value): only its group is returned, with '
+        'its own value, how far it is from the group median in percent of the median, and its percentile in the group '
+        '(the share of the group\'s numbers at or below it). Groups keep first-seen order unless sorted; limit after.'),
 ]}
 LONG_ROW_CALCULATIONS = ('rows_resample', 'rows_studies')
 ROW_CALCULATION_NAMES = list(ROW_CALCULATIONS)
@@ -294,6 +341,9 @@ def resolve_parameters(name, parameters):
             result.setdefault(key, copy.deepcopy(spec['default']))
     for rule in result.get('sort', []):
         rule.setdefault('direction', 'asc')
+    for rule in result.get('by', []):
+        rule.setdefault('prefer', 'high')
+        rule.setdefault('weight', 1)
     if name == 'rows_window' and kind(result['center']) != 'n':
         raise ValueError('Invalid rows_window parameters: center must be a finite number.')
     if name == 'rows_resample':
@@ -331,8 +381,11 @@ def checked_studies(p):
         if study['id'] in ids:
             fail('study id ' + study['id'] + ' is used twice.')
         ids.add(study['id'])
+        # rows_studies returns every output column of each study, so a component (one column of several) is left out:
+        # the engine would keep only that column. A study saved with one still calculates.
+        given = {key: value for key, value in (study.get('parameters') or {}).items() if key != 'component'}
         try:
-            parameters = study_parameters(study['calculation'], study.get('parameters') or {})
+            parameters = study_parameters(study['calculation'], given)
         except ValueError as exc:
             fail('study ' + study['id'] + ': ' + str(exc))
         if study['calculation'] == 'vwap' and parameters.get('mode') == 'session':
@@ -731,8 +784,192 @@ def rows_studies(rows, p):
                              'instruments': len(instruments), 'warmup_rows': warmup}
 
 
+def operand(row, field):
+    value = row.get(field)
+    return value if kind(value) == 'n' else None
+
+
+def derived(op, left, right):
+    if left is None or right is None:
+        return None
+    try:
+        if op == 'add':
+            value = left + right
+        elif op == 'subtract':
+            value = left - right
+        elif op == 'multiply':
+            value = left * right
+        elif right == 0:
+            return None
+        elif op == 'divide':
+            value = left / right
+        elif op == 'change_percent':
+            value = (left - right) / right * 100
+        else:
+            value = left / right * 100
+    except OverflowError:
+        return None
+    return value if kind(value) == 'n' else None
+
+
+def rows_derive(rows, p):
+    names = [column['name'] for column in p['columns']]
+    if len(set(names)) != len(names):
+        raise ValueError('Each derived column needs a name of its own.')
+    result, made = [], dict.fromkeys(names, 0)
+    for row in rows:
+        row = dict(row)
+        for column in p['columns']:
+            right = column['value'] if 'value' in column else operand(row, column['right'])
+            row[column['name']] = derived(column['op'], operand(row, column['left']), right)
+            made[column['name']] += row[column['name']] is not None
+        result.append(row)
+    result, columns = project(result, p.get('fields'))
+    return result, columns, {'input_count': len(rows), 'values': made}
+
+
+def percentiles(rows, field):
+    """Each row's percentile (0 to 100) among the rows with a number in field; ties share the average; None without one."""
+    present = sorted((row[field], index) for index, row in enumerate(rows) if kind(row.get(field)) == 'n')
+    found, start = {}, 0
+    while start < len(present):
+        end = start
+        while end + 1 < len(present) and present[end + 1][0] == present[start][0]:
+            end += 1
+        share = 100.0 if len(present) == 1 else (start + end) / 2 / (len(present) - 1) * 100
+        for _, index in present[start:end + 1]:
+            found[index] = share
+        start = end + 1
+    return found
+
+
+def rows_rank(rows, p):
+    score_field, rank_field = p['score_field'], p['rank_field']
+    ranked = [rule['field'] for rule in p['by']]
+    named = [field + '_percentile' for field in ranked]
+    if len(set(ranked)) != len(ranked):
+        raise ValueError('Rank by each field once.')
+    if len({*named, score_field, rank_field}) != len(named) + 2:
+        raise ValueError('score_field and rank_field need names of their own.')
+    shares = [percentiles(rows, rule['field']) for rule in p['by']]
+    scored = []
+    for index, row in enumerate(rows):
+        row, total, weight = dict(row), 0.0, 0.0
+        for rule, share, column in zip(p['by'], shares, named):
+            value = share.get(index)
+            if value is not None and rule['prefer'] == 'low':
+                value = 100.0 - value
+            row[column] = None if value is None else round(value, 4)
+            if value is not None:
+                total, weight = total + value * rule['weight'], weight + rule['weight']
+        row[score_field] = round(total / weight, 4) if weight else None
+        scored.append(row)
+    scored = ordered(scored, [{'field': score_field, 'direction': 'desc'}])
+    previous, place = None, 0
+    for position, row in enumerate(scored, 1):
+        if row[score_field] is None:
+            row[rank_field] = None
+            continue
+        if row[score_field] != previous:
+            previous, place = row[score_field], position
+        row[rank_field] = place
+    rated = sum(1 for row in scored if row[score_field] is not None)
+    result, columns = project(scored[:p.get('limit', MAX_ROWS)], p.get('fields'))
+    return result, columns, {'input_count': len(rows), 'scored': rated,
+                             'counted': {rule['field']: len(share) for rule, share in zip(p['by'], shares)}}
+
+
+def quantile(values, share):
+    position = share * (len(values) - 1)
+    low = math.floor(position)
+    high = min(low + 1, len(values) - 1)
+    return values[low] + (values[high] - values[low]) * (position - low)
+
+
+def described(numbers, stat, field):
+    if stat == 'count':
+        return len(numbers)
+    if not numbers:
+        return None
+    if stat == 'min':
+        return numbers[0]
+    if stat == 'max':
+        return numbers[-1]
+    if stat == 'mean':
+        total = added(numbers, field)
+        return total / len(numbers)
+    return quantile(numbers, {'median': 0.5, 'p25': 0.25, 'p75': 0.75}[stat])
+
+
+def rows_stats(rows, p):
+    group_by, chosen, stats, focus = p['group_by'], p['fields'], p['stats'], p.get('focus')
+    if set(group_by) & set(chosen):
+        raise ValueError('A field cannot be both grouped and described: ' + ', '.join(sorted(set(group_by) & set(chosen))) + '.')
+    columns = [*group_by, *(field + '_' + stat for field in chosen for stat in stats)]
+    if focus:
+        columns += [field + suffix for field in chosen for suffix in ('_focus', '_vs_median_percent', '_focus_percentile')]
+    if len(columns) > MAX_COLUMNS:
+        raise ValueError('The statistics make more than ' + str(MAX_COLUMNS) + ' columns; choose fewer fields or stats.')
+    if len(set(columns)) != len(columns):
+        raise ValueError('Statistic columns repeat; choose fields whose <field>_<stat> names differ from the grouped fields.')
+    unknown = [rule['field'] for rule in p['sort'] if rule['field'] not in columns]
+    if unknown:
+        raise ValueError('Sort statistics by their output columns, not ' + ', '.join(unknown) + '.')
+
+    def identity(row, index):
+        found = []
+        for field in group_by:
+            value = row.get(field)
+            if not blank(value) and kind(value) is None:
+                raise ValueError('Row ' + str(index) + ': ' + field + ' holds an object or list; group by plain values.')
+            found.append((None, None) if blank(value) else (kind(value), value))
+        return tuple(found)
+
+    target = None
+    if focus:
+        target = next((index for index, row in enumerate(rows) if same(row.get(focus['field']), focus['value'])), None)
+        if target is None:
+            return [], columns, {'input_count': len(rows), 'groups': 0, 'focus_found': False}
+    wanted = identity(rows[target], target) if target is not None else None
+    groups = {}
+    for index, row in enumerate(rows):
+        key = identity(row, index)
+        if wanted is not None and key != wanted:
+            continue
+        group = groups.get(key)
+        if group is None:
+            group = groups[key] = {'row': {field: None if blank(row.get(field)) else row.get(field) for field in group_by},
+                                   'numbers': {field: [] for field in chosen}}
+        for field in chosen:
+            number = number_of(row, field, index, 'statistics')
+            if number is not None:
+                group['numbers'][field].append(number)
+    result = []
+    for group in groups.values():
+        out = dict(group['row'])
+        for field in chosen:
+            numbers = sorted(group['numbers'][field])
+            for stat in stats:
+                out[field + '_' + stat] = described(numbers, stat, field)
+            if target is not None:
+                mine = operand(rows[target], field)
+                middle = quantile(numbers, 0.5) if numbers else None
+                out[field + '_focus'] = mine
+                out[field + '_vs_median_percent'] = (None if mine is None or not middle else
+                                                     round((mine - middle) / abs(middle) * 100, 4))
+                out[field + '_focus_percentile'] = (None if mine is None or not numbers else
+                                                    round(bisect.bisect_right(numbers, mine) / len(numbers) * 100, 4))
+        result.append(out)
+    result = ordered(result, p['sort'])[:p.get('limit', MAX_ROWS)]
+    details = {'input_count': len(rows), 'groups': len(groups)}
+    if focus:
+        details['focus_found'] = True
+    return result, columns, details
+
+
 RUNNERS = {'rows_filter': rows_filter, 'rows_pivot': rows_pivot, 'rows_totals': rows_totals, 'rows_window': rows_window,
-           'rows_resample': rows_resample, 'rows_studies': rows_studies}
+           'rows_resample': rows_resample, 'rows_studies': rows_studies,
+           'rows_derive': rows_derive, 'rows_rank': rows_rank, 'rows_stats': rows_stats}
 
 
 def calculate(name, rows, parameters):

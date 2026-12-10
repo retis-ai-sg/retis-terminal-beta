@@ -164,7 +164,7 @@ class TileCache:
     def client(self):
         if self._client is None:
             import httpx
-            self._client = httpx.Client(timeout=30, follow_redirects=False)
+            self._client = httpx.Client(timeout=30, follow_redirects=False)  # tls: third-party (tile servers)
         return self._client
 
     def close(self) -> None:

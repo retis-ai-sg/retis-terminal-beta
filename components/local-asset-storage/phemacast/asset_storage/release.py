@@ -2,8 +2,8 @@
 
 The view (view/asset-storage.js) browses what an AssetStorage keeps (files, media, tables, vector sets, graphs) and, for
 whoever manages it, its stores: where each kind is kept, on which prompits pool. It talks to the AssetStorage that
-serves it through one reference, `asset-console` (contracts.py). Both its lists are phemacast's list-detail kit (AGENTS.md
-"Lists are list and detail"), put before the view's own script. It draws no input fields of its own, so AI apps reach the
+serves it through one reference, `asset-console` (contracts.py). Its lists (assets and stores) are
+phemacast's list-detail kit (AGENTS.md "Lists are list and detail"), put before the view's own script. It draws no input fields of its own, so AI apps reach the
 same things through the kit's find and open actions and the view's own below.
 
 - Local AssetStorage (scripts/run_local_asset_storage.py) ships the release and the Phema as a local resource
@@ -25,6 +25,7 @@ from phemacast.agent_view import list_detail
 from phemacast.agent_view.contracts import CAPABILITY
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY as PERMISSIONS
+from phemacast.core import phema_picture
 from phemacast.core.layout import GRAMMAR, from_layout
 from prompits.core.capabilities import digest
 
@@ -34,13 +35,14 @@ PACKAGE = Path(__file__).resolve().parent
 LOCAL_PREFIX = '/local/v2/views/'
 SITE_PREFIX = '/api/asset-storage/view-releases/'
 RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
-# A Terminal keeps its own copy of a Phema a component ships and takes a new one only when this goes up.
-PHEMA_REVISION = 1
+# A Terminal keeps its own copy of a Phema a component ships and takes a new one only when this goes up. 3: the Phema
+# as the packages carry it, its envelope and description (2026-12-10).
+PHEMA_REVISION = 3
 TITLE = 'Asset Storage'
-DESCRIPTION = ('Browse the files, media, tables, vector sets and graphs an AssetStorage keeps, and choose where it keeps '
-               'each kind.')
-MESSAGES = {TITLE: {'zh-Hant': '資產儲存'},
-            DESCRIPTION: {'zh-Hant': '瀏覽 AssetStorage 保存的檔案、媒體、資料表、向量集與圖，並選擇每一類存放的位置。'}}
+DESCRIPTION = ('Browse the files, media, tables, vector sets and graphs an AssetStorage keeps, and choose where it '
+               'keeps each kind.')
+DESCRIPTION_ZH = '瀏覽 AssetStorage 保存的檔案、媒體、資料表、向量集與圖，並選擇每一類存放的位置。'
+MESSAGES = {TITLE: {'zh-Hant': '資產儲存'}, DESCRIPTION: {'zh-Hant': DESCRIPTION_ZH}}
 PARAMETERS: dict = {}
 CONSOLE_SECONDS = 120
 
@@ -63,6 +65,8 @@ LIMIT = {'type': 'integer', 'minimum': 1, 'maximum': 200}
 # what the view shows, except Make default (Undo makes the earlier default the default again) and Add a store (no key,
 # password or sign-in: it uses a folder or a connection the AssetStorage already has; the Terminal asks the person
 # first, since removing a store stays in the window). Never declared: deleting an asset and removing a store.
+TABS = ['assets', 'stores']
+OPEN_TAB = 'Opens the Assets or Stores tab, as its button does.'
 AI_ACTIONS = (
     _action('describe', 'Describe the Asset Storage',
             'Reads AssetStorage again and tells how much is kept against the quota, how many assets each kind holds, '
@@ -115,8 +119,7 @@ AI_ACTIONS = (
             'read', {'asset': ASSET, 'from': {'type': 'string', 'minLength': 1, 'maxLength': 200, 'description': 'The node it starts at.'},
                      'to': {'type': 'string', 'minLength': 1, 'maxLength': 200, 'description': 'The node it ends at.'}},
             ['asset', 'from', 'to']),
-    _action('open_tab', 'Open a tab', 'Opens the Assets or the Stores tab, as its button does.', 'view',
-            {'tab': {'enum': ['assets', 'stores']}}, ['tab']),
+    _action('open_tab', 'Open a tab', OPEN_TAB, 'view', {'tab': {'enum': list(TABS)}}, ['tab']),
     *list_detail.ai_actions('stores', 'stores', sorts=('name', 'state', 'assets', 'bytes')),
     _action('make_default', 'Make a store the default',
             'Makes a store the default for its kind, as Make default does: new assets of that kind are kept there. '
@@ -227,7 +230,9 @@ def local_publication(pulser: Any, config: Dict[str, Any], folder: Path) -> Tupl
     directory, manifest = view.capture(publisher, endpoint(config)['url'].rstrip('/'), Path(folder), dependencies=None)
     view.advertise(pulser.agent_card, manifest)
     return ({manifest['release']: directory},
-            {PHEMA_ID: {'name': TITLE, 'revision': PHEMA_REVISION, 'phema': phema(publisher, view)}})
+            {PHEMA_ID: {'name': TITLE, 'revision': PHEMA_REVISION, 'phema': phema(publisher, view),
+                        # The picture of what it shows, which the Terminal's Phema chooser draws before it is opened.
+                        'picture': phema_picture.beside(__file__, PHEMA_ID)}})
 
 
 def publish_site(agent: Any, folder: Path) -> Optional[Dict[str, Any]]:

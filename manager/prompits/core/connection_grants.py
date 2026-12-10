@@ -46,6 +46,9 @@ HEADER_GRANT = "X-Prompits-Grant"
 HEADER_ENVELOPE = "X-Prompits-Envelope"
 ANY_OPERATION = "*"
 EXTENSION = "prompits.connection_grant"
+REJECTED = "Call grant rejected."
+
+STANDARD, POST_QUANTUM = "standard", "post-quantum"  # the levels Plaza's offer names (pipeline_plaza.py)
 
 
 def _operations(value) -> list:
@@ -57,8 +60,12 @@ def _operations(value) -> list:
 
 def issue(private_key, *, caller_id: str, caller_key: bytes, callee_id: str, callee_key: bytes, operations,
           basis: str, user: Optional[dict] = None, epoch: int = 0, node_id: Optional[str] = None,
-          seconds: float = GRANT_SECONDS, clock=time.time) -> dict:
-    """Plaza's grant, and a Pipeline pass when the callee is reached through node `node_id`: `{grant, pass?}`."""
+          seconds: float = GRANT_SECONDS, clock=time.time,
+          **later_versions) -> dict:
+    """Plaza's grant, and a Pipeline pass when the callee is reached through node `node_id`: `{grant, pass?}`.
+    This copy issues version 1 grants only; it refuses the keywords of a later version."""
+    if any(value is not None for value in later_versions.values()):
+        raise ValueError("This copy issues version 1 grants only.")
     if not all(service_tickets.identity(value) for value in (caller_id, callee_id, basis)):
         raise ValueError("A grant names one caller, one callee and the reason Plaza allowed it.")
     if len(caller_key) != 32 or len(callee_key) != 32:
@@ -71,8 +78,9 @@ def issue(private_key, *, caller_id: str, caller_key: bytes, callee_id: str, cal
     fields = {"grantId": grant_id, "callerId": caller_id, "callerKey": service_tickets.key_text(caller_key),
               "calleeId": callee_id, "calleeKey": service_tickets.key_text(callee_key), "nodeId": node_id or "",
               "operations": _operations(operations), "basis": basis, "user": user, "epoch": epoch}
-    result = {"grant": service_tickets.issue(private_key, GRANT_SCHEMA, fields, seconds=seconds,
-                                             max_seconds=GRANT_SECONDS, clock=clock)}
+    grant = service_tickets.issue(private_key, GRANT_SCHEMA, fields, seconds=seconds, max_seconds=GRANT_SECONDS,
+                                  clock=clock)
+    result = {"grant": grant}
     if node_id:
         result["pass"] = pipeline_protocol.issue_pass(private_key, grant_id=grant_id, callee_id=callee_id,
                                                       node_id=node_id, seconds=seconds, clock=clock)
@@ -177,7 +185,9 @@ class RevocationFeed:
 
 
 class GrantVerifier:
-    """A callee's check of each call made under a connection grant: no Plaza call per call."""
+    """A callee's check of each call made under a connection grant: no Plaza call per call.
+
+    `keys` are Plaza's Ed25519 keys by key id, a value or a callable returning the current one."""
 
     def __init__(self, agent_id: str, keys: Callable[[], Mapping[str, bytes]] | Mapping[str, bytes],
                  feed: RevocationFeed, *, clock=time.time, max_nonces: int = MAX_NONCES):
@@ -269,12 +279,15 @@ def guard(app, verifier: GrantVerifier, *, max_body: int = MAX_BODY_BYTES, plaza
     The accepted grant's claims are in `scope["extensions"][EXTENSION]`, and the call is the current verified call
     (`call_grants.CURRENT`) while `app` handles it. Anything else gets 403 and never reaches `app`.
     """
-    async def deny(send, status: int, detail: str):
-        body = json.dumps({"detail": detail}).encode()
+    async def answer(send, status: int, value: dict, extra=()):
+        body = json.dumps(value).encode()
         await send({"type": "http.response.start", "status": status,
                     "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
-                                (b"cache-control", b"no-store")]})
+                                (b"cache-control", b"no-store"), *extra]})
         await send({"type": "http.response.body", "body": body})
+
+    async def deny(send, status: int, detail: str, extra=()):
+        await answer(send, status, {"detail": detail}, extra)
 
     async def guarded(scope, receive, send):
         if scope["type"] != "http":
@@ -295,14 +308,14 @@ def guard(app, verifier: GrantVerifier, *, max_body: int = MAX_BODY_BYTES, plaza
             if not event.get("more_body"):
                 break
         body = b"".join(chunks)
+        query = (scope.get("query_string") or b"").decode("latin-1")
         try:
             claims = verifier.verify(service_tickets.decode(_header(scope, HEADER_GRANT)),
                                      service_tickets.decode(_header(scope, HEADER_ENVELOPE)),
-                                     method=scope["method"], path=scope["path"],
-                                     query=(scope.get("query_string") or b"").decode("latin-1"), body=body)
+                                     method=scope["method"], path=scope["path"], query=query, body=body)
         except PermissionError as exc:
             LOG.warning("Connection grant rejected for %s: %s", scope.get("path", "")[:120], str(exc)[:200])
-            return await deny(send, 403, "Call grant rejected.")
+            return await deny(send, 403, REJECTED)
         sent = False
 
         async def replay():
@@ -312,7 +325,8 @@ def guard(app, verifier: GrantVerifier, *, max_body: int = MAX_BODY_BYTES, plaza
                 return {"type": "http.request", "body": body, "more_body": False}
             return await receive()
 
-        scope = {**scope, "extensions": {**(scope.get("extensions") or {}), EXTENSION: claims}}
+        extensions = {**(scope.get("extensions") or {}), EXTENSION: claims}
+        scope = {**scope, "extensions": extensions}
         mark = CURRENT.set(current_call(claims, plaza_url=plaza_url, method=scope["method"], path=scope["path"],
                                         query=(scope.get("query_string") or b"").decode("latin-1")))
         try:
@@ -324,17 +338,26 @@ def guard(app, verifier: GrantVerifier, *, max_body: int = MAX_BODY_BYTES, plaza
 
 
 class GrantAuth(httpx.Auth):
-    """httpx auth for a caller: adds the grant and a freshly signed envelope to every request."""
+    """httpx auth for a caller.
+
+    Adds the grant and a freshly signed envelope to every request.
+    """
 
     requires_request_body = True
 
     def __init__(self, grant: dict, caller_key, *, clock=time.time):
-        self.grant_id = service_tickets.peek(grant)["grantId"]
-        self.encoded, self.caller_key, self.clock = service_tickets.encode(grant), caller_key, clock
+        claims = service_tickets.peek(grant)
+        self.grant, self.grant_id, self.expires_at = grant, claims["grantId"], claims.get("expiresAt")
+        self.caller_key, self.clock = caller_key, clock
+        self.encoded = service_tickets.encode(grant)
 
-    def auth_flow(self, request: httpx.Request):
+    def _sign(self, request: httpx.Request) -> None:
         envelope = sign_envelope(self.caller_key, self.grant_id, method=request.method, path=request.url.path,
                                  query=request.url.query.decode("latin-1"), body=request.content, clock=self.clock)
         request.headers[HEADER_GRANT] = self.encoded
         request.headers[HEADER_ENVELOPE] = service_tickets.encode(envelope)
+
+    def auth_flow(self, request: httpx.Request):
+        self._sign(request)
         yield request
+

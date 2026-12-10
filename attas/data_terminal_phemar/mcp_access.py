@@ -39,6 +39,7 @@ PATH = '/mcp'
 APPROVE_PAGE = '/mcp-approve.html'
 DECIDED_SECONDS = 300
 MAX_ITEMS = 50
+DEVICE_AGENTS = 10  # plaza_devices reads the devices of at most this many agents, one Plaza read each
 # How long the page's long poll waits for a command, and how long a tool waits for the page to run one.
 POLL_SECONDS = 25
 COMMAND_SECONDS = 20
@@ -52,6 +53,9 @@ CONFIRM_SECONDS = ANSWER_SECONDS + 8  # the card answers "no answer" itself; thi
 # How long a refresh may run.
 REFRESH_SECONDS = 90
 CAPTURE_SECONDS = 45
+PHEMA_DEFAULTS = ':phema'  # a Browser's per-schema default sources in its source menus (source_choice.DEFAULT_KEY)
+SEARCH_SECONDS = 30  # opening a result (a page that loads) or asking the agents that answer pages for Open in
+UNSAVED_SECONDS = 60  # close_window with save: each view saves in turn, as Save in the close prompt does
 ASK = 'persona_ask'  # every Persona's own question (phemacast/persona_training/ask.py)
 ASK_LANGUAGES = ('en', 'zh-Hant')
 VIEW_ACTION_SECONDS = 300  # the page waits up to 280 s for a run action's answer, 120 s for others
@@ -76,15 +80,19 @@ AGENT_KIND = 'mcp-agent-approval'
 AGENT_REQUEST_SECONDS = 600
 # The tools an agent may use: what it reads, and what it changes, which the person allows in the window each time.
 # Never: closing or restoring windows and workspaces, refreshes or questions that spend points, pictures, schedules,
-# nor what the person's trust decisions rest on (list_computers, phema_permissions, agent_access: who may see and use
-# what, and who asked).
-AGENT_READS = ('status', 'show_window', 'search_phemas', 'describe_phema', 'list_agents', 'list_sources', 'controls')
+# nor what the person's trust decisions rest on (list_computers, phema_permissions, agent_access, plaza_devices: who
+# may see and use what, who asked, and which devices use the account's agents). An agent reads a window's panels as an
+# AI app does (Alvin, 2026-12-09, Local Chat's tools: "Terminal windows' data"): a panel whose source's terms keep its
+# data from AI apps comes without its value.
+AGENT_READS = ('status', 'show_window', 'read_window', 'read_panel', 'search_phemas', 'describe_phema', 'list_agents',
+               'list_sources', 'controls')
 AGENT_CHANGES = ('open_phema', 'set_parameters', 'arrange', 'choose_source', 'use_control', 'view_action',
                  'rename_window', 'settings')
 # The settings an AI app or an agent may read and change (runtime.py PUT /api/settings checks each value). Never the
 # points AI apps may spend, a custom theme's colours, keys, sign-in or trust.
 SETTING_KEYS = ('uiLanguage', 'theme', 'displayTimezone', 'specifiedTimezone', 'displayFormat', 'marketAppearance',
                 'sessionName', 'phemaWindows', 'workspaceHistory')
+NOTICE_KEEP = 'noticeKeepDays'  # the notification centre's keeping time (notices.py), read and set beside them
 
 
 def agent_record_id(part_key, agent_id) -> str:
@@ -139,7 +147,7 @@ def agent_changes(tool, arguments) -> bool:
     if tool in AGENT_READS:
         return False
     if tool == 'choose_source':
-        return bool(arguments.get('source'))
+        return bool(arguments.get('source')) or 'show_source' in arguments
     if tool == 'view_action':
         return bool(arguments.get('action'))
     if tool == 'settings':
@@ -167,6 +175,12 @@ def change_words(tool, arguments, language='en') -> str:
         return (f"排列視窗：{short(a.get('action'))}" if zh else f"arrange windows: {short(a.get('action'))}") + \
             (f" {short(a.get('window'))}" if a.get('window') else '')
     if tool == 'choose_source':
+        if 'show_source' in a:
+            return ((f"在 {short(a.get('window'))} 的區塊{'顯示' if a.get('show_source') else '隱藏'}資料來源") if zh
+                    else f"{'show' if a.get('show_source') else 'hide'} data sources on {short(a.get('window'))}'s blocks")
+        if a.get('schema'):
+            return (f"讓 {short(a.get('window'))} 的 {short(a.get('schema'))} 使用資料來源 {short(a.get('source'))}" if zh
+                    else f"use {short(a.get('source'))} for {short(a.get('schema'))} in {short(a.get('window'))}")
         return (f"讓 {short(a.get('window'))} 使用資料來源 {short(a.get('source'))}" if zh
                 else f"use {short(a.get('source'))} as {short(a.get('window'))}'s data source")
     if tool == 'use_control':
@@ -1028,18 +1042,113 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                 'roles': [r.get('name') or r.get('id') for r in managed.get('roles') or [] if isinstance(r, dict)][:MAX_ITEMS],
                 'note': note}
 
+    async def plaza_devices(arguments):
+        """The devices that use this account's agents through Plaza, as Settings → Connections → Devices on Plaza shows
+        them (relay_devices_view.py, the dialog's own reads): the account's seats across its agents, and for each of its
+        own agents its computer, seats and counts, with the devices that asked for it, each with its account, state and
+        times. Read only: allowing, blocking, removing and setting limits are the person's (trust); the device handles,
+        which only those need, are left out. Devices are read for the first agents that have any, one read each."""
+        user = await caller()
+        from .relay_devices_view import agent as devices_of, agents as own_agents
+        try:
+            listed = await own_agents(network, user)
+        except HTTPException as exc:
+            raise ToolFailure(str(exc.detail))
+        if not listed.get('available'):
+            return {'agents': [], 'note': "This window's Plaza keeps no device lists."}
+        wanted = str(arguments.get('agent') or '').strip().casefold()
+
+        def name(row):
+            return str(row.get('name') or row.get('agent') or '')[:120]
+
+        def device(row):
+            account = {k: v for k, v in (row.get('account') or {}).items() if v}
+            shown = {'name': row['name'], **({'computer': row['computer']} if row['computer'] else {}),
+                     'state': row['state'], 'own': row['own'], **({'account': account} if account else {})}
+            for key, field in (('asked', 'askedAt'), ('allowed', 'allowedAt'), ('used', 'usedAt'),
+                               ('ends', 'requestEndsAt'), ('frees', 'seatFreesAt')):
+                if key in row:
+                    shown[field] = row[key]
+            return shown
+        rows = [row for row in listed['agents'] if not wanted or wanted in name(row).casefold()]
+        asked = [row for row in rows if any(row['counts'].values())][:DEVICE_AGENTS]
+        answers = await asyncio.gather(*(devices_of(network, user, row['agent']) for row in asked), return_exceptions=True)
+        views = {}
+        for row, answer in zip(asked, answers):
+            if isinstance(answer, HTTPException) and answer.status_code == 401:
+                raise ToolFailure(str(answer.detail))
+            if isinstance(answer, BaseException) and not isinstance(answer, HTTPException):
+                raise answer
+            views[row['agent']] = answer
+        shown = []
+        for row in rows:
+            item = {'agent': name(row), **({'computer': row['computer']} if row['computer'] else {}),
+                    'counts': row['counts'], 'limit': row['limit']}
+            view = views.get(row['agent'])
+            if isinstance(view, HTTPException):
+                item['note'] = str(view.detail)
+            elif view is not None:
+                item['devices'] = [device(d) for d in view['devices']]
+                if view['agent'].get('exempt'):
+                    item['exempt'] = True
+                if view.get('more'):
+                    item['moreDevices'] = True
+            shown.append(item)
+        note = ('counts: devices waiting, allowed and blocked; limit: the seats an agent may fill and how many are used; '
+                'allowance: the seats across all your agents; exempt: the site\'s own agents, which need no seats. '
+                'Times are seconds since 1970 (UTC).')
+        if sum(1 for row in rows if any(row['counts'].values())) > DEVICE_AGENTS:
+            note += f' Devices are listed for the first {DEVICE_AGENTS} agents that have any; `agent` narrows it.'
+        if listed.get('more'):
+            note += ' Plaza listed only the first of your agents.'
+        return {'allowance': listed.get('allowance') or {}, 'agents': shown[:MAX_ITEMS], 'note': note}
+
     async def settings(arguments):
         """This window's settings an AI app may see, or a change to them that the window saves as Settings does."""
         user = await caller()
         from .window_sessions import preferences
+        from . import notices
         current = {k: v for k, v in preferences(store, user).items() if k in SETTING_KEYS}
-        values = arguments.get('values') or {}
+        current[NOTICE_KEEP] = notices.keep_days(store, user['id'])
+        values = dict(arguments.get('values') or {})
         if not values:
             return {'settings': current}
+        kept = {}
+        if NOTICE_KEEP in values:
+            # The notification centre's keeping time, which the inbox keeps itself (notices.py), not window settings.
+            try:
+                notices.set_keep_days(store, user['id'], values.pop(NOTICE_KEEP))
+            except HTTPException as exc:
+                raise ToolFailure(str(exc.detail))
+            kept[NOTICE_KEEP] = notices.keep_days(store, user['id'])
+        if not values:
+            return {'settings': {**current, **kept}}
         answer = await on_page(user, 'change_settings', {'values': values})
         saved = answer.get('settings') if isinstance(answer.get('settings'), dict) else {}
-        return {'settings': {k: v for k, v in saved.items() if k in SETTING_KEYS},
+        return {'settings': {**{k: v for k, v in saved.items() if k in SETTING_KEYS}, **kept},
                 **({'reload': 'The window shows the new language and formats once it reloads.'} if answer.get('reload') else {})}
+
+    async def notices_tool(arguments):
+        """The notification centre: its notices (newest first) and the unread count, or notices marked read or unread
+        as the centre's buttons do. Deleting stays the person's; how long notices are kept is `settings`
+        noticeKeepDays."""
+        user = await caller()
+        from . import notices
+        if 'read' in arguments:
+            ids = arguments.get('ids')
+            if not ids and arguments.get('all') is not True:
+                raise ToolFailure('Name the notices (`ids`, as listed) or say `all` true.')
+            listing = notices.mark_read(store, user['id'], None if arguments.get('all') is True else list(ids), arguments['read'] is True)
+        else:
+            listing = notices.listing(store, user['id'])
+        rows = listing['notices']
+        if arguments.get('unread_only'):
+            rows = [r for r in rows if not r.get('read')]
+        if arguments.get('source'):
+            wanted = str(arguments['source']).casefold()
+            rows = [r for r in rows if wanted in (str(r.get('source') or '').casefold(), str(r.get('sourceName') or '').casefold())]
+        return {'unread': listing['unread'], 'keepDays': listing['keepDays'], 'sources': listing['sources'],
+                'notices': rows[:MAX_ITEMS], **({'more': len(rows) - MAX_ITEMS} if len(rows) > MAX_ITEMS else {})}
 
     async def rename_window(arguments):
         user = await caller()
@@ -1128,8 +1237,20 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                                                               if k in arguments}))
 
     async def close_window(arguments):
+        """Close a Browser window as its × does: a window whose views hold unsaved work stays open and says what is
+        unsaved; with `save`, what can be saved is saved first (as Save does) and the window closes once nothing is left.
+        Discarding unsaved work (Don't Save) stays the person's."""
         user = await caller()
-        return _brief_windows(await on_page(user, 'close_window', {'window': arguments['window']}))
+        save = arguments.get('save') is True
+        answer = await on_page(user, 'close_window', {'window': arguments['window'], 'save': save},
+                               UNSAVED_SECONDS if save else None)
+        if answer.get('closed') is False:
+            unsaved = [u for u in answer.get('unsaved') or [] if isinstance(u, dict)][:MAX_ITEMS]
+            return {'closed': False, 'window': answer.get('window'), 'unsaved': unsaved,
+                    **({'notSaved': answer['notSaved'][:MAX_ITEMS]} if answer.get('notSaved') else {}),
+                    'note': ('Not closed: it still holds unsaved work, listed here. Save it, or ask again with save true '
+                             'to save what can be saved here; only the person can close it without saving.')}
+        return _brief_windows(answer)
 
     async def save_workspace(arguments):
         user = await caller()
@@ -1334,6 +1455,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         return reply
 
     async def choose_source(arguments):
+        """The data sources of an open Browser window: the old choice for its data panels (or one panel), and one source
+        per schema (2026-12-09): the Phema's default for a schema, a block's own choice for one of its schemas, and
+        whether blocks show their sources, as the Phema content dialog, the blocks' menus in Phema Edit and its toolbar
+        set them."""
         user = await caller()
         child, identifier = await child_for(user, arguments['window'])
         try:
@@ -1341,27 +1466,119 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         except HTTPException as exc:
             raise ToolFailure(str(exc.detail))
         sources = (content.get('dataSources') if isinstance(content, dict) else None) or {}
-        by_panel = sources.get('byPanel') or {}
+        by_panel = dict(sources.get('byPanel') or {})
+        defaults = by_panel.pop(PHEMA_DEFAULTS, None) or {}
         if not by_panel:
             raise ToolFailure('This Browser window has no data panels whose source can be chosen.')
-        panel = arguments.get('panel')
+        panel, schema = arguments.get('panel'), arguments.get('schema')
         if panel is not None and panel not in by_panel:
             raise ToolFailure('That panel takes no source choice; its data panels are: ' + ', '.join(list(by_panel)[:20]))
+
+        def listed(options):
+            return [o for o in options or [] if isinstance(o, dict)][:40]
+        if 'show_source' in arguments:
+            return await on_page(user, 'choose_source', {'window': arguments['window'], 'operation': 'source-display',
+                                                          'show': arguments['show_source'] is True})
         if 'source' not in arguments:
             return {'window': arguments['window'], 'chosen': sources.get('chosen'), 'sources': sources.get('sources') or [],
-                    'panels': {path: {'sources': row.get('sources') or [], 'chosen': row.get('chosen')}
+                    'defaults': {'showSource': bool(defaults.get('showSource')),
+                                 'schemas': [{'schema': r.get('id'), 'label': r.get('label'), 'chosen': r.get('chosen'),
+                                              'sources': listed(r.get('sources'))}
+                                             for r in defaults.get('schemas') or [] if isinstance(r, dict)][:32]},
+                    'panels': {path: {'sources': row.get('sources') or [], 'chosen': row.get('chosen'),
+                                      'schemas': [{'schema': r.get('id'), 'label': r.get('label'), 'chosen': r.get('chosen'),
+                                                   'default': r.get('default'), 'sources': listed(r.get('sources'))}
+                                                  for r in row.get('schemas') or [] if isinstance(r, dict)]}
                                for path, row in list(by_panel.items())[:MAX_ITEMS]},
-                    'note': 'chosen null means automatic; choose with `source` (an id or name, or automatic).'}
+                    'note': ('chosen null means automatic (for a schema: the Phema default). Choose with `source` (an id '
+                             'or name, or automatic): with `schema` alone it sets the Phema default for that schema; with '
+                             '`schema` and `panel`, that block\'s own source for it; with neither, the old choice for the '
+                             'data panels. `show_source` sets whether blocks show their sources.')}
         wanted, source = str(arguments['source']).strip(), None
-        if wanted.casefold() != 'automatic':
+        if schema is not None:
+            rows = (by_panel[panel].get('schemas') or []) if panel else (defaults.get('schemas') or [])
+            row = next((r for r in rows if isinstance(r, dict) and r.get('id') == schema), None)
+            if row is None:
+                raise ToolFailure(("That block doesn't read" if panel else "This Phema's blocks don't read")
+                                  + ' that schema; call choose_source without `source` to list them.')
+            options = row.get('sources') or []
+        else:
             options = (by_panel[panel].get('sources') or []) if panel else (sources.get('sources') or [])
+        if wanted.casefold() not in ('automatic', 'default'):
             match = (next((o for o in options if o.get('id') == wanted), None)
                      or next((o for o in options if wanted.casefold() in (str(o.get('name') or '').casefold(), str(o.get('agentName') or '').casefold())), None))
             if match is None:
-                raise ToolFailure("That source can't serve " + ('this panel' if panel else "this window's data panels")
+                raise ToolFailure("That source can't serve " + ('that schema' if schema else 'this panel' if panel else "this window's data panels")
                                   + '; call choose_source without `source` to list the choices.')
             source = match['id']
+        if schema is not None:
+            return await on_page(user, 'choose_source', {'window': arguments['window'], 'panel': panel, 'schema': schema,
+                                                          'source': source,
+                                                          'operation': 'source-block' if panel else 'source-default'})
         return await on_page(user, 'choose_source', {'window': arguments['window'], 'panel': panel, 'source': source})
+
+    async def search(arguments):
+        """Universal search, as the command bar runs it on the window's page: with `query`, pages, instruments, agents,
+        workspaces, Recent and actions from their owners; with `open_in`, the pages that open on a kind of item; with
+        `open`, a result of the last search opened as choosing it does (on `page` for an item). A result whose agent's
+        terms keep its data from AI apps is left out."""
+        user = await caller()
+        if arguments.get('open'):
+            return _brief_windows(await on_page(user, 'search_open', {'id': arguments['open'], 'page': arguments.get('page')},
+                                                SEARCH_SECONDS))
+        if arguments.get('open_in'):
+            return await on_page(user, 'search_open_in', {'kind': arguments['open_in']}, SEARCH_SECONDS)
+        seconds = int(arguments.get('seconds') or 8)
+        found = await on_page(user, 'search', {'query': str(arguments.get('query') or ''), 'seconds': seconds}, seconds + 10)
+        groups = [g for g in found.get('groups') or [] if isinstance(g, dict)]
+        ids = sorted({r['from'] for g in groups for r in g.get('results') or [] if isinstance(r, dict) and isinstance(r.get('from'), str)})
+        terms, names = await source_terms(user, [{'provenance': {'agentId': i}} for i in ids]) if ids else ({}, {})
+        left_out = set()
+        for g in groups:
+            kept = []
+            for r in g.get('results') or []:
+                why = withheld({'agentId': r.get('from')}, terms, names) if isinstance(r, dict) and r.get('from') else None
+                if why:
+                    left_out.add(WITHHELD.format(source=why))
+                elif isinstance(r, dict):
+                    kept.append({k: v for k, v in r.items() if k != 'from'})
+            g['results'] = kept[:MAX_ITEMS]
+        return {'query': found.get('query', ''), 'groups': [g for g in groups if g['results'] or g.get('note') or g.get('pending')],
+                **({'leftOut': sorted(left_out)} if left_out else {}),
+                'note': ('Open a result with `open` (its id); an item (an instrument, say) opens on its first page, or on '
+                         '`page` from `open_in` with its kind.')}
+
+    async def side_rail(arguments):
+        """The side rail on the window's page: list Favourites, Recent or My Files; star or unstar an item; open one (a
+        group here or in a new workspace); save open pages of this workspace as a group; rename a saved group.
+        Forgetting and deleting stay the person's."""
+        user = await caller()
+        action = arguments['action']
+        need = {'list': ('section',), 'star': ('kind', 'key'), 'open': ('kind', 'key'), 'save_group': (),
+                'rename_group': ('key', 'name')}[action]
+        missing = [k for k in need if k not in arguments]
+        if missing:
+            raise ToolFailure(f"{action} needs {', '.join(missing)}.")
+        args = {k: arguments[k] for k in ('action', 'section', 'kind', 'key', 'starred', 'new_workspace', 'name', 'pages', 'link_group')
+                if k in arguments}
+        if 'new_workspace' in args:
+            args['newWorkspace'] = args.pop('new_workspace')
+        if 'link_group' in args:
+            args['linkGroup'] = args.pop('link_group')
+        answer = await on_page(user, 'side_rail', args, SEARCH_SECONDS)
+        return _brief_windows(answer)
+
+    async def save_snapshot(arguments):
+        """Save a window's content as a snapshot, as its Save button does, under `label` or its Phema, symbol and time."""
+        user = await caller()
+        args = {'window': arguments['window']}
+        if arguments.get('label'):
+            label = ' '.join(str(arguments['label']).split())
+            if not label:
+                raise ToolFailure('Use a short plain label.')
+            args['label'] = label[:120]
+        answer = await on_page(user, 'save_snapshot', args, CAPTURE_SECONDS)
+        return {**answer, 'note': 'show_snapshot reads it; list_snapshots lists the snapshots of its Phema.'}
 
     async def capture_window(arguments):
         user = await caller()
@@ -1668,6 +1885,14 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                  'denying, withdrawing and setting the lists stay the person\'s.',
                  {'type': 'object', 'properties': {'agent': {'type': 'string', 'maxLength': 200}}, 'additionalProperties': False},
                  agent_access, read_only=True),
+        ToolSpec('plaza_devices', "The devices that use this account's agents through Plaza (Settings → Connections → "
+                 'Devices on Plaza): the seats across all its agents (`allowance`), and for each of its own agents its '
+                 'computer, seats (`limit`: seats and used) and how many devices wait, are allowed and are blocked, with '
+                 "each device's name, computer, account, state and times (asked, allowed, last used, request ends, seat "
+                 'frees); `agent` narrows it to agent names holding that text. Allowing, blocking, removing and setting '
+                 'limits stay the person\'s.',
+                 {'type': 'object', 'properties': {'agent': {'type': 'string', 'maxLength': 200}}, 'additionalProperties': False},
+                 plaza_devices, read_only=True),
         ToolSpec('list_sources', 'Data sources this window can use: own key or site, and whether a key is saved (never '
                  'the key).', empty, list_sources, read_only=True),
         ToolSpec('list_snapshots', 'Saved snapshots of a Phema that a Browser window can show instead of live content '
@@ -1718,13 +1943,20 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                   'additionalProperties': False}, rename_window),
         ToolSpec('settings', "This Terminal window's settings: without `values` it reads them; with `values` it changes "
                  'them as Settings does: uiLanguage, theme, displayTimezone, specifiedTimezone, displayFormat, '
-                 'marketAppearance, sessionName (the window name), phemaWindows and workspaceHistory. Never the points '
+                 'marketAppearance, sessionName (the window name), phemaWindows, workspaceHistory, and noticeKeepDays (how '
+                 'many days the notification centre keeps notices: 1, 7, 30 or 90). Never the points '
                  'AI apps may spend. The theme changes at once; the language and formats when the window reloads.',
                  {'type': 'object', 'properties': {'values': {'type': 'object', 'additionalProperties': False,
-                                                              'properties': {k: {} for k in SETTING_KEYS}}},
+                                                              'properties': {**{k: {} for k in SETTING_KEYS},
+                                                                             NOTICE_KEEP: {'enum': [1, 7, 30, 90]}}}},
                   'additionalProperties': False}, settings),
-        ToolSpec('close_window', 'Close a Browser window (the person can open it again from the closed-window list).',
-                 {'type': 'object', 'properties': {'window': text}, 'required': ['window'], 'additionalProperties': False},
+        ToolSpec('close_window', 'Close a Browser window, as its × does (the person can open it again from the '
+                 'closed-window list). A window holding unsaved work, such as an unsaved strategy, is not closed: the '
+                 'answer lists what is unsaved (`closed` false). With `save` true, what can be saved here is saved first, '
+                 'as Save does, and the window closes once nothing unsaved is left. Closing without saving stays the '
+                 "person's.",
+                 {'type': 'object', 'properties': {'window': text, 'save': {'type': 'boolean'}}, 'required': ['window'],
+                  'additionalProperties': False},
                  close_window, destructive=False),
         ToolSpec('save_workspace', 'Save the current workspace to the account, `rename` a workspace (`name`), or '
                  '`duplicate` one under a new name.',
@@ -1761,12 +1993,18 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                                         'text': {'type': 'string', 'maxLength': 2000}}}},
                      'max_points': {'type': 'integer', 'minimum': 1, 'maximum': 100000}},
                   'required': ['persona', 'question'], 'additionalProperties': False}, ask, open_world=True),
-        ToolSpec('choose_source', "List or choose the data source of an open Browser window's data panels (`window` as "
-                 'show_window lists it). Without `source` it lists the choices; with `source` (an id or name, or '
-                 'automatic) it sets it for every data panel the source serves, or only `panel`, and the panels read '
-                 'from it at once.',
+        ToolSpec('choose_source', "List or choose the data sources of an open Browser window (`window` as show_window "
+                 'lists it), one source per schema. Without `source` it lists the choices: the Phema\'s default source for '
+                 'each schema its blocks read, each block\'s schemas with its own choice, and whether blocks show their '
+                 'sources. With `source` (an id or name, or automatic) and `schema` it sets the Phema default for that '
+                 'schema, or with `panel` too that block\'s own source for it (automatic returns it to the Phema '
+                 'default); without `schema` it sets the data panels\' source (or only `panel`\'s). `show_source` sets '
+                 'whether blocks show their sources. The panels read from the new source at once, Market Desk\'s pages '
+                 'included.',
                  {'type': 'object', 'properties': {'window': text, 'panel': {'type': 'string', 'minLength': 1, 'maxLength': 500},
-                                                   'source': text},
+                                                   'source': text,
+                                                   'schema': {'type': 'string', 'pattern': '^[A-Za-z0-9_.:-]{1,120}$'},
+                                                   'show_source': {'type': 'boolean'}},
                   'required': ['window'], 'additionalProperties': False}, choose_source),
         ToolSpec('show_snapshot', "What an open Browser window shows (`window` as show_window lists it): without "
                  '`snapshot` it says whether it shows live content or a saved snapshot and lists its saved snapshots; '
@@ -1785,6 +2023,49 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                  'be restored again; the window reloads to show it. Needs the window open.',
                  {'type': 'object', 'properties': {'revision': {'type': 'integer', 'minimum': 0}},
                   'required': ['revision'], 'additionalProperties': False}, restore_workspace, idempotent=False),
+        ToolSpec('search', "Universal search, as the Terminal's command bar runs it: with `query`, the pages, instruments, "
+                 'agents, workspaces, recent items and actions their owners answer, grouped by kind (each result with an id); '
+                 'with `open_in` (a kind, such as instrument), the pages that open on that kind of item; with `open` (a '
+                 'result id from the last search), it opens that result as choosing it does: a page, an agent\'s '
+                 'workspaces, a workspace, an action, or an item on its first page or on `page` (a key from open_in). '
+                 'Results whose source\'s terms keep them from AI apps are left out. Signing in and sending feedback stay '
+                 "the person's.",
+                 {'type': 'object', 'properties': {'query': {'type': 'string', 'maxLength': 200},
+                                                   'seconds': {'type': 'integer', 'minimum': 1, 'maximum': 20},
+                                                   'open_in': {'type': 'string', 'pattern': '^[a-z][a-z0-9_.-]{0,40}$'},
+                                                   'open': {'type': 'string', 'minLength': 1, 'maxLength': 300},
+                                                   'page': {'type': 'string', 'minLength': 1, 'maxLength': 300}},
+                  'additionalProperties': False}, search, idempotent=False),
+        ToolSpec('side_rail', "The window's side rail: `list` a `section` (favourites, recent or files: My Files' pages, "
+                 'groups and workspaces), each item with its kind, key, name and star; `star` an item (`kind`, `key`, '
+                 '`starred` false to remove the star); `open` one, a group here or with `new_workspace` in a new workspace '
+                 'named after it; `save_group` saves open pages of this workspace (`pages`, their ids as show_window lists '
+                 'them; the front page and those linked to it when empty) as a group with `name` and `link_group` (a link '
+                 "colour, or null); `rename_group` renames a saved group (`key` as listed, `name`). Forgetting and "
+                 "deleting stay the person's.",
+                 {'type': 'object', 'properties': {'action': {'enum': ['list', 'star', 'open', 'save_group', 'rename_group']},
+                                                   'section': {'enum': ['favourites', 'recent', 'files']},
+                                                   'kind': {'enum': ['page', 'group', 'workspace']},
+                                                   'key': {'type': 'string', 'minLength': 1, 'maxLength': 300},
+                                                   'starred': {'type': 'boolean'}, 'new_workspace': {'type': 'boolean'},
+                                                   'name': {'type': 'string', 'maxLength': 60},
+                                                   'pages': {'type': 'array', 'maxItems': 12, 'items': text},
+                                                   'link_group': {'type': ['string', 'null'], 'maxLength': 20}},
+                  'required': ['action'], 'additionalProperties': False}, side_rail, idempotent=False),
+        ToolSpec('notices', "The notification centre (the bell): its notices, newest first, each with its source, title, "
+                 'body, level, time and whether it is read, and the unread count; `unread_only` and `source` narrow the '
+                 'list. With `read` (true or false) and `ids` (as listed) or `all` true, it marks them read or unread as '
+                 "the centre's buttons do. Deleting stays the person's; settings noticeKeepDays sets how long they are kept.",
+                 {'type': 'object', 'properties': {'unread_only': {'type': 'boolean'}, 'source': {'type': 'string', 'maxLength': 120},
+                                                   'read': {'type': 'boolean'}, 'all': {'type': 'boolean'},
+                                                   'ids': {'type': 'array', 'minItems': 1, 'maxItems': 500,
+                                                           'items': {'type': 'string', 'pattern': '^[a-f0-9]{40}$'}}},
+                  'additionalProperties': False}, notices_tool),
+        ToolSpec('save_snapshot', "Save a Browser window's content as a snapshot, as its Save button does: kept in this "
+                 'Terminal under `label` (or its Phema, symbol and time), with a picture for the saved list. It answers '
+                 'the snapshot id that show_snapshot reads. capture_window only takes a picture.',
+                 {'type': 'object', 'properties': {'window': text, 'label': {'type': 'string', 'minLength': 1, 'maxLength': 120}},
+                  'required': ['window'], 'additionalProperties': False}, save_snapshot, idempotent=False),
         ToolSpec('capture_window', 'A picture (JPEG) of what the Terminal window shows now, or of one Browser window '
                  '(`window`). Agent views draw inside their own frames and show as empty boxes; read_window gives their '
                  'panels. Needs the window open.',

@@ -739,7 +739,7 @@ class AgentLaunchManager:
         deadline = time.time() + max(float(timeout_sec), 0.1)
         while time.time() < deadline:
             try:
-                response = requests.get(url, timeout=0.5)
+                response = requests.get(url, timeout=0.5)  # tls: loopback (an agent this config started here)
                 if response.status_code == 200:
                     return True
             except Exception:

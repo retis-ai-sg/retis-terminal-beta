@@ -113,6 +113,7 @@ GROUP_ENTRY = record({'id': GROUP_ID, 'name': {'type': 'string', 'minLength': 1,
 LOCAL_PULSE = 'rss_local'
 LOCAL_REFERENCE = 'rss-local'
 READER_VIEW_ID = 'rss-reader'
+MONITOR_VIEW_ID = 'news-monitor'
 AGENT_ID = {'type': 'string', 'minLength': 1, 'maxLength': 128, 'pattern': '^[A-Za-z0-9_.:-]+$'}
 GROUP_KEY = {'type': 'string', 'pattern': '^g-[0-9a-f]{12}$'}
 URL = {'type': 'string', 'minLength': 1, 'maxLength': 2048}
@@ -126,6 +127,17 @@ GROUP_NAME = {'type': 'string', 'maxLength': 60}
 EVERY = {'type': 'integer', 'enum': [0, 60, 300, 900, 1800, 3600, 21600, 86400]}
 EVERY_OR_DEFAULT = {'enum': [None, 0, 60, 300, 900, 1800, 3600, 21600, 86400],
                     'description': 'Seconds, or null for the group default.'}
+# What the News Monitor is asked for: a stock (as its sources name it, 2330.TW), a topic (an analyst's tag or a feed's
+# tag), a source (a kind, rss, news or announcements, or one source as the monitor lists it: rss:<group>, news:<agent>),
+# words in the headline or summary, and how recent.
+MONITOR_WHEN = ['', 'today', '24h', '3d', '7d', '30d']
+MONITOR_QUERY = {
+    'instrument': {'type': 'string', 'maxLength': 40, 'pattern': '^([A-Za-z0-9^][A-Za-z0-9.^=_-]{0,39})?$'},
+    'topic': {'type': 'string', 'maxLength': 60},
+    'source': {'type': 'string', 'maxLength': 160, 'pattern': '^((rss|news|announcements)(:[A-Za-z0-9_.:-]{1,140})?)?$'},
+    'words': {'type': 'string', 'maxLength': 80},
+    'when': {'enum': MONITOR_WHEN},
+}
 LOCAL_OPERATIONS = {
     # Every RSS source this viewer can reach, on this computer and on Plaza (a Terminal data request).
     'rss_sources': record({}),
@@ -160,6 +172,15 @@ LOCAL_OPERATIONS = {
     'rss_note': record({'feed': URL, 'id': ITEM_ID, 'store': AGENT_ID}, ['feed', 'id', 'store']),
     'rss_save_note': record({'feed': URL, 'id': ITEM_ID, 'store': AGENT_ID, 'text': {'type': 'string', 'maxLength': 20000},
                              'asset_id': {'type': 'string', 'pattern': '^a-[0-9a-f]{24}$'}}, ['feed', 'id', 'store', 'text']),
+    # The News Monitor (monitor.py): stories across Local RSS, other sources' news and announcements and analysts' tags,
+    # filtered by instrument, topic, source and words. `local_only` is Local Alerts' news alert asking while the
+    # Terminal is closed: only what programs on this computer give.
+    'rss_monitor': record({**MONITOR_QUERY, 'local_only': {'type': 'boolean'}}),
+    # A tag alert on the monitor's topic (an analyst's tag), words and stock, kept by Local Alerts on this computer (a
+    # Terminal data request to it); a query with neither a topic nor words is refused.
+    'rss_news_alert': record({**MONITOR_QUERY, 'name': {'type': 'string', 'maxLength': 80},
+                              'language': {'type': 'string', 'maxLength': 16, 'pattern': '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$'},
+                              'origin': {'enum': ['view', 'ai']}}),
 }
 LOCAL_ENVELOPE = record({'operation': {'type': 'string', 'pattern': '^rss_[a-z_]{1,32}$'}, 'parameters': {'type': 'object'},
                          'request_key': AGENT_ID}, ['operation', 'parameters', 'request_key'])

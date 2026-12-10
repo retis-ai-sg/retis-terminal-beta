@@ -249,6 +249,7 @@ def forget_registration(url,state):
     try:
         from attas.data_terminal_phemar.window_sessions import BROWSER_HEADER
         # Like a browser, the launcher's access cookie counts only with the key it was issued to.
+        # tls: loopback (this Terminal's own address)
         with httpx.Client(base_url=url,trust_env=False,timeout=30,headers={BROWSER_HEADER:secrets.token_urlsafe(32)}) as client:
             secret=state/'local-access.json'
             # The Terminal ends its registration only for its launcher: this launch's secret proves it.
@@ -401,7 +402,7 @@ def main():
     write(record_path,record)
     import httpx
     deadline=time.monotonic()+30
-    with httpx.Client(trust_env=False,timeout=2) as health:
+    with httpx.Client(trust_env=False,timeout=2) as health:  # tls: loopback (the Terminal's health address)
         while time.monotonic()<deadline:
             if process.poll() is not None:
                 raise SystemExit('Terminal failed to start. Inspect '+str(state/'terminal.log'))

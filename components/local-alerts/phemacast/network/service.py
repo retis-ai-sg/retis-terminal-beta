@@ -1,0 +1,467 @@
+"""A local resource: a program on this computer that this computer's Terminal uses with no sign-in or pairing.
+
+It listens on 127.0.0.1 only, so nothing on another computer can reach it, and announces itself with Bonjour so the
+Terminal finds it at once (`discovery.py`). There is no account, token, pairing or certificate: being on this
+computer is the trust. A web page can't reach it either: a request that carries an `Origin` header (every browser
+fetch from a page does) or names any `Host` but `127.0.0.1:<port>` (DNS rebinding) is refused, and bodies are JSON.
+
+**Who asked** (Alvin, 2026-12-05, Office LLM plan). A call from a program on this computer is this computer's
+(`CALLER`). A call Retis MAS Manager forwards for a paired device or a Plaza account carries who asked in
+`X-Retis-Caller`: the device's or the account's name and id, signed with the key the Manager gave this component in
+`RETIS_CALLER_KEY` when it started it, bound to the call's body and its time. A component reads who asked only from
+there: a header that doesn't check out is refused, and one this component has no key for (it was started by a Manager
+from before the rule) says only that a Manager forwarded the call (`manager-unverified`).
+
+The note also carries, when known, the device and the account together (`device`, `account`: each `{id, name}`; a
+paired device through Plaza is both; Alvin, 2026-12-06). `kind`, `id` and `name` stay the device's when there is one,
+else the account's.
+
+**The account behind this computer's Terminal** (Office LLM phase 5, Alvin, 2026-12-09: "Manager gives Terminal a
+key"). A call from this computer's Terminal may say which Plaza account is signed in to the window that asked, in
+`X-Retis-Local-Caller`: the account's id and name, whether it owns that Terminal, the program it is for and the call's
+body, valid 60 seconds, signed with a key made for this component alone (`component_terminal_key`). Retis MAS Manager
+gives the component that key when it starts it (`RETIS_TERMINAL_KEY`, with its component id in `RETIS_COMPONENT`) and
+keeps the Terminal key it is made from in a file only this computer's user reads, which the Terminal asks it for. The
+descriptor names the component and the key's mark, so the Terminal signs only for a component whose key it has. The
+call stays this computer's (`this-computer`, with the same rights), now naming the account; a component without the key
+leaves the note unread, and a call with no note is this computer's as before. A note that doesn't check out is refused.
+"""
+import asyncio
+import base64
+from contextlib import nullcontext
+import hashlib
+import hmac
+import ipaddress
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import time
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+
+from .discovery import Advertisement, PROTOCOL
+
+LOOPBACK = '127.0.0.1'
+CALLER = {'authentication': 'this-computer'}
+# Who asked, as a manager on this computer tells the component it forwards a call to (see the module's notes).
+CALLER_ENV = 'RETIS_CALLER_KEY'
+CALLER_HEADER = 'x-retis-caller'
+CALLER_SECONDS = 60
+CALLER_KINDS = ('device', 'account')
+CALLER_VIA = ('network', 'pipeline')
+UNVERIFIED = {'authentication': 'manager-unverified'}
+_KEY = re.compile(r'^[0-9a-f]{64}$')
+# The account behind this computer's Terminal (see the module's notes).
+TERMINAL_ENV = 'RETIS_TERMINAL_KEY'
+COMPONENT_ENV = 'RETIS_COMPONENT'
+LOCAL_CALLER_HEADER = 'x-retis-local-caller'
+_COMPONENT = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
+UNCHECKED = 'Who asked could not be checked.'
+
+
+def caller_key(value):
+    """The key a manager gave this component (64 hex digits), or None."""
+    return value if isinstance(value, str) and _KEY.fullmatch(value) else None
+
+
+def _caller_text(value, most):
+    text = ' '.join(str(value or '').split())
+    return text[:most] if text and not any(ord(c) < 32 for c in text) else ''
+
+
+def _party(value):
+    """A device or an account in a note: {id, name}, or None."""
+    if not isinstance(value, dict):
+        return None
+    identity = _caller_text(value.get('id'), 128)
+    return {'id': identity, 'name': _caller_text(value.get('name'), 80)} if identity else None
+
+
+
+
+def sign_caller(key, caller, body=b'', *, clock=time.time):
+    """The header a manager adds to a call it forwards: who asked (`{kind, id, name, via}`, and when known `device` and
+    `account`), with the call's body and the time, signed with the key it gave the component."""
+    claims = {'caller': {'kind': caller['kind'], 'id': str(caller['id'])[:128], 'name': _caller_text(caller.get('name'), 80),
+                         'via': caller.get('via') if caller.get('via') in CALLER_VIA else 'network'},
+              'at': int(clock()), 'body': hashlib.sha256(body or b'').hexdigest()}
+    for party in ('device', 'account'):
+        if _party(caller.get(party)):
+            claims['caller'][party] = _party(caller.get(party))
+    payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(',', ':'), sort_keys=True).encode()).decode().rstrip('=')
+    return payload + '.' + hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def read_caller(header, body, key, *, clock=time.time):
+    """Who asked, from a manager's signed header; PermissionError when it isn't one, for this body, now."""
+    payload, _, mac = str(header or '').partition('.')
+    if not payload or len(header) > 2000 or not hmac.compare_digest(
+            mac, hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()):
+        raise PermissionError('Who asked could not be checked.')
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+        caller, at = claims['caller'], int(claims['at'])
+    except (ValueError, KeyError, TypeError):
+        raise PermissionError('Who asked could not be checked.') from None
+    if abs(clock() - at) > CALLER_SECONDS or claims.get('body') != hashlib.sha256(body or b'').hexdigest():
+        raise PermissionError('Who asked could not be checked.')
+    identity, name = _caller_text(caller.get('id'), 128), _caller_text(caller.get('name'), 80)
+    if caller.get('kind') not in CALLER_KINDS or not identity or caller.get('via') not in CALLER_VIA:
+        raise PermissionError('Who asked could not be checked.')
+    found = {'authentication': 'manager', 'kind': caller['kind'], 'id': identity, 'name': name, 'via': caller['via']}
+    for party in ('device', 'account'):
+        if _party(caller.get(party)):
+            found[party] = _party(caller.get(party))
+    return found
+
+
+def component_id(value):
+    """A component's id as Retis MAS Manager names it (`local-llm`), or None."""
+    return value if isinstance(value, str) and _COMPONENT.fullmatch(value) else None
+
+
+def component_terminal_key(terminal_key, component):
+    """The key one component checks the Terminal's notes with, made from the Terminal key the Manager keeps and the
+    component's id: the Terminal makes it for each component it calls, and no component can make another's."""
+    return hmac.new(bytes.fromhex(terminal_key), b'retis-terminal/' + component.encode(), hashlib.sha256).hexdigest()
+
+
+def key_mark(key):
+    """What a component's descriptor says of its key: enough to see a Terminal has the same one, never to sign with."""
+    return hashlib.sha256(b'retis-terminal-mark/' + bytes.fromhex(key)).hexdigest()[:16]
+
+
+def sign_local_caller(key, account, *, to, body=b'', owner=False, clock=time.time):
+    """The header this computer's Terminal adds to a call: the account signed in to the window that asked
+    (`{id, name}`), whether it owns that Terminal, the program it is for (`to`, its resource id) and the call's body,
+    signed with that program's key (`component_terminal_key`)."""
+    claims = {'account': {'id': str(account['id'])[:128], 'name': _caller_text(account.get('name'), 80)},
+              'owner': owner is True, 'to': str(to)[:128], 'at': int(clock()),
+              'body': hashlib.sha256(body or b'').hexdigest()}
+    payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(',', ':'), sort_keys=True).encode()).decode().rstrip('=')
+    return payload + '.' + hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def read_local_caller(header, body, key, *, to, clock=time.time):
+    """Who asked, from this computer's Terminal's signed header: this computer, naming the account (and `owner` when
+    it owns that Terminal). PermissionError when it isn't one, for this program and body, now."""
+    payload, _, mac = str(header or '').partition('.')
+    if not payload or len(header) > 2000 or not hmac.compare_digest(
+            mac, hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()):
+        raise PermissionError(UNCHECKED)
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+        at, account = int(claims['at']), _party(claims['account'])
+    except (ValueError, KeyError, TypeError):
+        raise PermissionError(UNCHECKED) from None
+    if (account is None or claims.get('to') != to or abs(clock() - at) > CALLER_SECONDS
+            or claims.get('body') != hashlib.sha256(body or b'').hexdigest()):
+        raise PermissionError(UNCHECKED)
+    found = {**CALLER, 'account': account}
+    if claims.get('owner') is True:
+        found['owner'] = True
+    return found
+LOG = logging.getLogger(__name__)
+# How often a running resource checks its settings and this computer's addresses for its Bonjour advert.
+ADVERT_CHECK_SECONDS = 5
+# How often it checks that this computer still hears its advert (`Advertisement.heard`), and how many unheard checks in
+# a row make it announce again on new sockets, as restarting the program did on 2026-11-26. Each announcement that
+# doesn't help doubles the wait before the next check, up to HEARD_CHECK_MAX_SECONDS.
+HEARD_CHECK_SECONDS = 60
+HEARD_CHECK_MAX_SECONDS = 3600
+UNHEARD_CHECKS = 2
+# Every client is on this computer, so one budget covers them all: generous enough for a Terminal with several
+# open views polling their components, small enough to stop a runaway local program.
+REQUESTS_PER_MINUTE = 1200
+
+
+def endpoint(config):
+    """Where this computer's clients reach the resource."""
+    port = int(config['port'])
+    if not 1024 <= port <= 65535:
+        raise ValueError('Select an unprivileged port.')
+    return {'url': f'http://{LOOPBACK}:{port}'}
+
+
+def host_addresses():
+    """This computer's own interface addresses: a Bonjour advert naming one of them comes from this computer."""
+    import socket
+    import psutil
+    found = set()
+    for values in psutil.net_if_addrs().values():
+        for value in values:
+            if value.family in (socket.AF_INET, socket.AF_INET6):
+                try:found.add(ipaddress.ip_address(value.address.split('%')[0]))
+                except ValueError:pass
+    return found
+
+
+# The files an agent view release may serve; anything else is refused.
+VIEW_FILE = re.compile(r'^[A-Za-z0-9_-]{1,64}\.(js|css|json)$')
+VIEW_RELEASE = re.compile(r'^[0-9a-f]{64}$')
+PHEMA_ID = re.compile(r'^[a-z0-9][a-z0-9-]{0,79}$')
+
+
+def phema_summary(phema_id, value):
+    """What the descriptor says about one Phema the resource ships: enough for a Terminal to keep a current copy."""
+    from prompits.core.capabilities import digest
+    return {'id': phema_id, 'name': str(value.get('name') or phema_id)[:120], 'revision': int(value.get('revision') or 1),
+            'digest': digest(value['phema'])}
+
+
+class LocalResource:
+    def __init__(self, config, describe, handlers, *, streams=None, views=None, phemas=None):
+        """`views` maps an agent-view release digest to the folder holding its files (`/local/v2/views/<release>/<file>`).
+        `phemas` maps a Phema id to `{'name', 'revision', 'phema'}`: Phemas this resource ships, which the Terminal
+        keeps in its own library (`/local/v2/phemas/<id>`), each with the `picture` of what it shows when it has one
+        (phemacast.core.phema_picture), which the Terminal's Phema chooser draws and never keeps."""
+        self.config, self.describe, self.handlers = config, describe, handlers
+        self.streams = streams or {}
+        self.views = views if views is not None else {}
+        self.phemas = {key: value for key, value in (phemas or {}).items() if PHEMA_ID.fullmatch(key)}
+        self.endpoint = endpoint(config)
+        # The key the manager that started this program gave it, to check who asked on the calls it forwards.
+        self.caller_key = caller_key(os.environ.get(CALLER_ENV))
+        # And the one it checks this computer's Terminal's notes with, beside the component id it was made for.
+        self.component = component_id(os.environ.get(COMPONENT_ENV))
+        self.terminal_key = caller_key(os.environ.get(TERMINAL_ENV)) if self.component else None
+        self.app = FastAPI(docs_url=None, openapi_url=None, redoc_url=None)
+        self.advertisement = Advertisement(config) if config.get('advertiseBonjour') else None
+        self.server = self.task = self.settings_task = None
+        self.unheard, self.heard_every = 0, HEARD_CHECK_SECONDS
+        self.next_heard_check = time.monotonic() + HEARD_CHECK_SECONDS
+        self._install()
+
+    def settings(self):
+        path = self.config.get('configurationFile')
+        if path:
+            try:
+                saved = json.loads(Path(path).read_text(encoding='utf-8'))['local_network']
+                if saved['resourceId'] != self.config['resourceId']:raise ValueError('Changed local identity')
+                for key in ('acceptLocalConnections', 'advertiseBonjour'):
+                    self.config[key] = saved.get(key) is True
+            except (OSError, ValueError, KeyError):
+                self.config['acceptLocalConnections'] = False
+        return self.config
+
+    def descriptor(self):
+        return {'protocol': PROTOCOL, 'id': self.config['resourceId'], 'name': self.config['name'], 'kind': self.config['kind'],
+                'operations': sorted(self.handlers), 'streams': sorted(self.streams), 'resource': self.describe(),
+                'phemas': [phema_summary(key, value) for key, value in sorted(self.phemas.items())],
+                # Which key this program checks the Terminal's notes with: the Terminal signs only when it has it.
+                **({'caller': {'component': self.component, 'mark': key_mark(self.terminal_key)}} if self.terminal_key else {})}
+
+    def _install(self):
+        counts, inflight = [time.monotonic(), 0], asyncio.Semaphore(4)
+        host = f"{LOOPBACK}:{int(self.config['port'])}"
+
+        @self.app.middleware('http')
+        async def boundary(request, next):
+            if not self.settings().get('acceptLocalConnections'):
+                return JSONResponse({'detail': 'Local connections are disabled.'}, 403)
+            try:client = ipaddress.ip_address(request.client.host if request.client else '')
+            except ValueError:client = None
+            # Bound to 127.0.0.1, so only this computer connects; a browser page can't call it, and a name that
+            # resolves here (DNS rebinding) is refused by its Host.
+            if client is None or not client.is_loopback or request.headers.get('origin') or request.headers.get('host') != host:
+                return JSONResponse({'detail': 'Only programs on this computer are accepted.'}, 403)
+            now = time.monotonic()
+            if now - counts[0] >= 60:counts[:] = [now, 0]
+            counts[1] += 1
+            if counts[1] > REQUESTS_PER_MINUTE:return JSONResponse({'detail': 'Local request limit reached.'}, 429)
+            payload = bytearray()
+            async for chunk in request.stream():
+                payload.extend(chunk)
+                if len(payload) > 1_000_000:return JSONResponse({'detail': 'Request too large.'}, 413)
+            request._body = bytes(payload)
+            # Who asked: this computer, unless a manager forwarded the call and says who (see the module's notes).
+            header, request.state.caller = request.headers.get(CALLER_HEADER), None
+            if header is not None:
+                if not self.caller_key:
+                    request.state.caller = dict(UNVERIFIED)
+                else:
+                    try:request.state.caller = read_caller(header, request._body, self.caller_key)
+                    except PermissionError as error:return JSONResponse({'detail': str(error)}, 403)
+            # Or this computer's Terminal says which account is signed in to the window that asked. A program without
+            # the key leaves the note unread, as one from before the note did; a call carries one note at most.
+            local = request.headers.get(LOCAL_CALLER_HEADER)
+            if local is not None and self.terminal_key:
+                if header is not None:return JSONResponse({'detail': UNCHECKED}, 403)
+                try:request.state.caller = read_local_caller(local, request._body, self.terminal_key, to=self.config['resourceId'])
+                except PermissionError as error:return JSONResponse({'detail': str(error)}, 403)
+            response = await next(request)
+            response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer'})
+            return response
+
+        async def body(request):
+            if request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
+                raise HTTPException(415, 'Send JSON.')
+            try:
+                value = await request.json()
+                if not isinstance(value, dict):raise ValueError()
+                return value
+            except ValueError:raise HTTPException(422, 'Expected a JSON object.')
+
+        @self.app.get('/local/v2/resource')
+        async def resource():
+            return self.descriptor()
+
+        @self.app.get('/local/v2/phemas/{phema_id}')
+        async def phema(phema_id: str):
+            value = self.phemas.get(phema_id) if PHEMA_ID.fullmatch(phema_id) else None
+            if value is None:raise HTTPException(404, 'Phema unavailable.')
+            return {**phema_summary(phema_id, value), 'phema': value['phema'],
+                    **({'picture': value['picture']} if isinstance(value.get('picture'), dict) else {})}
+
+        @self.app.get('/local/v2/views/{release}/{name}')
+        async def view_file(release: str, name: str):
+            # Immutable, digest-checked view code; it carries no data.
+            folder = self.views.get(release) if VIEW_RELEASE.fullmatch(release) else None
+            if folder is None or not VIEW_FILE.fullmatch(name) or not (Path(folder) / name).is_file():
+                raise HTTPException(404, 'View file unavailable.')
+            return FileResponse(Path(folder) / name)
+
+        stream_limit = asyncio.Semaphore(4)
+        @self.app.post('/local/v2/stream')
+        async def stream(request: Request):
+            value = await body(request)
+            if set(value) != {'operation', 'parameters'} or not isinstance(value['parameters'], dict):raise HTTPException(422, 'Invalid stream request.')
+            handler = self.streams.get(value['operation'])
+            if handler is None:raise HTTPException(403, 'This resource has no such stream.')
+            try:await asyncio.wait_for(stream_limit.acquire(), timeout=.05)
+            except asyncio.TimeoutError:raise HTTPException(429, 'Stream capacity reached.')
+            asked = dict(getattr(request.state, 'caller', None) or CALLER)
+            async def events():
+                iterator = handler(value['parameters'], asked)
+                pending = None
+                try:
+                    while True:
+                        if pending is None:pending = asyncio.create_task(anext(iterator))
+                        done, _ = await asyncio.wait([pending], timeout=10)
+                        if not done:
+                            yield ': heartbeat\n\n'; continue
+                        try:event = pending.result()
+                        except StopAsyncIteration:return
+                        pending = None
+                        encoded = json.dumps(event, allow_nan=False)
+                        if len(encoded) > 500_000:raise ValueError('Stream event is too large.')
+                        yield 'data: ' + encoded + '\n\n'
+                except (HTTPException, ValueError):
+                    yield 'data: {"status":"unavailable","error":"Local stream ended. Check the provider connection."}\n\n'
+                finally:
+                    if pending:
+                        pending.cancel(); await asyncio.gather(pending, return_exceptions=True)
+                    await iterator.aclose()
+                    stream_limit.release()
+            return StreamingResponse(events(), media_type='text/event-stream', headers={'X-Accel-Buffering':'no'})
+
+        @self.app.post('/local/v2/call')
+        async def call(request: Request):
+            value = await body(request)
+            if set(value) != {'operation', 'parameters'} or not isinstance(value['parameters'], dict):
+                raise HTTPException(422, 'Provide an operation and parameter object.')
+            handler = self.handlers.get(value['operation'])
+            if handler is None:raise HTTPException(403, 'This resource has no such operation.')
+            try:await asyncio.wait_for(inflight.acquire(), timeout=.05)
+            except asyncio.TimeoutError:raise HTTPException(429, 'Resource is busy.')
+            try:
+                asked = dict(getattr(request.state, 'caller', None) or CALLER)
+                result = await asyncio.wait_for(handler(value['parameters'], asked), 120)
+                if len(json.dumps(result, default=str)) > 16_000_000:raise HTTPException(413, 'Result too large.')
+                return result
+            except asyncio.TimeoutError:raise HTTPException(504, 'Local operation timed out; it was not replayed.')
+            finally:inflight.release()
+
+    async def start(self):
+        import uvicorn
+        self.server = uvicorn.Server(uvicorn.Config(self.app, host=LOOPBACK, port=int(self.config['port']),
+            log_level='warning', access_log=False))
+        self.server.install_signal_handlers = lambda: None
+        self.server.capture_signals = nullcontext
+        self.task = asyncio.create_task(self.server.serve())
+        for _ in range(50):
+            if self.server.started:
+                if self.advertisement:await self.advertisement.start()
+                async def monitor():
+                    while True:
+                        began = time.time()
+                        await asyncio.sleep(ADVERT_CHECK_SECONDS)
+                        # A check that took a minute longer by the wall clock: the computer slept in between.
+                        slept = time.time() - began > ADVERT_CHECK_SECONDS + 60
+                        try:await self.keep_advertised(reannounce=slept)
+                        except Exception as exc:  # in the middle of a network change: tried again at the next check
+                            LOG.warning('Bonjour announcement failed; trying again: %s', exc)
+                self.settings_task = asyncio.create_task(monitor())
+                return
+            if self.task.done():self.task.result();raise RuntimeError('Local resource listener failed.')
+            await asyncio.sleep(.1)
+        await self.close()
+        raise RuntimeError('Local resource listener startup timed out.')
+
+    async def keep_advertised(self, reannounce=False):
+        """Announce while the settings allow it, and announce again on this computer's new addresses after a network
+        change: a Terminal keeps only adverts that name its own computer's addresses. After the computer slept
+        (`reannounce`) it announces again too: sockets opened before the sleep may no longer be heard. So does an advert
+        this computer no longer hears (`unheard`). Each new announcement is logged."""
+        desired = self.settings().get('acceptLocalConnections') and self.config.get('advertiseBonjour')
+        current = self.advertisement if self.advertisement and self.advertisement.zc else None
+        if desired and current:
+            if reannounce:
+                LOG.warning('Bonjour: %s announces itself again after the computer slept.', self.config['name'])
+                await current.close(goodbye=False)
+            elif current.moved():
+                LOG.warning('Bonjour: %s announces itself again on this computer\'s new addresses.', self.config['name'])
+                await current.close()
+            elif await self.unheard_too_long(current):
+                LOG.warning('Bonjour: this computer has not heard %s for %d checks; it announces itself again on new '
+                            'sockets.', self.config['name'], UNHEARD_CHECKS)
+                await current.close(goodbye=False)
+        if desired and (not self.advertisement or not self.advertisement.zc):
+            self.advertisement = Advertisement(self.config)
+            await self.advertisement.start()
+        elif not desired and self.advertisement:await self.advertisement.close()
+
+    async def unheard_too_long(self, advertisement):
+        """Whether the advert has gone unheard for UNHEARD_CHECKS checks in a row (checked every `heard_every` seconds).
+        A check that can't tell counts neither way."""
+        now = time.monotonic()
+        if now < self.next_heard_check:
+            return False
+        try:
+            heard = await advertisement.heard()
+        except Exception as exc:  # the check itself must never stop the advert
+            LOG.warning('Bonjour: could not check that this computer hears %s: %s', self.config['name'], exc)
+            heard = None
+        self.next_heard_check = time.monotonic() + self.heard_every
+        if heard is None:
+            return False
+        if heard:
+            if self.heard_every != HEARD_CHECK_SECONDS:
+                LOG.warning('Bonjour: this computer hears %s again.', self.config['name'])
+            self.unheard, self.heard_every = 0, HEARD_CHECK_SECONDS
+            return False
+        self.unheard += 1
+        if self.unheard < UNHEARD_CHECKS:
+            return False
+        # Announcing again didn't help last time either (Bonjour on this computer may be off): wait longer each time.
+        self.unheard, self.heard_every = 0, min(self.heard_every * 2, HEARD_CHECK_MAX_SECONDS)
+        self.next_heard_check = time.monotonic() + self.heard_every
+        return True
+
+    async def close(self):
+        if self.settings_task:
+            self.settings_task.cancel(); await asyncio.gather(self.settings_task, return_exceptions=True)
+        if self.advertisement:await self.advertisement.close()
+        if self.server:self.server.should_exit = True
+        if self.task:await self.task
+
+
+def install_local_resource(app, config, describe, handlers, *, streams=None, views=None, phemas=None):
+    if not config or not config.get('acceptLocalConnections'):return None
+    resource = LocalResource(config, describe, handlers, streams=streams, views=views, phemas=phemas)
+    app.router.add_event_handler('startup', resource.start)
+    app.router.add_event_handler('shutdown', resource.close)
+    return resource

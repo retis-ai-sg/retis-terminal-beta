@@ -234,7 +234,7 @@ async def send(method, url, query, headers, body, key, endpoint_id, *, transport
     """One vendor request and its JSON answer, the key redacted from anything returned. An endpoint that publishes a
     file media type (`media`, one of BINARY_TYPES) answers with the file as base64 and its type instead."""
     # No redirects, no environment proxies, only the public CA bundle.
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False, trust_env=False, verify=tls(), transport=transport) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False, trust_env=False, verify=tls(), transport=transport) as client:  # tls: third-party (the vendor the key was saved for)
         try:
             async with client.stream(method, url, params=query, headers=headers, **({'json': body} if body else {})) as response:
                 if 300 <= response.status_code < 400:
@@ -335,7 +335,7 @@ async def run_llm(provider, model, messages, max_tokens, key, hosts, *, web_fetc
     """One generation with the user's own key: no redirects, no environment proxies, only the public CA bundle."""
     url, headers, body, timeout = llm_request(provider, model, messages, max_tokens, key, hosts, web_fetch)
     endpoint = provider['endpoint']
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False, verify=tls(), transport=transport) as client:
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False, verify=tls(), transport=transport) as client:  # tls: third-party (the LLM provider the key was saved for)
         try:
             async with client.stream('POST', url, headers=headers, json=body) as response:
                 if 300 <= response.status_code < 400:
@@ -916,7 +916,7 @@ async def stream_events(endpoint, parameters, key, hosts, *, connect=connector):
         if not isinstance(value, dict):
             raise ValueError('Unexpected vendor stream message.')
         return value
-    async with connect(protocol['url'], max_size=size, open_timeout=15, ping_interval=20, ping_timeout=20) as socket:
+    async with connect(protocol['url'], max_size=size, open_timeout=15, ping_interval=20, ping_timeout=20) as socket:  # tls: third-party (the vendor's stream)
         auth = protocol.get('auth') or {}
         if auth.get('send') is not None:
             await socket.send(json.dumps(fill(auth['send'], values, key)))
@@ -960,7 +960,7 @@ async def live_values(network, agent, user, inputs, own, *, connect=connector):
         symbols = {instrument_parameters(projection, t, query.get('instrumentBindings'))[projection['instrument']['parameter']]: t for t in tickers}
         parameters = {**copy.deepcopy(projection.get('parameters') or {}), projection['instrument']['parameter']: list(symbols)}
         from prompits.core.pulse_models import validate_payload
-        async for event in stream_events(endpoint, parameters, own['key'], own['hosts'], connect=connect):
+        async for event in stream_events(endpoint, parameters, own['key'], own['hosts'], connect=connect):  # tls: third-party (the vendor's stream)
             rows = []
             for payload in event['rows']:
                 symbol = str(path_value(payload, (projection.get('match') or {}).get('path') or 'symbol') or '')
@@ -974,5 +974,5 @@ async def live_values(network, agent, user, inputs, own, *, connect=connector):
     endpoint = next((e for e in await published(network, agent, user['token'], endpoint_id or '') if e.get('endpoint_id') == endpoint_id), None)
     if endpoint is None:
         raise HTTPException(409, 'The source no longer publishes this vendor stream.')
-    async for event in stream_events(endpoint, inputs.get('parameters') or {}, own['key'], own['hosts'], connect=connect):
+    async for event in stream_events(endpoint, inputs.get('parameters') or {}, own['key'], own['hosts'], connect=connect):  # tls: third-party (the vendor's stream)
         yield stamp({'status': event['status'], 'data': {'rows': event['rows']}, 'mode': 'stream'})

@@ -73,7 +73,10 @@ const state={tab:'assets',overview:null,detail:null,confirm:null,help:false,addi
 // ---- the frame ----------------------------------------------------------------------------------------------------
 const bar=el('header','as-bar'),title=el('h2','as-title'),usage=el('span','as-usage'),tabs=el('nav','as-tabs');
 const assetsTab=btn('Assets','as-tab',()=>setTab('assets')),storesTab=btn('Stores','as-tab',()=>setTab('stores'));
-const refresh=btn('Refresh','as-ghost',()=>run(()=>reload())),helpButton=btn('How to Use','as-ghost',()=>{state.help=!state.help;drawHelp();});
+const refresh=btn('Refresh','as-ghost',()=>run(async()=>{
+ await reload();
+}));
+const helpButton=btn('How to Use','as-ghost',()=>{state.help=!state.help;drawHelp();});
 const status=el('p','as-status'),help=el('section','as-help');status.setAttribute('role','status');
 const assetsBox=el('section','as-pane'),storesBox=el('section','as-pane'),storesNote=el('p','as-empty');
 tabs.append(assetsTab,storesTab);bar.append(title,usage,tabs,el('span','as-spacer'),refresh,helpButton);
@@ -151,7 +154,13 @@ function drawBar(){
 }
 // list-detail: none, the help's lines of text, not items to choose
 function drawHelp(){help.hidden=!state.help;help.replaceChildren(...(zh()?HELP.zh:HELP.en).map(line=>el('p','',line)));}
-function setTab(tab){state.tab=tab;assetsBox.hidden=tab!=='assets';storesBox.hidden=tab!=='stores';drawBar();}
+function showTab(tab){
+ state.tab=tab;assetsBox.hidden=tab!=='assets';storesBox.hidden=tab!=='stores';
+ drawBar();
+}
+function setTab(tab){
+ showTab(tab);
+}
 
 // ---- one asset ------------------------------------------------------------------------------------------------------
 function dropImages(){if(images.length&&bridge.images?.drop){try{bridge.images.drop(...images);}catch{}}images=[];}
@@ -391,6 +400,7 @@ function drawAdd(pane){
  pane.replaceChildren(box);
 }
 
+
 // ---- what an AI app may ask (release.py AI_ACTIONS) ---------------------------------------------------------------------
 // Each action takes the steps its click takes, through run(), so it waits for a change already under way and gets its
 // error back. Assets, stores, vectors and graph nodes are named as the screen names them; asset and store ids stay out.
@@ -523,7 +533,10 @@ const ACTIONS={
   const found=await call('graph',{asset_id:asset.asset_id,query:'path',source:input.from,target:input.to,max_depth:4});
   const path=found.path||{nodes:[],edges:[]};
   return path.nodes&&path.nodes.length?{path:path.nodes.map(n=>n.id),edges:(path.edges||[]).map(edgeFacts)}:{path:[],note:t('No path within 4 steps.')};},true),
- open_tab:input=>{setTab(input?.tab==='stores'?'stores':'assets');return {tab:state.tab,...(state.tab==='stores'&&!state.overview?.manage?{note:NOT_OWNER}:{})};},
+ open_tab:input=>{
+  setTab(input?.tab==='stores'?'stores':'assets');
+  return {tab:state.tab,...(state.tab==='stores'&&!state.overview?.manage?{note:NOT_OWNER}:{})};
+ },
  // As Make default on the store's detail does; Undo makes the earlier default the default again.
  make_default:input=>run(async()=>{
   const o=await managed(),s=storeNamed(o,input?.store);
@@ -561,7 +574,8 @@ const ACTIONS={
 };
 for(const [name,fn] of Object.entries(ACTIONS))try{bridge.actions?.handle?.(name,fn);}catch{}
 // The kit's find and open for each list, which also show the list's tab.
-const onTab=(tab,actions)=>actions&&typeof actions.handle==='function'?{handle:(name,fn)=>actions.handle(name,input=>{setTab(tab);return fn(input);})}:null;
+const onTab=(tab,actions)=>actions&&typeof actions.handle==='function'?{handle:(name,fn)=>actions.handle(name,input=>{
+ const loading=setTab(tab);return loading?loading.then(()=>fn(input)):fn(input);})}:null;
 assets.handleActions(onTab('assets',bridge.actions),{find:'find_assets',open:'open_assets'});
 storesList.handleActions(onTab('stores',bridge.actions),{find:'find_stores',open:'open_stores'});
 
@@ -573,11 +587,13 @@ function applyContext(detail){
  drawBar();drawHelp();
  // A new display zone or format redraws the times the list and the open asset show.
  const clock=clockOf(detail);
- if(clock!==clockShown){clockShown=clock;assets.update(assets.rows(),{detail:false});assets.redraw();}
+ if(clock!==clockShown){clockShown=clock;assets.update(assets.rows(),{detail:false});assets.redraw();
+ }
 }
 document.addEventListener('phemacast:context',event=>applyContext(event.detail||{}));
 root.dataset.theme=context.theme==='light'?'light':'dark';
-setTab('assets');drawHelp();
+showTab('assets');drawHelp();
 run(()=>reload());
-globalThis.disposeAssetStorage=()=>{disposed=true;dropImages();assets.dispose();storesList.dispose();};
+globalThis.disposeAssetStorage=()=>{disposed=true;dropImages();assets.dispose();storesList.dispose();
+};
 })();

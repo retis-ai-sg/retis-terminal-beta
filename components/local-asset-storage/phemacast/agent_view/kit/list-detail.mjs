@@ -30,16 +30,17 @@ export const WORDS={
  en:{filter:'Filter',count:'{0} items',one:'1 item',some:'{0} of {1}',none:'Nothing matches.',empty:'Nothing here yet.',
   waiting:'Loading… {0} s',failed:'Could not load: {0}',resize:'Drag to resize, or use Left and Right',sortBy:'Sort by {0}',
   sort:'Sort',up:'{0} ↑',down:'{0} ↓',fold:'Hide',unfold:'Show',all:'All',show:'Show',missing:'No item named "{0}" is in the list.',
-  original:'Original',fields:'Fields',andMore:'and {0} more',yes:'Yes',no:'No',fieldCount:'{0} fields',unreadable:'This content cannot be shown as fields.'},
+  original:'Original',fields:'Fields',foldGroup:'Hide {0}',unfoldGroup:'Show {0}',andMore:'and {0} more',yes:'Yes',no:'No',fieldCount:'{0} fields',unreadable:'This content cannot be shown as fields.'},
  'zh-Hant':{filter:'篩選',count:'{0} 項',one:'1 項',some:'{0} / {1} 項',none:'沒有符合的項目。',empty:'尚無項目。',
   waiting:'載入中… {0} 秒',failed:'無法載入：{0}',resize:'拖曳調整寬度，或用左右鍵',sortBy:'依「{0}」排序',
   sort:'排序',up:'{0} ↑',down:'{0} ↓',fold:'收起',unfold:'展開',all:'全部',show:'顯示',missing:'清單中沒有「{0}」。',
-  original:'原始格式',fields:'欄位',andMore:'還有 {0} 項',yes:'是',no:'否',fieldCount:'{0} 個欄位',unreadable:'無法以欄位顯示這份內容。'}};
+  original:'原始格式',fields:'欄位',foldGroup:'收起「{0}」',unfoldGroup:'展開「{0}」',andMore:'還有 {0} 項',yes:'是',no:'否',fieldCount:'{0} 個欄位',unreadable:'無法以欄位顯示這份內容。'}};
 
 /** The kit's own words in the viewer's language (any Chinese locale reads Traditional Chinese), with the view's
  * overrides. Labels the view passes (columns, placeholders) are the view's own and already translated. */
 export function words(locale='',overrides={}){return {...(/^zh/i.test(String(locale||''))?WORDS['zh-Hant']:WORDS.en),...(overrides||{})};}
 export function format(text,...args){return String(text??'').replace(/\{(\d)\}/g,(_,n)=>String(args[Number(n)]??''));}
+const CSS_ESCAPE=value=>String(value).replace(/["\\]/g,'\\$&');
 export function escapeHTML(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 /** The most fields a row shows. */
@@ -88,6 +89,23 @@ export function filterOrder(rows,order,text,search){
  const wanted=String(text||'').toLowerCase().split(/\s+/).filter(Boolean);
  if(!wanted.length)return order.slice();
  return order.filter(index=>{const words=String(search(rows[index])||'').toLowerCase();return wanted.every(word=>words.includes(word));});
+}
+
+/** The shown indices under their group headings. `group(row)` gives {key, label, rank}: groups go in rank order (the
+ * order they first appear when no rank is given), each keeping the order it was given, so the sort applies within
+ * each. A folded group keeps its heading and its count but shows no rows. Answers {sections: [{key, label, count,
+ * folded, indexes}], order: the indices shown, in the order drawn}. */
+export function sectionsOf(rows,order,group,folds=new Set()){
+ if(typeof group!=='function')return {sections:null,order:order.slice()};
+ const byKey=new Map();
+ order.forEach((index,at)=>{
+  const given=group(rows[index])||{},key=String(given.key??given.label??'');
+  if(!byKey.has(key))byKey.set(key,{key,label:String(given.label??key),rank:Number.isFinite(given.rank)?given.rank:Infinity,first:at,indexes:[]});
+  byKey.get(key).indexes.push(index);
+ });
+ const sections=[...byKey.values()].sort((a,b)=>a.rank===b.rank?a.first-b.first:a.rank<b.rank?-1:1)
+  .map(({key,label,indexes})=>({key,label,count:indexes.length,folded:folds.has(key),indexes}));
+ return {sections,order:sections.flatMap(section=>section.folded?[]:section.indexes)};
 }
 
 /** The smallest stacking step that leaves room for the panes' minimum widths and the bars. */
@@ -343,6 +361,8 @@ const plain=value=>{try{return JSON.stringify(value);}catch{return String(Math.r
  *   Times in the detail (fieldsMarkup, readableMarkup, drawContent) read in the Terminal's display zone and format, from
  *   phemacastAgentView.context; a view passes timezone and format to them to name others.
  * - empty, none: what an empty list, and a filter that leaves nothing, say. onSelect(row, key): told of each choice.
+ * - group(row): {key, label, rank} draws the list under headings, the sort applying within each group (sectionsOf). A
+ *   heading folds its group and shows it again (a click, or Enter from the keyboard); the folds are kept.
  * - start: {filter, show, selected} to begin with (a list drawn again keeps what the person had chosen).
  * - onChange({filter, show, sort, selected}): told whenever the filter, the Show choice, the sort or the choice changes.
  */
@@ -357,12 +377,13 @@ export function mountListDetail(container,options={}){
  const nameOf=typeof o.itemName==='function'?o.itemName:row=>cellText(columns[0],row);
  const searchOf=typeof o.search==='function'?o.search:row=>columns.map(column=>cellText(column,row)).join(' ');
  const stateOf=typeof o.state==='function'?o.state:()=>'';
+ const groupOf=typeof o.group==='function'?o.group:null;
  const shows=Array.isArray(o.shows)&&o.shows.length>1?o.shows:[];
  const start=o.start&&typeof o.start==='object'?o.start:{};
- let rows=Array.isArray(o.rows)?o.rows.slice():[],order=[],filter=String(start.filter||''),showing=shows.some(item=>item.id===start.show)?start.show:shows[0]?.id??'';
+ let rows=Array.isArray(o.rows)?o.rows.slice():[],order=[],sections=null,matched=[],folds=new Set(Array.isArray(start.folds)?start.folds.map(String):[]),filter=String(start.filter||''),showing=shows.some(item=>item.id===start.show)?start.show:shows[0]?.id??'';
  let selected=null,wanted=start.selected!=null?String(start.selected):null,detailFor=null,cleanup=null,token=0,drag=null,keepTimer=null,disposed=false;
  let sort=o.sort&&sortables.some(column=>column.key===o.sort.key)?{key:o.sort.key,descending:!!o.sort.descending}:sortables[0]?{key:sortables[0].key,descending:sortables[0].sort==='time'}:null;
- const place={list:null,secondary:null,folded:false},touched={place:false,sort:false,choice:false};
+ const place={list:null,secondary:null,folded:false},touched={place:false,sort:false,choice:false,folds:false};
  const id=String(Math.random()).slice(2,10),rowId=index=>`ld-${name}-${id}-${index}`;
  const below=drawn[1]?.below===true;
  const tracks=drawn.length>1?`minmax(0,1fr) ${below?'auto':drawn[1].width}`:'minmax(0,1fr)';
@@ -396,7 +417,7 @@ export function mountListDetail(container,options={}){
  // --- kept places: read once, written a moment after the last change --------------------------------------------------
  function keep(){
   if(!o.kept?.write||disposed)return;clearTimeout(keepTimer);
-  keepTimer=setTimeout(()=>{try{Promise.resolve(o.kept.write(keptKey,{list:place.list,secondary:place.secondary,folded:place.folded,sort,selected})).catch(()=>{});}catch{}},300);
+  keepTimer=setTimeout(()=>{try{Promise.resolve(o.kept.write(keptKey,{list:place.list,secondary:place.secondary,folded:place.folded,sort,selected,...(groupOf?{folds:[...folds]}:{})})).catch(()=>{});}catch{}},300);
  }
  if(o.kept?.read){
   try{Promise.resolve(o.kept.read(keptKey)).then(answer=>{
@@ -411,6 +432,7 @@ export function mountListDetail(container,options={}){
    if(!touched.sort&&value.sort&&column(value.sort.key)?.sort)sort={key:value.sort.key,descending:!!value.sort.descending};
    // The kept choice may name an item that hasn't arrived yet; it opens when it does, unless the person chose first.
    if(!touched.choice&&typeof value.selected==='string')wanted=value.selected;
+   if(groupOf&&!touched.folds&&Array.isArray(value.folds))folds=new Set(value.folds.map(String));
    refresh();
   }).catch(()=>{});}catch{}
  }
@@ -443,30 +465,38 @@ export function mountListDetail(container,options={}){
    return `<span class="ld-cell${at?' ld-second':' ld-first'}${item.align?' ld-end':''}"${text?` title="${escapeHTML(text)}"`:''}>${escapeHTML(text)}</span>`;}).join('');
   return `<div class="ld-row" role="option" id="${rowId(index)}" data-ld-index="${index}" aria-selected="${key===selected}"${state?` data-state="${escapeHTML(state)}"`:''}>${cells}</div>`;
  }
+ // A group's heading: a button that folds the group, with its count.
+ function groupMarkup(section){
+  const label=escapeHTML(section.label);
+  return `<button type="button" class="ld-group-head" data-ld-group="${escapeHTML(section.key)}" aria-expanded="${!section.folded}" title="${escapeHTML(format(section.folded?w.unfoldGroup:w.foldGroup,section.label))}"><span class="ld-group-mark">${section.folded?'▸':'▾'}</span><span class="ld-group-label">${label}</span><span class="ld-group-count">${section.count}</span></button>`;
+ }
  function drawRows(){
   const top=rowsNode.scrollTop;
-  if(!order.length){rowsNode.innerHTML=`<p class="ld-empty">${escapeHTML(rows.length?(o.none||w.none):(o.empty||w.empty))}</p>`;rowsNode.removeAttribute('aria-activedescendant');return;}
+  if(!order.length&&!sections?.length){rowsNode.innerHTML=`<p class="ld-empty">${escapeHTML(rows.length?(o.none||w.none):(o.empty||w.empty))}</p>`;rowsNode.removeAttribute('aria-activedescendant');return;}
   // Each piece of markup stays well under the frame's 300,000-character limit for one drawing request.
   const parts=[];let part='';
-  for(const index of order){const html=rowMarkup(index);if(part&&part.length+html.length>150000){parts.push(part);part='';}part+=html;}
+  const add=html=>{if(part&&part.length+html.length>150000){parts.push(part);part='';}part+=html;};
+  if(sections)for(const section of sections){add(groupMarkup(section));if(!section.folded)for(const index of section.indexes)add(rowMarkup(index));}
+  else for(const index of order)add(rowMarkup(index));
   parts.push(part);
   if(parts.length===1)rowsNode.innerHTML=parts[0];
   else{rowsNode.replaceChildren();for(const html of parts){const piece=document.createElement('div');piece.className='ld-chunk';piece.innerHTML=html;rowsNode.append(piece);}}
   rowsNode.scrollTop=top;
   const at=indexOf(selected);if(at>=0&&order.includes(at))rowsNode.setAttribute('aria-activedescendant',rowId(at));else rowsNode.removeAttribute('aria-activedescendant');
  }
- function drawCount(){countNode.textContent=order.length===rows.length?(rows.length===1?w.one:format(w.count,rows.length)):format(w.some,order.length,rows.length);}
+ function drawCount(){countNode.textContent=matched.length===rows.length?(rows.length===1?w.one:format(w.count,rows.length)):format(w.some,matched.length,rows.length);}
  function compute(){
   const by=sort?column(sort.key):null;let next=sortOrder(rows,by,!!sort?.descending);
   if(showing&&shows.length){const choice=shows.find(item=>item.id===showing);if(choice&&typeof choice.test==='function')next=next.filter(index=>choice.test(rows[index]));}
-  order=filterOrder(rows,next,filter,searchOf);
+  matched=filterOrder(rows,next,filter,searchOf);
+  ({sections,order}=sectionsOf(rows,matched,groupOf,folds));
  }
  // The choice stays when it is still shown; otherwise the first shown opens (unless autoSelect is off), and with nothing
  // shown the detail pane goes and the list takes the width.
  function settleChoice(){
-  if(wanted!==null&&!touched.choice){const kept=indexOf(wanted);if(kept>=0&&order.includes(kept)){selected=wanted;wanted=null;}}
+  if(wanted!==null&&!touched.choice){const kept=indexOf(wanted);if(kept>=0&&matched.includes(kept)){selected=wanted;wanted=null;}}
   const at=indexOf(selected);
-  if(at>=0&&order.includes(at))return;
+  if(at>=0&&matched.includes(at))return;
   selected=o.autoSelect!==false&&order.length?keyOf(rows[order[0]]):null;
  }
  function refresh({detail=true}={}){
@@ -507,9 +537,18 @@ export function mountListDetail(container,options={}){
   if(now){now.setAttribute('aria-selected','true');rowsNode.setAttribute('aria-activedescendant',rowId(after));if(reveal)revealNode(now);}
   keep();openDetail(false);notify();
  }
+ // The first row under a heading brings its heading into view with it, so a row just pinned shows under Pinned (O7,
+ // Local Chat walk round 7). Found from the groups drawn, by attribute: the confined frame's elements have no siblings.
+ function headingOf(node){
+  const at=Number(node.getAttribute('data-ld-index'));
+  const section=sections?.find(item=>item.indexes[0]===at);
+  if(!section)return null;
+  return [...rowsNode.querySelectorAll('[data-ld-group]')].find(head=>head.getAttribute('data-ld-group')===section.key)||null;
+ }
  function revealNode(node){
   const item=node.getBoundingClientRect(),box=rowsNode.getBoundingClientRect();
-  if(item.top<box.top)rowsNode.scrollTop=rowsNode.scrollTop-(box.top-item.top);
+  const head=headingOf(node),top=head?Math.min(item.top,head.getBoundingClientRect().top):item.top;
+  if(top<box.top)rowsNode.scrollTop=rowsNode.scrollTop-(box.top-top);
   else if(item.bottom>box.bottom)rowsNode.scrollTop=rowsNode.scrollTop+(item.bottom-box.bottom);
  }
  function revealChosen(){const at=indexOf(selected);const node=at>=0?rowsNode.querySelector(`[data-ld-index="${at}"]`):null;if(node)revealNode(node);}
@@ -521,7 +560,16 @@ export function mountListDetail(container,options={}){
  }
  const moves={ArrowDown:1,ArrowUp:-1,PageDown:10,PageUp:-10,Home:-Infinity,End:Infinity};
  rowsNode.addEventListener('keydown',event=>{const by=moves[event.key];if(by===undefined)return;event.preventDefault?.();step(by);});
+ function fold(key,folded){
+  if(!sections?.some(section=>section.key===key))return false;
+  touched.folds=true;if(folded)folds.add(key);else folds.delete(key);
+  keep();refresh({detail:false});
+  rowsNode.querySelector?.(`[data-ld-group="${CSS_ESCAPE(key)}"]`)?.focus?.();
+  return true;
+ }
  rowsNode.addEventListener('click',event=>{
+  const head=event.target?.closest?.('[data-ld-group]');
+  if(head){const key=head.getAttribute('data-ld-group');fold(key,!folds.has(key));return;}
   const node=event.target?.closest?.('[data-ld-index]');if(!node)return;
   const index=Number(node.getAttribute('data-ld-index'));if(!Number.isInteger(index)||!rows[index])return;
   choose(keyOf(rows[index]));rowsNode.focus();
@@ -588,7 +636,11 @@ export function mountListDetail(container,options={}){
   setSort(key,descending=false){if(!column(key)||column(key).sort===false)return false;sort={key,descending:!!descending};keep();refresh();return true;},
   /** Show only what one of the Show choices lets through ('' or the first one: everything). */
   setShow(id){const value=String(id??'');if(!shows.some(item=>item.id===value))return false;showing=value;if(showBox)showBox.value=value;refresh();return true;},
-  state:()=>({filter,show:showing,sort,selected,list:place.list,secondary:place.secondary,folded:place.folded}),
+  state:()=>({filter,show:showing,sort,selected,list:place.list,secondary:place.secondary,folded:place.folded,folds:[...folds]}),
+  /** Fold a group, or show it again (group: the option above); false when no group has that key. */
+  setFold(key,folded=true){return fold(String(key),!!folded);},
+  /** The groups as drawn: [{key, label, count, folded}]. */
+  groups:()=>(sections||[]).map(({key,label,count,folded})=>({key,label,count,folded})),
   /** A waiting line with its seconds in the list pane, until update() or the returned stop(). */
   wait(label){if(waiting)waiting.stop();noteNode.hidden=true;waiting=waitingLine(listPane,label||o.waiting,o.locale);rowsNode.before(waiting.node);const mine=waiting;return ()=>{mine.stop();if(waiting===mine)waiting=null;};},
   /** A short line over the list (an error in red). Empty text hides it. */

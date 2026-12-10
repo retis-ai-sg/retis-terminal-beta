@@ -7,6 +7,8 @@ from copy import deepcopy
 
 from jsonschema import Draft202012Validator
 
+from prompits.components.settings import MAX_FIELDS
+
 NAME = 'mas_manager_dispatch'
 VIEW_ID = 'mas-manager'
 
@@ -15,9 +17,9 @@ TERMS = {'type': 'array', 'maxItems': 20, 'uniqueItems': True,
          'items': {'type': 'string', 'pattern': '^[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}$'}}
 LANGUAGE = {'enum': ['en', 'zh-Hant', 'zh-Hans', 'ja', 'es', 'fr']}
 DEVICE = {'type': 'string', 'pattern': '^dev-[0-9a-f]{24}$'}
+# The role a page from before the open version sends when the owner approves a device (Alvin, 2026-12-06, P1): the
+# Manager takes it and gives the device no role.
 ROLE = {'enum': ['Viewer', 'Operator', 'Admin']}
-GROUP = {'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9 ._:-]{0,63}$'}
-AGENT = {'type': 'string', 'pattern': '^(manager|[a-z0-9][a-z0-9-]{0,62})$'}
 # The Phema's read-only `host` parameter: a manager manages only the computer it runs on.
 THIS_COMPUTER = 'this-computer'
 # A model a Data Consultant's mapping names, as a reference to its definition on Plaza.
@@ -44,6 +46,11 @@ CALCULATE_REQUEST = {'type': 'object', 'additionalProperties': False,
                                     'data': {'type': 'object', 'additionalProperties': False, 'required': ['rows'],
                                              'properties': {'rows': {'type': 'array', 'maxItems': CALCULATE_ROWS,
                                                                      'items': {'type': 'object', 'maxProperties': 16}}}}}}
+
+
+SITE = {'type': 'string', 'minLength': 3, 'maxLength': 200}
+# Plaza names a device by an opaque handle that differs on every agent (prompits/core/pipeline_access.py HANDLE).
+RELAY_DEVICE = {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}
 
 
 def record(properties, required=()):
@@ -76,19 +83,22 @@ _OPERATIONS = {
     'mas_report': record({}),
     # The settings an installed component declares, as the page's form gives them (field id -> value); a running
     # component restarts to read them. The manager checks each value against the component's own declaration.
-    'mas_settings': record({'component': COMPONENT, 'values': {'type': 'object', 'maxProperties': 16}}, ['component', 'values']),
-    # Paired devices (devices.py, door.py): the owner's decisions, on this computer only.
+    # The page's form sends every field the component declares: as many as a component may declare (F25, walk round 7:
+    # Local LLM's 36 were refused at 16).
+    'mas_settings': record({'component': COMPONENT, 'values': {'type': 'object', 'maxProperties': MAX_FIELDS}},
+                           ['component', 'values']),
+    # Paired devices (devices.py, door.py): the owner's decisions, on this computer only. A device is paired or it
+    # isn't (the open version, Alvin, 2026-12-06).
     'mas_devices': record({'language': LANGUAGE}),
-    'mas_device_approve': record({'device': DEVICE, 'role': ROLE}, ['device', 'role']),
+    'mas_device_approve': record({'device': DEVICE, 'role': ROLE}, ['device']),
     'mas_device_deny': record({'device': DEVICE}, ['device']),
-    'mas_device_role': record({'device': DEVICE, 'role': ROLE}, ['device', 'role']),
     'mas_device_revoke': record({'device': DEVICE}, ['device']),
+    # The page's one-time note about the open version is read (P7).
+    'mas_notice_seen': record({}),
     # The owner's own name for a paired device (an iPhone tells only "localhost" or its model).
     'mas_device_rename': record({'device': DEVICE, 'name': {'type': 'string', 'minLength': 1, 'maxLength': 80}}, ['device', 'name']),
     'mas_sharing': record({'on': {'type': 'boolean'}}, ['on']),
     'mas_component_share': record({'component': COMPONENT, 'on': {'type': 'boolean'}}, ['component', 'on']),
-    'mas_permission': record({'agent': AGENT, 'group': GROUP, 'role': ROLE, 'on': {'type': 'boolean'}},
-                             ['agent', 'group', 'role', 'on']),
     # This computer on its Plazas (plaza_link.py): link it to a site too (the owner approves there), leave one, name
     # where this computer is, and switch a component on or off for Plaza. On this computer only. A site may be typed
     # without its scheme (taken as https://).
@@ -96,6 +106,15 @@ _OPERATIONS = {
     'mas_plaza_disconnect': record({'site': {'type': 'string', 'minLength': 3, 'maxLength': 200}}),
     'mas_plaza_location': record({'location': {'type': 'string', 'maxLength': 40}}, ['location']),
     'mas_plaza_share': record({'component': COMPONENT, 'on': {'type': 'boolean'}}, ['component', 'on']),
+    # The devices that use this computer's link through the relay on one of its sites (Plaza's device access,
+    # docs/spec/pipeline-access.md), and the owner's decisions there: allow, block or remove a device, and the link's
+    # limit. An allowed device uses everything this computer shares (P6, 2026-12-06). Plaza decides and keeps them; on
+    # this computer only.
+    'mas_relay_devices': record({'site': SITE}, ['site']),
+    'mas_relay_device': {**record({'site': SITE, 'device': RELAY_DEVICE, 'state': {'enum': ['allowed', 'blocked']},
+                                   'remove': {'const': True}}, ['site', 'device']),
+                         'anyOf': [{'required': [key]} for key in ('state', 'remove')]},
+    'mas_relay_limit': record({'site': SITE, 'limit': {'type': 'integer', 'minimum': 0, 'maximum': 1000}}, ['site', 'limit']),
     # A desktop notification on this computer for a program here, such as Local Alerts when an alert fires (Alvin,
     # 2026-12-03: "a desktop notification from MAS Manager on that computer"). Only programs on this computer ask:
     # never a paired device or Plaza. The Manager shows it and keeps nothing of it.
@@ -104,6 +123,10 @@ _OPERATIONS = {
     'mas_device_push': record({'token': {'type': 'string', 'pattern': '^[0-9a-f]{64,200}$'},
                                'grant': {'type': 'string', 'pattern': '^dpg1\\.[A-Za-z0-9_-]{8,400}\\.[A-Za-z0-9_-]{43}$'},
                                'on': {'type': 'boolean'}}, ['on']),
+    # Where this computer's Terminal reads its key, to say which account is signed in to the window that asks a
+    # component (door.py `terminal_key`, Office LLM phase 5): a file only this computer's user reads. Only programs on
+    # this computer ask, never a paired device or Plaza.
+    'mas_terminal_key': record({}),
     'mas_notify': record({'sender': COMPONENT, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 80},
                           'body': {'type': 'string', 'maxLength': 240}}, ['sender', 'title']),
     # A read through this computer's Plaza link for a program here (Alvin, 2026-12-03: "Yes, add the read"): the
@@ -121,13 +144,17 @@ _OPERATIONS = {
                                   'then': {'not': {'required': ['request']}}}]},
 }
 # Only the owner, on this computer, decides who pairs and what is shared; the door never runs these for a device.
-OWNER_OPERATIONS = frozenset({'mas_devices', 'mas_device_approve', 'mas_device_deny', 'mas_device_role', 'mas_device_revoke',
-                              'mas_device_rename', 'mas_sharing', 'mas_component_share', 'mas_permission', 'mas_plaza_connect',
-                              'mas_plaza_disconnect', 'mas_plaza_location', 'mas_plaza_share'})
+OWNER_OPERATIONS = frozenset({'mas_devices', 'mas_device_approve', 'mas_device_deny', 'mas_device_revoke',
+                              'mas_device_rename', 'mas_notice_seen', 'mas_sharing', 'mas_component_share',
+                              'mas_plaza_connect', 'mas_plaza_disconnect', 'mas_plaza_location', 'mas_plaza_share',
+                              'mas_relay_devices', 'mas_relay_device', 'mas_relay_limit'})
+# The Sharing tab's relay devices: Plaza's, asked as the owner through this computer's link (never through the door).
+RELAY_OPERATIONS = frozenset({'mas_relay_devices', 'mas_relay_device', 'mas_relay_limit'})
 # Asked only by programs on this computer (127.0.0.1), never through the door or Plaza.
-LOCAL_OPERATIONS = frozenset({'mas_notify', 'mas_read_plaza'})
-# What a paired device may ask of this Manager through the door, each further limited by its role; never a problem
-# report, which carries this computer's logs and its Terminal's.
+LOCAL_OPERATIONS = frozenset({'mas_notify', 'mas_read_plaza', 'mas_terminal_key'})
+# What a paired device may ask of this Manager through the door: only what shows a shared component (its status, its
+# licences); managing it is this computer's. Never a problem report, which carries this computer's logs and its
+# Terminal's.
 DEVICE_OPERATIONS = frozenset(_OPERATIONS) - OWNER_OPERATIONS - LOCAL_OPERATIONS - {'mas_report'}
 # The page may name this computer as the host; no manager answers for another computer.
 SCHEMAS = {name: {**schema, 'properties': {**schema['properties'], 'host': HOST}} for name, schema in _OPERATIONS.items()}

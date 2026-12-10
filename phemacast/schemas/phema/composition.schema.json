@@ -160,6 +160,32 @@
               "maxLength": 80
             }
           }
+        },
+        "dataModels": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "The canonical schemas a page an agent draws reads, so the viewer can choose a source for each (one source per schema).",
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,120}$"
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 60
+              }
+            }
+          }
         }
       },
       "allOf": [

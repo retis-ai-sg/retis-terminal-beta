@@ -38,6 +38,13 @@ UI = 'phemacast:ui'
 LIVE_ROWS = 'phemacast:live-rows'
 LIVE_ROWS_DECLARATION = {'version': '1.0.0'}
 AI_TITLE_LANGUAGES = ('zh-Hant','zh-Hans','ja','es','fr')
+# A short first-open intro the view's owner writes: a few steps the Terminal shows once per account when the view first
+# opens, and again from the window's How to Use (Alvin, 2026-12-08, gap 11). Each step's English title and text are
+# keys of the view's `phemacast:ui` catalog, translated into every language of AI_TITLE_LANGUAGES. `id` names this
+# version of the intro: a new id shows the changed intro once more to people who saw the old one.
+INTRO = 'phemacast:intro'
+INTRO_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$')
+MAX_INTRO_STEPS = 6
 LANGUAGE_TAG = re.compile(r'^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$')
 PLACEHOLDER = re.compile(r'\{\d+\}')
 # Control and bidirectional-override characters; the same set the host refuses in a view's title and status.
@@ -191,6 +198,70 @@ def ai_action_extensions(actions, titles):
     return {AI_ACTIONS:validate_ai_actions({'version':'1.0.0','actions':actions}),UI:validate_ui_catalog(catalog)}
 
 
+def validate_intro(value):
+    """Check `extensions['phemacast:intro']`: {version: '1.0.0', id, steps: [{title, text}]}, 1 to 6 short steps in
+    plain text. The intro is words only: no markup, links or actions, so showing it can never do anything."""
+    if not isinstance(value,dict) or set(value)!={'version','id','steps'}:raise ValueError('An intro has exactly a version, an id and its steps.')
+    if value['version']!='1.0.0':raise ValueError('Unsupported intro version.')
+    if not isinstance(value['id'],str) or not INTRO_ID.fullmatch(value['id']):raise ValueError('Name the intro version with a short id.')
+    steps=value['steps']
+    if not isinstance(steps,list) or not 1<=len(steps)<=MAX_INTRO_STEPS:raise ValueError(f'An intro has 1 to {MAX_INTRO_STEPS} steps.')
+    for step in steps:
+        exact(step,['title','text'])
+        _plain(step['title'],1,80,'An intro step title');_plain(step['text'],1,400,'An intro step text')
+    return deepcopy(value)
+
+
+def _plain(value, low, high, what):
+    if not isinstance(value,str) or not low<=len(value)<=high or not value.strip() or UNSAFE_TEXT.search(value) or '<' in value:
+        raise ValueError(f'{what} is plain text of {low} to {high} characters.')
+
+
+def intro_extensions(steps, texts, intro_id='1'):
+    """The manifest extensions for a view's first-open intro: the steps (`phemacast:intro`) and their words in each of the
+    container's languages (`phemacast:ui`). `texts` maps each English title and text to {language: words}; a missing
+    language is refused here, when the owner builds its release, as AI action titles are."""
+    steps=[{'title':str(row['title']),'text':str(row['text'])} for row in steps]
+    if not steps:return {}
+    declared=validate_intro({'version':'1.0.0','id':intro_id,'steps':steps})
+    used=[words for step in steps for words in (step['title'],step['text'])]
+    missing=[f"{words[:40]!r} ({', '.join(language for language in AI_TITLE_LANGUAGES if not (texts.get(words) or {}).get(language))})"
+             for words in used if any(not (texts.get(words) or {}).get(language) for language in AI_TITLE_LANGUAGES)]
+    if missing:raise ValueError('Translate every intro step: ' + '; '.join(missing[:10]))
+    catalog={'version':1,'defaultLocale':'en','messages':{words:{language:texts[words][language] for language in AI_TITLE_LANGUAGES}
+                                                       for words in sorted(set(used))}}
+    return {INTRO:declared,UI:validate_ui_catalog(catalog)}
+
+
+def merge_ui(*extensions):
+    """Several extension sets as one: their `phemacast:ui` catalogs joined, a text translated twice kept only when both
+    say the same."""
+    merged,messages={},{}
+    for extension in extensions:
+        for key,value in (extension or {}).items():
+            if key!=UI:merged[key]=deepcopy(value);continue
+            for words,translations in value['messages'].items():
+                if words in messages and messages[words]!=translations:raise ValueError('Two translations of ' + repr(words[:80]) + '.')
+                messages[words]=deepcopy(translations)
+    if messages:merged[UI]=validate_ui_catalog({'version':1,'defaultLocale':'en','messages':dict(sorted(messages.items()))})
+    return merged
+
+
+def intro(manifest):
+    """A validated manifest's intro with each step in every language it publishes: {id, steps: [{title, text,
+    translations: {language: {title, text}}}]}; None for a view that publishes none."""
+    declared=(manifest.get('extensions') or {}).get(INTRO)
+    if not declared:return None
+    messages=((manifest.get('extensions') or {}).get(UI) or {}).get('messages') or {}
+    steps=[]
+    for step in declared['steps']:
+        titles,texts=messages.get(step['title']) or {},messages.get(step['text']) or {}
+        steps.append({'title':step['title'],'text':step['text'],
+                      'translations':{language:{'title':titles.get(language,step['title']),'text':texts.get(language,step['text'])}
+                                      for language in sorted(set(titles)|set(texts))}})
+    return {'id':declared['id'],'steps':steps}
+
+
 def ai_action_titles(manifest):
     """{action id: {language: title}} for a validated manifest's AI actions, from its `phemacast:ui` catalog; empty for
     a view that publishes none (an older release: its titles stay in English)."""
@@ -248,6 +319,7 @@ def validate_manifest(value, *, allow_local=False):
     if AI_ACTIONS in extensions:validate_ai_actions(extensions[AI_ACTIONS])
     if UI in extensions:validate_ui_catalog(extensions[UI])
     if LIVE_ROWS in extensions and extensions[LIVE_ROWS]!=LIVE_ROWS_DECLARATION:raise ValueError('Declare live rows as {"version": "1.0.0"}.')
+    if INTRO in extensions:validate_intro(extensions[INTRO])
     if len(canonical(value).encode())>512_000:raise ValueError('Manifest too large.')
     return deepcopy(value)
 

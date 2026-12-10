@@ -66,7 +66,7 @@ def cci(high, low, close, period):
     """Typical price against its trailing average, scaled by 0.015 × the mean absolute deviation."""
     typical = (high + low + close) / 3
     average = rolling(typical, period, np.mean)
-    deviation = rolling(typical, period, lambda window: np.mean(np.abs(window - np.mean(window))))
+    deviation = rolling(typical, period, lambda windows, axis: np.mean(np.abs(windows - np.mean(windows, axis=axis, keepdims=True)), axis=axis))
     return unsigned(divide(typical - average, CCI_CONSTANT * deviation))
 
 

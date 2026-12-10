@@ -43,7 +43,8 @@ def hold(state):
     return handle
 
 
-def prepare(state, port=None, *, parts_url=None, parts_file=None, keys=(), package_folder=None, included=None, pip_folder=None):
+def prepare(state, port=None, *, parts_url=None, parts_file=None, keys=(), package_folder=None, included=None,
+            pip_folder=None):
     from phemacast.network.configure import configure, upgrade, use_port, write
     from .contracts import NAME as PULSE
     state = Path(state).expanduser().resolve()
@@ -83,6 +84,8 @@ def prepare(state, port=None, *, parts_url=None, parts_file=None, keys=(), packa
     return path
 
 
+
+
 def build(path):
     from phemacast.network.pulser import install_pulser_local
     from phemacast.network.service import endpoint
@@ -95,7 +98,11 @@ def build(path):
     publisher = 'local-' + network['resourceId']
     directory, manifest = capture(publisher, endpoint(network)['url'], document['view_releases'])
     # The manager ships its own Phema; the Terminal keeps it in its library, so it opens with no Plaza or catalog.
-    phemas = {'mas-manager': {'name': TITLE, 'revision': PHEMA_VERSION, 'phema': phema(publisher)}}
+    # With the picture of what it shows, which the Terminal's Phema chooser draws before it is opened.
+    from phemacast.core import phema_picture
+    from . import release
+    phemas = {'mas-manager': {'name': TITLE, 'revision': PHEMA_VERSION, 'phema': phema(publisher),
+                              'picture': phema_picture.beside(release.__file__, 'mas-manager')}}
     resource = install_pulser_local(agent, views=advertise(agent, directory, manifest), phemas=phemas)
     agent.resource = resource
     return agent, resource
@@ -114,6 +121,13 @@ async def serve(path, runtime=None):
     agent.door = door = Door(agent, agent.devices, state / 'devices')
     # Ports the Manager keeps for itself (its own, its LAN door's, its private channel's) are never given to a component.
     agent.manager.supervisor.reserved_ports = lambda: {int(resource.config['port']), door.port, *door._control_port()} - {0}
+    # Each component's key for who asked (door.py): the door signs every call it forwards with it. Each start also
+    # tells the component this computer's name (prompits/components/computer.py), which a rename tells every component
+    # again.
+    def component_env(component):
+        agent.tell_computer(component=component)
+        return door.component_env(component)
+    agent.manager.supervisor.component_env = component_env
     # This computer on its Plazas: the components the owner switches on, used through Pipeline (plaza_link.py).
     from .plaza_link import PlazaLinks
     agent.plaza_link = link = PlazaLinks(agent, door, state / 'plaza')
@@ -154,8 +168,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     hold(args.state)  # kept until the process ends
     path = prepare(args.state, args.port, parts_url=args.parts_list_url, parts_file=args.parts_list_file,
-                   keys=args.parts_list_key, package_folder=args.package_folder, included=args.included_components,
-                   pip_folder=args.pip_folder)
+                   keys=args.parts_list_key,
+                   package_folder=args.package_folder, included=args.included_components, pip_folder=args.pip_folder)
     asyncio.run(serve(path, args.terminal_runtime.resolve() if args.terminal_runtime else None))
 
 

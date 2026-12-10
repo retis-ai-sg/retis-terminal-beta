@@ -203,4 +203,9 @@ class Pit(ABC):
             api_key=api_key,
             accepts_inbound_from_plaza=accepts_inbound_from_plaza,
         )
-        return requests.post(f"{plaza_url.rstrip('/')}/register", json=payload, timeout=timeout)
+        url = f"{plaza_url.rstrip('/')}/register"
+        if not url.startswith("https:"):
+            return requests.post(url, json=payload, timeout=timeout)  # tls: loopback (plain HTTP, no handshake)
+        from . import tls
+        with tls.requests_session() as session:  # Plaza is one of our own parts: the current link level
+            return session.post(url, json=payload, timeout=timeout)

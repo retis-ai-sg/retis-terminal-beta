@@ -117,6 +117,8 @@ class Supervisor:
         self._masked: dict[str, int] = {}  # how far each log is checked for credentials (logs.mask_secrets)
         # Ports the host keeps for itself (a manager's own, its private channel's, its LAN door's): never given out.
         self.reserved_ports: Callable[[], set[int]] = lambda: set()
+        # Variables the host gives every start of a component, by its id (a manager's key to tell it who asked).
+        self.component_env: Callable[[str], dict[str, str]] = lambda component_id: {}
 
     # ----- what to run
     def component(self, component_id: str) -> Component:
@@ -149,6 +151,7 @@ class Supervisor:
             env.update({name: value.format(**values) for name, value in component.run.env.items()})
         env.setdefault("PYTHONNOUSERSITE", "1")
         env.update(self._start_env.get(component.id, {}))
+        env.update(self.component_env(component.id) or {})
         return env
 
     def missing_handover(self, component: Component) -> list[str]:

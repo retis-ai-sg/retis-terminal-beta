@@ -13,7 +13,16 @@ UNCONFIRMED_GRACE=120
 SLOW_CHECK=1.0
 
 
-async def owner_accepted(phema,rows,user,authority):
+def unanswered(check,exc=None):
+    """What terminal.log says when a check got no decision: the site gateway refusing at one of its limits is not
+    Plaza failing to answer."""
+    from .public_transport import site_refusal
+    busy=site_refusal(getattr(exc,'response',None))
+    return ('the site was busy (its '+busy['limit']+' limit) during the '+check+' check; retrying.' if busy
+            else 'Plaza did not answer the '+check+' check; retrying.')
+
+
+async def owner_accepted(phema,rows,user,authority,why=None):
     """The Phema's owner, as Plaza decides it for this viewer now.
 
     A Phema's own owner record (stamp version 2) is signed by Plaza for the
@@ -28,6 +37,7 @@ async def owner_accepted(phema,rows,user,authority):
     if not isinstance(record,dict) or record.get('subject')!=phema.get('id'):return False
     try:decision=await authority.owner(user['token'],record)
     except Exception as exc:
+        if why is not None:why.append(exc)
         # An unanswered check never trusts. Plaza refusing is a 'no'; Plaza not answering is None, not a decision.
         return False if getattr(exc,'status_code',500)<500 else None
     return decision.get('valid') is True and decision.get('trusted') is True and decision.get('account')==record.get('account')
@@ -223,7 +233,8 @@ class NativeTrust:
     def slow(self,user,phema,took,steps):
         """One terminal.log line a minute per viewer, window and Phema: how long Plaza's answers took."""
         key=(user['id'],user.get('terminalWindow',''),fingerprint(phema))
-        parts=[name+' '+format(steps[step],'.1f')+' s' for step,name in (('owner','owner check'),('agents','agent check')) if step in steps]
+        parts=[name+' '+format(steps[step],'.1f')+' s' for step,name in (('owner','owner check'),('agents','agent check'),
+               ('pages','component page check'),('bundled','Terminal page check')) if step in steps]
         self.log(key,phema,'slow','checking Plaza before its requests took '+format(took,'.1f')+' s'
                  +(' ('+', '.join(parts)+')' if parts else '')+'; the requests waited for it.')
 
@@ -267,10 +278,11 @@ class NativeTrust:
         recorded=(composition(phema).get('extensions',{}).get(OWNER) or {}).get('version')==2
         if recorded:
             began=time.monotonic()
-            try:accepted=await owner_accepted(phema,(),user,authority)
+            why=[]
+            try:accepted=await owner_accepted(phema,(),user,authority,why)
             finally:steps['owner']=time.monotonic()-began
             if accepted is None:
-                self.log(key,phema,'unanswered','Plaza did not answer the owner check; retrying.')
+                self.log(key,phema,'unanswered',unanswered('owner',why[-1] if why else None))
                 return self.unconfirmed(user)
             if not accepted:
                 self.log(key,phema,'declined','Plaza does not trust its owner for this account; it asks for approval.')
@@ -290,7 +302,7 @@ class NativeTrust:
             finally:steps['agents']=time.monotonic()-began
         except Exception as exc:
             if getattr(exc,'status_code',500)<500:raise
-            self.log(key,phema,'unanswered','Plaza did not answer the agent check; retrying.')
+            self.log(key,phema,'unanswered',unanswered('agent',exc))
             return self.unconfirmed(user)
         for pub in agents:
             matches=[row for row in rows if row['id']==pub]
@@ -306,11 +318,21 @@ class NativeTrust:
                 self.waiting.pop(key,None)
                 self.log(key,phema,'declined','Plaza does not trust agent '+pub+' for this account; it asks for approval.')
                 return self.decline(key,user)
-        if not recorded and not owner_trusted(phema,rows,user['id']) and not await bundled(self.network,user,phema):
+        if not recorded and not owner_trusted(phema,rows,user['id']):
             # The pages of the local resources it calls; a link whose agent the viewer chooses may reach any of them.
             named={a for r in refs if isinstance(a:=r['target'].get('agentId'),str)}
             chosen=any(not isinstance(r['target'].get('agentId'),str) for r in refs)
-            exact,newer=await component_pages(self.network,phema,local&named|(local if chosen else set()))
+            # Asked first: a component's own page is decided by the programs on this computer alone. Whether the
+            # Terminal ships it (bundled) reads local_entries, which also looks again at what other computers share
+            # through Plaza, so a slow Plaza held Local Chat's own page for up to 30 s (O12, walk round 9). The
+            # decision is the same either way: its own when a component ships it exactly or the Terminal ships it.
+            began=time.monotonic()
+            try:exact,newer=await component_pages(self.network,phema,local&named|(local if chosen else set()))
+            finally:steps['pages']=time.monotonic()-began
+            if not exact:
+                began=time.monotonic()
+                try:exact=await bundled(self.network,user,phema)
+                finally:steps['bundled']=time.monotonic()-began
             if not exact:
                 self.log(key,phema,'declined','an earlier version of the page '+(newer['name'] or 'a program on this computer')
                          +' ships now; it asks for approval or an update.' if newer else

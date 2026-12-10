@@ -54,8 +54,6 @@ ADAPTERS['fugle']['/intraday/quote/{symbol}']['market.orderbook.v1']={'ticker','
 ADAPTERS['fugle']['/intraday/trades/{symbol}']={'market.trades.v1':{'ticker','last','priceKind','volume','volumeUnit','volumeScope','observedAt'}}
 
 from .research_sources import OPERATIONS, operations, operation_fields
-from .workspace import coverage as workspace_coverage
-ADAPTERS['lseg_workspace'] = workspace_coverage()
 # A model may read several exchange tables; each operation covers the fields its own table gives.
 for source, schemas in OPERATIONS.items():
     for schema in schemas:

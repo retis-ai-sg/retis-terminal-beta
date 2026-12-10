@@ -110,6 +110,7 @@ Filename: "{app}\RetisTerminal.exe"; Description: "{cm:OpenNow}"; Flags: nowait 
 [UninstallRun]
 ; The MAS Manager and the components it runs (Local yfinance) use this app's Python: stop them and remove the
 ; manager's login item first, so no running program keeps the app's files.
+Filename: "{app}\RetisTerminal.exe"; Parameters: "--quit-for-update"; Flags: runhidden waituntilterminated; RunOnceId: "QuitTray"
 Filename: "{app}\python\python.exe"; Parameters: "-I ""{app}\kit\retis_desktop.py"" manager-stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopManager"
 Filename: "{app}\python\python.exe"; Parameters: "-I ""{app}\kit\retis_desktop.py"" stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopTerminal"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM RetisTerminal.exe"; Flags: runhidden waituntilterminated; RunOnceId: "StopTray"
@@ -135,6 +136,21 @@ begin
   end;
 end;
 
+procedure AskTrayToQuit();
+var
+  Code: Integer;
+begin
+  { First ask a running tray app to quit, as its own Quit does: it stops the Terminal and, if that fails, asks the
+    person. The new tray app, taken out of this installer, asks it (the app folder still holds the old one, which knows nothing
+    of --quit-for-update). A tray app from before this one can't be asked; it, and one still stopping after the wait,
+    are stopped below as before. }
+  try
+    ExtractTemporaryFile('RetisTerminal.exe');
+    Exec(ExpandConstant('{tmp}\RetisTerminal.exe'), '--quit-for-update', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  except
+  end;
+end;
+
 procedure StopRunning();
 var
   Code: Integer;
@@ -154,6 +170,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  AskTrayToQuit();
   StopRunning();
   Result := '';
 end;

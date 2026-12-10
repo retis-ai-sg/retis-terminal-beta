@@ -21,6 +21,9 @@ const ACTION_WORDS={closed:'The view is not open; open its Browser window first.
  * these to itself (it keeps its last picture when a view declines), so they are not translated. */
 const PREVIEW_WORDS={cannot:'This view cannot draw a preview.',busy:'This view is busy.',drawing:'A preview is already being drawn.',
  late:'This view did not draw a preview in time.',gone:'This view closed.',failed:'This view did not draw a preview.'};
+/* Unsaved work (`AgentView#save`): the container asks a view that said it has unsaved work to save it, before it closes. */
+const SAVE_WORDS={none:"This view has nothing to save.",cannot:'Open this view to save it.',late:'The view did not save in time.',
+ gone:'The view closed before it saved.',failed:"The view couldn't save."};
 // While an action runs, the view can't start, stop or drop work unless the action's declared effect is for that.
 const FENCED=['schedule','run-now','stop-run','kept-drop'],UNFENCED=['schedule','delete'];
 /** A link a view asks to open (`openLink`): an absolute http or https address of at most 2,048 characters, with no
@@ -70,6 +73,22 @@ export function viewPresentation(value){
  }
  return out;
 }
+/** What a view says about its unsaved work (`phemacastAgentView.unsaved.set`): null when it has none, else a short
+ * plain-text label of what is unsaved (at most 120 characters) and whether the view gave a save step (`onSave`). The
+ * container shows the label, as it came, when the person closes or quits. */
+export function unsavedState(value){
+ if(value===null||value===undefined)return null;
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>key!=='what'&&key!=='canSave'))throw Error('Say what is unsaved in a few words');
+ const what=typeof value.what==='string'?value.what.replace(/\s+/g,' ').trim():'';
+ if(!what||what.length>120||UNSAFE_TEXT.test(what)||typeof value.canSave!=='boolean')throw Error('Say what is unsaved in a few words');
+ return {what,canSave:value.canSave};
+}
+/** A view's answer to Save: {saved: true}, or {saved: false, reason} with a short plain-text reason. */
+export function saveAnswer(value){
+ if(value?.saved===true)return {saved:true};
+ const reason=typeof value?.reason==='string'?value.reason.replace(UNSAFE_ALL,' ').trim().slice(0,200):'';
+ return {saved:false,reason:reason||SAVE_WORDS.failed};
+}
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const utf64=text=>btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 function encoded(text){const data=new TextEncoder().encode(text);let raw='';for(let n=0;n<data.length;n+=8192)raw+=String.fromCharCode(...data.subarray(n,n+8192));return btoa(raw);}
@@ -81,8 +100,14 @@ function plazaList(value){
   ||typeof row.url!=='string'||row.url.length>200||!/^https?:\/\/[^/?#@\s]+$/i.test(row.url)||typeof row.current!=='boolean'||typeof row.authorized!=='boolean'))throw Error('Invalid Plaza list');
  return value.map(({url,current,authorized})=>({url,current,authorized}));
 }
+function sourceList(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length>32||Object.entries(value).some(([schema,row])=>!/^[A-Za-z0-9_.:-]{1,120}$/.test(schema)
+  ||!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).some(key=>!['agentId','name','from'].includes(key))||typeof row.agentId!=='string'||!/^[A-Za-z0-9_.:-]{1,200}$/.test(row.agentId)
+  ||typeof row.name!=='string'||row.name.length>120||!['block','phema'].includes(row.from)))throw Error('Invalid data sources');
+ return Object.fromEntries(Object.entries(value).map(([schema,{agentId,name,from}])=>[schema,{agentId,name,from}]));
+}
 export function presentationContext(value={}){
- const keys=['locale','timezone','theme','density','colors','format','plazas'];
+ const keys=['locale','timezone','theme','density','colors','format','plazas','dataSources','showSource'];
  if(!value||typeof value!=='object'||Object.keys(value).some(key=>!keys.includes(key)))throw Error('View context may contain presentation fields only');
  const context={locale:'en',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,theme:'light',density:'compact',colors:{},format:{},...value};
  if(typeof context.locale!=='string'||context.locale.length>35||typeof context.timezone!=='string'||context.timezone.length>80||typeof context.theme!=='string'||!/^[-a-z0-9]{1,40}$/i.test(context.theme)||!['compact','comfortable'].includes(context.density))throw Error('Invalid presentation context');
@@ -91,11 +116,24 @@ export function presentationContext(value={}){
  // The viewer's display format (phemacast/web/value-format.js): a few short settings, never data.
  if(!context.format||Array.isArray(context.format)||typeof context.format!=='object'||Object.keys(context.format).length>8||Object.entries(context.format).some(([name,setting])=>!/^[A-Za-z]{1,20}$/.test(name)||!['string','number','boolean'].includes(typeof setting)||String(setting).length>20))throw Error('Invalid display format');
  if(context.plazas!==undefined)context.plazas=plazaList(context.plazas);
+ // One source per schema: the source the viewer chose for each schema the page declares, and whether sources show.
+ if(context.dataSources!==undefined)context.dataSources=sourceList(context.dataSources);
+ if(context.showSource!==undefined&&typeof context.showSource!=='boolean')throw Error('Invalid source display');
  return structuredClone(context);
 }
 export async function sha256(value){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,'0')).join('');}
 const sdk=`(()=>{
- const decode=${decode};let port=null,sequence=0,context=null;const pending=new Map(),actions=new Map();
+ const decode=${decode};let port=null,sequence=0,context=null,unsaved=null,saver=null;const pending=new Map(),actions=new Map();
+ // Unsaved work: the view says what, and gives its own save step; the container asks before it closes.
+ const tellUnsaved=()=>{if(port)send('unsaved',unsaved?{what:unsaved,canSave:!!saver}:null).catch(()=>{});};
+ async function save(data){
+  if(typeof data.id!=='string'||!/^save-[0-9]+$/.test(data.id))return;let reply;
+  try{if(!saver)throw Error("${SAVE_WORDS.cannot}");const result=await saver();
+   reply={ok:true,value:result&&typeof result==='object'&&result.saved===false?{saved:false,reason:String(result.reason||'')}:{saved:true}};
+   if(reply.value.saved){unsaved=null;}}
+  catch(error){reply={ok:true,value:{saved:false,reason:String(error&&error.message||error||'')}};}
+  port.postMessage({schema:'${PROTOCOL}',type:'save-reply',id:data.id,...reply});
+ }
  function apply(value){context={...context,...value};document.documentElement.lang=context.locale;
   document.documentElement.dataset.theme=context.theme;for(const [name,value] of Object.entries(context.colors||{}))if(/^[a-z-]+$/.test(name)&&/^#[a-f0-9]{3,8}$/i.test(value))document.documentElement.style.setProperty('--'+name,value);}
  // An action the container asks for (actions.handle): the view's own function runs it and its answer goes back.
@@ -121,13 +159,15 @@ const sdk=`(()=>{
   schedule:value=>send('schedule',value),runs:()=>send('runs',{}),runNow:value=>send('run-now',value),stopRun:value=>send('stop-run',value),
   kept:Object.freeze({read:key=>send('kept-read',{key}),write:(key,value)=>send('kept-write',{key,value}),drop:key=>send('kept-drop',{key})}),
   actions:Object.freeze({handle:(name,fn)=>{if(typeof name!=='string'||!/^[a-z][a-z0-9_]{0,63}$/.test(name)||typeof fn!=='function')throw Error('Name the action and give it a function');actions.set(name,fn);}}),
+  unsaved:Object.freeze({set:value=>{const what=value&&typeof value==='object'?String(value.what??'').replace(/\\s+/g,' ').trim().slice(0,120):'';unsaved=value&&what?what:null;tellUnsaved();},
+   onSave:fn=>{if(fn!==null&&typeof fn!=='function')throw Error('Give onSave a function');saver=fn;if(unsaved)tellUnsaved();}}),
   get context(){return context;}}),writable:false});
  addEventListener('message',function connect(event){if(event.source!==parent||event.data?.schema!=='${PROTOCOL}'||event.data.type!=='connect'||event.ports.length!==1||port)return;
   port=event.ports[0];apply(event.data.context);
   port.onmessage=message=>{const data=message.data;if(data?.schema!=='${PROTOCOL}')return;if(data.type==='event'){dispatchEvent(new CustomEvent('phemacast:event',{detail:data.value}));return;}
    if(data.type==='context'){apply(data.context);document.dispatchEvent(new CustomEvent('phemacast:context',{detail:context}));return;}
-   if(data.type==='action'){answer(data);return;}const wait=pending.get(data.id);if(!wait)return;pending.delete(data.id);clearTimeout(wait.timer);data.ok?wait.resolve(data.value):wait.reject(Error(data.error||'Operation failed'));};port.start();
-  dispatchEvent(new CustomEvent('phemacast:ready',{detail:context}));
+   if(data.type==='action'){answer(data);return;}if(data.type==='save'){save(data);return;}const wait=pending.get(data.id);if(!wait)return;pending.delete(data.id);clearTimeout(wait.timer);data.ok?wait.resolve(data.value):wait.reject(Error(data.error||'Operation failed'));};port.start();
+  if(unsaved)tellUnsaved();dispatchEvent(new CustomEvent('phemacast:ready',{detail:context}));
   (0,eval)(decode('__OWNER_SCRIPT__'));
  });
  parent.postMessage({schema:'${PROTOCOL}',type:'ready'},'*');
@@ -139,7 +179,7 @@ function renderReview(value,root){
  }root.append(list);
 }
 export class AgentView {
- constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},onSettled=()=>{},openPhema=null,startTimeoutMs=20000,previewTimeoutMs=10000}){this.root=root;this.openPhema=openPhema;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.onSettled=onSettled;this.startTimeoutMs=startTimeoutMs;this.previewTimeoutMs=previewTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
+ constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},onSettled=()=>{},onUnsaved=()=>{},openPhema=null,startTimeoutMs=20000,previewTimeoutMs=10000}){this.onUnsaved=onUnsaved;this.unsaved=null;this.saves=new Map();this.saveSequence=0;this.root=root;this.openPhema=openPhema;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.onSettled=onSettled;this.startTimeoutMs=startTimeoutMs;this.previewTimeoutMs=previewTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
   this.spec=null;this.sourceMode=null;this.running=null;this.actionSequence=0;this.previews=new Map();this.previewSequence=0;}
  async mount(spec){
   const epoch=++this.epoch;
@@ -160,7 +200,7 @@ export class AgentView {
   const frame=document.createElement('iframe');frame.title=spec.title||'Agent view';frame.setAttribute('sandbox','allow-scripts allow-forms');frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('credentialless','');frame.style.cssText='display:block;border:0;width:100%;height:100%;min-height:0;background:transparent';
   if(runtimeText)frame.src=spec.runtime.path.replace(/\/frame\.js$/,'/frame');
   else frame.srcdoc='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+escape(csp)+'">'+(runtimeText?'<main></main>':'<style nonce="'+nonce+'">'+(spec.assets.style?.text||'').replace(/<\/style/gi,'<\\/style')+'</style>'+spec.html)+'<script nonce="'+nonce+'">'+bootstrap.replace(/<\/script/gi,'<\\/script')+'<\/script>';
-  const previous=this.frame,previousMount=this.mountId;this.cleanup?.();this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();
+  const previous=this.frame,previousMount=this.mountId;this.cleanup?.();this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.endSaves();this.setUnsaved(null);
   // The verified mount spec, kept for its declared AI actions (spec.aiActions) and source mode.
   this.spec=spec;this.sourceMode=spec.sourceMode;this.mountId=spec.mountId;this.port?.close();this.port=null;this.frame=frame;
   if(previousMount)this.transport('close',{},previousMount).catch(()=>this.onStatus('Previous view close pending'));
@@ -173,7 +213,9 @@ export class AgentView {
     if(data?.schema===PROTOCOL&&data.type==='action-reply'){if(this.frame===frame&&epoch===this.epoch)this.actionReply(data,frame);return;}
     // So does a picture's (preview-N).
     if(data?.schema===PROTOCOL&&data.type==='preview-reply'){if(this.frame===frame&&epoch===this.epoch)this.previewReply(data,frame);return;}
-    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
+    // And a save's (save-N).
+    if(data?.schema===PROTOCOL&&data.type==='save-reply'){if(this.frame===frame&&epoch===this.epoch)this.saveReply(data,frame);return;}
+    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','unsaved',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
     try{
@@ -182,6 +224,13 @@ export class AgentView {
      if(data.type==='presentation'){
       const presentation=viewPresentation(value);if(presentation.title)frame.title=presentation.title;this.onPresentation(presentation);
       response={schema:PROTOCOL,id:data.id,ok:true,value:presentation};
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
+     if(data.type==='unsaved'){
+      // What the view says is unsaved; the container asks the person about it before it closes the view.
+      const state=unsavedState(value);this.setUnsaved(state);
+      response={schema:PROTOCOL,id:data.id,ok:true,value:{unsaved:!!state}};
       if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
       return;
      }
@@ -306,11 +355,35 @@ export class AgentView {
   const text=typeof data.error==='string'?data.error.replace(UNSAFE_ALL,' ').trim().slice(0,200):'';
   wait.reject(Error(text||PREVIEW_WORDS.failed));
  }
+ setUnsaved(state){const before=JSON.stringify(this.unsaved);this.unsaved=state;if(JSON.stringify(state)!==before)try{this.onUnsaved(state);}catch{}}
+ /** Ask the open view to save its unsaved work with its own save step, before its container closes it. Answers
+  * {saved: true} or {saved: false, reason}; it never rejects. A view that said nothing is unsaved answers saved at once.
+  * An answer that doesn't come within `timeoutMs` (60 s) counts as not saved. */
+ save({timeoutMs=60000}={}){
+  if(!this.unsaved)return Promise.resolve({saved:true});
+  const port=this.port,frame=this.frame;
+  if(!port||!frame)return Promise.resolve({saved:false,reason:SAVE_WORDS.gone});
+  if(!this.unsaved.canSave)return Promise.resolve({saved:false,reason:SAVE_WORDS.cannot});
+  const id='save-'+(++this.saveSequence),wait=Number.isFinite(timeoutMs)&&timeoutMs>0?Math.min(timeoutMs,600000):60000;
+  return new Promise(resolve=>{
+   const timer=setTimeout(()=>{this.saves.delete(id);resolve({saved:false,reason:SAVE_WORDS.late});},wait);
+   this.saves.set(id,{frame,timer,resolve});
+   port.postMessage({schema:PROTOCOL,type:'save',id});
+  });
+ }
+ saveReply(data,frame){
+  const wait=typeof data.id==='string'?this.saves.get(data.id):null;if(!wait||wait.frame!==frame)return;
+  this.saves.delete(data.id);clearTimeout(wait.timer);
+  const answer=data.ok===true?saveAnswer(data.value):saveAnswer({saved:false,reason:data.error});
+  if(answer.saved)this.setUnsaved(null);
+  wait.resolve(answer);
+ }
+ endSaves(){for(const wait of this.saves.values()){clearTimeout(wait.timer);wait.resolve({saved:false,reason:SAVE_WORDS.gone});}this.saves.clear();}
  endPreviews(){for(const wait of this.previews.values()){clearTimeout(wait.timer);wait.reject(Error(PREVIEW_WORDS.gone));}this.previews.clear();}
  pushEvent(value){if(this.port&&JSON.stringify(value).length<=MAX&&value?.schema==='phemacast:agent-event/1')this.port.postMessage({schema:PROTOCOL,type:'event',value});}
  // A new theme (or other presentation field) reaches the open view without remounting it.
  updateContext(value){const context=presentationContext(value);this.context={...this.context,...context};this.port?.postMessage({schema:PROTOCOL,type:'context',context});}
- dispose(){this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.spec=null;this.compositionChannel?.close();if(this.mountId)this.transport('close',{},this.mountId).catch(()=>{});this.epoch++;this.cleanup?.();this.port?.close();this.port=null;this.frame?.remove();this.frame=null;this.pending.clear();}
+ dispose(){this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.endSaves();this.setUnsaved(null);this.spec=null;this.compositionChannel?.close();if(this.mountId)this.transport('close',{},this.mountId).catch(()=>{});this.epoch++;this.cleanup?.();this.port?.close();this.port=null;this.frame?.remove();this.frame=null;this.pending.clear();}
 }
 export function confirmationDialog(proposal){return new Promise(resolve=>{
  const dialog=document.createElement('dialog');const title=document.createElement('strong');title.textContent='Approve '+(proposal.label||proposal.operationId);

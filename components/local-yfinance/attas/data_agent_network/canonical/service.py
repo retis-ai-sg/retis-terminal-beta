@@ -53,7 +53,11 @@ from .history import history_parameters, history_observations
 # through Terminal projections with the viewer's own key (2026-11-26).
 # 21.0.0: company.foreign-holding.v1 (foreign investors' shares and percent of issued shares, each trading day); FinMind
 # answers it, company.institutional.v1 and company.margin.v1 with history through Terminal projections (2026-12-03).
-MAPPING_VERSION = '21.0.0'
+# 22.0.0: TWSE's margin balances read a blank cell as 0 and a missing column as unknown (730b7171, 2026-12-06), which
+# changed the source runtime under 21.0.0 (2026-12-08).
+# 23.0.0: the LSEG Workspace source no longer maps its own replies (canonical/workspace.py removed); the Data
+# Consultant's reviewed recipes map them, and the source refuses canonical requests (2026-12-08).
+MAPPING_VERSION = '24.0.0'
 # Models whose rows belong to no listing: a request names no instruments, only how many items and, optionally, which
 # of the source's feed tags to read.
 FEED_MODELS = ('research.news_feed.v1',)
@@ -76,7 +80,7 @@ MIXED_PERIODS = 'Rows compare different reporting periods; see Period.'
 @lru_cache(maxsize=1)
 def implementation_digest():
     root = Path(__file__).parent
-    files=[root/name for name in ('service.py','finance.py','earnings.py','history.py','coverage.py','stream.py','research_sources.py','research_models.py','analytics.py','workspace.py')]
+    files=[root/name for name in ('service.py','finance.py','earnings.py','history.py','coverage.py','stream.py','research_sources.py','research_models.py','analytics.py')]
     files.extend(root.parent/'provider_runtime'/name for name in ('yfinance.py','fugle.py','stream_hub.py'))
     return hashlib.sha256(b''.join(file.read_bytes() for file in files)).hexdigest()
 
@@ -234,11 +238,6 @@ def model_plan(source, request):
     if not mapping: raise ValueError('No installed source mapping for this model.')
     if request.get('mapping_ref') and request['mapping_ref'] != reference(mapping):
         raise ValueError('Requested mapping is not the installed immutable version.')
-    if source.vendor_id == 'lseg_workspace':
-        from .workspace import steps as workspace_steps
-        if bindings is not None and any(b['type']!='RIC' for b in bindings):raise ValueError('Workspace price models require RIC bindings.')
-        steps = workspace_steps(source, schema, tickers, fields, span, query.get('arguments', {}), symbols if bindings is not None else None)
-        return {'schema':schema,'model':model,'mapping':mapping,'query':query,'fields':fields,'steps':steps,'range':span,'invalid':invalid}
     steps = []
     endpoints = list(source.spec_snapshot.endpoints) if source.spec_snapshot else []
     for operation in operations(source.vendor_id, schema, set(fields), span):
@@ -327,9 +326,6 @@ def issuer_step(payload, step):
 def converted_rows(source_id, payload, step, plan):
     ticker, operation = step['ticker'], step['operation']
     schema, fields = plan['schema'], plan['fields']
-    if source_id == 'lseg_workspace':
-        from .workspace import convert
-        return convert(payload, step, schema)
     if isinstance(payload, dict) and payload.get('symbol'):
         actual = str(payload['symbol']).upper()
         expected = str(step['parameters'].get('symbol') or ticker).upper()

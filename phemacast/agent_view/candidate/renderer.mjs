@@ -29,6 +29,9 @@ export const say=(word,locale)=>{const code=String(locale||'en'),words=Object.ha
 /** The root of an open view announces this (bubbling) a second after the view's calls have all answered: a good
  * moment for its container to ask the handle's `preview(limits)` for a picture to keep. */
 export const VIEW_SETTLED='phemacast:agent-view-settled';
+/** The root of an open view announces this (bubbling) when what the view says is unsaved changes; `detail` is
+ * {what, canSave} or null. The container asks the handle's `unsaved()` and `save()` before it closes the view. */
+export const VIEW_UNSAVED='phemacast:agent-view-unsaved';
 
 export function mountAgentView(root,reference,context,{request,presentation,compositionContext,onPresentation,openPhema,hostRelease,runtimeDigest,startTimeoutMs}){
  Object.assign(root.style,{display:'flex',flexDirection:'column',flex:'1',minHeight:'0',overflow:'hidden'});
@@ -46,6 +49,7 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  Object.assign(reload.style,{font:'inherit',color:'inherit',background:'transparent',border:'1px solid currentColor',borderRadius:'4px',padding:'2px 8px',cursor:'pointer'});
  stale.append(note,reload);target.parentNode.insertBefore(stale,target);
  const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,openPhema,startTimeoutMs,onSettled:settled,
+  onUnsaved:state=>{if(!closed&&root.isConnected)root.dispatchEvent(new CustomEvent(VIEW_UNSAVED,{bubbles:true,detail:state?{...state}:null}));},
   ...(compositionContext?{compositionChannel:value=>new CompositionViewChannel({...compositionContext(root,value),reference:value,onStale:()=>{if(!closed)stale.style.display='flex';}})}:{}),
   // Mounting replaces the target's children; bring the status back when it has something to say.
   onStatus:value=>{status.textContent=value;status.hidden=value==='Mounted';if(!status.hidden&&!status.isConnected)target.prepend(status);if(status.hidden)settled();}});
@@ -61,5 +65,7 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  // The dispose function is also the container's handle on the open view: the actions it offers AI apps, and a way to
  // ask it to take one (the container checks each call before it gets here), and its picture.
  const dispose=()=>{closed=true;clearTimeout(settling);removeEventListener('phemacast:presentation-changed',follow);stale.remove();node.dispose();};
- return Object.assign(dispose,{action:(name,input,options)=>node.action(name,input,options),actions:()=>node.actions,mountId:()=>node.mountId,preview});
+ // Unsaved work the view reports (`unsaved()`: {what, canSave} or null) and its own save step (`save()`: never rejects).
+ const unsaved=()=>closed?null:node.unsaved,save=options=>closed?Promise.resolve({saved:false,reason:'The view closed before it saved.'}):node.save(options);
+ return Object.assign(dispose,{action:(name,input,options)=>node.action(name,input,options),actions:()=>node.actions,mountId:()=>node.mountId,preview,unsaved,save});
 }

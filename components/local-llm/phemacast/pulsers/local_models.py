@@ -8,6 +8,14 @@ seconds. Products that share a default port are told apart by what their list sa
 
 Only loopback is ever asked: a prompt never leaves this computer. A server that asks for a key is reported, not used.
 
+`context_window` says how many tokens a model reads at once, its question and its answer together, so Local Chat sends
+only as much of a conversation as fits: a loaded model's own window from Ollama (`/api/ps`) and LM Studio
+(`/api/v1/models`), and vLLM's from its model list (`max_model_len`). A model that isn't loaded yet, or a server that
+doesn't say, gets 4,096 tokens, the window Ollama and LM Studio load a model with unless their settings say more.
+
+`abilities` says whether a model reads pictures and calls tools (Local Chat phase 4), as Ollama (`/api/show`) and LM
+Studio (`/api/v1/models`) say; the other servers don't, so Local Chat tries and `learn` keeps what a refusal showed.
+
 `LocalLLMPulser` is an `LLMPulser` whose local providers are the servers that answer now, one provider per server.
 A call goes to the server that lists the requested model; with no model named, to the preferred model or the first
 one found. Vendor providers in its configuration are published for the viewer's own key only and never called here.
@@ -28,12 +36,24 @@ from phemacast.pulsers.local_servers import KNOWN_SERVERS, default_url
 # What a model list's `owned_by` says about the product that serves it.
 OWNED_BY = {'vllm': ('vllm', 'vLLM'), 'llamacpp': ('llamacpp', 'llama.cpp'), 'sglang': ('sglang', 'SGLang'),
             'organization_owner': ('lmstudio', 'LM Studio')}
-EMBEDDING = re.compile(r'embed', re.IGNORECASE)  # embedding models are listed too, but can't chat
+# The product a model list's `owned_by` names, for reading its models' context windows (Ollama says `library`).
+PRODUCT_OF = {**{owner: product for owner, (product, _) in OWNED_BY.items()}, 'library': 'ollama'}
+# Embedding models are listed too, but can't chat: those named so, and the usual families that aren't (bge-m3,
+# all-minilm, e5, gte). Local Chat also leaves out the embedding model chosen in its settings, whatever its name.
+EMBEDDING = re.compile(r'embed|(^|[/:_-])(bge|gte|e5|minilm|all-minilm)([/:_.-]|$)', re.IGNORECASE)
 SERVER_ID = re.compile(r'[^a-z0-9]+')
 MAX_MODELS = 200
 CACHE_SECONDS = 10.0
 PROBE_SECONDS = 0.5
 LOOKUP_SECONDS = 2.0
+# A model's context window, in tokens: asked again after this many seconds (a model is loaded again with another one).
+WINDOW_SECONDS = 30.0
+# The window a model gets when its server doesn't say, or it isn't loaded yet: what Ollama and LM Studio load with
+# unless their settings say more (docs.ollama.com/context-length; LM Studio's default load setting).
+UNSTATED_WINDOW = 4096
+NUM_CTX = re.compile(r'^\s*num_ctx\s+(\d+)\s*$', re.MULTILINE)
+# What a model can do does not change while it is installed: asked again after this many seconds.
+ABILITY_SECONDS = 600.0
 
 
 def loopback_url(url: Any) -> str:
@@ -106,6 +126,11 @@ def _said(language: str, ready, empty, keyed, failed) -> str:
             'No local model server is running. Start Ollama, LM Studio, vLLM or another OpenAI-compatible server on this computer.')
 
 
+def _tokens(value: Any) -> Optional[int]:
+    """A context window a server states, in tokens, when it is a sensible whole number."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 256 <= value <= 100_000_000 else None
+
+
 class LocalModels:
     """The model servers that answer on this computer, asked again at most every `cache_seconds`."""
 
@@ -125,11 +150,17 @@ class LocalModels:
                                **({} if name.strip() else {'unnamed': address})})
         self.scan = bool(scan)
         self.known = {key: dict(value) for key, value in (known or {}).items() if isinstance(value, Mapping)}
-        self.client = client or httpx.Client(follow_redirects=False, trust_env=False)
+        self.client = client or httpx.Client(follow_redirects=False, trust_env=False)  # tls: third-party (model servers)
         self.cache_seconds, self.probe_seconds = cache_seconds, probe_seconds
         self._lock = threading.Lock()
         self._found: Optional[List[Dict[str, Any]]] = None
         self._at = 0.0
+        self._windows: Dict[tuple, tuple] = {}
+        # The window each model was last seen loaded with, the best guess for when its server loads it again (O5).
+        self._loaded: Dict[tuple, int] = {}
+        # What each model can do (pictures, tools), as its server says, and what a refusal showed (phase 4).
+        self._abilities: Dict[tuple, tuple] = {}
+        self._learned: Dict[tuple, Dict[str, bool]] = {}
 
     # --- asking the servers --------------------------------------------------------------------------------
 
@@ -174,12 +205,19 @@ class LocalModels:
         for owner, (product, name) in OWNED_BY.items():
             if owner in owners and not candidate['added']:
                 server['id'], server['name'] = product, name
-        models = []
+        server['product'] = next((PRODUCT_OF[owner] for owner in PRODUCT_OF if owner in owners), candidate.get('slot', ''))
+        models, windows, embeddings = [], {}, []
         for row in rows[:MAX_MODELS]:
             model = row.get('id') if isinstance(row, dict) else None
-            if isinstance(model, str) and model.strip() and len(model) <= 200 and not EMBEDDING.search(model):
+            if isinstance(model, str) and model.strip() and len(model) <= 200 and EMBEDDING.search(model):
+                embeddings.append(model.strip())  # for Local Chat's documents (phemacast/llm_chat/documents.py)
+            elif isinstance(model, str) and model.strip() and len(model) <= 200:
                 models.append(model.strip())
+                if _tokens(row.get('max_model_len')):  # vLLM says each model's window in its list
+                    windows[model.strip()] = _tokens(row['max_model_len'])
         server['models'] = list(dict.fromkeys(models))
+        server['embeddings'] = list(dict.fromkeys(embeddings))
+        server['windows'] = windows
         server['state'] = 'ready' if server['models'] else 'empty'
         if not server['models'] and server['id'] == 'lmstudio':
             server['downloaded'] = self.lmstudio_downloaded(candidate['url'])
@@ -211,6 +249,125 @@ class LocalModels:
                     found.append(server)
                 self._found, self._at = found, time.monotonic()
             return [dict(server, models=list(server['models'])) for server in self._found]
+
+    # --- context windows -----------------------------------------------------------------------------------
+
+    def context_window(self, url: str, model: str) -> int:
+        """How many tokens `model` on the server at `url` reads at once, its question and its answer together: the
+        loaded model's own window where its server says it, else UNSTATED_WINDOW. Asked again after WINDOW_SECONDS."""
+        key = (url, model)
+        with self._lock:
+            kept = self._windows.get(key)
+        if kept and time.monotonic() - kept[1] < WINDOW_SECONDS:
+            return kept[0]
+        server = next((s for s in self.servers() if s['url'] == url), {})
+        root = url[:-len('/v1')] if url.endswith('/v1') else url
+        try:
+            if server.get('product') == 'ollama':
+                window = self._ollama_window(root, model)
+            elif server.get('product') == 'lmstudio':
+                window = self._lmstudio_window(root, model)
+            else:
+                window = None
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            window = None
+        window = window or (server.get('windows') or {}).get(model) or UNSTATED_WINDOW
+        with self._lock:
+            self._windows[key] = (window, time.monotonic())
+        return window
+
+    def _seen_loaded(self, root: str, model: str, window: Optional[int] = None) -> Optional[int]:
+        """Keep the window `model` is loaded with now; without one, the window it was last seen loaded with."""
+        with self._lock:
+            if window:
+                self._loaded[(root, model)] = window
+            return self._loaded.get((root, model))
+
+    def _ollama_window(self, root: str, model: str) -> Optional[int]:
+        """Ollama: a loaded model's window (`/api/ps`); else the window it was last seen loaded with (the server's own
+        default can be larger than 4,096, O5); else the one its Modelfile sets (`num_ctx`), within the most the model
+        reads (`/api/show`); else the default it loads with."""
+        names = {model, model + ':latest', model.removesuffix(':latest')}
+        running = self.client.get(root + '/api/ps', timeout=LOOKUP_SECONDS).json()
+        for row in running.get('models') or []:
+            if isinstance(row, dict) and names & {row.get('name'), row.get('model')} and _tokens(row.get('context_length')):
+                return self._seen_loaded(root, model, _tokens(row['context_length']))
+        if self._seen_loaded(root, model):
+            return self._seen_loaded(root, model)
+        shown = self.client.post(root + '/api/show', json={'model': model}, timeout=LOOKUP_SECONDS).json()
+        info = shown.get('model_info') if isinstance(shown.get('model_info'), dict) else {}
+        most = max((_tokens(value) or 0 for key, value in info.items() if str(key).endswith('.context_length')), default=0)
+        found = NUM_CTX.search(shown.get('parameters') or '') if isinstance(shown.get('parameters'), str) else None
+        window = _tokens(int(found.group(1))) if found else None
+        window = window or UNSTATED_WINDOW
+        return min(window, most) if most else window
+
+    def _lmstudio_window(self, root: str, model: str) -> Optional[int]:
+        """LM Studio: the window a loaded instance of the model has (`loaded_instances[].config.context_length`); a model
+        it loads when asked gets the window it was last seen loaded with, else its default."""
+        body = self.client.get(root + '/api/v1/models', timeout=LOOKUP_SECONDS).json()
+        for row in body.get('models') or []:
+            if not isinstance(row, dict):
+                continue
+            instances = [item for item in row.get('loaded_instances') or [] if isinstance(item, dict)]
+            chosen = [item for item in instances if item.get('id') == model] or (instances if row.get('key') == model else [])
+            for item in chosen:
+                window = _tokens((item.get('config') or {}).get('context_length'))
+                if window:
+                    return self._seen_loaded(root, model, window)
+            if row.get('key') == model and not instances:
+                most = _tokens(row.get('max_context_length'))
+                return self._seen_loaded(root, model) or (min(UNSTATED_WINDOW, most) if most else UNSTATED_WINDOW)
+        return None
+
+    # --- what a model can do -------------------------------------------------------------------------------
+
+    def abilities(self, url: str, model: str) -> Dict[str, Optional[bool]]:
+        """Whether `model` reads pictures (`vision`) and calls tools (`tools`), as its server says: Ollama in
+        `/api/show` (`capabilities`), LM Studio in `/api/v1/models` (`capabilities.vision`, `trained_for_tool_use`; an
+        older one's `type: vlm`). None where the server doesn't say (vLLM, llama.cpp and the rest): Local Chat then tries,
+        and what a refusal teaches (`learned`) is kept for as long as Local LLM runs. Asked again after ABILITY_SECONDS."""
+        key = (url, model)
+        with self._lock:
+            kept = self._abilities.get(key)
+            learned = dict(self._learned.get(key) or {})
+        if kept and time.monotonic() - kept[1] < ABILITY_SECONDS:
+            return {**kept[0], **learned}
+        server = next((s for s in self.servers() if s['url'] == url), {})
+        root = url[:-len('/v1')] if url.endswith('/v1') else url
+        found: Dict[str, Optional[bool]] = {'vision': None, 'tools': None}
+        try:
+            if server.get('product') == 'ollama':
+                shown = self.client.post(root + '/api/show', json={'model': model}, timeout=self.probe_seconds * 2).json()
+                capabilities = shown.get('capabilities') if isinstance(shown, dict) else None
+                if isinstance(capabilities, list):
+                    found = {'vision': 'vision' in capabilities, 'tools': 'tools' in capabilities}
+            elif server.get('product') == 'lmstudio':
+                body = self.client.get(root + '/api/v1/models', timeout=self.probe_seconds * 2).json()
+                for row in body.get('models') or [] if isinstance(body, dict) else []:
+                    instances = [item.get('id') for item in row.get('loaded_instances') or [] if isinstance(item, dict)]
+                    if not isinstance(row, dict) or model not in (row.get('key'), *instances):
+                        continue
+                    capabilities = row.get('capabilities')
+                    if isinstance(capabilities, dict):
+                        found = {'vision': capabilities.get('vision') if isinstance(capabilities.get('vision'), bool) else None,
+                                 'tools': capabilities.get('trained_for_tool_use')
+                                 if isinstance(capabilities.get('trained_for_tool_use'), bool) else None}
+                    elif isinstance(capabilities, list):
+                        found = {'vision': None, 'tools': 'tool_use' in capabilities}
+                    if row.get('type') == 'vlm':
+                        found['vision'] = True
+                    break
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            pass
+        with self._lock:
+            self._abilities[key] = (found, time.monotonic())
+        return {**found, **learned}
+
+    def learn(self, url: str, model: str, **abilities: bool):
+        """What a server's refusal showed a model can't do (it said it can't read pictures, or can't call tools)."""
+        with self._lock:
+            self._learned.setdefault((url, model), {}).update(abilities)
 
     # --- what a pulser and the manager use ----------------------------------------------------------------
 

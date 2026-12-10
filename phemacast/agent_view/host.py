@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 
 from prompits.core.capabilities import digest, negotiate
 from .broker import AgentViewSession
-from .contracts import ai_action_titles, ai_actions, check, exact, live_rows, manifest_digest, resolve_contracts, validate_manifest, verify_assets
+from .contracts import ai_action_titles, ai_actions, intro, check, exact, live_rows, manifest_digest, resolve_contracts, validate_manifest, verify_assets
 
 
 async def result(value):
@@ -167,6 +167,13 @@ class AgentViewHost:
         self.prune();mount=self.mounts.get(identity)
         if not mount or (mount['actor'],mount['window'])!=(context['actor'],context['window']):
             raise PermissionError('Mounted view unavailable for this user/window.')
+        if operation=='intro':
+            # The first-open intro the reviewed release publishes (contracts.INTRO), for the window's How to Use and
+            # its first opening. `key` names this view's intro version, for the Terminal's record that it was seen.
+            manifest=mount['session'].manifest;found=intro(manifest)
+            if not found:return {'intro':None}
+            key=manifest_digest({'publisher':manifest['publisher']['agentId'],'view':manifest['viewId'],'intro':found['id']})
+            return {'intro':{**found,'key':key}}
         if mount['session'].approval['expiresAt']<=time.time() and operation!='close':
             # Renewal only precedes a new proposal or a receipt observation.
             # Never resend an invocation or carry old write confirmations over.

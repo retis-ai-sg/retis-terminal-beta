@@ -43,7 +43,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from fastapi import HTTPException
 
 from phemacast.agents.pulser import ConfigInput, Pulser, _read_config
-from phemacast.asset_storage.contracts import OPERATIONS, PULSE as CONSOLE
+from phemacast.asset_storage.contracts import ENVELOPE, OPERATIONS, PULSE as CONSOLE
 from prompits.core import directory_search
 from prompits.core.asset_collections import COLLECTIONS
 from prompits.core.asset_store import (PART_BYTES, TYPES, AssetError, AssetStore, Limits, Owner, Principal, decode,
@@ -90,6 +90,10 @@ class AssetStoragePulser(Pulser):
         if not settings.get('supported_pulses'):
             defaults = _read_config(DEFAULT_CONFIG)
             settings['supported_pulses'] = copy.deepcopy(defaults['supported_pulses'])
+        # The view's envelope is the contract's (contracts.py), whatever operations the configuration lists.
+        for pulse in settings['supported_pulses']:
+            if isinstance(pulse, dict) and pulse.get('name') == CONSOLE:
+                pulse['input_schema'] = copy.deepcopy(ENVELOPE)
         options = dict(settings.get('asset_storage') or {})
         self.asset_mode = options.get('mode', 'site')
         if self.asset_mode not in ('site', 'local'):
@@ -272,6 +276,14 @@ class AssetStoragePulser(Pulser):
     # ---- pulses ----------------------------------------------------------------------------------------------
 
     def get_pulse_data(self, input_data=None, pulse_name=None, pulse_address=None, output_schema=None):
+        return self._pulse_data(input_data, pulse_name, pulse_address, output_schema, None)
+
+    def local_pulse_data(self, input_data, pulse_name, asked):
+        """A pulse this computer's local resource runs (phemacast/network/pulser.py), with who asked: this computer, or
+        the account or device Retis MAS Manager's signed note names (phemacast/network/service.py)."""
+        return self._pulse_data(input_data, pulse_name, None, None, asked)
+
+    def _pulse_data(self, input_data, pulse_name, pulse_address, output_schema, asked):
         name = pulse_name or next((p.get('name') for p in self.supported_pulses
                                    if pulse_address and p.get('pulse_address') == pulse_address), None)
         if self.phema_library is not None and name in self.phema_library.operations:
@@ -285,11 +297,11 @@ class AssetStoragePulser(Pulser):
             raise HTTPException(422, 'Caller details are not accepted.')
         self._forget_deleted_accounts()
         if name == CONSOLE:
-            return self._console(caller, data)
+            return self._console(caller, data, asked)
         principal = self._principal(caller)
         with self._track_pulser_work(f'{name} request', f'Serving {name}.'):
             try:
-                return getattr(self, '_' + name)(principal, data)
+                return getattr(self, '_' + name)(principal, dict(data))
             except AssetError as exc:
                 raise HTTPException(exc.status, exc.message) from None
 
@@ -444,17 +456,22 @@ class AssetStoragePulser(Pulser):
 
     # ---- the Asset Storage view ------------------------------------------------------------------------------
 
-    def _console(self, caller: Any, data: Dict[str, Any]) -> Dict[str, Any]:
+    def _console(self, caller: Any, data: Dict[str, Any], asked: Any = None) -> Dict[str, Any]:
         """The view's one reference: {operation, parameters, request_key} -> {response | error, channel_receipt}."""
         receipt = data.get('request_key') if isinstance(data.get('request_key'), str) else None
         receipt_part = {'channel_receipt': receipt} if receipt else {}
-        try:
-            if set(data) != {'operation', 'parameters', 'request_key'} or data.get('operation') not in OPERATIONS \
-                    or not isinstance(data.get('parameters'), dict) or not receipt or len(receipt) > 200:
+        valid = set(data) == {'operation', 'parameters', 'request_key'} and data.get('operation') in OPERATIONS \
+            and isinstance(data.get('parameters'), dict) and bool(receipt) and len(receipt) <= 200
+        operation, params = (data['operation'], dict(data['parameters'])) if valid else ('', {})
+
+        def perform():
+            if not valid:
                 raise AssetError(422, 'Choose an Asset Storage operation.')
             principal = self._principal(caller)
-            with self._track_pulser_work(f"{CONSOLE} {data['operation']}", 'Serving the Asset Storage view.'):
-                answer = getattr(self, '_view_' + data['operation'])(principal, dict(data['parameters']))
+            with self._track_pulser_work(f'{CONSOLE} {operation}', 'Serving the Asset Storage view.'):
+                return getattr(self, '_view_' + operation)(principal, dict(params))
+        try:
+            answer = perform()
             return {'response': answer, **receipt_part}
         except AssetError as exc:
             return {'error': exc.message, **receipt_part}

@@ -1,0 +1,45 @@
+/* The notification centre (notices.js), a view's first-open intro (view-intro.js) and a window's Save and copy
+   picture (window-save.js). Loaded by notices.js when the Terminal starts. */
+
+/* The top bar's bell and its unread count. */
+.notice-bell{position:relative}
+.notice-count{position:absolute;top:3px;right:1px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--accent,#d9b580);color:#1f2021;font-size:9px;font-weight:700;line-height:15px;text-align:center;pointer-events:none}
+.notice-count[hidden]{display:none}
+
+/* The centre: a dialog as tall as the window allows, its list and detail filling what is left. */
+dialog.notices-dialog{width:min(1040px,calc(100vw - 32px));height:min(720px,calc(100dvh - 40px))}
+.notices-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line,#344150)}
+.notices-tools .button{padding:5px 12px}
+.notices-keep{display:flex;gap:6px;align-items:center;margin-left:auto;color:var(--muted,#83909d);font-size:12px}
+.notices-keep select{padding:4px 8px;font-size:12px}
+.notices-confirm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line,#344150);font-size:12px}
+.notices-confirm .button{padding:5px 12px}
+.notices-status{margin:0;padding:0 16px;color:var(--muted,#83909d);font-size:12px}
+.notices-status:empty{display:none}
+.notices-body{flex:1 1 auto;min-height:0;padding:8px 12px 12px;font-size:13px}
+.notices-body .ld-row[data-state="unread"] .ld-first{font-weight:600;color:var(--text,#e6edf3)}
+.notices-body .ld-row[data-state="unread"] .ld-first::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--accent,#d9b580);vertical-align:middle}
+.notice-detail h3{margin:2px 0 8px;font-size:14px;font-weight:600;line-height:1.4}
+.notice-body{margin:0 0 12px;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.notice-actions{display:flex;gap:8px;margin-top:12px}
+.notice-actions .button{padding:5px 12px}
+.notices-dialog .button.subtle.danger{border-color:var(--red,#e5484d);color:var(--red,#e5484d)}
+
+/* A view's first-open intro: a small card over its window, one step at a time. */
+.browser-grid:not(.window-canvas) .browser-window:has(>.view-intro){position:relative}
+.view-intro{position:absolute;right:14px;bottom:14px;z-index:30;width:min(340px,calc(100% - 28px));padding:12px 14px;border:1px solid var(--accent,#d9b580);border-radius:8px;background:var(--surface,#121820);color:var(--text,#e6edf3);box-shadow:0 10px 30px #0006}
+.view-intro:focus{outline:none}
+.view-intro-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.view-intro-head small{color:var(--muted,#83909d);font-size:11px}
+.view-intro-skip{padding:2px 6px;color:var(--muted,#83909d);font-size:11px}
+.view-intro-skip:hover{color:var(--text,#e6edf3)}
+.view-intro h3{margin:0 0 6px;font-size:14px;font-weight:600;line-height:1.4}
+.view-intro p{margin:0 0 12px;color:var(--muted,#9fb0c0);font-size:12.5px;line-height:1.6}
+.view-intro-actions{display:flex;align-items:center;gap:8px}
+.view-intro-actions .button{padding:6px 14px}
+.view-intro-dots{display:flex;gap:4px;margin-right:auto}
+.view-intro-dots i{width:6px;height:6px;border-radius:50%;background:var(--line,#344150)}
+.view-intro-dots i.is-on{background:var(--accent,#d9b580)}
+.view-intro-button{font-size:13px;font-weight:700}
+.view-intro-button[hidden]{display:none}
+.window-tools [data-save-window][aria-busy="true"]{opacity:.5;cursor:progress}

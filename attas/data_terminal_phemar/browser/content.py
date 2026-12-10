@@ -148,6 +148,34 @@ async def content_route(engine, instance, request, user):
         return {'snapshots': [s for s in store.list(user['id'], instance['phema']['id']) if s['browserSnapshot']], 'current': engine.public(instance).get('content'), 'sourceMode': instance.get('sourceMode', 'parameters'), 'references':reference_paths(effective(instance['phema'],instance.get('contentOverrides',{}))),
                 'dataSources':await data_sources(engine,instance,user)}
     body = await request.json()
+    if body.get('operation') in ('source-default','source-block','source-display'):
+        # One source per schema: the Phema's default for a schema, one block's own choice for one of its schemas, or
+        # whether blocks show their sources. None returns a schema to the automatic choice or the Phema default.
+        from ..source_choice import blocks, choose_default, choose_for_block, model_of, show_source
+        refs=reference_paths(instance['phema']);overrides=instance.get('contentOverrides',{});changed=[]
+        if body['operation']=='source-display':
+            if not isinstance(body.get('show'),bool):raise HTTPException(422,'Say whether blocks show their sources.')
+            overrides=show_source(overrides,body['show'])
+        else:
+            schema=body.get('schema');path=body.get('reference');entry=None
+            if not isinstance(schema,str) or (body['operation']=='source-block' and not isinstance(path,str)):raise HTTPException(422,'Name a schema (and, for a block, the block).')
+            if body.get('source') is not None:
+                directory=await engine.network.data_sources(user.get('token',''))
+                entry=next((e for e in directory if isinstance(e,dict) and e.get('id')==body['source']),None)
+                found=[s for f in blocks(refs).values() for s in f if s['id']==schema]
+                from ..source_choice import usable, fetches
+                if entry is None or not found or not usable(entry) or not fetches(entry) or not model_of(entry,found[0]):raise HTTPException(422,'Choose one of the listed data sources.')
+            try:overrides,changed=(choose_default(overrides,refs,schema,entry) if body['operation']=='source-default' else choose_for_block(overrides,refs,path,schema,entry))
+            except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+        instance['contentOverrides']=overrides;instance['sequence']+=1
+        from ..source_choice import choosable
+        refresh=[p for p in changed if choosable(refs.get(p) or {})]
+        if refresh and instance.get('sourceMode')!='snapshot':
+            old=instance.get('_contentTask')
+            if old:old.cancel();await asyncio.gather(old,return_exceptions=True)
+            instance['_contentTask']=asyncio.create_task(run_content(engine,instance,user,changed=[]))
+            start_manual(engine,instance,user,refresh)
+        return {'contentOverrides':overrides,'changed':changed,'dataSources':await data_sources(engine,instance,user)}
     if body.get('operation')=='source':
         # The viewer's data source for this Browser's data panels, or (with `reference`) for one panel, from the menu
         # in its heading; None returns them to the automatic choice.
@@ -176,9 +204,9 @@ async def content_route(engine, instance, request, user):
         if not ref or not isinstance(values,dict) or set(values)-POLICY_FIELDS:raise HTTPException(422,'Select a reference and its refresh/failure settings.')
         try:validate_reference({**ref,**values})
         except ValueError as exc:raise HTTPException(422,str(exc)) from exc
-        from ..source_choice import FIELD
-        kept=(instance.get('contentOverrides',{}).get(path) or {}).get(FIELD)  # Refresh settings keep the panel's chosen source.
-        instance.setdefault('contentOverrides',{})[path]={**copy.deepcopy(values),**({FIELD:kept} if kept else {})}
+        from ..source_choice import FIELD, SOURCES
+        before=instance.get('contentOverrides',{}).get(path) or {}  # Refresh settings keep the block's chosen sources.
+        instance.setdefault('contentOverrides',{})[path]={**copy.deepcopy(values),**{k:copy.deepcopy(before[k]) for k in (FIELD,SOURCES) if before.get(k)}}
         instance['sequence']+=1
         # Restart only the content scheduler, never financial datasets/streams.
         old=instance.get('_contentTask')
@@ -304,29 +332,38 @@ async def restore_snapshot(engine, instance, user, snapshot_id):
 
 
 async def panel_sources(engine, instance, user):
-    """Each data panel's source menu ({path: {sources, chosen}}); a page with no data panel asks no directory."""
-    from ..source_choice import by_panel, panels
+    """Each block's source menu ({path: {sources, chosen, schemas}}), and under ':phema' the Phema's default source for
+    each schema; a page with no block that reads data asks no directory."""
+    from ..source_choice import blocks
     refs = reference_paths(instance['phema']) if instance.get('phema') else {}
-    if not panels(refs):
+    if not blocks(refs):
         return {}
     network = getattr(engine, 'network', None)
     try:
         directory = await network.data_sources(user.get('token', '')) if network else []
     except HTTPException:
         directory = []  # The menus fill in when the Terminal can reach its directory again.
-    return by_panel(directory, refs, instance.get('contentOverrides', {}))
+    return menus(directory, refs, instance.get('contentOverrides', {}))
+
+
+def menus(directory, refs, overrides):
+    from ..source_choice import DEFAULT_KEY, block_rows, by_panel, schema_rows
+    legacy = by_panel(directory, refs, overrides)
+    result = {path: {**legacy.get(path, {'sources': [row for s in entry['schemas'] for row in s['sources']][:20], 'chosen': None}), **entry}
+              for path, entry in block_rows(directory, refs, overrides).items()}
+    result[DEFAULT_KEY] = schema_rows(directory, refs, overrides)
+    return result
 
 
 async def data_sources(engine, instance, user):
-    """The sources this viewer can choose for the Browser's data panels, and the current choice."""
-    from ..source_choice import candidates, chosen
+    """The sources this viewer can choose for the Browser's blocks, the current choice, and the per-schema menus."""
+    from ..source_choice import blocks, candidates, chosen
     refs = reference_paths(instance['phema']) if instance.get('phema') else {}
     network = getattr(engine, 'network', None)
     try:
-        directory = await network.data_sources(user.get('token', '')) if refs and network else []
+        directory = await network.data_sources(user.get('token', '')) if blocks(refs) and network else []
     except HTTPException:
         directory = []  # Sources are listed again when the Terminal can reach its directory.
-    from ..source_choice import by_panel
     listing = candidates(directory, refs)
     overrides = instance.get('contentOverrides', {})
-    return {**listing, 'chosen': chosen(overrides, refs), 'byPanel': by_panel(directory, refs, overrides)}
+    return {**listing, 'chosen': chosen(overrides, refs), 'byPanel': menus(directory, refs, overrides)}

@@ -361,7 +361,12 @@ month) counted in an IANA timezone from session_start, so intraday bars never sp
 two sessions: open first, high max, low min, close last, volume summed, count merged
 rows; same field names out, bar start as timestamp. rows_studies runs up to 16 calculate
 variants over named row fields in one call, columns named <id>_<column>, every study over
-every row (exact warm-up) and only rows at or after from returned. At most 5000 rows
+every row (exact warm-up) and only rows at or after from returned. rows_derive adds columns,
+each one fixed operation on two numbers (add, subtract, multiply, divide, change_percent,
+ratio_percent; right is a field or a constant value). rows_rank scores rows on up to 8
+fields by percentile (prefer high or low, weights) and ranks them best first. rows_stats
+gives count, min, max, mean, median, p25 and p75 per group; focus keeps one row's group
+and says where that row stands against the median. At most 5000 rows
 (rows_resample and rows_studies take 20000). Results are {result_type: rows, result: [row objects], columns, shape, status,
 details, lineage}. Chain them for layouts: filter first, then pivot, total or window.
 """

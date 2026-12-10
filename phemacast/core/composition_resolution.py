@@ -22,8 +22,9 @@ from .composition import validate_composition, composition, content_hash, depend
 LOG = logging.getLogger(__name__)
 
 
-# Categories a host may name on its own error, beyond what the HTTP status says.
-DECLARED_FAILURES = frozenset({'local-source-unreachable'})
+# Categories a host may name on its own error, beyond what the HTTP status says: a local source that stopped, or the
+# host's own site refusing the call at one of its limits (a 429 that is not the source's).
+DECLARED_FAILURES = frozenset({'local-source-unreachable', 'site-busy'})
 
 
 def resolution_failure(error):

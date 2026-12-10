@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import platform
 import sys
 import threading
@@ -21,8 +22,10 @@ from prompits.components.installer import https_opener
 from prompits.components.manager import ComponentManager, ManagerError
 from prompits.components.notify import show as show_notification
 from . import devices as D
-from .contracts import DEVICE_OPERATIONS, ENVELOPE, NAME, OWNER_OPERATIONS, SCHEMAS, check, definition
+from .contracts import DEVICE_OPERATIONS, ENVELOPE, NAME, OWNER_OPERATIONS, RELAY_OPERATIONS, SCHEMAS, check, definition
 from .control import expect_key, terminal_report
+
+LOG = logging.getLogger(__name__)
 
 TICK_SECONDS = 3.0
 CHECK_EVERY_SECONDS = 86400.0
@@ -163,12 +166,16 @@ class MasManager(Pulser):
                 if len(data) > PARTS_LIST_LIMIT:
                     raise ManagerError('The parts list is larger than allowed.')
                 envelope = json.loads(data)
-            result = self.manager.accept_parts_list(envelope)
+            result = self.manager.accept_parts_list(envelope, level=self.parts_list_level())
             self.parts_check = {'checked_at': time.time(), 'error': ''}
             return result
         except Exception as error:
             self.parts_check = {'checked_at': time.time(), 'error': str(error)[:300]}
             return {'error': self.parts_check['error']}
+
+    def parts_list_level(self) -> str:
+        """The signatures a parts list needs here: standard, Ed25519 (components/parts_list.py)."""
+        return 'standard'
 
     def _job(self, component_id: str, kind: str, work):
         """Downloads run beside everything else; only the switch takes the run lock."""
@@ -231,8 +238,9 @@ class MasManager(Pulser):
 
     # ----- paired devices
     def device_dispatch(self, device: str, input_data, door) -> dict:
-        """One call of the Manager's page from a paired device (through the door): only DEVICE_OPERATIONS, each as its
-        role allows, and only for components the owner switched on for it."""
+        """One call of the Manager's page from a paired device (through the door): only DEVICE_OPERATIONS, and only for
+        components the owner switched on for devices. A device sees them; managing them (start, stop, logs, settings,
+        updates, installs) is this computer's (Alvin, 2026-12-06, P2)."""
         operation, parameters, receipt = self._envelope(input_data)
         if operation not in DEVICE_OPERATIONS:
             return {'operation': operation, 'error': 'Only the owner can do that, on this computer.', **receipt}
@@ -251,22 +259,14 @@ class MasManager(Pulser):
             status['components'] = [row for row in status['components'] if row['id'] in visible]
             status['events'] = [event for event in status['events'] if event.get('component') in visible]
             status['alerts'], status['disk'] = [], {}
-            status['device'] = {
-                'role': devices.role_of(device),
-                'install': devices.allows(device, D.MANAGER, D.MANAGER_CARD, ['mas_install']),
-                'allowed': {cid: [op for op in (*D.CONTROL_OPERATIONS, *D.CONFIGURE_OPERATIONS)
-                                  if devices.allows(device, cid, door.card(cid)[0], [op])] for cid in sorted(visible)}}
+            status['device'] = {'role': devices.role_label(device), 'install': False}
             return status
         if operation in D.INSTALL_OPERATIONS:
-            if not devices.allows(device, D.MANAGER, D.MANAGER_CARD, [operation]):
-                raise ManagerError("This device's role can't install on this computer.")
-            if component in door.never_shared():
-                raise ManagerError('That program is not shared with devices.')
-            return self.dispatch(operation, parameters)
+            raise ManagerError('Installs happen only on this computer.')
         if not component or component in door.never_shared() or not devices.visible(device, component):
             raise ManagerError('That component is not shared with this device.')
-        if operation != 'mas_notices' and not devices.allows(device, component, door.card(component)[0], [operation]):
-            raise ManagerError("This device's role doesn't allow that here.")
+        if operation != 'mas_notices':
+            raise ManagerError('Only this computer manages its components.')
         return self.dispatch(operation, parameters)
 
     def owner_devices(self, operation: str, parameters: dict) -> dict:
@@ -276,11 +276,11 @@ class MasManager(Pulser):
             raise ManagerError('Paired devices are not available in this Manager.')
         try:
             if operation == 'mas_device_approve':
-                devices.approve(parameters['device'], parameters['role'])
+                devices.approve(parameters['device'])
             elif operation == 'mas_device_deny':
                 devices.deny(parameters['device'])
-            elif operation == 'mas_device_role':
-                devices.set_role(parameters['device'], parameters['role'])
+            elif operation == 'mas_notice_seen':
+                devices.notice_seen()
             elif operation == 'mas_device_revoke':
                 devices.revoke(parameters['device'])
             elif operation == 'mas_device_rename':
@@ -292,8 +292,8 @@ class MasManager(Pulser):
                 component = parameters['component']
                 if component in door.never_shared() or component not in door._installed():
                     raise ManagerError('That program is not shared with devices.')
-                card, levels = door.describe_now(component)
-                devices.share(component, card, levels, parameters['on'])
+                # A component that never ran yet has the defaults' levels; one whose declaration is unreadable has none.
+                devices.share(component, parameters['on'], door.describe_now(component)[1] if parameters['on'] else None)
             elif operation.startswith('mas_plaza_'):
                 link = self.plaza_link
                 if link is None:
@@ -305,47 +305,75 @@ class MasManager(Pulser):
                         link.disconnect(parameters.get('site'))
                     elif operation == 'mas_plaza_location':
                         link.set_location(parameters['location'])
+                        self.tell_computer()
                     else:
                         link.share(parameters['component'], parameters['on'])
                 except (ValueError, RuntimeError) as error:
                     raise ManagerError(str(error)) from error
-            elif operation == 'mas_permission':
-                agent = parameters['agent']
-                if agent != D.MANAGER and (agent in door.never_shared() or agent not in door._installed()):
-                    raise ManagerError('That program is not shared with devices.')
-                card = D.MANAGER_CARD if agent == D.MANAGER else door.describe_now(agent)[0]
-                if parameters['group'] not in {group['name'] for group in card['meta'].get('permission_groups') or []}:
-                    raise ManagerError('That component has no such permission group.')
-                devices.attach(agent, parameters['group'], parameters['role'], parameters['on'])
         except D.DeviceError as error:
             raise ManagerError(str(error)) from error
         return self.devices_view()
 
+    def relay_devices(self, operation: str, parameters: dict) -> dict:
+        """The Sharing tab's devices on Plaza: those that use this computer through the relay on one site, and the
+        owner's decisions about them. Plaza decides and keeps them (docs/spec/pipeline-access.md); the Manager asks as
+        the owner, through the site's link, and answers Plaza's list as it is after each decision."""
+        link = self.plaza_link
+        if link is None:
+            raise ManagerError('Plaza is not available in this Manager.')
+        site = parameters['site']
+        try:
+            if operation == 'mas_relay_limit':
+                return link.relay_devices(site, 'PUT', body={'limit': parameters['limit']})
+            if operation == 'mas_relay_device':
+                if parameters.get('remove'):
+                    return link.relay_devices(site, 'DELETE', handle=parameters['device'])
+                return link.relay_devices(site, 'PUT', handle=parameters['device'], body={'state': parameters['state']})
+            return link.relay_devices(site)
+        except (ValueError, RuntimeError) as error:
+            raise ManagerError(str(error)) from error
+
     def devices_view(self) -> dict:
         """Everything the page's Devices tab shows: sharing, the door, waiting requests with their codes, paired
-        devices, and each component's groups with the roles attached to them."""
+        devices, and whether each component is shared with devices and on Plaza."""
         devices, door = self.devices, self.door
         components = []
         for cid in door._installed():
-            card, levels = door.card(cid)
-            groups = [{'name': group['name'], 'description': group.get('description', ''),
-                       'level': levels.get(group['name'], 'write'), 'operations': group['operations']}
-                      for group in card['meta'].get('permission_groups') or [] if isinstance(group, dict)]
-            components.append({'component': cid, 'shared': devices.shared(cid), 'groups': groups,
-                               'attachments': devices.attachments(cid),
+            components.append({'component': cid, 'shared': devices.shared(cid),
                                'on_plaza': bool(self.plaza_link and self.plaza_link.is_shared(cid))})
-        manager = {'groups': [{**group, 'level': 'configure'} for group in D.MANAGER_CARD['meta']['permission_groups']],
-                   'attachments': devices.attachments(D.MANAGER)}
         plaza = self.plaza_link.status() if self.plaza_link else None
-        return {**devices.listing(), 'door': door.summary(), 'components': components, 'manager': manager, 'plaza': plaza}
+        view = {**devices.listing(), 'door': door.summary(), 'components': components, 'plaza': plaza}
+        return view
+
+
+    def tell_computer(self, component: str | None = None):
+        """Tell each installed component (or one) this computer's name as its owner gave it (the Sharing tab), else its
+        host name: `retis-computer.json` in its state folder (prompits/components/computer.py), so Local Chat names its
+        models' place as this page does. Written at each start and whenever the owner renames the computer."""
+        from prompits.components import computer
+        from .plaza_link import computer_name
+        link = self.plaza_link
+        name = (link.computer() if link is not None and hasattr(link, 'computer') else '') or computer_name()
+        records = self.manager.state.read().get('components') or {}
+        for cid in [component] if component else sorted(records):
+            try:
+                computer.write(self.manager.layout.data_dir(cid), name)
+            except Exception as error:  # one component's folder never stops the others
+                LOG.warning("Could not tell %s this computer's name: %s", cid, error)
 
     def dispatch(self, operation: str, parameters: dict):
         component = parameters.get('component')
+        if operation in RELAY_OPERATIONS:
+            return self.relay_devices(operation, parameters)
         if operation in OWNER_OPERATIONS:
             return self.devices_view() if operation == 'mas_devices' and self.devices and self.door else \
                 self.owner_devices(operation, parameters)
         if operation == 'mas_status':
-            return self.status(parameters.get('language', 'en'))
+            status = self.status(parameters.get('language', 'en'))
+            # The owner's page shows the one-time note about the open version until the owner closes it (P7).
+            if self.devices is not None and self.devices.notice:
+                status['notice'] = self.devices.notice
+            return status
         if operation == 'mas_check_updates':
             result = self.check_updates()
             if result.get('error'):
@@ -395,6 +423,11 @@ class MasManager(Pulser):
                 self.operations.pop(component, None)
         if operation == 'mas_notify':
             return self.notify(parameters['title'], parameters.get('body', ''), sender=parameters['sender'])
+        if operation == 'mas_terminal_key':
+            # Only the file's place: reading it takes being this computer's user (door.py `terminal_key`).
+            if self.door is None:
+                raise ManagerError('This Manager keeps no key for the Terminal.')
+            return {'file': str(self.door.terminal_key_file.resolve())}
         if operation == 'mas_device_push':
             raise ManagerError('A paired device turns its own pushes on or off.')
         if operation == 'mas_read_plaza':
@@ -480,7 +513,9 @@ class MasManager(Pulser):
             'host': {'name': (getattr(getattr(self, 'plaza_link', None), 'computer', None) or platform.node)(),
                      'platform': self.manager.platform},
             'parts_list': {'sequence': parts.get('sequence'), 'issued_at': parts.get('issued_at'),
-                           'publisher': parts.get('publisher'), **self.parts_check, 'configured': bool(self.parts_source)},
+                           'publisher': parts.get('publisher'), 'signed_level': parts.get('signed_level') or '',
+                           'required_level': self.parts_list_level(), **self.parts_check,
+                           'configured': bool(self.parts_source)},
             'components': rows,
             'disk': overview['disk'],
             'alerts': overview['alerts'],

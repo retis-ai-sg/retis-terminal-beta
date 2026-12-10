@@ -1,4 +1,4 @@
-// Retis Terminal for macOS: a menu-bar app that starts the Terminal and shows it in windows of its own.
+// Retis Terminal for macOS: a Dock app, with a menu-bar item, that starts the Terminal and shows it in windows of its own.
 //
 // The Terminal itself is Python (Contents/Resources/kit) run with the bundled Python (Contents/Resources/python).
 // This shell only: keeps the vault key in the Keychain, asks packaging/desktop/retis_desktop.py to start, stop,
@@ -8,6 +8,12 @@
 // Floating layout P7 (plan B, Alvin 2026-12-01): the Terminal page shows in a window of this app, and in Separate
 // windows each Phema's Retis Window is a native window of its own, with no address bar or caption, on any screen.
 // The pages stay the Terminal's own; this app only gives them windows, and a small retisHost to place them.
+//
+// Closing and quitting (Alvin, 2026-12-06: "if choose close or quit, all windows should receive closing request and if
+// anything need to save, display a dialog to ask user if he want to save. the icon should display correctly"): before
+// a window closes or the app quits, the pages are asked what is unsaved (retisHost v2 `closing`), and the person chooses
+// Save, Don't Save or Cancel. The Dock icon shows the whole time the app runs; closing the last window leaves it
+// running, and its Dock icon and menu-bar item open the Terminal again.
 import Cocoa
 import Security
 import WebKit
@@ -62,6 +68,82 @@ private enum Words {
     static let zoom = t("縮放", "缩放", "Zoom")
     static let closeWindow = t("關閉視窗", "关闭窗口", "Close Window")
     static let cancel = t("取消", "取消", "Cancel")
+    static let save = t("儲存", "保存", "Save")
+    static let dontSave = t("不儲存", "不保存", "Don't Save")
+    static let show = t("顯示", "显示", "Show")
+    static let saveBeforeClosing = t("關閉前要儲存變更嗎？", "关闭前要保存更改吗？", "Save changes before closing?")
+    static let saveBeforeQuitting = t("結束前要儲存變更嗎？", "退出前要保存更改吗？", "Save changes before quitting?")
+    static let notSavedTitle = t("有些變更無法儲存", "有些更改无法保存", "Some changes couldn't be saved")
+    static let openToSave = t("請開啟它再儲存", "请打开它再保存", "open it to save")
+    static let workspace = t("工作區", "工作区", "Workspace")
+    static let stillSaving = t("仍在儲存", "仍在保存", "still saving")
+    static let notApplied = t("變更尚未套用", "更改尚未应用", "changes not applied")
+    static let dialog = t("對話框", "对话框", "Dialog")
+    static func saving(_ seconds: Int) -> String { t("儲存中… \(seconds) 秒", "保存中… \(seconds) 秒", "Saving… \(seconds) s") }
+    static func couldntSave(_ reason: String) -> String {
+        reason.isEmpty ? t("無法儲存", "无法保存", "couldn't save") : t("無法儲存：\(reason)", "无法保存：\(reason)", "couldn't save: \(reason)")
+    }
+}
+
+/// One piece of unsaved work a page reported (Terminal web/unsaved-work.js): its Phema's or dialog's own title and what
+/// is unsaved, as the page gave them, with this app's own words around them.
+private struct Unsaved {
+    let id: String, kind: String, label: String, what: String, state: String, canSave: Bool
+
+    init?(_ value: Any) {
+        func text(_ key: String, _ limit: Int) -> String {
+            let raw = (value as? [String: Any])?[key] as? String ?? ""
+            let flat = raw.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            return String(flat.prefix(limit))
+        }
+        guard let row = value as? [String: Any], let id = row["id"] as? String, !id.isEmpty, id.count <= 200,
+              let kind = row["kind"] as? String, ["view", "dialog", "workspace"].contains(kind) else { return nil }
+        self.id = id
+        self.kind = kind
+        label = text("label", 120)
+        what = text("what", 200)
+        state = text("state", 20)
+        canSave = row["canSave"] as? Bool == true
+    }
+
+    /// One line of the dialog; `reason` when its save just failed.
+    func line(failed reason: String? = nil) -> String {
+        var line: String
+        switch kind {
+        case "workspace": line = Words.workspace + " — " + (state == "saving" ? Words.stillSaving : Words.couldntSave(what))
+        case "dialog": line = (label.isEmpty ? Words.dialog : label) + " — " + Words.notApplied
+        default: line = (label.isEmpty ? "Phema" : label) + (what.isEmpty ? "" : " — " + what)
+        }
+        if let reason { line += " (" + Words.couldntSave(reason) + ")" } else if !canSave { line += " (" + Words.openToSave + ")" }
+        return line
+    }
+}
+
+/// While the pages save: a small panel that counts the seconds (every wait shows its seconds, AGENTS.md).
+private final class SavingPanel {
+    private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 240, height: 56), styleMask: [.titled, .hudWindow, .utilityWindow],
+                                backing: .buffered, defer: false)
+    private let label = NSTextField(labelWithString: Words.saving(0))
+    private var timer: Timer?
+    private let started = Date()
+
+    init() {
+        panel.title = product
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        label.alignment = .center
+        label.frame = NSRect(x: 12, y: 16, width: 216, height: 22)
+        panel.contentView?.addSubview(label)
+        panel.center()
+        panel.orderFrontRegardless()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.label.stringValue = Words.saving(Int(Date().timeIntervalSince(self.started)))
+        }
+        RunLoop.main.add(timer!, forMode: .common)
+    }
+
+    func close() { timer?.invalidate(); panel.orderOut(nil) }
 }
 
 /// The key that encrypts saved API keys and sessions in the Terminal's vault; kept in this Mac's Keychain only.
@@ -297,12 +379,23 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
     private let trace: FileHandle?
     /// Called when the first window opens and after the last one closes.
     var shown: (Bool) -> Void = { _ in }
+    /// Whether a close question is open now.
+    private var asking = false
+    /// Developer runs only (RETIS_HOST_TRACE): answers for the close questions, in order (save, cancel, discard, show),
+    /// so tests run the flow without a person; each question is in the trace.
+    private var scriptedAnswers: [String] = []
+    /// Developer runs only (RETIS_HOST_TRACE): a folder for a picture of each close question, drawn as the person would
+    /// see it, for reviewing its words and layout (RETIS_HOST_PICTURES).
+    private var pictures: URL?
 
     override init() {
         let path = ProcessInfo.processInfo.environment["RETIS_HOST_TRACE"] ?? ""
         if !path.isEmpty {
             FileManager.default.createFile(atPath: path, contents: nil)
             trace = FileHandle(forWritingAtPath: path)
+            scriptedAnswers = (ProcessInfo.processInfo.environment["RETIS_HOST_ANSWERS"] ?? "").split(separator: ",").map(String.init)
+            let folder = ProcessInfo.processInfo.environment["RETIS_HOST_PICTURES"] ?? ""
+            pictures = folder.isEmpty ? nil : URL(fileURLWithPath: folder, isDirectory: true)
         } else {
             trace = nil
         }
@@ -314,6 +407,7 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
     }
 
     private var all: [HostWindow] { (terminal.map { [$0] } ?? []) + others }
+    var hasWindows: Bool { !all.isEmpty }
 
     /// Show the Terminal at this address: its window comes forward when it is open, else opens and loads it.
     func open(_ address: URL) {
@@ -339,9 +433,160 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
         record(["event": "opened", "role": "terminal"])
     }
 
-    /// The Terminal's windows close; the Terminal page reopens its Phemas' windows next time (decision 3).
+    /// The Terminal's windows close; the Terminal page reopens its Phemas' windows next time (decision 3). Only after
+    /// the person answered about unsaved work (confirmClose).
     func closeAll() {
         for window in all { window.close() }
+    }
+
+    // MARK: Closing and quitting
+
+    enum CloseScope { case all, window(NSWindow) }
+
+    /// Before windows close or the app quits: every page concerned is asked what it holds unsaved (the Terminal page
+    /// answers for its Phemas' windows too), and when anything is, the person chooses Save, Don't Save or Cancel.
+    /// `done(true)` lets the close or quit go on. A page that doesn't answer in time (or is from before retisHost v2)
+    /// holds nothing to ask about.
+    func confirmClose(_ scope: CloseScope, quitting: Bool, done: @escaping (Bool) -> Void) {
+        guard !asking else { done(false); return }  // one question at a time
+        var targets: [(HostWindow, String)] = []
+        switch scope {
+        case .all: targets = terminal.map { [($0, "all")] } ?? others.map { ($0, "self") }
+        case .window(let window):
+            guard let window = window as? HostWindow else { done(true); return }
+            targets = [(window, window === terminal ? "all" : "self")]
+        }
+        guard !targets.isEmpty else { done(true); return }
+        asking = true
+        record(["event": "close-asked", "quitting": quitting, "windows": targets.map { $0.0.role.rawValue }])
+        var found: [(HostWindow, Unsaved)] = [], left = targets.count
+        for (window, scope) in targets {
+            ask(window, ["step": "list", "scope": scope], timeout: 10) { value in
+                let rows = (value as? [String: Any])?["items"] as? [Any] ?? []
+                found += rows.prefix(50).compactMap(Unsaved.init).map { (window, $0) }
+                left -= 1
+                guard left == 0 else { return }
+                self.record(["event": "unsaved", "items": found.map { ["id": $0.1.id, "kind": $0.1.kind, "line": $0.1.line()] }])
+                guard !found.isEmpty else { self.asking = false; done(true); return }
+                self.decide(found, quitting: quitting) { go in
+                    self.asking = false
+                    self.record(["event": "close-answered", "go": go])
+                    done(go)
+                }
+            }
+        }
+    }
+
+    /// Calls the page's close handler (retisHost v2) with `request`; nil when it has none or doesn't answer in time.
+    private func ask(_ window: HostWindow, _ request: [String: Any], timeout: TimeInterval, done: @escaping (Any?) -> Void) {
+        var finished = false
+        let finish: (Any?) -> Void = { value in
+            guard !finished else { return }
+            finished = true
+            done(value)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { finish(nil) }
+        window.web.callAsyncJavaScript("return window.__retisHostClosing ? await window.__retisHostClosing(request) : null;",
+                                       arguments: ["request": request], in: nil, in: .page) { result in
+            if case .success(let value) = result { finish(value is NSNull ? nil : value) } else { finish(nil) }
+        }
+    }
+
+    /// The question itself: the unsaved items, then Save (or Try Again, or Show when none can be saved from here),
+    /// Cancel and Don't Save, as Mac apps ask.
+    private func decide(_ items: [(HostWindow, Unsaved)], quitting: Bool, failed: [String: String] = [:], done: @escaping (Bool) -> Void) {
+        let savable = items.filter { $0.1.canSave }
+        let title = failed.isEmpty ? (quitting ? Words.saveBeforeQuitting : Words.saveBeforeClosing) : Words.notSavedTitle
+        let lines = items.map { "• " + $0.1.line(failed: failed[$0.1.id]) }
+        let first = savable.isEmpty ? Words.show : failed.isEmpty ? Words.save : Words.tryAgain
+        let answer = choose(title: title, lines: lines, buttons: [first, Words.cancel, Words.dontSave])
+        switch answer {
+        case 0 where savable.isEmpty:
+            // Nothing here can save it: its window comes forward, and the close waits for the person.
+            if let (window, item) = items.first {
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+                ask(window, ["step": "show", "id": item.id], timeout: 5) { _ in }
+            }
+            done(false)
+        case 0:
+            save(savable) { results in
+                let left = items.filter { results[$0.1.id]?.0 != true }
+                guard !left.isEmpty else { done(true); return }
+                var reasons: [String: String] = [:]
+                for (_, item) in left { if let (saved, reason) = results[item.id], !saved { reasons[item.id] = reason } }
+                self.decide(left, quitting: quitting, failed: reasons, done: done)
+            }
+        case 1: done(false)
+        default: done(true)
+        }
+    }
+
+    /// Shows the alert (or, in a developer run, takes the next scripted answer) and answers the button's index.
+    private func choose(title: String, lines: [String], buttons: [String]) -> Int {
+        record(["event": "question", "title": title, "lines": lines, "buttons": buttons])
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = lines.joined(separator: "\n")
+        for name in buttons { alert.addButton(withTitle: name) }
+        alert.buttons[1].keyEquivalent = "\u{1b}"
+        alert.buttons[2].keyEquivalent = "d"
+        alert.buttons[2].keyEquivalentModifierMask = .command
+        if !scriptedAnswers.isEmpty {
+            if let folder = pictures { picture(of: alert, in: folder) }
+            let next = scriptedAnswers.removeFirst()
+            return ["save": 0, "show": 0, "cancel": 1, "discard": 2][next] ?? 1
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return 0
+        case .alertSecondButtonReturn: return 1
+        default: return 2
+        }
+    }
+
+    /// Developer runs only: the question as drawn, question-<n>.png in `folder`.
+    private func picture(of alert: NSAlert, in folder: URL) {
+        alert.layout()
+        guard let view = alert.window.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: image)
+        let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.filter { $0.hasPrefix("question-") }.count ?? 0
+        try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("question-\(taken + 1).png"))
+    }
+
+    /// Saves the items with each page's own save steps; answers id → (saved, reason).
+    private func save(_ items: [(HostWindow, Unsaved)], done: @escaping ([String: (Bool, String)]) -> Void) {
+        let panel = SavingPanel()
+        var results: [String: (Bool, String)] = [:]
+        var groups: [ObjectIdentifier: (HostWindow, [String])] = [:]
+        for (window, item) in items { groups[ObjectIdentifier(window), default: (window, [])].1.append(item.id) }
+        var left = groups.count
+        for (window, ids) in groups.values {
+            // A view's own save may take up to a minute (AgentView#save); a Retis Window's a little more.
+            ask(window, ["step": "save", "ids": ids], timeout: 75) { value in
+                for row in (value as? [String: Any])?["results"] as? [Any] ?? [] {
+                    guard let row = row as? [String: Any], let id = row["id"] as? String else { continue }
+                    let reason = String((row["reason"] as? String ?? "").components(separatedBy: .controlCharacters).joined(separator: " ").prefix(200))
+                    results[id] = (row["saved"] as? Bool == true, reason)
+                }
+                left -= 1
+                guard left == 0 else { return }
+                panel.close()
+                self.record(["event": "saved", "results": results.map { ["id": $0.key, "saved": $0.value.0, "reason": $0.value.1] }])
+                done(results)
+            }
+        }
+    }
+
+    // A window's close button (or ⌘W): its pages are asked first; the Terminal window's close asks for every window,
+    // since its Phemas' windows close with it.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let window = sender as? HostWindow else { return true }
+        confirmClose(.window(window), quitting: false) { [weak window] go in
+            guard go, let window else { return }
+            window.close()  // close() doesn't ask again
+        }
+        return false
     }
 
     private func makeWindow(_ role: HostWindow.Role, configuration: WKWebViewConfiguration, frame: NSRect) -> HostWindow {
@@ -384,9 +629,9 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
               const post = message => { try { window.webkit.messageHandlers.retisHost.postMessage(message); } catch (e) {} };
               const copy = value => value == null ? null : JSON.parse(JSON.stringify(value));
               const listeners = new Set();
-              let screens = \(screens), screen = null, frame = null;
+              let screens = \(screens), screen = null, frame = null, closer = null;
               const host = Object.freeze({
-                kind: 'mac', version: 1,
+                kind: 'mac', version: 2,
                 get screens() { return copy(screens) || []; },
                 get screen() { return copy(screen); },
                 get frame() { return copy(frame); },
@@ -395,8 +640,11 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
                 toolbar(mode, height) { post({type: 'toolbar', mode: String(mode), height: Number(height) || 0}); },
                 regions(value) { post({type: 'regions', drag: copy(value && value.drag) || [], noDrag: copy(value && value.noDrag) || [], soft: copy(value && value.soft) || [], names: copy(value && value.names) || []}); },
                 on(listener) { if (typeof listener === 'function') listeners.add(listener); return () => listeners.delete(listener); },
+                // v2: the page answers this app's close requests: {step: 'list', scope}, {step: 'save', ids}, {step: 'show', id}.
+                closing(fn) { closer = typeof fn === 'function' ? fn : null; },
               });
               Object.defineProperty(window, 'retisHost', {value: host});
+              Object.defineProperty(window, '__retisHostClosing', {value: async request => closer ? copy(await closer(copy(request))) : null});
               Object.defineProperty(window, '__retisHostEvent', {value: event => {
                 if (!event || typeof event !== 'object') return;
                 if (event.screens) screens = event.screens;
@@ -592,7 +840,7 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
 
     private func defaultToolbarFrame(on screen: NSScreen?) -> NSRect {
         let visible = (screen ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        let width = min(1180, visible.width - 40)
+        let width = min(1280, visible.width - 40)  // every toolbar button keeps its word, Terminal commands included
         return NSRect(x: visible.minX + 20, y: visible.maxY - 60, width: width, height: 60)
     }
 
@@ -868,12 +1116,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: Words.quit, action: #selector(quit), keyEquivalent: "q").target = self
         item.menu = menu
-        // With a window of the Terminal open the app has a Dock icon and menus (Edit: copy and paste); without, only
-        // its menu-bar item.
-        windows.shown = { visible in
-            NSApp.setActivationPolicy(visible ? .regular : .accessory)
-            if visible { NSApp.mainMenu = terminalMenu() }
-        }
+        // The Dock icon shows the whole time the app runs, so a running Terminal is never out of sight, and Quit is
+        // always one click away (Alvin, 2026-12-06). Closing the last window leaves the app running; the Dock icon or
+        // the menu-bar item opens the Terminal again.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.mainMenu = terminalMenu()
         if let address = DevTerminal.address {
             statusLine.title = "\(product) — \(address.host ?? ""):\(address.port ?? 0)"
             windows.open(address)
@@ -901,15 +1148,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// The Dock icon's menu: what the menu-bar item offers (macOS adds Quit, Hide and the windows itself).
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let dock = NSMenu()
+        dock.addItem(withTitle: Words.open, action: #selector(openTerminal), keyEquivalent: "").target = self
+        dock.addItem(withTitle: Words.openInBrowser, action: #selector(openInBrowser), keyEquivalent: "").target = self
+        dock.addItem(withTitle: Words.update, action: #selector(checkUpdateNow), keyEquivalent: "").target = self
+        return dock
+    }
+
+    /// Whether the person already answered about unsaved work for this quit.
+    private var quitApproved = false
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Every window is asked first (⌘Q, the menu-bar or Dock Quit, logout, restart or shutdown, an installer):
+        // anything unsaved gets Save, Don't Save or Cancel, and Cancel keeps everything running.
+        if !quitApproved && phase != .stopping && windows.hasWindows {
+            windows.confirmClose(.all, quitting: true) { [weak self] go in
+                guard let self else { return }
+                guard go else { NSApp.reply(toApplicationShouldTerminate: false); return }
+                self.quitApproved = true
+                self.windows.closeAll()
+                if self.phase == .idle || self.phase == .stopping { NSApp.reply(toApplicationShouldTerminate: true); return }
+                self.beginStop()
+            }
+            return .terminateLater
+        }
         // Quit while starting stops too: the stop runs after the start in progress, and a start still queued is skipped.
         if phase == .idle || phase == .stopping { return .terminateNow }
+        beginStop()
+        return .terminateLater
+    }
+
+    /// Stops the Terminal; the app quits once it has (NSApp.reply in stop).
+    private func beginStop() {
         phase = .stopping
         timer?.invalidate()
         statusLine.title = Words.stopping
         controller.cancelStarts()
         stop(attempt: 1)
-        return .terminateLater
     }
 
     /// A start that is still running answers busy; it stops its own Terminal when it is done, and the stop is asked
@@ -1108,5 +1385,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular)
 app.run()

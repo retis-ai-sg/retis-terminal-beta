@@ -13,6 +13,10 @@ same program through Plaza (`relay.py`). A request goes the first way; when that
 2026-12-02: "make it retry through Plaza when the LAN call fails"). A route that did not answer is tried after the
 others for RETRY_LATER seconds. A call moves on only when it never reached the program (no connection), so a call is
 never run twice; a read also moves on when its answer was lost on the way.
+
+A call or stream may name the Plaza account signed in to the window that asked (`caller`): the program on this
+computer then gets it in a signed note when it shows a key this Terminal has (`terminal_key.py`, Office LLM phase 5).
+Only a route to the program on this computer carries the note; a paired computer's or one through Plaza never does.
 """
 import asyncio
 import json
@@ -23,6 +27,8 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException
 from .discovery import Discovery, PROTOCOL
+from .service import LOCAL_CALLER_HEADER
+from .terminal_key import TerminalKeys, own
 
 UNREACHABLE = 'Local resource is not responding. Check that it is running, then try again.'
 # The request never left: no connection was made, so another route cannot run it twice.
@@ -47,6 +53,7 @@ class LocalClients:
         self.discovery = discovery or Discovery()
         self.described = {}
         self.missed = {}  # {(resource id, route url): when that route last did not answer}
+        self.terminal_keys = TerminalKeys(self)
 
     async def start(self):
         await self.discovery.start()
@@ -91,6 +98,7 @@ class LocalClients:
         """An independent client: never inherits Plaza sessions, vendor credentials, ambient proxies or redirects. For a
         paired computer's resource, pinned to that computer's certificate."""
         session = (row or {}).get('session')
+        # tls: loopback (a resource on this computer: plain HTTP to 127.0.0.1)
         client = await session.client(timeout) if session else httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout)
         async with client:
             yield client
@@ -104,12 +112,16 @@ class LocalClients:
             headers.update(session.sign(method, parts.path, content or b'', parts.query))
         return headers
 
-    async def request(self, url, path, *, body=None, method='POST', limit=16_000_000, raw=False, row=None):
+    async def request(self, url, path, *, body=None, method='POST', limit=16_000_000, raw=False, row=None, note=None):
+        """`note` signs the exact body for the account that asked (TerminalKeys.signer); only a route to the program
+        on this computer carries it."""
         content = json.dumps(body, separators=(',', ':')).encode() if body is not None else None
+        headers = self._headers(row, method, url + path, content)
+        if note and own(row):
+            headers[LOCAL_CALLER_HEADER] = note(content or b'')
         try:
             async with self._client(row) as client:
-                async with client.stream(method, url + path, content=content,
-                                         headers=self._headers(row, method, url + path, content)) as response:
+                async with client.stream(method, url + path, content=content, headers=headers) as response:
                     content = bytearray()
                     async for chunk in response.aiter_bytes():
                         content.extend(chunk)
@@ -158,6 +170,8 @@ class LocalClients:
                      'url': row['url'], 'operations': list(value.get('operations') or []),
                      'streams': list(value.get('streams') or []), 'resource': value.get('resource') or {},
                      'phemas': [p for p in value.get('phemas') or [] if isinstance(p, dict)],
+                     # The key this program on this computer checks the Terminal's notes with (terminal_key.py).
+                     **({'caller': value['caller']} if own(row) and isinstance(value.get('caller'), dict) else {}),
                      # A paired computer's resource: which computer shares it (`paired`, its Manager's id) and its name.
                      **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {}),
                      # Another computer's resource reached through Plaza (relay.py): its Manager's link agent and place.
@@ -201,16 +215,22 @@ class LocalClients:
             raise HTTPException(502, 'Local resource did not return that Phema.')
         return value
 
-    async def stream(self, id, operation, parameters):
+    async def stream(self, id, operation, parameters, caller=None):
+        """`caller`, the account signed in to the window that asked ({id, name, owner}), goes to the program on this
+        computer in a signed note when it has the key (as `call`)."""
         described = await self.describe(id)
         if operation not in described['streams']:raise HTTPException(403, 'This resource has no such stream.')
         content = json.dumps({'operation': operation, 'parameters': parameters}, separators=(',', ':')).encode()
+        note = await self.terminal_keys.signer(described, caller)
         routes = self._routes(id)
         for index, row in enumerate(routes):
             url = row['url'] + '/local/v2/stream'
+            headers = self._headers(row, 'POST', url, content)
+            if note and own(row):
+                headers[LOCAL_CALLER_HEADER] = note(content)
             try:
                 async with self._client(row, 30) as client:
-                    async with client.stream('POST', url, content=content, headers=self._headers(row, 'POST', url, content)) as response:
+                    async with client.stream('POST', url, content=content, headers=headers) as response:
                         response.raise_for_status()
                         async for line in response.aiter_lines():
                             if len(line) > 500_000:raise ValueError('Stream event exceeds limit.')
@@ -222,8 +242,12 @@ class LocalClients:
                 self._missed(id, row)
                 if index == len(routes) - 1:raise
 
-    async def call(self, id, operation, parameters):
+    async def call(self, id, operation, parameters, caller=None):
+        """`caller`, the account signed in to the window that asked ({id, name, owner}), goes to the program on this
+        computer in a signed note when it shows a key this Terminal has; otherwise the call is this computer's."""
         described = await self.describe(id)
         if operation not in described['operations']:raise HTTPException(403, 'This resource has no such operation.')
         body = {'operation': operation, 'parameters': parameters}
-        return await self._each(id, lambda row: self.request(row['url'], '/local/v2/call', body=body, row=row), repeatable=False)
+        note = await self.terminal_keys.signer(described, caller)
+        return await self._each(id, lambda row: self.request(row['url'], '/local/v2/call', body=body, row=row, note=note),
+                                repeatable=False)
