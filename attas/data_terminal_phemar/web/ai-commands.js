@@ -4,8 +4,18 @@
 // the window could not do itself, and only for this window's own approved apps.
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
+// This page's own name, new for each page load: a window open in two pages (two browsers, say) gets each AI command in
+// one of them, the one the Terminal chose, so the steps of one request never land in different pages (mcp_access.py).
+// Whether the person can see the page helps it choose.
+export function commandsAddress(page,visible){
+ return '/api/mcp/commands/next?page='+encodeURIComponent(page)+'&visible='+(visible?'1':'0');
+}
+export function newPageName(){
+ return globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID().replaceAll('-',''):Array.from({length:4},()=>Math.random().toString(36).slice(2,10)).join('');
+}
+
 export function installAICommands(host){
- let failures=0,running=false;
+ let failures=0,running=false;const page=newPageName();
  async function loop(){
   if(running)return;running=true;
   while(true){
@@ -14,7 +24,7 @@ export function installAICommands(host){
    // Never through the browser's HTTP cache: Chrome lets one request per URL out at a time, so with two Terminal windows
    // open one window's poll waited up to 20 s for the other's (its cache-lock timeout), and so did every AI command
    // (Strategy Builder walk of 2026-11-29: every action paid ~20 s).
-   try{reply=await host.api('/api/mcp/commands/next',{cache:'no-store'});failures=0;}
+   try{reply=await host.api(commandsAddress(page,globalThis.document?.visibilityState!=='hidden'),{cache:'no-store'});failures=0;}
    catch(error){
     if(error.status===404||error.status===403){await wait(60000);continue;}  // no AI apps here, or not a window yet
     failures++;await wait(Math.min(30000,1000*2**Math.min(failures,5)));continue;

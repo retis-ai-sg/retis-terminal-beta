@@ -88,6 +88,21 @@ def admin_operations(descriptor: dict) -> list[str]:
             and name not in CONTROL_OPERATIONS + CONFIGURE_OPERATIONS + INSTALL_OPERATIONS][:100]
 
 
+def peer_operations(descriptor: dict) -> list[str]:
+    """The operations a component declares for programs on the owner's other computers (`meta.peer_operations`), which
+    their Retis MAS Manager, paired with this one like any device, may call for them (`mas_remote_call`; Alvin,
+    2026-12-11, "Pair the Managers"): each one of its own whole operations, never a control, configure or install one.
+    While the component is shared with devices, every paired device reaches these, even where they are its owner's own
+    (`Devices.refusal`); its other owner-only operations stay on this computer. A component that declares none can't be
+    called that way. The callers are programs, such as AI consultants reading untrusted text, so a component never
+    declares one that changes stores, keys, sharing, or trust and approval decisions."""
+    operations = {name for name in descriptor.get('operations') or [] if isinstance(name, str)}
+    raw = _declared(descriptor, 'peer_operations')
+    names = [name for name in raw if isinstance(name, str)] if isinstance(raw, list) else []
+    return [name for name in dict.fromkeys(names) if 0 < len(name) <= 64 and name in operations
+            and name not in CONTROL_OPERATIONS + CONFIGURE_OPERATIONS + INSTALL_OPERATIONS][:50]
+
+
 def write_streams(descriptor: dict) -> list[str]:
     """The streams a component declares as writes (`meta.write_streams`): a stream that starts work or changes what it
     keeps, such as Local LLM's `llm_chat_stream`, which asks a question (F15, Local Chat walk, 2026-12-08). Each one of
@@ -101,17 +116,20 @@ def write_streams(descriptor: dict) -> list[str]:
 def component_card(descriptor: dict) -> tuple[dict, dict]:
     """(card, {group: level}) for one component as its descriptor describes it: its declared groups, the defaults for
     what they leave out, and the Manager's own groups. A declaration that isn't valid makes a card whose groups no
-    device reaches (access_roles fails closed), and no levels, so nothing of it is shared."""
+    device reaches (access_roles fails closed), and no levels, so nothing of it is shared but the operations it declares
+    for the owner's other computers (`meta.peer_operations`), which every card carries."""
     operations = [str(name) for name in descriptor.get('operations') or [] if isinstance(name, str)]
     streams = [str(name) for name in descriptor.get('streams') or [] if isinstance(name, str)]
+    peers = {'peer_operations': named} if (named := peer_operations(descriptor)) else {}
     raw = declared_groups(descriptor)
     try:
         declared = normalize_groups(raw)
     except ValueError:
-        return {'meta': {'permission_groups': raw}}, {}
+        return {'meta': {'permission_groups': raw, **peers}}, {}
     admin = admin_operations(descriptor)
     if any(operation in admin for group in declared for operation in group['operations']):
-        return {'meta': {'permission_groups': raw}}, {}  # an owner-only operation in a group devices may get
+        # An owner-only operation in a group devices may get.
+        return {'meta': {'permission_groups': raw, **peers}}, {}
     levels = {}
     for item, group in zip(raw or [], declared):
         level = item.get('level') if isinstance(item, dict) else None
@@ -135,7 +153,7 @@ def component_card(descriptor: dict) -> tuple[dict, dict]:
                    'operations': [*CONFIGURE_OPERATIONS, *admin]})
     levels.update({CONTROL: 'control', CONFIGURE: 'configure'})
     card = {'meta': {'supported_pulses': [{'name': name} for name in dict.fromkeys([*operations, *streams])],
-                     'permission_groups': normalize_groups(groups)}}
+                     'permission_groups': normalize_groups(groups), **peers}}
     return card, levels
 
 
@@ -514,7 +532,13 @@ class Devices:
                 return 'This device is not paired with this computer.'
             if not self.shared(component):
                 return 'That component is not shared with this device.'
+        # A paired device also reaches the operations the component declares for the owner's other computers (Alvin,
+        # 2026-12-11, "Pair the Managers": another computer's Manager, paired like any device, calls a consultant's talk
+        # operations for a consultant there), even where they are its owner's own.
+        peers = set(card.get('meta', {}).get('peer_operations') or ()) if device is not None else set()
         for name in names:
+            if name in peers:
+                continue
             needs = requirements(card, name)
             if not needs or not levels:
                 return 'That is not something this component shares.'

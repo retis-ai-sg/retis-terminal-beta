@@ -24,6 +24,20 @@ class CallUser(dict):
         return self[key] if key == 'token' and key in self else super().get(key, default)
 
 
+# What the Terminal's trust check leaves on a call's user when the call only waits (native_trust): the programs on this
+# computer it calls that are not answering, or Plaza not confirming its agents just now.
+WAIT_MARKS = ('_nativeTrustNotAnswering', '_nativeTrustUnconfirmed')
+
+
+def refusal(user, detail):
+    """The 403 for a call its Phema's authority refused. `following` gives each call its own copy of its user, so the
+    refusal carries the trust check's marks from that copy: a scheduled run tells a program restarting from a 'no' by
+    them (scheduled_runs.waiting_for). Without it a run never saw them (28410 .2i19, 2026-12-11)."""
+    exc = HTTPException(403, detail)
+    exc.trust = {key: user[key] for key in WAIT_MARKS if user.get(key)}
+    return exc
+
+
 DIRECTORY_FLAGS = {'force': bool, 'local': bool, 'view': str, 'key': str, 'pulse': str, 'q': str, 'pit_type': str,
                    'owner': str, 'address': str, 'role': str, 'practice': str, 'party': str, 'trusted': bool}
 
@@ -113,7 +127,7 @@ class NetworkBroker:
         if reference_contract(reviewed)!=reference_contract(match[1]):
             raise HTTPException(403,'Reference contract differs from the reviewed Phema.')
         try:rule=check(self.store,user,root,match[0],match[1],{'trigger':'manual'})
-        except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
+        except PermissionError as exc:raise refusal(user,str(exc)) from exc
         user['_permissionMaxPoints']=rule.get('maxPoints',0)
         async with self.limit:
             if 'phemacast:operation-binding' in ref.get('extensions',{}):

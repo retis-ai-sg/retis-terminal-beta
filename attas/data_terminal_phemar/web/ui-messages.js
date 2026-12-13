@@ -12453,6 +12453,34 @@ export const MESSAGES = {
     "es": "Cambie a la ventana o pestaña de su Terminal: {0} espera allí su permiso.",
     "fr": "Passez à la fenêtre ou à l’onglet de votre Terminal : {0} y attend votre autorisation."
   },
+  "{0} is waiting for your Allow in the Retis Terminal at {1}.": {
+    "zh-Hant": "{0} 正在 {1} 的 Retis Terminal 等待您選擇「允許」。",
+    "zh-Hans": "{0} 正在 {1} 的 Retis Terminal 等待您选择“允许”。",
+    "ja": "{0} が {1} の Retis Terminal で「許可」を待っています。",
+    "es": "{0} espera su permiso en el Retis Terminal de {1}.",
+    "fr": "{0} attend votre autorisation dans le Retis Terminal à {1}."
+  },
+  "Choose Allow in its window {0}.": {
+    "zh-Hant": "請在它的視窗「{0}」中選擇「允許」。",
+    "zh-Hans": "请在它的窗口“{0}”中选择“允许”。",
+    "ja": "ウィンドウ「{0}」で「許可」を選んでください。",
+    "es": "Elija Permitir en su ventana {0}.",
+    "fr": "Choisissez Autoriser dans sa fenêtre {0}."
+  },
+  "Choose Allow in any of its open windows: {0}.": {
+    "zh-Hant": "請在它任一開啟的視窗中選擇「允許」：{0}。",
+    "zh-Hans": "请在它任一打开的窗口中选择“允许”：{0}。",
+    "ja": "開いているウィンドウのどれかで「許可」を選んでください：{0}。",
+    "es": "Elija Permitir en cualquiera de sus ventanas abiertas: {0}.",
+    "fr": "Choisissez Autoriser dans l’une de ses fenêtres ouvertes : {0}."
+  },
+  "None of its windows is open. Open {0} and choose Allow there.": {
+    "zh-Hant": "它目前沒有開啟的視窗。請開啟 {0}，並在那裡選擇「允許」。",
+    "zh-Hans": "它目前没有打开的窗口。请打开 {0}，并在那里选择“允许”。",
+    "ja": "開いているウィンドウがありません。{0} を開いて、そこで「許可」を選んでください。",
+    "es": "No tiene ninguna ventana abierta. Abra {0} y elija Permitir allí.",
+    "fr": "Aucune de ses fenêtres n’est ouverte. Ouvrez {0} et choisissez Autoriser."
+  },
   "{0} is waiting for your Allow": {
     "zh-Hant": "{0} 正在等待您選擇「允許」",
     "zh-Hans": "{0} 正在等待您选择“允许”",
@@ -15252,5 +15280,12 @@ export const MESSAGES = {
     "ja": "サイトが混み合っています（{0} の上限）。{1} 秒後にもう一度お試しください。",
     "es": "El sitio está ocupado (su límite de {0}). Vuelva a intentarlo en {1} s.",
     "fr": "Le site est occupé (sa limite {0}). Réessayez dans {1} s."
+  },
+  "Not delivered.": {
+    "zh-Hant": "未送出。",
+    "zh-Hans": "未发送。",
+    "ja": "配信されませんでした。",
+    "es": "No se entregó.",
+    "fr": "Non remis."
   }
 };

@@ -133,6 +133,8 @@
 .mm-device{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:3px 0}
 .mm .mm-code{font-size:16px;letter-spacing:2px;font-variant-numeric:tabular-nums}
 .mm .mm-note{color:var(--muted,#50697e)}
+/* The one line above the Computers list: no paragraph gap. */
+.mm .mm-share-top>.mm-note{margin:0;font-size:12px}
 .mm .mm-none{color:var(--muted,#50697e);margin:2px 0}
 .mm .mm-waiting{font-size:12px;color:var(--muted,#50697e);margin:0}
 /* Share through Plaza's switch: its components, or the devices that use this computer through Plaza. */

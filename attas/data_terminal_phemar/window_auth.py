@@ -270,8 +270,12 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
                                     'browser':browser,'expires':time.time()+grant['expires_in']})})
         for stale in store.list('_installation','window-signin-return'):
             if stale['expires'] <= time.time():store.delete('_installation','window-signin-return',stale['id'])
+        # A hosted Terminal is one server every browser reaches, so its return must come back in the browser that
+        # started the sign-in: the window's pending cookie (Plaza's pages share the site, so the cookie comes along).
+        # On this computer's Terminal the return can only reach the computer that started it.
+        shared = urlsplit(here).hostname not in ('127.0.0.1', 'localhost', '::1')
         store.put('_installation','window-signin-return',hashlib.sha256(returned.encode()).hexdigest(),
-                  {'key':window_scope(scope,window),'expires':time.time()+grant['expires_in']})
+                  {'key':window_scope(scope,window),'expires':time.time()+grant['expires_in'],**({'window':window} if shared else {})})
         if reuse:
             path = '/plaza-api/api/client-auth/sso-frame' if connection else '/api/client-auth/sso-frame'
             payload = {'status':'reuse-session','ssoUrl':sso_origin()+path,'userCode':grant['user_code'],
@@ -293,6 +297,11 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
                             samesite='strict',max_age=grant['expires_in'],secure=request.url.scheme=='https')
         return response
 
+    def same_browser(request, window, grant):
+        """Whether this request carries the pending sign-in cookie of the window that started the grant."""
+        proof = request.cookies.get(window_cookie(cookie+'_signin', window), '') if WINDOW.fullmatch(str(window)) else ''
+        return bool(proof) and secrets.compare_digest(hashlib.sha256(proof.encode()).hexdigest(), str(grant.get('browserProof') or ''))
+
     @app.get('/api/auth/window-signin/return')
     async def returned(request: Request):
         """Plaza's approval arrives here in the browser that approved it; its ticket completes this Terminal's sign-in only."""
@@ -302,11 +311,15 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
         except HTTPException:target = None
         page = '/signin-complete.html'
         if target and target['expires'] > time.time() and 20 <= len(ticket) <= 128:
-            store.delete('_installation','window-signin-return',key)
-            try:
-                grant = store.decrypt(store.get('_installation','window-signin',target['key'])['secret'])
-                store.put('_installation','window-signin',target['key'],{'secret':store.encrypt({**grant,'ticket':ticket})})
-            except HTTPException:page += '?status=expired'
+            try:grant = store.decrypt(store.get('_installation','window-signin',target['key'])['secret'])
+            except HTTPException:grant = None
+            if grant is not None and 'window' in target and not same_browser(request, target['window'], grant):
+                # Another browser on a hosted Terminal: someone sent this person a sign-in link they started.
+                page += '?status=unknown'
+            else:
+                store.delete('_installation','window-signin-return',key)
+                if grant is None:page += '?status=expired'
+                else:store.put('_installation','window-signin',target['key'],{'secret':store.encrypt({**grant,'ticket':ticket})})
         else:page += '?status=unknown'
         return RedirectResponse(page, status_code=303, headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
 

@@ -22,6 +22,8 @@ const HELP=['Choose a Retis component on the left to see it on the right: instal
  'A component works in your Terminal as soon as it runs: no sign-in or pairing.',
  'Remove keeps the component\'s data unless you untick Keep data.'];
 // Each tab's ⓘ: how a device connects to what that tab offers (Alvin, 2026-12-02).
+// The coding consultants, which talk with those on the owner's other computers through the Computers view.
+const CONSULTANTS=new Set(['local-claude-consultant','local-codex-consultant']);
 const TAB_GUIDES={
  components:{title:'Components',lines:[
   'Components run on this computer. Install one, then start it.',
@@ -34,7 +36,8 @@ const TAB_GUIDES={
   'On that device, open Retis Terminal\'s Settings, find this computer under Local computers and choose Pair. Name the device there: without a name it can\'t pair.',
   'Check that both screens show the same code, then approve the device here.',
   'In Share through Plaza, switch on Share for each component it may use. A paired device uses all of each shared component; starting, stopping, logs, settings and installs stay on this computer.',
-  'Away from this network, a paired device still reaches this computer through Plaza while this computer is linked to one.']},
+  'Away from this network, a paired device still reaches this computer through Plaza while this computer is linked to one.',
+  'Computers: pair this computer with your other computers\' Managers on this network, then approve the code on the other computer. Coding consultants shared with paired devices there can then talk with this computer\'s.']},
  sharing:{title:'Share through Plaza',lines:[
   'For your own devices anywhere, and people you let use this computer on a Plaza.',
   'Name this computer: its components show as LLM@name everywhere.',
@@ -45,6 +48,20 @@ const TAB_GUIDES={
   'Devices on Plaza lists each device that has asked to use this computer through Plaza: allow it or block it.',
   'Calls come through Plaza\'s Pipeline, so keep this computer on.']}};
 const MESSAGES={
+ 'Computers':'電腦','Filter computers':'篩選電腦','Not paired':'未配對','Waiting for approval there':'等待對方核准',
+ 'Paired with this computer':'已與這台電腦配對','Denied there':'對方已拒絕','Removed there':'對方已移除','Unknown':'不明',
+ 'No other Retis MAS Manager on this network. Open Retis MAS Manager on your other computer, on the same network.':
+  '這個網路上沒有其他 Retis MAS 管理員。請在你的另一台電腦、同一個網路上開啟 Retis MAS 管理員。',
+ 'No computers match.':'沒有符合的電腦。','On this network':'在這個網路上','Not now':'目前不在','Pair':'配對','Pair again':'重新配對','Forget':'忘記',
+ 'On {0}, open Retis MAS Manager, Local devices, and approve this computer if it shows the same code.':
+  '在 {0} 上開啟 Retis MAS 管理員的「本地裝置」，顯示相同的配對碼時核准這台電腦。',
+ 'Coding consultants {0} shares with paired devices can talk with this computer\'s.':'{0} 分享給已配對裝置的程式顧問，可以和這台電腦的程式顧問對話。',
+ '{0} no longer lets this computer in. Pair again to ask once more.':'{0} 已不再讓這台電腦連線。重新配對即可再次要求。',
+ 'Forget {0}? Its coding consultants can\'t talk with this computer\'s until you pair again.':'要忘記 {0} 嗎？重新配對前，它的程式顧問無法和這台電腦的對話。',
+ 'Your other computers\' Managers on this network. Paired, their coding consultants and this computer\'s can talk.':
+  '這個網路上你其他電腦的管理員。配對後，它們的程式顧問可以和這台電腦的程式顧問對話。',
+ 'Computers: pair this computer with your other computers\' Managers on this network, then approve the code on the other computer. Coding consultants shared with paired devices there can then talk with this computer\'s.':
+  '電腦：將這台電腦與同一網路上你其他電腦的管理員配對，再到另一台電腦上核准配對碼。那台電腦分享給已配對裝置的程式顧問，就能和這台電腦的程式顧問對話。',
  'Refresh':'重新整理','Check for updates':'檢查更新','How to use':'使用說明','This computer':'這台電腦',
  'Component':'元件','Version':'版本','Status':'狀態','Actions':'操作','State':'目前狀態',
  'Memory':'記憶體','On disk':'磁碟用量','Data':'資料','Platform':'平台','Pairing request':'配對要求','Can use':'可使用',
@@ -411,16 +428,20 @@ function mount(root,bridge){
  // device sees only Components.
  const tabs=el('div','mm-tabs'),componentsTab=button('Components',()=>showTab('components'),'mm-tab'),
   devicesTab=button('Local devices',()=>showTab('devices'),'mm-tab'),sharingTab=button('Share through Plaza',()=>showTab('sharing'),'mm-tab');
- // Beside each tab, its ⓘ opens how a device connects to what that tab offers.
+ // Beside each tab, its ⓘ opens how a device connects to what that tab offers. The Computers step shows only while a
+ // coding consultant is installed, as the Computers view does.
+ const computersSteps=[];
  const guideOf=id=>{
   // list-detail: none, a tab's steps of text, not items to choose
   const name=t('How to connect: {0}',t(TAB_GUIDES[id].title)),steps=el('ol','mm-guide');
-  steps.append(...TAB_GUIDES[id].lines.map(line=>el('li',null,t(line))));
+  steps.append(...TAB_GUIDES[id].lines.map(line=>{const step=el('li',null,t(line));
+   if(line.startsWith('Computers:')){step.hidden=true;computersSteps.push(step);}return step;}));
   const info=iconButton('info',name,()=>openModal(name,[steps],[button('Close',closeModal)]),'mm-tab-info');return info;
  };
  componentsTab.setAttribute('aria-pressed','true');
  tabs.append(componentsTab,guideOf('components'),devicesTab,guideOf('devices'),sharingTab,guideOf('sharing'));tabs.hidden=true;
- bar.append(host,tabs,button('Refresh',()=>{if(tab==='components')return load();loadDevices();if(tab==='sharing'&&sharingMode==='relay')loadRelay();}),
+ bar.append(host,tabs,button('Refresh',()=>{if(tab==='components')return load();loadDevices();if(tab==='sharing'&&sharingMode==='relay')loadRelay();
+  if(tab==='devices'&&deviceMode==='computers')loadComputers();}),
   check,report,parts,space,note,help);
  // list-detail: none, a few alert lines over the page, each naming its component
  const alertBox=el('ul','mm-alerts');alertBox.hidden=true;
@@ -435,13 +456,23 @@ function mount(root,bridge){
  // Each tab takes the window below the bar: its list on the left, the chosen item on the right.
  const componentsBox=el('section','mm-components');
  const devicesBox=el('section','mm-devices'),devicesTop=el('div','mm-share-top'),devicesList=el('div','mm-list-box');
+ // Local devices shows the devices paired with this computer, or the owner's other computers this computer's Manager
+ // pairs with (so their coding consultants and this computer's talk), by one switch.
+ const devicesSwitch=el('div','mm-switch'),computersTop=el('div','mm-share-top'),computersList=el('div','mm-list-box');
+ const ownDevicesMode=button('Devices',()=>showDevices('devices'),'mm-tab'),computersMode=button('Computers',()=>showDevices('computers'),'mm-tab');
+ ownDevicesMode.setAttribute('aria-pressed','true');computersMode.setAttribute('aria-pressed','false');devicesSwitch.append(ownDevicesMode,computersMode);
+ // Pairing with the owner's other computers is only for coding consultants to talk, so the switch shows only while one
+ // is installed here (Alvin, 2026-12-13: "Only with a consultant"); the desktop app carries none.
+ devicesSwitch.hidden=true;
+ computersTop.append(el('p','mm-note',t('Your other computers\' Managers on this network. Paired, their coding consultants and this computer\'s can talk.')));
+ computersTop.hidden=true;computersList.hidden=true;
  const sharingBox=el('section','mm-sharing'),sharingTop=el('div','mm-share-top'),sharingList=el('div','mm-list-box');
  // Share through Plaza shows its components or the devices that use this computer through Plaza, by one switch.
  const sharingSwitch=el('div','mm-switch'),relayTop=el('div','mm-share-top'),relayList=el('div','mm-list-box');
  const componentsMode=button('Components',()=>showSharing('components'),'mm-tab'),relayMode=button('Devices on Plaza',()=>showSharing('relay'),'mm-tab');
  componentsMode.setAttribute('aria-pressed','true');relayMode.setAttribute('aria-pressed','false');sharingSwitch.append(componentsMode,relayMode);
  relayTop.hidden=true;relayList.hidden=true;
- devicesBox.append(devicesTop,devicesList);sharingBox.append(sharingSwitch,sharingTop,sharingList,relayTop,relayList);devicesBox.hidden=true;sharingBox.hidden=true;
+ devicesBox.append(devicesSwitch,devicesTop,devicesList,computersTop,computersList);sharingBox.append(sharingSwitch,sharingTop,sharingList,relayTop,relayList);devicesBox.hidden=true;sharingBox.hidden=true;
  root.replaceChildren(bar,savedLine,noticeBox,alertBox,dialog,componentsBox,devicesBox,sharingBox,modal);
 
  // Operations this page asked for and is waiting on, shown at once: the manager answers when they are done.
@@ -511,6 +542,9 @@ function mount(root,bridge){
    const status=await call('mas_status',{language:lang});if(disposed)return;
    latest=status;statusError='';
    rows=status.components||[];
+   const consulting=rows.some(row=>CONSULTANTS.has(row.id)&&row.state!=='not_installed');
+   devicesSwitch.hidden=!consulting;computersSteps.forEach(step=>{step.hidden=!consulting;});
+   if(!consulting&&deviceMode==='computers')showDevices('devices');
    const device=status.device||null;
    host.textContent=(device?t('Paired computer'):t('This computer'))+' · '+(status.host&&status.host.name||'');
    // The owner's tabs and problem report are for this computer only; a device may check updates only where it installs.
@@ -830,15 +864,85 @@ function mount(root,bridge){
   search:row=>[deviceName(row),row.computer,row.account&&row.account.display_name,row.account&&row.account.username,access(row)].filter(Boolean).join(' '),
   waiting:waitingWords,empty:t('No device has used this computer through Plaza yet.'),none:t('No devices match.'),
   detail:(row,pane)=>drawRelay(row,pane)});
- let tab='components',devicesTimer=null,devicesShown='',devicesView=null;
+ /* Computers: the owner's other computers' Retis MAS Managers on this network, and those this one asked or is paired
+  * with (computers.py). Pair asks that computer, whose page shows the same code for the owner to approve there; Forget
+  * ends it here. A coding consultant here then talks with one shared there (Alvin, 2026-12-11, "Pair the Managers"). */
+ const COMPUTER_ORDER={pending:0,approved:1,new:2},COMPUTERS_REFRESH=5000;
+ const computerState=row=>({new:t('Not paired'),pending:t('Waiting for approval there'),approved:t('Paired with this computer'),
+  denied:t('Denied there'),revoked:t('Removed there')})[row.state]||t('Unknown');
+ const computers=kit.mountListDetail(computersList,{name:'computers',label:t('Computers'),locale:context.locale,kept:bridge.kept,filter:t('Filter computers'),
+  columns:[{key:'name',label:t('Computer')},{key:'state',label:t('State'),align:'end',value:computerState},
+   {key:'order',label:t('Waiting first'),hidden:true,sort:'number',value:row=>COMPUTER_ORDER[row.state]??3}],
+  sort:{key:'order',descending:false},key:row=>row.id,
+  state:row=>({pending:'waiting',approved:'paired',denied:'blocked',revoked:'blocked'})[row.state]||'',
+  search:row=>[row.name,computerState(row)].join(' '),waiting:waitingWords,
+  empty:t('No other Retis MAS Manager on this network. Open Retis MAS Manager on your other computer, on the same network.'),
+  none:t('No computers match.'),detail:(row,pane)=>drawComputer(row,pane)});
+ let tab='components',devicesTimer=null,devicesShown='',devicesView=null,deviceMode='devices',computersTimer=null,computersShown='';
  let sharingMode='components',relayView=null,relaySite='',relayShown='',relayTopShown='',relayDraft=null,relayTimer=null;
  function showTab(name){
   tab=name;
   for(const [node,id] of [[componentsTab,'components'],[devicesTab,'devices'],[sharingTab,'sharing']])node.setAttribute('aria-pressed',String(name===id));
   componentsBox.hidden=name!=='components';devicesBox.hidden=name!=='devices';sharingBox.hidden=name!=='sharing';
-  clearTimeout(devicesTimer);clearTimeout(relayTimer);
+  clearTimeout(devicesTimer);clearTimeout(relayTimer);clearTimeout(computersTimer);
   if(name!=='components')loadDevices();
   if(name==='sharing'&&sharingMode==='relay')loadRelay();
+  if(name==='devices'&&deviceMode==='computers')loadComputers();
+ }
+ function showDevices(mode){
+  deviceMode=mode;ownDevicesMode.setAttribute('aria-pressed',String(mode==='devices'));computersMode.setAttribute('aria-pressed',String(mode==='computers'));
+  devicesTop.hidden=mode!=='devices';devicesList.hidden=mode!=='devices';computersTop.hidden=mode!=='computers';computersList.hidden=mode!=='computers';
+  clearTimeout(computersTimer);
+  if(mode==='computers')loadComputers();
+ }
+ /** The Managers on this network and the computers asked or paired, read again every few seconds while shown (a computer
+  * still waiting is asked whether its owner decided). The first read shows its waiting seconds in the list. */
+ async function loadComputers(){
+  clearTimeout(computersTimer);
+  const stop=computersShown?()=>{}:computers.wait(waitingWords);
+  try{const view=await call('mas_computers',{});if(!disposed)showComputers(view);}
+  catch(error){if(!disposed){computersShown='';computers.note(spoken(error.message),true);}}
+  finally{stop();}
+  if(!disposed&&tab==='devices'&&deviceMode==='computers')computersTimer=setTimeout(loadComputers,COMPUTERS_REFRESH);
+ }
+ function showComputers(view){
+  const known=new Map((view.computers||[]).map(row=>[row.id,{...row,here:false}]));
+  for(const row of view.found||[]){const kept=known.get(row.id);known.set(row.id,kept?{...kept,here:true}:{id:row.id,name:row.name,state:'new',here:true});}
+  const list=[...known.values()],waiting=list.filter(row=>row.state==='pending').length;
+  computersMode.textContent=t('Computers')+(waiting?' · '+t('{0} waiting',waiting):'');
+  const mark=JSON.stringify(list);
+  if(mark!==computersShown){computersShown=mark;computers.update(list);}
+ }
+ /** Pair or Forget: the controls wait, and the list shows the computers as they are after it. */
+ async function computerDecide(operation,parameters){
+  say('');
+  for(const node of computers.panes.detail.querySelectorAll?.('button')||[])node.disabled=true;
+  const stop=computers.wait(waitingWords);
+  try{await call(operation,parameters);}
+  catch(error){say(spoken(error.message));}
+  finally{stop();computersShown='';}
+  await loadComputers();
+ }
+ /** One of the owner's other computers: whether it is paired, on this network now, and while it waits the code to
+  * compare there; Pair (again) and Forget. */
+ function drawComputer(row,pane){
+  pane.append(el('h3',null,row.name));
+  const fields=el('div','mm-fields'),e=kit.escapeHTML,line=el('div','mm-device');
+  const code=row.state==='pending'&&row.code?[{label:t('Code'),markup:`<strong class="mm-code">${e(row.code.slice(0,3)+' '+row.code.slice(3))}</strong>`}]:[];
+  fields.innerHTML=kit.fieldsMarkup([{label:t('Computer'),fields:[{label:t('State'),value:computerState(row)},
+   {label:t('On this network'),value:row.here?t('Yes'):t('Not now')},...code]}],{locale:context.locale});
+  pane.append(fields);
+  const hint=row.state==='pending'?t('On {0}, open Retis MAS Manager, Local devices, and approve this computer if it shows the same code.',row.name)
+   :row.state==='approved'?t('Coding consultants {0} shares with paired devices can talk with this computer\'s.',row.name)
+   :row.state==='denied'||row.state==='revoked'?t('{0} no longer lets this computer in. Pair again to ask once more.',row.name):'';
+  if(hint)pane.append(el('p','mm-note',hint));
+  if(row.state!=='pending'&&row.state!=='approved'){
+   const pair=button(row.state==='new'?'Pair':'Pair again',()=>computerDecide('mas_computer_pair',{manager:row.id}),'mm-primary');
+   pair.disabled=!row.here;line.append(pair);
+  }
+  if(row.state!=='new')line.append(button('Forget',()=>confirmBox(t('Forget {0}? Its coding consultants can\'t talk with this computer\'s until you pair again.',row.name),
+   [button('Forget',()=>{closeDialog();computerDecide('mas_computer_forget',{manager:row.id});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger'));
+  if(line.children.length)pane.append(line);
  }
  function showSharing(mode){
   sharingMode=mode;componentsMode.setAttribute('aria-pressed',String(mode==='components'));relayMode.setAttribute('aria-pressed',String(mode==='relay'));
@@ -1315,8 +1419,8 @@ function mount(root,bridge){
   // The Components list's own: find components by words and sort them, or open one (release.py, list_detail.ai_actions).
   components.handleActions(bridge.actions,{find:'find_components',open:'open_components'});}
  load();
- return ()=>{disposed=true;clearTimeout(timer);clearTimeout(devicesTimer);clearTimeout(relayTimer);document.removeEventListener('phemacast:context',onContext);
-  for(const list of [components,devices,sharing,relay])list.dispose();root.replaceChildren();};
+ return ()=>{disposed=true;clearTimeout(timer);clearTimeout(devicesTimer);clearTimeout(relayTimer);clearTimeout(computersTimer);document.removeEventListener('phemacast:context',onContext);
+  for(const list of [components,devices,sharing,relay,computers])list.dispose();root.replaceChildren();};
 }
 
 globalThis.MasManagerView=Object.freeze({mount,actions,allowedFor,downloads,bytes,nextRefresh,translate,language,unaccepted,reason,refusal,

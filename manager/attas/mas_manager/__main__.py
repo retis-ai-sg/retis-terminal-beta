@@ -131,6 +131,9 @@ async def serve(path, runtime=None):
     # This computer on its Plazas: the components the owner switches on, used through Pipeline (plaza_link.py).
     from .plaza_link import PlazaLinks
     agent.plaza_link = link = PlazaLinks(agent, door, state / 'plaza')
+    # The owner's other computers this Manager pairs with on this network, for programs here (computers.py).
+    from .computers import OtherComputers
+    agent.computers = computers = OtherComputers(state / 'computers', agent.devices.manager_id, door.computer)
     agent.run_background()
     def stop():  # the channel's shutdown ends the listener, and with it this process
         if resource.server:
@@ -141,9 +144,11 @@ async def serve(path, runtime=None):
     await resource.start()
     await door.start()
     await link.start()
+    await computers.start()
     try:
         await resource.task
     finally:
+        await computers.close()
         await link.close()
         await door.close()
         control.close()

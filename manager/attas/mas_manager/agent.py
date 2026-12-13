@@ -125,6 +125,8 @@ class MasManager(Pulser):
         self.door = None
         # This computer on a Plaza (plaza_link.py), once `__main__.serve` sets it up.
         self.plaza_link = None
+        # The owner's other computers this Manager pairs with on this network (computers.py), once it runs.
+        self.computers = None
 
     # ----- background work
     def run_background(self):
@@ -365,6 +367,8 @@ class MasManager(Pulser):
         component = parameters.get('component')
         if operation in RELAY_OPERATIONS:
             return self.relay_devices(operation, parameters)
+        if operation in ('mas_computers', 'mas_computer_pair', 'mas_computer_forget'):
+            return self.other_computers(operation, parameters)
         if operation in OWNER_OPERATIONS:
             return self.devices_view() if operation == 'mas_devices' and self.devices and self.door else \
                 self.owner_devices(operation, parameters)
@@ -433,6 +437,8 @@ class MasManager(Pulser):
         if operation == 'mas_read_plaza':
             return self.read_plaza(parameters['read'], parameters.get('refs') or [], parameters.get('request'),
                                    sender=parameters['sender'])
+        if operation in ('mas_remote_components', 'mas_remote_call'):
+            return self.remote(operation, parameters)
         if operation in RUN_OPERATIONS:
             kind = operation.removeprefix('mas_')
             if component in self.operations:
@@ -494,6 +500,41 @@ class MasManager(Pulser):
                        'data_source': {'agent_id': sender, 'pulse_name': 'supplied-rows'}}
         try:
             return link.read(kind, refs, request=request)
+        except (ValueError, RuntimeError) as error:
+            raise ManagerError(str(error)) from error
+
+    def remote(self, operation: str, parameters: dict) -> dict:
+        """For a program on this computer: what the owner's other computers, paired with this Manager, share with it
+        (`mas_remote_components`), or one operation a component there lists for its peers, sent through the pairing
+        (`mas_remote_call`, computers.py). That computer's door decides again; nothing is kept here."""
+        computers = self.computers
+        if computers is None:
+            raise ManagerError('This Manager pairs with no other computers.')
+        try:
+            if operation == 'mas_remote_components':
+                return {'components': computers.components(parameters.get('components') or [])}
+            LOG.info('%s calls %s on another computer: %s', parameters['sender'], parameters['component'], parameters['operation'])
+            return computers.call(parameters['computer'], parameters['component'], parameters['operation'],
+                                  parameters.get('parameters') or {})
+        except TimeoutError:
+            raise ManagerError("That computer didn't answer in time.") from None
+        except (ValueError, RuntimeError) as error:
+            raise ManagerError(str(error)) from error
+
+    def other_computers(self, operation: str, parameters: dict) -> dict:
+        """The owner's page: the Managers on this network and the computers asked or paired (`mas_computers`), asking
+        one to pair (`mas_computer_pair`; its owner approves the code there) and forgetting one."""
+        computers = self.computers
+        if computers is None:
+            raise ManagerError('This Manager pairs with no other computers.')
+        try:
+            if operation == 'mas_computers':
+                return computers.listing()
+            if operation == 'mas_computer_pair':
+                return computers.pair(parameters['manager'])
+            return computers.forget(parameters['manager'])
+        except TimeoutError:
+            raise ManagerError("That computer didn't answer in time.") from None
         except (ValueError, RuntimeError) as error:
             raise ManagerError(str(error)) from error
 

@@ -33,6 +33,11 @@ def install_pulser_local(pulser, *, views=None, phemas=None, handlers=None, stre
     # account through Plaza. Every other operation is every paired device's once the owner shares the component (the
     # open version, Alvin, 2026-12-06).
     admin = list(config.get('admin_operations') or getattr(pulser, 'LOCAL_ADMIN_OPERATIONS', None) or [])
+    # The operations a program on one of the owner's other computers may call through that computer's Retis MAS
+    # Manager, paired with this one (`peer_operations`, its `mas_remote_call`), which this computer's Manager also opens
+    # to every device paired with it while the component is shared: none unless declared, never all of its owner-only
+    # ones, and never one that changes stores, keys, sharing, or trust and approval decisions.
+    peer = list(config.get('peer_operations') or getattr(pulser, 'LOCAL_PEER_OPERATIONS', None) or [])
     # Its streams that start work or change what it keeps (Retis MAS Manager's `write_streams`): a device needs Write
     # for them. Every other stream is a read.
     writing = [name for name in config.get('write_streams') or [] if name in (streams or {})]
@@ -54,6 +59,8 @@ def install_pulser_local(pulser, *, views=None, phemas=None, handlers=None, stre
             meta['permission_groups'] = copy.deepcopy(groups)
         if admin:
             meta['admin_operations'] = list(admin)
+        if peer:
+            meta['peer_operations'] = list(peer)
         if writing:
             meta['write_streams'] = list(writing)
         return {'name': pulser.name, 'pulses': pulses, 'meta': meta}

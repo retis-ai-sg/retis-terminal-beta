@@ -10,7 +10,11 @@ copied from each result into the next call at paths the view names.
 
 A run lives on the Terminal window's sign-in. It pauses when that sign-in ends,
 when Plaza refuses the call, or after three failures in a row, and resumes when
-the window signs in again or the view starts it again. Closing the view or its
+the window signs in again or the view starts it again. A call refused only
+because a program on this computer it calls is not answering (restarting, as
+when Retis MAS Manager updates its components) or Plaza could not confirm its
+agents just now waits instead, and the run resumes by itself once the same
+trust check passes again (Alvin, 2026-12-11: "Yes, make it"). Closing the view or its
 Browser does not stop a run; the view or the Terminal's runs list stops it.
 """
 import asyncio
@@ -38,6 +42,7 @@ MAX_INPUT = 200_000    # bytes of a run's inputs, and of its carry-over value
 MAX_RESULT = 450_000   # bytes of the latest result kept for the view
 LOG_ENTRIES = 50
 FAILURES = 3
+SIGN_IN_CHECK, PROGRAM_CHECK = 60, 15   # seconds between checks of a paused run that waits
 KEY = re.compile(r'^[A-Za-z0-9_.:-]{1,100}$')
 FIELD = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,63}$')
 SECRET = re.compile(r'^(?:__proto__|prototype|constructor|password|secret|token|access_token|refresh_token|'
@@ -82,6 +87,19 @@ def write_path(value, path, item):
         if not isinstance(value, dict):
             raise HTTPException(422, 'The carry-over path crosses a value that is not an object.')
     value[path[-1]] = item
+
+
+def waiting_for(viewer):
+    """Why a refused call only waits, from the marks the Terminal's trust check left (on a refusal, `exc.trust`; see
+    broker.refusal): the programs on this computer it calls that are not answering, or Plaza not confirming its agents
+    just now. None for a refusal."""
+    stopped = viewer.get('_nativeTrustNotAnswering')
+    if isinstance(stopped, dict) and stopped:
+        said = ' '.join(dict.fromkeys(str(message) for message in stopped.values()))
+        return said + ' This run resumes by itself when it answers.'
+    if viewer.get('_nativeTrustUnconfirmed'):
+        return 'Plaza could not confirm this agent just now. This run resumes by itself when it does.'
+    return None
 
 
 def public(run, result=None, *, carry=True):
@@ -309,7 +327,7 @@ class ScheduledRuns:
             user = user or await self.user_for(owner, run.get('window', ''))
             if not user:
                 return self.finish(owner, id, generation, pause='Sign in to this Terminal window again to resume.',
-                                   code=401, waiting=True)
+                                   code=401, waiting='sign-in')
             try:
                 root = self.store.get(owner, PHEMA, run['phemaDigest'])['phema']
                 ref = self.reference(root, run['reference'])
@@ -327,9 +345,12 @@ class ScheduledRuns:
                 detail = exc.detail if isinstance(exc.detail, str) else 'The call was refused.'
                 if exc.status_code == 401:
                     return self.finish(owner, id, generation, pause='Sign in to this Terminal window again to resume.',
-                                       code=401, waiting=True)
+                                       code=401, waiting='sign-in')
                 if exc.status_code == 403:
-                    return self.finish(owner, id, generation, pause=detail, code=403)
+                    # The broker works on its own copy of the user, so the trust check's marks come with its refusal.
+                    wait = waiting_for(getattr(exc, 'trust', None) or {})
+                    return self.finish(owner, id, generation, pause=wait or detail, code=403,
+                                       waiting='program' if wait else None)
                 return self.finish(owner, id, generation, failure=detail, code=exc.status_code)
             except asyncio.TimeoutError:
                 return self.finish(owner, id, generation, failure='The agent did not answer in time.')
@@ -342,7 +363,7 @@ class ScheduledRuns:
                 return self.finish(owner, id, generation, failure=value['error'][:300], code=422, value=value)
             return self.finish(owner, id, generation, value=value)
 
-    def finish(self, owner, id, generation, *, value=None, failure=None, pause=None, code=None, waiting=False):
+    def finish(self, owner, id, generation, *, value=None, failure=None, pause=None, code=None, waiting=None):
         run = self.read(owner, id)
         if not run or run.get('generation') != generation:
             # Stopped or restarted while the call was out: the call's outcome no longer belongs to the run.
@@ -350,7 +371,8 @@ class ScheduledRuns:
         now = time.time()
         run['lastAt'] = now
         if pause:
-            run.update(status='paused', reason=pause, waitingForSignIn=waiting, generation=generation + 1)
+            run.update(status='paused', reason=pause, waitingForSignIn=waiting == 'sign-in',
+                       waitingForProgram=waiting == 'program', generation=generation + 1)
             self.note(run, 'paused', pause)
         elif failure:
             run['failures'] = run.get('failures', 0) + 1
@@ -376,16 +398,37 @@ class ScheduledRuns:
             return {'error': pause or failure, 'code': code or 502, 'value': value}
         return {'value': {'at': now, 'value': value}}
 
-    async def resume_signed_in(self, owner, run):
-        """A run paused only for the window's sign-in resumes once that window signs in again."""
-        if not await self.user_for(owner, run.get('window', '')):
+    async def resume_waiting(self, owner, run):
+        """A run paused only for the window's sign-in resumes once that window signs in again; one waiting for a
+        program on this computer, or for Plaza to confirm, once the trust check every call takes passes again."""
+        user = await self.user_for(owner, run.get('window', ''))
+        if not user:
+            return
+        if run.get('waitingForProgram') and not await self.answering(owner, user, run):
             return
         current = self.read(owner, run['id'])
-        if current and current.get('status') == 'paused' and current.get('waitingForSignIn'):
-            current.update(status='running', reason=None, waitingForSignIn=False, nextAt=time.time(), failures=0,
-                           generation=current.get('generation', 0) + 1)
+        if (current and current.get('status') == 'paused' and current.get('generation') == run.get('generation')
+                and (current.get('waitingForSignIn') or current.get('waitingForProgram'))):
+            current.update(status='running', reason=None, waitingForSignIn=False, waitingForProgram=False,
+                           nextAt=time.time(), failures=0, generation=current.get('generation', 0) + 1)
             self.note(current, 'resumed')
             self.save(owner, current)
+
+    resume_signed_in = resume_waiting
+
+    async def answering(self, owner, user, run):
+        """Whether the run still only waits: the trust check runs again, as the next call's would, and calls nothing.
+        A real refusal no longer waits either: the run resumes and its next call pauses with that refusal's reason."""
+        trust = getattr(self.engine.broker, 'native_trust', None)
+        if not trust:
+            return True
+        try:
+            root = self.store.get(owner, PHEMA, run['phemaDigest'])['phema']
+        except HTTPException:
+            return True  # the call says why
+        viewer = dict(user)
+        await trust.apply(viewer, root, force=True)
+        return waiting_for(viewer) is None
 
     def done(self, id, task):
         self.inflight.discard(id)
@@ -403,9 +446,10 @@ class ScheduledRuns:
                         continue
                     if run.get('status') == 'running' and run.get('nextAt', 0) <= now:
                         job = self.execute(owner, run['id'], due=True)
-                    elif run.get('status') == 'paused' and run.get('waitingForSignIn') and now - checked.get(run['id'], 0) >= 60:
+                    elif (run.get('status') == 'paused' and (run.get('waitingForSignIn') or run.get('waitingForProgram'))
+                          and now - checked.get(run['id'], 0) >= (SIGN_IN_CHECK if run.get('waitingForSignIn') else PROGRAM_CHECK)):
                         checked[run['id']] = now
-                        job = self.resume_signed_in(owner, run)
+                        job = self.resume_waiting(owner, run)
                     else:
                         continue
                     self.inflight.add(run['id'])

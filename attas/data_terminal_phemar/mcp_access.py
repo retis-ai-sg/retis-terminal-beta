@@ -38,6 +38,10 @@ SCOPE = 'terminal'
 PATH = '/mcp'
 APPROVE_PAGE = '/mcp-approve.html'
 DECIDED_SECONDS = 300
+# A window checks for Allow cards every 3 s in front and every 15 s hidden (ai-apps.js); one that hasn't for this long
+# is closed or asleep, and the AI app's waiting page stops naming it.
+WATCHING_SECONDS = 20
+MAX_WATCHING = 12  # the most window names the waiting page lists
 MAX_ITEMS = 50
 DEVICE_AGENTS = 10  # plaza_devices reads the devices of at most this many agents, one Plaza read each
 # How long the page's long poll waits for a command, and how long a tool waits for the page to run one.
@@ -64,6 +68,9 @@ VIEW_ACTION_SECONDS = 300  # the page waits up to 280 s for a run action's answe
 NEVER_EFFECTS = ('schedule', 'delete', 'send')
 # A page that polled this recently is open; a long poll in flight always counts.
 PAGE_SEEN_SECONDS = 40
+# A page that is there asks again at once after each answer, so one that hasn't asked for this long, while another page
+# of its window is asking, has gone (a closed tab): the other page gets the window's commands.
+PAGE_GRACE_SECONDS = 5
 NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,63}$')
 WITHHELD = "{source}'s terms don't allow sharing its data with AI apps; open it in the Terminal."
 # Which Terminal window an AI app acts on (Alvin, 2026-11-27). One Allow covers every window of the account that gave
@@ -216,6 +223,8 @@ class Hub:
         self.decided: Dict[str, tuple] = {}  # an Allow or Deny given in any part, for the AI app's waiting page
         # Agents waiting for an account's first Allow: request id → {agentId, name, owner, plaza, created}.
         self.agent_requests: Dict[str, Dict[str, Any]] = {}
+        # The windows checking for Allow cards now: window → {name, seen}. Only their names leave, to the waiting page.
+        self.watching: Dict[str, Dict[str, Any]] = {}
         # The part a window is connected to now ('' the Terminal's own; False when that part isn't open; None when this
         # Terminal has no Plaza connections), and a part's Plaza as its windows name it. The main install sets both.
         self.part_of = lambda window: None
@@ -477,7 +486,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         if not _window_user(user):
             return {'requests': []}
         from .window_sessions import preferences
-        budget = preferences(store, user).get('aiPointsPerDay', 0)
+        settings = preferences(store, user)
+        budget = settings.get('aiPointsPerDay', 0)
+        name = settings.get('sessionName')
+        hub.watching[user['terminalWindow']] = {'name': name.strip() if isinstance(name, str) else '', 'seen': time.time()}
         listed = []
         for request_id in list(auth.pending_ids()):
             item = auth.pending(request_id)
@@ -531,7 +543,16 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         if request_id in decided:
             return {'status': 'decided', 'redirect': decided.pop(request_id)[0]}
         item = auth.pending(request_id)
-        return {'status': 'waiting', 'clientName': item['client_name']} if item else {'status': 'ended'}
+        if not item:
+            return {'status': 'ended'}
+        # Several Terminals and windows may be open on this computer: the page names this Terminal's address and the
+        # windows that show the Allow card now (Alvin, 2026-12-12). Window names only, never a window's id.
+        now = time.time()
+        for window, seen in list(hub.watching.items()):
+            if now - seen['seen'] > WATCHING_SECONDS:
+                hub.watching.pop(window, None)
+        names = sorted({w['name'] for w in hub.watching.values()}, key=lambda n: (n == '', n.casefold()))
+        return {'status': 'waiting', 'clientName': item['client_name'], 'terminal': base, 'windows': names[:MAX_WATCHING]}
 
     @app.get('/api/mcp/approvals')
     async def approvals(request: Request):
@@ -587,33 +608,88 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         return {'status': 'revoked'}
 
     # --- commands to the window's open page (stage 2) -----------------------------------------------------------
-    queues: Dict[tuple, asyncio.Queue] = {}
-    seen: Dict[tuple, float] = {}
-    polling: Dict[tuple, int] = {}
-    replies: Dict[str, tuple] = {}
+    # A window may be open in more than one page at once: a window's tab lock holds only inside one browser, so another
+    # browser (or a link that names the window) opens a second page of it. Each page names itself when it asks (`page`,
+    # new for each page load), and every command for the window goes to one page, the chosen one: the steps of one tool
+    # call (view_action finds the view's mount, then runs the action in it) and a run of calls reach the same page.
+    # Before, the pages took turns, so each action went to the page that hadn't listed it and missed its view (walk of
+    # 2026-12-11: a tab in another browser took every other command). The chosen page keeps the window while it is
+    # there; a page the person can see takes over from one they can't. A page that names no page (one loaded before
+    # this) is the page ''.
+    queues: Dict[tuple, asyncio.Queue] = {}   # (window key, page) -> its commands
+    pages: Dict[tuple, Dict[str, dict]] = {}  # window key -> page -> {'polling': n, 'seen': time, 'visible': bool}
+    chosen: Dict[tuple, str] = {}
+    replies: Dict[str, tuple] = {}            # command id -> (window key, future, page)
+    handed: set = set()                       # the ids of commands a page took
 
     def page_key(user):
         return (user['id'], user.get('terminalWindow', ''))
 
+    def here(row):
+        return row['polling'] > 0 or time.time() - row['seen'] < PAGE_SEEN_SECONDS
+
     def page_open(key):
-        return polling.get(key, 0) > 0 or time.time() - seen.get(key, 0) < PAGE_SEEN_SECONDS
+        return any(here(row) for row in (pages.get(key) or {}).values())
+
+    def answering_page(key):
+        """The page that runs this window's commands now: the chosen one while it is there, unless the person can't see
+        it and can see another; else the one they can see that asked last, else the one that asked last. Pages asking
+        now (or between two asks) come first, so a tab that closed hands its window on at once."""
+        rows = pages.get(key) or {}
+        asking = {page: row for page, row in rows.items() if row['polling'] > 0 or time.time() - row['seen'] < PAGE_GRACE_SECONDS}
+        open_now = asking or {page: row for page, row in rows.items() if here(row)}
+        if not open_now:
+            return None
+        current = chosen.get(key)
+        if current in open_now and (open_now[current]['visible'] or not any(r['visible'] for r in open_now.values())):
+            return current
+        chosen[key] = max(open_now, key=lambda page: (open_now[page]['visible'], open_now[page]['seen']))
+        return chosen[key]
+
+    def forget_gone(key):
+        """Pages of this window that stopped asking long ago, with their queues."""
+        rows = pages.get(key) or {}
+        for page in [p for p, row in rows.items() if not row['polling'] and time.time() - row['seen'] > 10 * PAGE_SEEN_SECONDS]:
+            rows.pop(page, None)
+            queues.pop((key, page), None)
+            if chosen.get(key) == page:
+                chosen.pop(key, None)
+
+    def page_of(request):
+        page = request.query_params.get('page') or ''
+        return page if re.fullmatch(r'[A-Za-z0-9_-]{8,64}', page) else ''
 
     @app.get('/api/mcp/commands/next')
     async def next_command(request: Request):
         user = await principal(request)
         if not _window_user(user):
             raise HTTPException(403, 'Only a signed-in Terminal window runs AI app commands.')
-        key = page_key(user)
-        queue = queues.setdefault(key, asyncio.Queue())
-        polling[key] = polling.get(key, 0) + 1
-        seen[key] = time.time()
+        key, page = page_key(user), page_of(request)
+        forget_gone(key)
+        row = pages.setdefault(key, {}).setdefault(page, {'polling': 0, 'seen': 0.0, 'visible': True})
+        row['polling'] += 1
+        row['seen'] = time.time()
+        row['visible'] = request.query_params.get('visible') != '0'
+        queue = queues.setdefault((key, page), asyncio.Queue())
+        deadline = time.monotonic() + POLL_SECONDS
+        command = None
         try:
-            command = await asyncio.wait_for(queue.get(), POLL_SECONDS)
-        except asyncio.TimeoutError:
-            command = None
+            while command is None:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                try:
+                    command = await asyncio.wait_for(queue.get(), left)
+                except asyncio.TimeoutError:
+                    break
+                # One the AI app stopped waiting for (it timed out while this page was away) is not run late.
+                if command['id'] not in replies:
+                    command = None
+            if command is not None:
+                handed.add(command['id'])
         finally:
-            polling[key] -= 1
-            seen[key] = time.time()
+            row['polling'] -= 1
+            row['seen'] = time.time()
         return {'command': command, 'waited': True}
 
     @app.post('/api/mcp/commands/{command_id}')
@@ -625,7 +701,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         body = await request.json()
         # A page that answers is open, even after waiting minutes for the person's Allow, when it hasn't asked for
         # the next command yet (walk of 2026-11-27: the next step found no open window after a slow Allow).
-        seen[pending[0]] = time.time()
+        mark_seen(pending)
         if not pending[1].done():
             pending[1].set_result(body if isinstance(body, dict) else {'ok': False, 'error': 'The page gave no answer.'})
         return {'status': 'received'}
@@ -638,8 +714,13 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         pending = replies.get(command_id)
         if pending is None or pending[0] != page_key(user) or pending[1].done():
             raise HTTPException(404, 'The AI app no longer waits for this.')
-        seen[pending[0]] = time.time()  # a page that asks is open
+        mark_seen(pending)  # a page that asks is open
         return {'status': 'waiting'}
+
+    def mark_seen(pending):
+        row = (pages.get(pending[0]) or {}).get(pending[2])
+        if row is not None:
+            row['seen'] = time.time()
 
     async def on_page(user, kind, args, seconds=None, *, person=False):
         """Run one command on the approved window's open page and return what it answered.
@@ -648,10 +729,11 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         (it hung up, or cancelled the call), the command is withdrawn and the page closes the card."""
         key = page_key(user)
         # The page runs one command at a time; while one waits (for the person's Allow, say), it doesn't ask for more.
-        if any(owner == key and not pending.done() for owner, pending in replies.values()):
+        if any(owner == key and not pending.done() for owner, pending, _ in replies.values()):
             raise ToolFailure('The Terminal window is still busy with another request from an AI app (it may be waiting '
                               'for the person to answer). Send one request at a time, and try again when it answers.')
-        if not page_open(key):
+        page = answering_page(key)
+        if page is None:
             raise ToolFailure('Open this Terminal window to let the AI app change what it shows.')
         token = current_access_token()
         approval = token.subject if token else None
@@ -659,8 +741,8 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         command = {'id': secrets.token_hex(12), 'kind': kind, 'args': args, 'by': by,
                    **({'withdrawable': True} if person else {})}
         future = asyncio.get_running_loop().create_future()
-        replies[command['id']] = (key, future)
-        await queues.setdefault(key, asyncio.Queue()).put(command)
+        replies[command['id']] = (key, future, page)
+        await queues.setdefault((key, page), asyncio.Queue()).put(command)
         gone = hung_up() if person else None
         stop = asyncio.ensure_future(gone.wait()) if gone is not None else None
         try:
@@ -669,12 +751,17 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             if future not in done and stop in done:
                 raise ToolFailure(f'{by} stopped waiting, so nothing was done.')
             if future not in done:
+                # A chosen page that never came back for it is gone: the next command goes to another open page.
+                row = (pages.get(key) or {}).get(page)
+                if command['id'] not in handed and row is not None and not row['polling']:
+                    row['seen'] = 0.0
                 raise ToolFailure("The Terminal window didn't answer in time; check that it is open.")
             answer = future.result()
         finally:
             if stop is not None:
                 stop.cancel()
             replies.pop(command['id'], None)
+            handed.discard(command['id'])
         if not answer.get('ok'):
             raise ToolFailure(str(answer.get('error') or 'The Terminal window could not do that.')[:500])
         return answer.get('result') if isinstance(answer.get('result'), dict) else {}
@@ -2202,7 +2289,17 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                 raise ToolFailure('No Terminal window of the accounts that allowed this AI app has that name or id; '
                                   'list_tabs lists them.')
             if len(choices) > 1:
-                raise ToolFailure('Several Terminal windows have that name; name one by its id (list_tabs lists them).')
+                # Old windows keep their names, so a name shared with closed windows means the one open window
+                # (spike of 2026-12-10: "Local Main" was refused while only one window of that name was open).
+                open_ones = [f for f in choices if f[0].page_open(f[1]['owner'], f[2]['window'])]
+                if len(open_ones) == 1:
+                    choices = open_ones
+            if len(choices) > 1:
+                # Each match by id, newest first: an old one may be past list_tabs' first 50.
+                listed = sorted(choices, key=lambda f: f[2]['lastUsed'], reverse=True)[:5]
+                raise ToolFailure('Several Terminal windows have that name; name one by its id: ' + '; '.join(
+                    f"{f[2]['window']} ({'open' if f[0].page_open(f[1]['owner'], f[2]['window']) else 'closed'})"
+                    for f in listed) + '.')
         else:
             choices = sorted(found, key=lambda f: (f[0].page_open(f[1]['owner'], f[2]['window']), f[2]['lastUsed']),
                              reverse=True)[:5]

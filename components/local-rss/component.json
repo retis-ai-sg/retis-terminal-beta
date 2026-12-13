@@ -492,7 +492,7 @@
       "health_path": "/health",
       "port": 28521
     },
-    "version": "0.2.0-beta"
+    "version": "0.2.1-beta"
   },
-  "version": "0.2.0-beta"
+  "version": "0.2.1-beta"
 }

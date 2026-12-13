@@ -49,6 +49,8 @@ CALCULATE_REQUEST = {'type': 'object', 'additionalProperties': False,
 
 
 SITE = {'type': 'string', 'minLength': 3, 'maxLength': 200}
+# Another computer's Retis MAS Manager, as its Bonjour advert names it (phemacast.network.paired MANAGER_ID).
+MANAGER = {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{8,80}$'}
 # Plaza names a device by an opaque handle that differs on every agent (prompits/core/pipeline_access.py HANDLE).
 RELAY_DEVICE = {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}
 
@@ -142,16 +144,33 @@ _OPERATIONS = {
                                   'then': {'required': ['request'], 'properties': {'request': CALCULATE_REQUEST}}},
                                  {'if': {'properties': {'read': {'enum': ['mappings', 'models']}}},
                                   'then': {'not': {'required': ['request']}}}]},
+    # The owner's other computers, paired with this Manager on this network (computers.py; Alvin, 2026-12-11, "Pair the
+    # Managers"): the Managers found here and those asked or paired, asking one to pair (its owner approves the code
+    # there), and forgetting one. The owner's, on this computer.
+    'mas_computers': record({}),
+    'mas_computer_pair': record({'manager': MANAGER}, ['manager']),
+    'mas_computer_forget': record({'manager': MANAGER}, ['manager']),
+    # For a program here: what those computers share with this one, and one of the operations a component there lists
+    # for its peers, sent through the pairing. Only programs on this computer ask, never a paired device or Plaza;
+    # nothing of it is kept here.
+    'mas_remote_components': record({'sender': COMPONENT, 'components': {'type': 'array', 'maxItems': 16, 'items': COMPONENT}},
+                                    ['sender']),
+    'mas_remote_call': record({'sender': COMPONENT, 'computer': MANAGER, 'component': COMPONENT,
+                               'operation': {'type': 'string', 'pattern': '^[a-z][a-z0-9_]{0,63}$'},
+                               # At most 32 fields here, and 64 KB in all at the call (computers.MAX_PARAMETERS).
+                               'parameters': {'type': 'object', 'maxProperties': 32}},
+                              ['sender', 'computer', 'component', 'operation']),
 }
 # Only the owner, on this computer, decides who pairs and what is shared; the door never runs these for a device.
 OWNER_OPERATIONS = frozenset({'mas_devices', 'mas_device_approve', 'mas_device_deny', 'mas_device_revoke',
                               'mas_device_rename', 'mas_notice_seen', 'mas_sharing', 'mas_component_share',
                               'mas_plaza_connect', 'mas_plaza_disconnect', 'mas_plaza_location', 'mas_plaza_share',
-                              'mas_relay_devices', 'mas_relay_device', 'mas_relay_limit'})
+                              'mas_relay_devices', 'mas_relay_device', 'mas_relay_limit',
+                              'mas_computers', 'mas_computer_pair', 'mas_computer_forget'})
 # The Sharing tab's relay devices: Plaza's, asked as the owner through this computer's link (never through the door).
 RELAY_OPERATIONS = frozenset({'mas_relay_devices', 'mas_relay_device', 'mas_relay_limit'})
 # Asked only by programs on this computer (127.0.0.1), never through the door or Plaza.
-LOCAL_OPERATIONS = frozenset({'mas_notify', 'mas_read_plaza', 'mas_terminal_key'})
+LOCAL_OPERATIONS = frozenset({'mas_notify', 'mas_read_plaza', 'mas_terminal_key', 'mas_remote_components', 'mas_remote_call'})
 # What a paired device may ask of this Manager through the door: only what shows a shared component (its status, its
 # licences); managing it is this computer's. Never a problem report, which carries this computer's logs and its
 # Terminal's.

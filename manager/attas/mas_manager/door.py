@@ -22,7 +22,10 @@ device and the Plaza account, each with its id and name, whichever are known, an
 this Manager gives that component when it starts it (`phemacast.network.service` `X-Retis-Caller`; one key a component,
 made from this door's own `caller-key`). A component's owner-only operations (`devices.py` `admin_operations`, under
 `Manager: Configure`) never come from a paired device, and through Plaza only for the computer owner's own account:
-Plaza's grant says `same_owner` (Alvin, 2026-12-06, P2).
+Plaza's grant says `same_owner` (Alvin, 2026-12-06, P2). The one exception is what a component declares for the owner's
+other computers (`meta.peer_operations`, such as a coding consultant's talk operations): a paired device reaches those
+too, so another computer's Manager, paired like any device, calls them for a program there (Alvin, 2026-12-11, "Pair the
+Managers").
 
 This computer's own Terminal calls components directly, not through the door. It says which Plaza account is signed
 in to the window that asked with the Terminal key this Manager keeps (Office LLM phase 5, Alvin, 2026-12-09, "Manager
@@ -557,7 +560,9 @@ class Door:
                 except HTTPException:
                     continue
                 rows.append({'component': component, 'resourceId': descriptor.get('id'), 'name': descriptor.get('name'),
-                             'kind': descriptor.get('kind') or '', 'origin': f'http://127.0.0.1:{port}'})
+                             'kind': descriptor.get('kind') or '', 'origin': f'http://127.0.0.1:{port}',
+                             # What a program on the owner's other computer may call here through its Manager.
+                             **({'peers': peers} if (peers := D.peer_operations(descriptor)) else {})})
             manager = self.agent.resource
             answer = {'manager': {'resourceId': manager.config['resourceId'], 'name': manager.config['name'],
                                   'kind': manager.config.get('kind', 'manager'), 'origin': manager.endpoint['url'],

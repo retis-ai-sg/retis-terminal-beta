@@ -37,7 +37,7 @@
     "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
     "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
     "phemacast/network/discovery.py": "6278a83a18c01c440f938e008ed4af869d00a8fd493db9e5187908ed042b073d",
-    "phemacast/network/pulser.py": "86cceca8a6d5e81fea2617db3702d363e3e66b86e44f92cd7470bdb980dd66cb",
+    "phemacast/network/pulser.py": "f4a2386c672a909966a46cb30b058459a80e00fdff95c49fd8458ab2b33b92a8",
     "phemacast/network/service.py": "f363f6e5fc61bed6104fe768ffea1bc2e85d21ca06535f6c4e80642a031feb13",
     "phemacast/practices/__init__.py": "698aeb5539f1a0787c712666c00c5d8944a6544998a5b8b9be51a247384e9249",
     "phemacast/practices/pulser.py": "90060691161b5e842165988ae82f3ca0ce1b330cb49781056b644410756f7559",
@@ -383,7 +383,7 @@
         "type": "number"
       }
     ],
-    "version": "0.2.0-beta"
+    "version": "0.2.1-beta"
   },
-  "version": "0.2.0-beta"
+  "version": "0.2.1-beta"
 }

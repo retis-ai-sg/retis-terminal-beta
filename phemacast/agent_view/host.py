@@ -12,6 +12,11 @@ from .broker import AgentViewSession
 from .contracts import ai_action_titles, ai_actions, intro, check, exact, live_rows, manifest_digest, resolve_contracts, validate_manifest, verify_assets
 
 
+# A page tells the host which views it shows about once a minute (shown()). A view no page has shown for this long was
+# left by a reload, a closed tab or a stopped page.
+SHOWN_SECONDS=180
+
+
 async def result(value):
     return await value if inspect.isawaitable(value) else value
 
@@ -25,11 +30,12 @@ class AgentViewHost:
     """
     def __init__(self, *, principal, verify_csrf, recent_action, load_view,
                  resolver, authorize, issue_grant, journal, advertisement,
-                 approval_seconds=600, max_mounts=8):
+                 approval_seconds=600, max_mounts=8, hard_mounts=None):
         self.principal,self.verify_csrf,self.recent_action=principal,verify_csrf,recent_action
         self.load_view,self.resolver,self.authorize=load_view,resolver,authorize
         self.issue_grant,self.journal,self.advertisement=issue_grant,journal,advertisement
         self.approval_seconds,self.max_mounts=approval_seconds,max_mounts
+        self.hard_mounts=hard_mounts if hard_mounts is not None else max_mounts*4
         self.reviews={};self.mounts={}
 
     async def context(self,request):
@@ -79,9 +85,16 @@ class AgentViewHost:
         review={'actor':context['actor'],'window':context['window'],'plan':plan,'manifest':manifest,
             'parameters':parameters,'material':material,'reviewDigest':digest(material),
             'expiresAt':time.time()+self.approval_seconds}
-        # Pending reviews are also bounded; they never load active owner code.
-        if sum(r['actor']==context['actor'] and r['window']==context['window'] for r in self.reviews.values())>=self.max_mounts:
-            raise PermissionError('Close or finish another pending view review.')
+        # Pending reviews are also bounded; they never load active owner code. A page that reloads or closes while its
+        # review is on the way leaves that review pending, so a full window makes room instead of refusing, as approve()
+        # does for mounts: this view's oldest pending review first, then the window's oldest. A dropped review runs no
+        # code and grants nothing; approving it later only answers that it is unavailable.
+        mine=[key for key,r in self.reviews.items() if r['actor']==context['actor'] and r['window']==context['window']]
+        if len(mine)>=self.max_mounts:
+            view=(manifest['publisher']['agentId'],manifest['viewId'])
+            same=[key for key in mine if (self.reviews[key]['manifest']['publisher']['agentId'],
+                self.reviews[key]['manifest']['viewId'])==view]
+            for key in (same+[key for key in mine if key not in same])[:len(mine)-self.max_mounts+1]:del self.reviews[key]
         self.reviews[identity]=review
         return {'reviewId':identity,'reviewDigest':review['reviewDigest'],'manifestDigest':value['manifestDigest'],
             'publisher':manifest['publisher'],'viewId':manifest['viewId'],'origin':manifest['origin'],'release':manifest['release'],
@@ -103,11 +116,14 @@ class AgentViewHost:
         view=(publisher.get('agentId') if isinstance(publisher,dict) else publisher,manifest['viewId'])
         mine=[key for key,m in self.mounts.items() if m['actor']==context['actor'] and m['window']==context['window']]
         if len(mine)>=self.max_mounts:
-            # A reloaded page never closes the mounts it had, so the window's limit makes room instead of refusing:
-            # an expired mount first, then this view's oldest, then the window's oldest.
-            expired=[key for key in mine if self.mounts[key]['session'].approval['expiresAt']<=time.time()]
-            victim=(expired or [key for key in mine if self.mounts[key].get('view')==view] or mine)[0]
-            self.mounts.pop(victim)['session'].close()
+            # A reloaded page never closes the mounts it had, so the window's limit makes room instead of refusing. It
+            # drops only a view no page still shows (shown()), the one shown longest ago first. A view on screen is never
+            # dropped for another: the window goes over its limit instead (2026-12-12: in a window showing 21 views,
+            # Trader View's 概要 part dropped its own list part, and AI apps could no longer reach the list). Only past
+            # hard_mounts does the view shown longest ago go, on screen or not.
+            now=time.time();oldest=min(mine,key=lambda key:self.mounts[key].get('shown',0))
+            if now-self.mounts[oldest].get('shown',0)>SHOWN_SECONDS or len(mine)>=self.hard_mounts:
+                self.mounts.pop(oldest)['session'].close()
         mount_id=secrets.token_urlsafe(24)
         session=self.create_session(context,review,mount_id,value)
         renewal=deepcopy(value) if plan.get('renewableInterface') is True else None
@@ -118,7 +134,7 @@ class AgentViewHost:
         titles=ai_action_titles(manifest)
         self.mounts[mount_id]={'actor':context['actor'],'window':context['window'],'session':session,'view':view,
             'renewal':renewal,'lock':asyncio.Lock(),'hostRelease':plan.get('hostRelease'),'aiActions':actions,
-            'aiActionTitles':titles}
+            'aiActionTitles':titles,'shown':time.time()}
         del self.reviews[identity]
         return {'mountId':mount_id,'manifestDigest':session.digest,'title':plan.get('title',manifest['viewId']),'aiActions':deepcopy(actions),
             'html':manifest['html'],'parameters':review['parameters'],'sourceMode':session.source_mode,
@@ -167,6 +183,7 @@ class AgentViewHost:
         self.prune();mount=self.mounts.get(identity)
         if not mount or (mount['actor'],mount['window'])!=(context['actor'],context['window']):
             raise PermissionError('Mounted view unavailable for this user/window.')
+        mount['shown']=time.time()
         if operation=='intro':
             # The first-open intro the reviewed release publishes (contracts.INTRO), for the window's How to Use and
             # its first opening. `key` names this view's intro version, for the Terminal's record that it was seen.
@@ -194,6 +211,20 @@ class AgentViewHost:
             broker.close();del self.mounts[identity];return {'closed':True}
         raise ValueError('Undeclared host interaction.')
 
+    async def shown(self,context,value):
+        """The views a page shows now, by mount id: each of this user's and window's is marked shown, so a full window
+        keeps it. An id that isn't theirs is skipped."""
+        exact(value,['mountIds'])
+        ids=value['mountIds']
+        if not isinstance(ids,list) or len(ids)>200 or not all(isinstance(i,str) and re.fullmatch('[A-Za-z0-9_-]{1,200}',i) for i in ids):
+            raise ValueError('Name up to 200 mounted views.')
+        now,count=time.time(),0
+        for identity in ids:
+            mount=self.mounts.get(identity)
+            if mount and (mount['actor'],mount['window'])==(context['actor'],context['window']):
+                mount['shown']=now;count+=1
+        return {'shown':count}
+
     async def renew_observer(self,context,identity,request,receipt_id):
         """Trusted server status/lease adapter; deliberately has no UI route."""
         self.prune();mount=self.mounts.get(identity)
@@ -217,6 +248,8 @@ def mount_agent_view_routes(app,host,*,prefix='/api/agent-views'):
     async def review(request:Request):return await handle(request,lambda context,value:host.review(context,value))
     @app.post(prefix+'/reviews/{identity}/approve')
     async def approve(identity:str,request:Request):return await handle(request,lambda context,value:host.approve(request,context,identity,value))
+    @app.post(prefix+'/shown')
+    async def shown(request:Request):return await handle(request,lambda context,value:host.shown(context,value))
     @app.post(prefix+'/mounts/{identity}/{operation}')
     async def interact(identity:str,operation:str,request:Request):
         return await handle(request,lambda context,value:host.interact(request,context,identity,operation,value))

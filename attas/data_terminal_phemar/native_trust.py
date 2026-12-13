@@ -120,7 +120,7 @@ async def bundled(network,user,phema):
     return False
 
 
-async def component_pages(network,phema,agents):
+async def component_pages(network,phema,agents,missed=None):
     """(exact, newer): what the local resources in `agents` ship now (their descriptors' Phemas), as they serve them.
 
     `exact` is True when one ships this Phema exactly. A component's own page, such as Retis MAS Manager's, counts as
@@ -128,6 +128,9 @@ async def component_pages(network,phema,agents):
     again. Otherwise `newer` names the component that ships another revision of the same page (the same Phema id),
     for the viewer to take: {'name', 'key' (its key in this Terminal's Phema library), 'revision'}. A window keeps its
     copy of a page when the component updates, so an older copy is no longer the component's page.
+
+    `missed`, when given, collects the programs among `agents` that did not answer while their pages were read: one
+    restarting, as when Retis MAS Manager updates its components, says nothing about the page (2026-12-11).
     """
     clients=getattr(network,'local_clients',None)
     if not clients:return False,None
@@ -142,10 +145,14 @@ async def component_pages(network,phema,agents):
         local_id=agent.removeprefix('local-')
         if local_id in foreign:continue
         try:described=await clients.describe(local_id)
-        except Exception:continue
+        except Exception as exc:
+            if missed is not None and unanswered_program(exc,listed=False):missed.append(agent)
+            continue
         for item in described.get('phemas') or []:
             try:value=(await clients.phema(local_id,item['id']))['phema']
-            except Exception:continue
+            except Exception as exc:
+                if missed is not None and unanswered_program(exc) and agent not in missed:missed.append(agent)
+                continue
             if behaviour(value)==target:return True,None
             if newer is None and isinstance(phema.get('id'),str) and value.get('id')==phema['id'] and isinstance(item.get('id'),str):
                 try:revision=max(1,int(item.get('revision') or 1))
@@ -154,6 +161,12 @@ async def component_pages(network,phema,agents):
                 key='local:'+(paired[local_id]+':' if local_id in paired else '')+item['id']
                 newer={'name':name.strip()[:80] if isinstance(name,str) else '','key':key,'revision':revision}
     return False,newer
+
+
+def unanswered_program(exc,*,listed=True):
+    """The program did not answer (Unreachable), or for its description no longer runs here; not a refusal."""
+    from phemacast.network.client import Unreachable
+    return isinstance(exc,Unreachable) or (not listed and getattr(exc,'status_code',None)==404)
 
 
 async def shipped(network,phema,agents):
@@ -326,13 +339,24 @@ class NativeTrust:
             # Terminal ships it (bundled) reads local_entries, which also looks again at what other computers share
             # through Plaza, so a slow Plaza held Local Chat's own page for up to 30 s (O12, walk round 9). The
             # decision is the same either way: its own when a component ships it exactly or the Terminal ships it.
-            began=time.monotonic()
-            try:exact,newer=await component_pages(self.network,phema,local&named|(local if chosen else set()))
+            began,missed=time.monotonic(),[]
+            try:exact,newer=await component_pages(self.network,phema,local&named|(local if chosen else set()),missed)
             finally:steps['pages']=time.monotonic()-began
             if not exact:
                 began=time.monotonic()
                 try:exact=await bundled(self.network,user,phema)
                 finally:steps['bundled']=time.monotonic()-began
+            if not exact and missed and not newer:
+                # A program it calls did not answer while its page was read: restarting, as when Retis MAS Manager
+                # updates its components (LatestPrice at 13:51 on 2026-12-11). Not a 'no', and nothing is remembered:
+                # its panels say it is not answering, a scheduled run waits for it, and the next check decides as usual.
+                from .local_resources import not_answering
+                self.declined.pop(key,None);self.waiting.pop(key,None);self.newer.pop(key,None)
+                user['_nativeTrustNotAnswering']={agent:not_answering(self.network,agent) for agent in missed}
+                self.log(key,phema,'not-answering','the program on this computer it calls did not answer while its page was'
+                         ' checked ('+', '.join(missed)+'); its panels say so until it answers. Plaza is not asked: it never'
+                         ' lists programs on this computer.')
+                return user
             if not exact:
                 self.log(key,phema,'declined','an earlier version of the page '+(newer['name'] or 'a program on this computer')
                          +' ships now; it asks for approval or an update.' if newer else
