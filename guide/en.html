@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal User Guide</title>
-<meta name="doc-version" content="0.2.1-beta">
+<meta name="doc-version" content="0.2.2-beta">
 <meta name="doc-date" content="2026-12-13">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -126,7 +126,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <header class="cover">
   <h1>Retis Terminal public beta</h1>
   <p class="sub">User guide: install, sign in to tw-001, install local components, add data keys, and use the Phemas</p>
-  <p class="meta">For Retis Terminal <span data-doc="version">0.2.1-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-13</span></p>
+  <p class="meta">For Retis Terminal <span data-doc="version">0.2.2-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-13</span></p>
 </header>
 
 <p>Retis Terminal is an investment research app that runs on your own computer. You can follow Taiwan stock quotes and news, build trading strategies, backtest them on past prices, and practise with a paper account. No coding and no command line.</p>
@@ -174,7 +174,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.2.1-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
+  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.2.2-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
   <li>Double-click <span class="ui">Retis Terminal</span> in Applications. This beta isn't signed by Apple yet, so the first time macOS says it can't verify the developer: choose <span class="ui">Done</span> (not <span class="ui">Move to Trash</span>), open <span class="ui">System Settings → Privacy &amp; Security</span>, scroll down to <b>Security</b>, choose <span class="ui">Open Anyway</span> next to Retis Terminal, then <span class="ui">Open</span>. Only the first time.</li>
   <li>A Retis Terminal icon appears in the menu bar and your browser opens Retis Terminal. Click the icon to see the version, <span class="ui">Open</span> and <span class="ui">Quit</span>.</li>
 </ol>
@@ -695,7 +695,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <!-- ============================== 13 ============================== -->
 <h2 id="local" class="page">13. Local components</h2>
-<p>Local components run on your own computer. Retis MAS Manager installs, starts and stops them (to open it, see <a href="#local-yfinance">section 2</a>). Your Retis Terminal on the same computer finds them by itself, with no sign-in or key, and their data stays on your computer. They run on Macs with Apple silicon and on Windows.</p>
+<p>Local components run on your own computer. Retis MAS Manager installs, starts and stops them (to open it, see <a href="#local-yfinance">section 2</a>). Each Retis Terminal has its own Retis MAS Manager and finds the components it runs by itself, with no sign-in or key, and their data stays on your computer; another Terminal on this computer doesn't see or manage them. <span class="ui">Set name</span>, in the Retis MAS Manager page's bar, gives it a name. They run on Macs with Apple silicon and on Windows.</p>
 <div class="tablewrap">
 <table>
   <tr><th>Component</th><th>What it does</th><th>Its page</th></tr>
@@ -956,7 +956,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.2.1-beta</span>, updated <span data-doc="date">2026-12-13</span>.</p>
+  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.2.2-beta</span>, updated <span data-doc="date">2026-12-13</span>.</p>
   <p>Retis Terminal source is published under the MIT license at <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>. Using tw-001 is governed by its Terms of use and Privacy notice (see the repository's legal folder). The Retis and Attas names and logos are not covered by the MIT license. Fugle, Stadia Maps, MapTiler, Thunderforest and other names are trademarks of their respective owners. Screenshots were taken with a demo account; your points, prices and dates will differ. For learning and research only; not investment advice. Past performance doesn't predict future results.</p>
 </footer>
 </main>
