@@ -13,6 +13,13 @@ Terminal with no pairing. Later runs reuse it; the parts list options update it.
 It has no fixed port: each start keeps its last port while that stays free, else takes one the system has free.
 The Terminal finds it by Bonjour and the desktop app through its private channel (`control.json`), so nothing needs
 the number. One manager runs per state folder (`manager.lock`); a second one started for the same folder stops.
+
+Several managers may run on one computer, each with its own state folder and components, and each belongs to one
+Terminal (Alvin, 2026-12-13: "it should be bound to the terminal, no other terminal should open other terminal's mas
+manager"; phemacast/network/binding.py). That Terminal is told this state folder and reads the manager's id and its
+Terminal key from it; only it sees the manager and the components it runs (each is told the manager's resource id,
+`RETIS_MAS_MANAGER_ID`, which its advert names), and only calls carrying its note manage the manager. `--name` gives
+the manager a name of its own for its page, such as `--name "Test kit"`; the owner's own name on its page wins over it.
 """
 import argparse
 import asyncio
@@ -44,7 +51,7 @@ def hold(state):
 
 
 def prepare(state, port=None, *, parts_url=None, parts_file=None, keys=(), package_folder=None, included=None,
-            pip_folder=None):
+            pip_folder=None, name=None):
     from phemacast.network.configure import configure, upgrade, use_port, write
     from .contracts import NAME as PULSE
     state = Path(state).expanduser().resolve()
@@ -56,6 +63,10 @@ def prepare(state, port=None, *, parts_url=None, parts_file=None, keys=(), packa
         configure(path, port=port, name=NAME, kind='manager', execute=True, pulses=[PULSE])
     document = json.loads(path.read_text(encoding='utf-8'))
     use_port(document['local_network'], port)  # the port given, else its last while free, else any
+    named(document['local_network'], name)
+    # Where its Terminal key is (door.py `terminal_key`): only its own Terminal, told this folder, reads it (binding.py).
+    from .door import TERMINAL_KEY
+    document['local_network']['terminalKeyFile'] = str(state / 'devices' / TERMINAL_KEY)
     # A manager set up before local resources dropped pairing keeps its id; its TLS and pairing settings go.
     upgrade(document['local_network'])
     document.setdefault('name', NAME)
@@ -86,6 +97,23 @@ def prepare(state, port=None, *, parts_url=None, parts_file=None, keys=(), packa
 
 
 
+def named(network, name):
+    """This start's name for the manager (`--name`, or none): the owner's own name on its page wins over it."""
+    from phemacast.network.discovery import LABEL_CHARS, label_text
+    given = str(name or '').strip()
+    if len(given) > LABEL_CHARS or any(ord(c) < 32 for c in given):
+        raise ValueError(f'Give the manager a name of up to {LABEL_CHARS} characters.')
+    if given:
+        network['labelDefault'] = given
+    else:
+        network.pop('labelDefault', None)
+    if network.get('labelByOwner') is not True:
+        network['label'] = given
+    elif not label_text(network.get('label')):
+        network['labelByOwner'] = False
+        network['label'] = given
+
+
 def build(path):
     from phemacast.network.pulser import install_pulser_local
     from phemacast.network.service import endpoint
@@ -108,6 +136,27 @@ def build(path):
     return agent, resource
 
 
+def runner_env(component, resource_id, state):
+    """What each component this MAS Manager starts is told about it: which MAS Manager runs it, so only that MAS
+    Manager's Terminal sees it (phemacast/network/binding.py); and the Terminal it starts (the desktop app's), this MAS
+    Manager's folder, which binds that Terminal here."""
+    from phemacast.network.binding import STATE_ENV
+    from phemacast.network.service import MAS_MANAGER_ENV
+    from .control import TERMINAL
+    return {MAS_MANAGER_ENV: resource_id, **({STATE_ENV: str(state)} if component == TERMINAL else {})}
+
+
+def bind_to_terminal(agent, resource, caller_master):
+    """This MAS Manager belongs to one Terminal: its local resource checks that Terminal's notes with the key made for
+    it from the Terminal key, and a call from this computer manages it only with one (agent.py `local_pulse_data`)."""
+    from phemacast.network.binding import MANAGER_COMPONENT
+    from phemacast.network.service import component_terminal_key
+    from .door import terminal_master
+    resource.component = MANAGER_COMPONENT
+    resource.terminal_key = component_terminal_key(terminal_master(caller_master), MANAGER_COMPONENT)
+    agent.bound = True
+
+
 async def serve(path, runtime=None):
     from .control import Control
     from .devices import Devices
@@ -126,8 +175,9 @@ async def serve(path, runtime=None):
     # again.
     def component_env(component):
         agent.tell_computer(component=component)
-        return door.component_env(component)
+        return {**door.component_env(component), **runner_env(component, resource.config['resourceId'], state)}
     agent.manager.supervisor.component_env = component_env
+    bind_to_terminal(agent, resource, door.caller_master)
     # This computer on its Plazas: the components the owner switches on, used through Pipeline (plaza_link.py).
     from .plaza_link import PlazaLinks
     agent.plaza_link = link = PlazaLinks(agent, door, state / 'plaza')
@@ -170,11 +220,14 @@ def main(argv=None):
     parser.add_argument('--included-components', type=Path,
                         help='Components the app ships (each a folder with its component.json), offered with no parts list.')
     parser.add_argument('--pip-folder', type=Path, help='The folder holding the pip package the app keeps for the manager.')
+    parser.add_argument('--name', help='A name of its own, such as "Test kit", for this computer\'s Terminals to tell it '
+                        'from another manager here; the owner\'s own name on its page wins over it.')
     args = parser.parse_args(argv)
     hold(args.state)  # kept until the process ends
     path = prepare(args.state, args.port, parts_url=args.parts_list_url, parts_file=args.parts_list_file,
                    keys=args.parts_list_key,
-                   package_folder=args.package_folder, included=args.included_components, pip_folder=args.pip_folder)
+                   package_folder=args.package_folder, included=args.included_components, pip_folder=args.pip_folder,
+                   name=args.name)
     asyncio.run(serve(path, args.terminal_runtime.resolve() if args.terminal_runtime else None))
 
 

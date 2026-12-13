@@ -16,6 +16,11 @@ The note also carries, when known, the device and the account together (`device`
 paired device through Plaza is both; Alvin, 2026-12-06). `kind`, `id` and `name` stay the device's when there is one,
 else the account's.
 
+**Who may manage it** (Alvin, 2026-12-13, coding consultant plan section 7). The note says `manage: true` when the
+Manager let this caller use the component's owner-only operations (`admin_operations`): the computer owner's own Plaza
+account (Plaza's `same_owner` grant), or in enterprise roles that reach them. A component that shows more to the ones
+who manage it (its Operators) than to the others (its Viewers) reads that mark; a note without it is a Viewer's.
+
 **The account behind this computer's Terminal** (Office LLM phase 5, Alvin, 2026-12-09: "Manager gives Terminal a
 key"). A call from this computer's Terminal may say which Plaza account is signed in to the window that asked, in
 `X-Retis-Local-Caller`: the account's id and name, whether it owns that Terminal, the program it is for and the call's
@@ -42,7 +47,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from .discovery import Advertisement, PROTOCOL
+from .discovery import RESOURCE_ID, Advertisement, PROTOCOL, label_text
 
 LOOPBACK = '127.0.0.1'
 CALLER = {'authentication': 'this-computer'}
@@ -57,6 +62,11 @@ _KEY = re.compile(r'^[0-9a-f]{64}$')
 # The account behind this computer's Terminal (see the module's notes).
 TERMINAL_ENV = 'RETIS_TERMINAL_KEY'
 COMPONENT_ENV = 'RETIS_COMPONENT'
+# The resource id of the Retis MAS Manager that started this program, which its advert and descriptor name (`runBy`),
+# so a Terminal tells the components of several MAS Managers on one computer apart (discovery.mas_manager_fields).
+# The id of the MAS Manager that started this program. Not `RETIS_MAS_MANAGER`, the flag ('1') that tells the desktop
+# app's Terminal a MAS Manager runs it.
+MAS_MANAGER_ENV = 'RETIS_MAS_MANAGER_ID'
 LOCAL_CALLER_HEADER = 'x-retis-local-caller'
 _COMPONENT = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
 UNCHECKED = 'Who asked could not be checked.'
@@ -84,13 +94,16 @@ def _party(value):
 
 def sign_caller(key, caller, body=b'', *, clock=time.time):
     """The header a manager adds to a call it forwards: who asked (`{kind, id, name, via}`, and when known `device` and
-    `account`), with the call's body and the time, signed with the key it gave the component."""
+    `account`, and `manage` when the caller may use its owner-only operations), with the call's body and the time,
+    signed with the key it gave the component."""
     claims = {'caller': {'kind': caller['kind'], 'id': str(caller['id'])[:128], 'name': _caller_text(caller.get('name'), 80),
                          'via': caller.get('via') if caller.get('via') in CALLER_VIA else 'network'},
               'at': int(clock()), 'body': hashlib.sha256(body or b'').hexdigest()}
     for party in ('device', 'account'):
         if _party(caller.get(party)):
             claims['caller'][party] = _party(caller.get(party))
+    if caller.get('manage') is True:
+        claims['caller']['manage'] = True
     payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(',', ':'), sort_keys=True).encode()).decode().rstrip('=')
     return payload + '.' + hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()
 
@@ -115,6 +128,8 @@ def read_caller(header, body, key, *, clock=time.time):
     for party in ('device', 'account'):
         if _party(caller.get(party)):
             found[party] = _party(caller.get(party))
+    if caller.get('manage') is True:
+        found['manage'] = True
     return found
 
 
@@ -228,6 +243,10 @@ class LocalResource:
         # And the one it checks this computer's Terminal's notes with, beside the component id it was made for.
         self.component = component_id(os.environ.get(COMPONENT_ENV))
         self.terminal_key = caller_key(os.environ.get(TERMINAL_ENV)) if self.component else None
+        # The MAS Manager that started this program, if one did (a MAS Manager names itself in its own `label`).
+        runner = os.environ.get(MAS_MANAGER_ENV) or ''
+        if RESOURCE_ID.fullmatch(runner) and runner != config.get('resourceId'):
+            config['runBy'] = runner
         self.app = FastAPI(docs_url=None, openapi_url=None, redoc_url=None)
         self.advertisement = Advertisement(config) if config.get('advertiseBonjour') else None
         self.server = self.task = self.settings_task = None
@@ -243,12 +262,17 @@ class LocalResource:
                 if saved['resourceId'] != self.config['resourceId']:raise ValueError('Changed local identity')
                 for key in ('acceptLocalConnections', 'advertiseBonjour'):
                     self.config[key] = saved.get(key) is True
+                # A MAS Manager's own name, which its owner may change while it runs: announced again at once.
+                self.config['label'] = label_text(saved.get('label'))
             except (OSError, ValueError, KeyError):
                 self.config['acceptLocalConnections'] = False
         return self.config
 
     def descriptor(self):
+        label, runner = label_text(self.config.get('label')), self.config.get('runBy')
         return {'protocol': PROTOCOL, 'id': self.config['resourceId'], 'name': self.config['name'], 'kind': self.config['kind'],
+                # A MAS Manager's own name; the MAS Manager that runs this program (discovery.mas_manager_fields).
+                **({'label': label} if label else {}), **({'runBy': runner} if runner else {}),
                 'operations': sorted(self.handlers), 'streams': sorted(self.streams), 'resource': self.describe(),
                 'phemas': [phema_summary(key, value) for key, value in sorted(self.phemas.items())],
                 # Which key this program checks the Terminal's notes with: the Terminal signs only when it has it.
@@ -415,6 +439,9 @@ class LocalResource:
             elif current.moved():
                 LOG.warning('Bonjour: %s announces itself again on this computer\'s new addresses.', self.config['name'])
                 await current.close()
+            elif current.label != label_text(self.config.get('label')):
+                LOG.warning('Bonjour: %s announces its new name.', self.config['name'])
+                await current.close(goodbye=False)
             elif await self.unheard_too_long(current):
                 LOG.warning('Bonjour: this computer has not heard %s for %d checks; it announces itself again on new '
                             'sockets.', self.config['name'], UNHEARD_CHECKS)

@@ -28,6 +28,7 @@ import httpx
 from fastapi import HTTPException
 from .discovery import Discovery, PROTOCOL
 from .service import LOCAL_CALLER_HEADER
+from .binding import BoundDiscovery
 from .terminal_key import TerminalKeys, own
 
 UNREACHABLE = 'Local resource is not responding. Check that it is running, then try again.'
@@ -49,11 +50,14 @@ class Unreachable(HTTPException):
 
 
 class LocalClients:
-    def __init__(self, discovery=None):
-        self.discovery = discovery or Discovery()
+    def __init__(self, discovery=None, binding=None):
+        """`binding` (a Terminal's `binding.ManagerBinding`): the Terminal sees only its own MAS Manager and that
+        MAS Manager's programs, and signs notes with its key. Programs that use other programs pass none."""
+        discovery = discovery or Discovery()
+        self.discovery = BoundDiscovery(discovery, binding) if binding is not None else discovery
         self.described = {}
         self.missed = {}  # {(resource id, route url): when that route last did not answer}
-        self.terminal_keys = TerminalKeys(self)
+        self.terminal_keys = TerminalKeys(self, binding)
 
     async def start(self):
         await self.discovery.start()
@@ -172,6 +176,9 @@ class LocalClients:
                      'phemas': [p for p in value.get('phemas') or [] if isinstance(p, dict)],
                      # The key this program on this computer checks the Terminal's notes with (terminal_key.py).
                      **({'caller': value['caller']} if own(row) and isinstance(value.get('caller'), dict) else {}),
+                     # On this computer: a MAS Manager's own name, and the MAS Manager that runs this program
+                     # (discovery.mas_manager_fields), from its advert.
+                     **({key: row[key] for key in ('label', 'runBy') if row.get(key)} if own(row) else {}),
                      # A paired computer's resource: which computer shares it (`paired`, its Manager's id) and its name.
                      **({'paired': row['paired'], 'computer': row.get('computer', '')} if row.get('paired') else {}),
                      # Another computer's resource reached through Plaza (relay.py): its Manager's link agent and place.

@@ -45,8 +45,8 @@ await connect();
 import {installWorkspaceLauncher,openingIndicator} from './agent-workspaces.js';
 import {resolveWorkspaceEntry,workspaceEntryReference} from './workspace-entry-navigation.js';
 import {installPhemaSelector,readStarterWorkspace,readWorkspaceTemplates,openWorkspaceTemplate,templateIn,workspaceTemplate} from './phema-selector.js';
-import {createViewLinks,createPageOpener} from './open-link.js';
-import {setViewPageOpener} from './agent-view-renderer.js';
+import {createViewLinks,createPageOpener,createPlaceOpener} from './open-link.js';
+import {setViewPageOpener,setViewPlaceOpener} from './agent-view-renderer.js';
 import {openFeedbackDialog} from './feedback-dialog.js';
 import {agentStorages} from './phema-storages.js';
 import {LayoutPreviews} from './layout-previews.js';
@@ -1590,6 +1590,10 @@ const viewLinks=RETIS?null:createViewLinks({notice:toast,text:t,signedIn:()=>!!r
 // where there's room, never rearranging the others. A Retis Window opens none.
 setViewPageOpener(createPageOpener({text:t,retis:RETIS,
  open:async({prefix,key})=>{const clear=openingIndicator(t,'Opening Phema…');try{return !!await phemaSelector.openByKey({key,prefixes:[prefix],options:{arrange:false}});}finally{clear();}}}));
+// The same program's page on another computer, or this one, that an open view asks for (bridge.openPlace; Alvin,
+// 2026-12-13), opened as the Phema chooser opens the page kept for it: a new window, never rearranging the others.
+setViewPlaceOpener(createPlaceOpener({text:t,retis:RETIS,
+ open:async key=>{const clear=openingIndicator(t,'Opening Phema…');try{return !!await phemaSelector.openKept({key,options:{arrange:false}});}finally{clear();}}}));
 await restore();
 reloadLinks();
 if(!RETIS)installSideRail();

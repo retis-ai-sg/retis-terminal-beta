@@ -302,10 +302,12 @@ def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None):
 # Local Trader stays out until a site the app reaches offers Trader View (Alvin, 2026-12-04).
 INCLUDED_COMPONENTS = ('local-yfinance', 'local-openstreetmap', 'local-asset-storage', 'local-rss', 'local-llm',
                        'local-analyst', 'local-calculator', 'local-alerts')
-# The other kit ships the same components (Alvin, 2026-11-27), and the two coding consultants, which this app and the
-# public package never carry (Alvin, 2026-12-13: "prepare release Claude and Codex consultant to kit"). This file is
-# published with the app, so it names no audience.
-TESTER_COMPONENTS = INCLUDED_COMPONENTS + ('local-claude-consultant', 'local-codex-consultant')
+# The other kit ships the same components (Alvin, 2026-11-27), and the coding consultant, which this app and the
+# public package never carry (Alvin, 2026-12-13: "prepare release Claude and Codex consultant to kit"). Local Coding
+# Consultant replaces Local Claude Consultant and Local Codex Consultant there (plan coding-consultant-environments.md,
+# D3; Alvin, 2026-12-13: "add coding consultant phema to the kit"). This file is published with the app, so it names
+# no audience.
+TESTER_COMPONENTS = INCLUDED_COMPONENTS + ('local-coding-consultant',)
 
 
 def add_manager(kit, version, included=INCLUDED_COMPONENTS):

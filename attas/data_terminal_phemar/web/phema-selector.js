@@ -299,6 +299,20 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   // `parameters`: page values the page opens set to (universal search opens a page on the chosen instrument).
   return item?openListed(item,storages,options,parameters):null;
  },
+ /** A page this Terminal keeps for a program on this computer or another (`local:<id>`, `local:<computer>:<id>`, as
+  * the chooser lists them), opened as the chooser opens a kept Phema: a view's openPlace (Alvin, 2026-12-13). Null
+  * when none is kept under that key. */
+ async openKept({key,options={}}){
+  const wanted=String(key||'');
+  if(!wanted.startsWith('local:'))return null;
+  let rows=[];try{const value=await request('/api/kept-phemas');rows=Array.isArray(value?.phemas)?value.phemas:[];}catch{return null;}
+  const row=rows.find(item=>item?.source?.key===wanted);
+  if(!row)return null;
+  const kept=await request('/api/kept-phemas/'+encodeURIComponent(row.id));
+  toEntry(kept.phema);
+  await onOpen({phema:kept.phema,sourceMode:'parameters',target:'new',selectionKey:kept.source?.key||null,...options});
+  return {name:row.name};
+ },
  /** Phemas kept in this Terminal, when no agent library can be asked. Opens only when there are some. */
  async openSaved(options={}){
   let kept=[];try{const value=await request('/api/kept-phemas');kept=Array.isArray(value?.phemas)?value.phemas:[];}catch{kept=[];}

@@ -47,6 +47,24 @@ export function pageKey(value){
  if(!PAGE_KEY.test(key))throw Error('Send a catalog page key.');
  return key;
 }
+/** The places a view's own page is offered (`places()`; Alvin, 2026-12-13, coding consultant plan section 7): the same
+ * program's page on this computer, on a paired computer or through Plaza, as its container lists them. Each is
+ * {key, name, where, via, current}: the key the container keeps it under (`local:<id>`, `local:<computer>:<id>`), the
+ * program's and the computer's names, how the container reaches it (`here`, `network`, `plaza`) and whether it is the
+ * view's own. At most 50; anything else from the container is left out. `openPlace(key)` opens one in a new window,
+ * from the person's own click, as the container opens a kept page. */
+export const PLACE_KEY=/^local:(?:[A-Za-z0-9_.-]{1,128}:)?[a-z0-9][a-z0-9-]{0,63}$/;
+export function placeKey(value){
+ const key=typeof value?.key==='string'?value.key:'';
+ if(!PLACE_KEY.test(key))throw Error("Send one of this page's places.");
+ return key;
+}
+const placeText=(value,most)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,most):'';
+export function viewPlaces(value){
+ const rows=Array.isArray(value)?value:[];
+ return rows.filter(row=>row&&typeof row==='object'&&PLACE_KEY.test(row.key||'')&&['here','network','plaza'].includes(row.via))
+  .slice(0,50).map(row=>({key:row.key,name:placeText(row.name,120),where:placeText(row.where,80),via:row.via,current:row.current===true}));
+}
 /** What a view may say about itself in its container: its title, and a short status (work under way or a
  * warning) the container shows in the panel heading while it is set; `status: null` clears it. Plain text only. */
 export function viewPresentation(value){
@@ -179,7 +197,7 @@ function renderReview(value,root){
  }root.append(list);
 }
 export class AgentView {
- constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},onSettled=()=>{},onUnsaved=()=>{},openPhema=null,startTimeoutMs=20000,previewTimeoutMs=10000}){this.onUnsaved=onUnsaved;this.unsaved=null;this.saves=new Map();this.saveSequence=0;this.root=root;this.openPhema=openPhema;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.onSettled=onSettled;this.startTimeoutMs=startTimeoutMs;this.previewTimeoutMs=previewTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
+ constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},onSettled=()=>{},onUnsaved=()=>{},openPhema=null,places=null,openPlace=null,startTimeoutMs=20000,previewTimeoutMs=10000}){this.places=places;this.openPlace=openPlace;this.onUnsaved=onUnsaved;this.unsaved=null;this.saves=new Map();this.saveSequence=0;this.root=root;this.openPhema=openPhema;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.onSettled=onSettled;this.startTimeoutMs=startTimeoutMs;this.previewTimeoutMs=previewTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
   this.spec=null;this.sourceMode=null;this.running=null;this.actionSequence=0;this.previews=new Map();this.previewSequence=0;}
  async mount(spec){
   const epoch=++this.epoch;
@@ -215,7 +233,7 @@ export class AgentView {
     if(data?.schema===PROTOCOL&&data.type==='preview-reply'){if(this.frame===frame&&epoch===this.epoch)this.previewReply(data,frame);return;}
     // And a save's (save-N).
     if(data?.schema===PROTOCOL&&data.type==='save-reply'){if(this.frame===frame&&epoch===this.epoch)this.saveReply(data,frame);return;}
-    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','unsaved',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
+    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','places','open-place','unsaved',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
     try{
@@ -248,6 +266,22 @@ export class AgentView {
       const key=pageKey(value);
       if(typeof this.openPhema!=='function'||!await this.openPhema(key))throw Error("This page isn't available here.");
       response={schema:PROTOCOL,id:data.id,ok:true,value:{opened:true}};
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
+     if(data.type==='places'||data.type==='open-place'){
+      // The same page elsewhere (`places()`), and opening one of them (`openPlace(key)`, from the person's click,
+      // which only the confined runtime checks): the container lists and opens them, and each program decides who may
+      // do what there.
+      if(!spec.runtime)throw Error('Only a confined view may ask for its places.');
+      if(data.type==='places'){
+       const listed=typeof this.places==='function'?await this.places():[];
+       response={schema:PROTOCOL,id:data.id,ok:true,value:{places:viewPlaces(listed)}};
+      }else{
+       const key=placeKey(value);
+       if(typeof this.openPlace!=='function'||!await this.openPlace(key))throw Error("This page isn't available here.");
+       response={schema:PROTOCOL,id:data.id,ok:true,value:{opened:true}};
+      }
       if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
       return;
      }

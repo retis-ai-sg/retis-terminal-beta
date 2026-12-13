@@ -14,7 +14,9 @@ export function shownMountIds(){
 }
 let telling=null;
 // `openPhema(key)` opens the catalog page an open view asks for (bridge.openPhema) and answers whether it opened one.
-export function installAgentViewRenderer({register,request,presentation,compositionContext,openPhema}){
+// `places(reference)` lists where else the view's own page is offered, and `openPlace(key)` opens one of them
+// (bridge.places, bridge.openPlace; Alvin, 2026-12-13).
+export function installAgentViewRenderer({register,request,presentation,compositionContext,openPhema,places,openPlace}){
  telling??=setInterval(()=>{const mountIds=shownMountIds();if(mountIds.length)request('/api/agent-views/shown',{mountIds}).catch(()=>{});},SHOWN_MS);
  register({id:'phemacast:agent-view',version:'1.0.0',render:()=>'<section data-agent-view-host style="height:100%;min-height:0"></section>',mount(root,reference,context){
   let closed=false,dispose=null;const caption=agentViewPresentation(root);
@@ -22,7 +24,7 @@ export function installAgentViewRenderer({register,request,presentation,composit
   loadApprovedHost(request).then(({reference:host,module})=>{
    if(closed||!root.isConnected)return;
    // `presentation` also learns which view asks (agent-view-renderer.js gives a program on this computer its Plazas).
-   dispose=module.mountAgentView(root,reference,context,{request,presentation:(r,c)=>presentation(r,c,reference),compositionContext,openPhema,hostRelease:host.release,runtimeDigest:host.runtime.digest,onPresentation:caption.update});
+   dispose=module.mountAgentView(root,reference,context,{request,presentation:(r,c)=>presentation(r,c,reference),compositionContext,openPhema,places:()=>places?places(reference):[],openPlace,hostRelease:host.release,runtimeDigest:host.runtime.digest,onPresentation:caption.update});
    mounted.set(root,{reference,handle:dispose});
   }).catch(error=>{if(closed||!root.isConnected)return;status.textContent=error.message;status.hidden=false;root.querySelector('[data-agent-view-host]').replaceChildren(status);});
   return ()=>{closed=true;mounted.delete(root);caption.dispose();dispose?.();};

@@ -50,8 +50,9 @@ PARAMETERS = {
 # Keep data box and the terms an install or update asks to accept. Nor for the Devices tab: sharing, approving or
 # denying a device, revoking it and which components devices may use are trust and approval decisions; nor for
 # Sharing's Plaza section: linking to a site and approving there, leaving it and Share on Plaza are trust and sharing
-# decisions, and the computer's name is what sites and devices show of this computer; nor for a key setting (a secret),
-# which only the person types.
+# decisions, and the computer's name is what sites and devices show of this computer; nor for the bar's MAS Manager
+# name, which is what this computer's Terminals show of this MAS Manager and its components; nor for a key setting
+# (a secret), which only the person types.
 # Local Chat's limits joined Local Analyst's name on 2026-12-09 (Alvin: "mcp should be provided before release", MCP
 # gap 9): how many answers a server writes at a time, the longest answer and wait, and the recent messages sent along.
 AI_SETTINGS = {'local-analyst': ('name',),

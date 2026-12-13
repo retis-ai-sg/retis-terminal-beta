@@ -90,9 +90,9 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
  const actionReplies=new Map();
  bind('__actionReply',(id,json)=>{const settle=actionReplies.get(id);if(settle){actionReplies.delete(id);settle(json);}return vm.undefined;});
  bind('__operation',(type,json)=>{
-  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','unsaved'].includes(type)||json.length>300000||pending.size>=16)throw Error('Operation is unavailable');
+  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','places','open-place','unsaved'].includes(type)||json.length>300000||pending.size>=16)throw Error('Operation is unavailable');
   // A page opens only right after the person's own click or key press in the view, as a link's new tab does.
-  if(type==='open-phema'&&!navigator.userActivation?.isActive)throw Error('Open a page from your own click in the view.');
+  if((type==='open-phema'||type==='open-place')&&!navigator.userActivation?.isActive)throw Error('Open a page from your own click in the view.');
   const promise=vm.newPromise();pending.add(promise);
   // A picture is decoded here, in the frame: nothing leaves it (raster.mjs).
   // A document the person chose stays in the frame; the view reads it in bounded parts (text_file.mjs).

@@ -22,8 +22,9 @@ const HELP=['Choose a Retis component on the left to see it on the right: instal
  'A component works in your Terminal as soon as it runs: no sign-in or pairing.',
  'Remove keeps the component\'s data unless you untick Keep data.'];
 // Each tab's ⓘ: how a device connects to what that tab offers (Alvin, 2026-12-02).
-// The coding consultants, which talk with those on the owner's other computers through the Computers view.
-const CONSULTANTS=new Set(['local-claude-consultant','local-codex-consultant']);
+// The coding consultants, which talk with those on the owner's other computers through the Computers view: Local
+// Coding Consultant, and the two it replaces while they're still installed (plan coding-consultant-environments.md, D3).
+const CONSULTANTS=new Set(['local-coding-consultant','local-claude-consultant','local-codex-consultant']);
 const TAB_GUIDES={
  components:{title:'Components',lines:[
   'Components run on this computer. Install one, then start it.',
@@ -164,6 +165,9 @@ Object.assign(MESSAGES,{'Local devices':'本地裝置','Share through Plaza':'�
  'No component is shared.':'尚未分享任何元件。',
  'Paired devices can\'t use it.':'配對的裝置無法使用。','Retis MAS Manager':'Retis MAS 管理員'});
 // A paired device's details, and the owner's own name for it (devices.py: an iPhone tells only "localhost").
+// This MAS Manager's own name, beside this computer's in the page's bar.
+Object.assign(MESSAGES,{'Set name':'設定名稱','MAS Manager name':'MAS 管理員名稱',
+ 'Name this MAS Manager, so this computer\'s Terminals tell it from another MAS Manager here.':'為這個 MAS 管理員命名，讓這台電腦的 Terminal 能與這裡的其他 MAS 管理員區分。'});
 Object.assign(MESSAGES,{'Rename':'重新命名','Rename {0}':'重新命名 {0}','Name':'名稱','Name it gave':'裝置提供的名稱',
  'Model':'型號','System':'系統','App version':'App 版本','Connection':'連線','Paired':'配對時間','Paired first':'最早配對優先',
  'Connected through':'連線方式','This network':'這個網路','Pipeline, through Plaza':'Pipeline，經由 Plaza','Address':'位址','Alert pushes':'警示推播','On, from this device':'開啟（由此裝置設定）','Off':'關閉',
@@ -399,6 +403,28 @@ function mount(root,bridge){
  // A failed status read says so until a later one answers; what an action or a button reports stays until the next one.
  let statusNote=false;
  const say=(text,fromStatus=false)=>{note.textContent=text;statusNote=fromStatus&&!!text;};
+ // This MAS Manager's own name (Alvin, 2026-12-13): with several MAS Managers on one computer, this computer's Terminals
+ // show each by its name, with its own components. Only the owner names it, here; an empty name gives back the one its
+ // launcher gives, if any. The field shows only while the owner names it, so a status read never wipes what is typed.
+ const managerName=el('span','mm-manager-name'),nameForm=el('span','mm-name-form'),nameField=el('input');
+ nameField.type='text';nameField.maxLength=40;nameField.setAttribute('aria-label',t('MAS Manager name'));
+ const showName=named=>{managerName.textContent=named&&named.name?'· '+named.name:'';};
+ const closeName=()=>{nameForm.hidden=true;nameButton.hidden=false;managerName.hidden=false;};
+ const saveName=button('Save',async()=>{
+  saveName.disabled=true;
+  try{const named=await call('mas_manager_name',{name:nameField.value.trim()});if(latest)latest.manager=named;showName(named);closeName();say('');}
+  catch(error){say(error.message);}
+  finally{saveName.disabled=false;}
+ });
+ const cancelName=button('Cancel',closeName);
+ nameField.onkeydown=event=>{if(event.key==='Enter')saveName.click();else if(event.key==='Escape')closeName();};
+ nameForm.append(nameField,saveName,cancelName);nameForm.hidden=true;
+ const nameButton=button('Set name',()=>{
+  const named=latest&&latest.manager||{};
+  nameField.value=named.owner?named.name||'':'';nameField.placeholder=named.default||t('MAS Manager name');
+  nameForm.hidden=false;nameButton.hidden=true;managerName.hidden=true;nameField.focus();
+ });
+ nameButton.title=t('Name this MAS Manager, so this computer\'s Terminals tell it from another MAS Manager here.');
  // A message from the manager, in the viewer's language when the page knows it (a site's name stays as it is).
  const spoken=text=>{for(const [pattern,key] of PLAZA_WORDS){const found=pattern.exec(String(text||''));if(found)return t(key,...found.slice(1));}return t(String(text||''));};
  // list-detail: none, the help's lines of text, not items to choose
@@ -440,7 +466,7 @@ function mount(root,bridge){
  };
  componentsTab.setAttribute('aria-pressed','true');
  tabs.append(componentsTab,guideOf('components'),devicesTab,guideOf('devices'),sharingTab,guideOf('sharing'));tabs.hidden=true;
- bar.append(host,tabs,button('Refresh',()=>{if(tab==='components')return load();loadDevices();if(tab==='sharing'&&sharingMode==='relay')loadRelay();
+ bar.append(host,managerName,nameButton,nameForm,tabs,button('Refresh',()=>{if(tab==='components')return load();loadDevices();if(tab==='sharing'&&sharingMode==='relay')loadRelay();
   if(tab==='devices'&&deviceMode==='computers')loadComputers();}),
   check,report,parts,space,note,help);
  // list-detail: none, a few alert lines over the page, each naming its component
@@ -547,6 +573,8 @@ function mount(root,bridge){
    if(!consulting&&deviceMode==='computers')showDevices('devices');
    const device=status.device||null;
    host.textContent=(device?t('Paired computer'):t('This computer'))+' · '+(status.host&&status.host.name||'');
+   // Only the owner names this MAS Manager, on this computer; a paired device sees its name only.
+   showName(status.manager);if(device){nameButton.hidden=true;nameForm.hidden=true;}else if(nameForm.hidden)nameButton.hidden=false;
    // The owner's tabs and problem report are for this computer only; a device may check updates only where it installs.
    tabs.hidden=!!device;report.hidden=!!device;
    const list=status.parts_list||{};

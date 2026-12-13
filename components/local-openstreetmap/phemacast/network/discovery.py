@@ -50,7 +50,32 @@ def decode_service(info, own=None):
     if not advertised & set(own):
         raise ValueError('Resource runs on another computer.')
     return {'id': properties['id'], 'name': label, 'kind': properties.get('kind', '')[:48], 'protocol': PROTOCOL,
-            'url': f'http://{LOOPBACK}:{int(info.port)}'}
+            'url': f'http://{LOOPBACK}:{int(info.port)}', **mas_manager_fields(properties)}
+
+
+# Several Retis MAS Managers on one computer (Alvin, 2026-12-13: "solve the problem to let multiple MAS mangers has
+# their own components"): a MAS Manager may announce a name of its own (`label`), and a component announces the
+# resource id of the MAS Manager that runs it (`runby`), so a Terminal tells each MAS Manager and its components
+# apart. A resource with neither is listed as before.
+LABEL_CHARS = 40
+RESOURCE_ID = re.compile(r'[a-zA-Z0-9_-]{8,80}')
+
+
+def label_text(value):
+    """A MAS Manager's own name as it may be announced and shown, or '' when there is none or it isn't one."""
+    value = value.strip() if isinstance(value, str) else ''
+    return value if len(value) <= LABEL_CHARS and not any(ord(c) < 32 for c in value) else ''
+
+
+def mas_manager_fields(properties):
+    """The `label` and `runBy` an advert carries, each only when it is one."""
+    fields = {}
+    if label := label_text(properties.get('label')):
+        fields['label'] = label
+    runner = properties.get('runby', '')
+    if isinstance(runner, str) and RESOURCE_ID.fullmatch(runner) and runner != properties.get('id'):
+        fields['runBy'] = runner
+    return fields
 
 
 async def answers(row, timeout=2.0):
@@ -217,16 +242,21 @@ class Advertisement:
         self.config = config
         self.zc = self.info = self.announcing = None
         self.addresses = []
+        self.label = ''
 
     async def start(self):
         from zeroconf.asyncio import AsyncZeroconf, AsyncServiceInfo
         config = self.config
         self.addresses = addresses = advertised_addresses()
         self.zc = AsyncZeroconf(interfaces=addresses)
+        # A MAS Manager's own name and the MAS Manager that runs a component, when there is one (`mas_manager_fields`).
+        self.label = label_text(config.get('label'))
+        runner = config.get('runBy') if isinstance(config.get('runBy'), str) and RESOURCE_ID.fullmatch(config['runBy']) else ''
         self.info = AsyncServiceInfo(SERVICE, config['resourceId'] + '.' + SERVICE,
             parsed_addresses=addresses, port=int(config['port']), server=config['resourceId'] + '.local.',
             properties={'id': config['resourceId'], 'name': config['name'], 'kind': config['kind'],
-                        'protocol': PROTOCOL, 'scope': 'host'})
+                        'protocol': PROTOCOL, 'scope': 'host',
+                        **({'label': self.label} if self.label else {}), **({'runby': runner} if runner else {})})
         try:
             # The first announcements go out in the background over the next half second.
             self.announcing = await self.zc.async_register_service(self.info)

@@ -22,10 +22,12 @@ from prompits.components.installer import https_opener
 from prompits.components.manager import ComponentManager, ManagerError
 from prompits.components.notify import show as show_notification
 from . import devices as D
-from .contracts import DEVICE_OPERATIONS, ENVELOPE, NAME, OWNER_OPERATIONS, RELAY_OPERATIONS, SCHEMAS, check, definition
+from .contracts import DEVICE_OPERATIONS, ENVELOPE, LOCAL_OPERATIONS, NAME, OWNER_OPERATIONS, RELAY_OPERATIONS, SCHEMAS, check, definition
 from .control import expect_key, terminal_report
 
 LOG = logging.getLogger(__name__)
+# A Terminal other than this MAS Manager's own asked to manage it (or for its key).
+OTHER_TERMINAL = 'This Retis MAS Manager belongs to another Terminal on this computer.'
 
 TICK_SECONDS = 3.0
 CHECK_EVERY_SECONDS = 86400.0
@@ -231,6 +233,19 @@ class MasManager(Pulser):
         except HTTPException as error:
             return {'operation': operation, 'error': str(error.detail), **receipt}
 
+    # A MAS Manager belongs to one Terminal (phemacast/network/binding.py; Alvin, 2026-12-13: "it should be bound to the
+    # terminal, no other terminal should open other terminal's mas manager"). Once its local resource checks that
+    # Terminal's notes (`serve` sets `bound`), a call from this computer manages it only with that note; the operations
+    # its components use (LOCAL_OPERATIONS) stay open to this computer's programs.
+    bound = False
+
+    def local_pulse_data(self, input_data, pulse_name, caller):
+        """One call from this computer through the local resource, with who asked (`service.py`)."""
+        operation = input_data.get('operation') if isinstance(input_data, dict) else None
+        if self.bound and operation not in LOCAL_OPERATIONS and not (caller or {}).get('account'):
+            raise HTTPException(403, OTHER_TERMINAL)
+        return self.get_pulse_data(input_data=input_data, pulse_name=pulse_name)
+
     def get_pulse_data(self, input_data=None, pulse_name=None, pulse_address=None, output_schema=None):
         name = pulse_name or (pulse_address.removeprefix('attas:') if pulse_address else NAME)
         if name != NAME:
@@ -369,6 +384,8 @@ class MasManager(Pulser):
             return self.relay_devices(operation, parameters)
         if operation in ('mas_computers', 'mas_computer_pair', 'mas_computer_forget'):
             return self.other_computers(operation, parameters)
+        if operation == 'mas_manager_name':
+            return self.rename(parameters['name'])
         if operation in OWNER_OPERATIONS:
             return self.devices_view() if operation == 'mas_devices' and self.devices and self.door else \
                 self.owner_devices(operation, parameters)
@@ -428,10 +445,9 @@ class MasManager(Pulser):
         if operation == 'mas_notify':
             return self.notify(parameters['title'], parameters.get('body', ''), sender=parameters['sender'])
         if operation == 'mas_terminal_key':
-            # Only the file's place: reading it takes being this computer's user (door.py `terminal_key`).
-            if self.door is None:
-                raise ManagerError('This Manager keeps no key for the Terminal.')
-            return {'file': str(self.door.terminal_key_file.resolve())}
+            # Its key goes only to its own Terminal, which reads it from this MAS Manager's folder (binding.py); a
+            # Terminal from before that asked here.
+            raise ManagerError(OTHER_TERMINAL)
         if operation == 'mas_device_push':
             raise ManagerError('A paired device turns its own pushes on or off.')
         if operation == 'mas_read_plaza':
@@ -504,9 +520,11 @@ class MasManager(Pulser):
             raise ManagerError(str(error)) from error
 
     def remote(self, operation: str, parameters: dict) -> dict:
-        """For a program on this computer: what the owner's other computers, paired with this Manager, share with it
-        (`mas_remote_components`), or one operation a component there lists for its peers, sent through the pairing
-        (`mas_remote_call`, computers.py). That computer's door decides again; nothing is kept here."""
+        """For a program on this computer: every agent the owner's other computers, paired with this Manager, share with
+        it (`mas_remote_components`), or one operation an agent there lists for its peers, sent through the pairing
+        (`mas_remote_call`, computers.py), whichever agent it is (docs/plans/agents-across-computers.md, P1). That
+        computer's door decides again (D1: no roles on the same network in the open version, its roles in enterprise);
+        nothing is kept here."""
         computers = self.computers
         if computers is None:
             raise ManagerError('This Manager pairs with no other computers.')
@@ -553,6 +571,8 @@ class MasManager(Pulser):
             # The name the owner gave this computer (Sharing tab), else its host name.
             'host': {'name': (getattr(getattr(self, 'plaza_link', None), 'computer', None) or platform.node)(),
                      'platform': self.manager.platform},
+            # This MAS Manager's own name, when it has one (`rename`).
+            'manager': self.manager_name(),
             'parts_list': {'sequence': parts.get('sequence'), 'issued_at': parts.get('issued_at'),
                            'publisher': parts.get('publisher'), 'signed_level': parts.get('signed_level') or '',
                            'required_level': self.parts_list_level(), **self.parts_check,
@@ -562,6 +582,46 @@ class MasManager(Pulser):
             'alerts': overview['alerts'],
             'events': self.manager.events(since=time.time() - 3 * 86400)[-30:],
         }
+
+    # ----- this MAS Manager's own name (Alvin, 2026-12-13: "solve the problem to let multiple MAS mangers has their
+    # own components"). Several MAS Managers may run on one computer, each with its own components (a folder each);
+    # a name tells them apart in this computer's Terminals: "Retis MAS Manager · <name>", and each component under the
+    # MAS Manager that runs it. It lives in the local resource settings (manager.json), whose advert says it again
+    # within seconds of a change (phemacast.network.service keep_advertised). A MAS Manager with no name shows as before.
+    def _manager_settings(self) -> Path:
+        folder = getattr(self, 'state_folder', None)
+        if folder is None:
+            raise ManagerError('This MAS Manager cannot be named here.')
+        return Path(folder) / 'manager.json'
+
+    def manager_name(self) -> dict:
+        """{name, owner (the owner gave it here), default (the one its launcher gives)}, each '' or False when none."""
+        from phemacast.network.discovery import label_text
+        try:
+            network = json.loads(self._manager_settings().read_text(encoding='utf-8'))['local_network']
+        except (ManagerError, OSError, ValueError, KeyError, TypeError):
+            return {'name': '', 'owner': False, 'default': ''}
+        return {'name': label_text(network.get('label')), 'owner': network.get('labelByOwner') is True,
+                'default': label_text(network.get('labelDefault'))}
+
+    def rename(self, name: str) -> dict:
+        """Name this MAS Manager (the owner, on its page); empty gives it back the name its launcher gives, if any."""
+        from phemacast.network.configure import write
+        from phemacast.network.discovery import LABEL_CHARS, label_text
+        given = str(name or '').strip()
+        if len(given) > LABEL_CHARS or any(ord(c) < 32 for c in given):
+            raise ManagerError(f'Give this MAS Manager a name of up to {LABEL_CHARS} characters.')
+        path = self._manager_settings()
+        with self.lock:
+            document = json.loads(path.read_text(encoding='utf-8'))
+            network = document['local_network']
+            if given:
+                network.update(label=given, labelByOwner=True)
+            else:
+                network['labelByOwner'] = False
+                network['label'] = label_text(network.get('labelDefault'))
+            write(path, document)
+        return self.manager_name()
 
 
 MasManagerAgent = MasManager

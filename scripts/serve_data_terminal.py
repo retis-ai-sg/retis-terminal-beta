@@ -26,7 +26,13 @@ if __name__ == '__main__':
     parser.add_argument('--id',required=True)
     parser.add_argument('--port',type=int,required=True)
     parser.add_argument('--web-dir',help='Captured UI release for this instance; source edits leave other running views unchanged.')
+    parser.add_argument('--mas-manager-state',help="This Terminal's own Retis MAS Manager's state folder: it sees and opens only that "
+                        "MAS Manager and its components (default: mas-manager in the Terminal's state folder).")
     args=parser.parse_args()
+    if args.mas_manager_state:
+        import os
+        from phemacast.network.binding import STATE_ENV
+        os.environ[STATE_ENV]=str(Path(args.mas_manager_state).expanduser().resolve())
     if not args.web_dir:
         from attas.data_terminal_phemar.instance_assets import capture_ui
         release=Path.home()/'.local/state/finmas/terminal-ui-releases'/args.id/uuid.uuid4().hex

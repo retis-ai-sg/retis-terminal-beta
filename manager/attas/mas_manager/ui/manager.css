@@ -33,6 +33,11 @@
 .mm h3{font-size:13px;margin:0 0 4px;font-weight:600}
 .mm-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .mm-parts,.mm-status{font-size:12px;color:var(--muted,#50697e)}
+.mm-manager-name{font-weight:600}
+.mm-manager-name:empty{display:none}
+.mm-name-form{display:inline-flex;gap:4px;align-items:center}
+.mm-name-form[hidden]{display:none}
+.mm-name-form input{width:14em;font:inherit;padding:1px 4px}
 .mm-status{margin:0;flex:1;min-width:120px}
 .mm-saved{margin:0;font-size:12px;color:var(--muted,#50697e);overflow-wrap:anywhere}
 .mm-help{font-size:12px;color:var(--muted,#50697e);margin-left:auto}

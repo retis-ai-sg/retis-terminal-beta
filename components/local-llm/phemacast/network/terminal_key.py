@@ -1,12 +1,14 @@
 """This computer's Terminal saying which Plaza account is signed in to the window that calls a program on this computer
 (Office LLM phase 5, Alvin, 2026-12-09: "Manager gives Terminal a key"; `service.py` has the note itself).
 
-Retis MAS Manager keeps the Terminal key in a file only this computer's user reads. The Terminal finds the Manager as
-it finds every program here (Bonjour), asks where the file is (`mas_terminal_key`), reads it, and keeps the key in
-memory only. For each program it calls it makes that program's key (`component_terminal_key`) and signs a note only
-when the program's descriptor shows the same key's mark: a program a Manager didn't start, or one started by a Manager
-from before the note, gets no note, and the call is this computer's as before. No Plaza call and no extra hop: the
-Manager is asked at most once a minute, and only when a program shows a key the Terminal doesn't have.
+Retis MAS Manager keeps the Terminal key in a file only this computer's user reads. Each Terminal reads only its own
+MAS Manager's, from that MAS Manager's folder (`binding.py`, 2026-12-13: a MAS Manager belongs to one Terminal), and
+keeps the key in memory only. For each program it calls it makes that program's key (`component_terminal_key`) and
+signs a note only when the program's descriptor shows the same key's mark: a program a MAS Manager didn't start, or one
+started by a MAS Manager from before the note, gets no note, and the call is this computer's as before. Its own MAS
+Manager shows a key too and refuses managing calls without a note, so a window with no account signed in still signs
+for it, as this Terminal. The key file is read again at most once a minute, and only when a program shows a key the
+Terminal doesn't have.
 """
 import os
 import stat
@@ -16,11 +18,10 @@ from pathlib import Path
 from .service import caller_key, component_id, component_terminal_key, key_mark, sign_local_caller
 
 MANAGER_KIND = 'manager'
-MANAGER_PULSE = 'mas_manager_dispatch'
-# The Manager is asked again at most this often, while a program shows a key the Terminal doesn't have.
+# The key file is read again at most this often, while a program shows a key the Terminal doesn't have.
 ASK_EVERY = 60
-# Keys from at most this many Managers on this computer (a second one for another state folder is rare).
-MOST_KEYS = 4
+# A window with no account signed in, calling its own MAS Manager: the note names this Terminal instead.
+THIS_TERMINAL = {'id': 'this-terminal', 'name': ''}
 
 
 def read_key_file(path):
@@ -50,11 +51,11 @@ def own(row):
 
 
 class TerminalKeys:
-    """The Terminal keys of the Managers on this computer, and the notes made with them. `clients` is the Terminal's
-    `client.LocalClients`."""
+    """This Terminal's own MAS Manager's Terminal key, and the notes made with it. `clients` is the Terminal's
+    `client.LocalClients`; `binding` its `binding.ManagerBinding` (none: no key, no notes)."""
 
-    def __init__(self, clients, *, clock=time.monotonic):
-        self.clients, self.clock = clients, clock
+    def __init__(self, clients, binding=None, *, clock=time.monotonic):
+        self.clients, self.binding, self.clock = clients, binding, clock
         self.keys = []
         self.made = {}  # {(Terminal key, component): that component's key}
         self.asked = None
@@ -83,28 +84,19 @@ class TerminalKeys:
         return self._key(caller)
 
     async def _ask(self):
-        """Ask each Manager on this computer where its Terminal key is, and read it."""
-        from fastapi import HTTPException
-        for described in await self.clients.all_described():
-            if described.get('kind') != MANAGER_KIND or not own(described) or MANAGER_PULSE not in described.get('operations', ()):
-                continue
-            try:
-                answer = await self.clients.call(described['id'], MANAGER_PULSE, {
-                    'operation': 'mas_terminal_key', 'parameters': {}, 'request_key': 'terminal-key'})
-            except HTTPException:
-                continue  # an older Manager, or one not answering now: the next one
-            key = read_key_file(((answer or {}).get('response') or {}).get('file')) if isinstance(answer, dict) else None
-            if key and key not in self.keys:
-                self.keys.append(key)
-        del self.keys[:-MOST_KEYS]
+        """Read this Terminal's own MAS Manager's key from its folder; a MAS Manager never hands it over the network."""
+        key = self.binding.key() if self.binding is not None else None
+        self.keys = [key] if key else []
 
     async def signer(self, described, caller):
         """What signs one call's exact body for the account signed in to the window that asked (`caller`: {id, name,
-        owner}), or None when there is no account or the program has no key the Terminal has."""
-        if not isinstance(caller, dict) or not caller.get('id'):
+        owner}), or None when the program has no key the Terminal has. With no account, only a call to this Terminal's
+        own MAS Manager is signed, naming this Terminal."""
+        account = {'id': caller['id'], 'name': caller.get('name') or ''} if isinstance(caller, dict) and caller.get('id') else None
+        if account is None and described.get('kind') != MANAGER_KIND:
             return None
         key = await self.key_for(described)
         if key is None:
             return None
-        account = {'id': caller['id'], 'name': caller.get('name') or ''}
-        return lambda body: sign_local_caller(key, account, to=described['id'], body=body, owner=caller.get('owner') is True)
+        owner = account is None or caller.get('owner') is True
+        return lambda body: sign_local_caller(key, account or THIS_TERMINAL, to=described['id'], body=body, owner=owner)

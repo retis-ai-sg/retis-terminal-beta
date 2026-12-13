@@ -206,7 +206,12 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # Then what other computers' Managers share through Plaza with the account a request acts for (relay.py).
         from phemacast.network.discovery import Discovery
         from phemacast.network.relay import RelayDiscovery
-        network.local_clients = LocalClients(RelayDiscovery(discovery or Discovery(), network.relay_rows_now))
+        # This Terminal's own Retis MAS Manager (binding.py, Alvin, 2026-12-13: "it should be bound to the terminal"):
+        # the folder its launcher names (RETIS_MAS_MANAGER_STATE), else `mas-manager` in this Terminal's own folder. It
+        # sees only that MAS Manager on this computer and the programs it runs, and signs its notes with its key.
+        from phemacast.network.binding import ManagerBinding
+        binding = ManagerBinding.from_env(state_dir / 'mas-manager')
+        network.local_clients = LocalClients(RelayDiscovery(discovery or Discovery(), network.relay_rows_now), binding)
     catalog_snapshots = {}
     from attas.data_terminal_phemar.browser.engine import BrowserEngine
     execution_engine = BrowserEngine(store, network)
@@ -1020,6 +1025,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     # The agents a viewer may choose for a pulse ($agents in a Phema's controls).
     from .agent_choices import install_agent_choice_routes
     install_agent_choice_routes(app, principal, network)
+    # Where else an open view's page is offered: this computer, paired computers, through Plaza (view_places.py).
+    from .view_places import install_view_places_routes
+    install_view_places_routes(app, principal, network)
     # Universal search: the agents that offer it asked, Plaza's directory narrowed, recent items kept here.
     from .universal_search import install_universal_search_routes
     install_universal_search_routes(app, store, principal, network)

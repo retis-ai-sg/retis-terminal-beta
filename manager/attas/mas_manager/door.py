@@ -25,13 +25,16 @@ made from this door's own `caller-key`). A component's owner-only operations (`d
 Plaza's grant says `same_owner` (Alvin, 2026-12-06, P2). The one exception is what a component declares for the owner's
 other computers (`meta.peer_operations`, such as a coding consultant's talk operations): a paired device reaches those
 too, so another computer's Manager, paired like any device, calls them for a program there (Alvin, 2026-12-11, "Pair the
-Managers").
+Managers"). Any agent may declare them (2026-12-13, "any agent can talk to agents on other computers"), and on this
+network the open version has no roles for them: every paired computer and device is alike (D1).
 
 This computer's own Terminal calls components directly, not through the door. It says which Plaza account is signed
 in to the window that asked with the Terminal key this Manager keeps (Office LLM phase 5, Alvin, 2026-12-09, "Manager
 gives Terminal a key"): made from the door's `caller-key`, kept in `terminal-key` (readable by this computer's user
-only), which the Terminal asks for with `mas_terminal_key`. Each component gets the key made from it for that component
-alone when it starts (`phemacast.network.service` `RETIS_TERMINAL_KEY`, `X-Retis-Local-Caller`).
+only), which only this Manager's own Terminal reads, from this Manager's folder (`manager.json` names the file;
+phemacast/network/binding.py, 2026-12-13); `mas_terminal_key` no longer says where it is. Each component gets the key
+made from it for that component alone when it starts (`phemacast.network.service` `RETIS_TERMINAL_KEY`,
+`X-Retis-Local-Caller`), and this Manager checks its own Terminal's notes with the one made for it (`mas-manager`).
 """
 from __future__ import annotations
 
@@ -259,6 +262,8 @@ class Door:
         user = grant.get('user') if isinstance(grant.get('user'), dict) else {}
         relayed = (request.scope.get('extensions') or {}).get(RELAY_EXTENSION) is not None
         caller = {'via': 'pipeline' if relayed else 'network'}
+        if getattr(request.state, 'manage', False) is True:
+            caller['manage'] = True  # it may use the component's owner-only operations (`_allowed`, `_plaza_allowed`)
         account_id = str(user.get('id') or (grant.get('callerId') if request.state.device is None else '') or '')
         if account_id:
             caller['account'] = {'id': account_id, 'name': str(user.get('display_name') or user.get('username') or 'Plaza account')}
@@ -670,6 +675,12 @@ class Door:
             raise HTTPException(403, refusal)
         return port, card
 
+    @staticmethod
+    def _owner_only(descriptor) -> list[str]:
+        """A component's owner-only operations that aren't also open to the owner's other computers."""
+        peers = set(D.peer_operations(descriptor))
+        return [name for name in D.admin_operations(descriptor) if name not in peers]
+
     async def _plaza_allowed(self, request, grant, component, names, *, operation=None, parameters=None) -> tuple[int, dict]:
         """Plaza's decision for an account (the grant: who may use this component, at which level) and this Manager's:
         the owner switched the component on for Plaza, and the call needs no more than the granted level. Starting,
@@ -688,6 +699,8 @@ class Door:
             names = D.call_names(card, operation, parameters)
         need = plaza_level(card, levels, names)
         admin = set(D.admin_operations(descriptor))
+        # Whether this account manages the component (the note's `manage`): the computer owner's own account.
+        request.state.manage = grant.get('basis') == SAME_OWNER and bool(str((grant.get('user') or {}).get('id') or ''))
         if need is None and names and all(name in admin for name in names):
             if grant.get('basis') == SAME_OWNER and str((grant.get('user') or {}).get('id') or ''):
                 return port, card

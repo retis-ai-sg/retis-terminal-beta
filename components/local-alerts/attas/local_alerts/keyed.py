@@ -82,11 +82,13 @@ class ManagerPlaza:
         self.kept = None  # (until, [{id, name, mappings}])
 
     def manager(self):
+        """The Retis MAS Manager on this computer that runs Local Alerts (phemacast/network/binding.py), or None."""
+        from phemacast.network.binding import runner_manager
         try:
             rows = self.clients.discovery.resources()
         except Exception:
             return None
-        return next((row for row in rows if row.get('kind') == 'manager' and not row.get('paired') and not row.get('relay')), None)
+        return runner_manager(rows)
 
     async def read(self, kind, refs=(), *, request=None):
         row = self.manager()

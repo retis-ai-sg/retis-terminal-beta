@@ -81,6 +81,23 @@ export function pageKey(value){
  return found?{prefix:found[1]+':',key:found[2]}:null;
 }
 
+// A place an open view asks for (bridge.openPlace(key); Alvin, 2026-12-13): the same program's page on this computer,
+// a paired computer or through Plaza, by the key bridge.places() gave it (view_places.py). It opens as the Phema
+// chooser opens the page this Terminal keeps for it, in a new window. A Retis Window opens none.
+export const PLACE_KEY=/^local:(?:[A-Za-z0-9_.-]{1,128}:)?[a-z0-9][a-z0-9-]{0,63}$/;
+export function createPlaceOpener({open,text=key=>key,retis=false}){
+ return async value=>{
+  if(retis)throw Error(text(FROM_TERMINAL));
+  const key=typeof value==='string'&&PLACE_KEY.test(value)?value:'';
+  if(!key)throw Error(text(NOT_OFFERED));
+  let opened;
+  try{opened=await open(key);}
+  catch(error){throw Error(error?.uiKey?text(error.uiKey,...(Array.isArray(error.uiArgs)?error.uiArgs:[])):text(String(error?.message||error)));}
+  if(!opened)throw Error(text(NOT_OFFERED));
+  return true;
+ };
+}
+
 /** What opens the page a view asks for. `open({prefix, key})` opens it and answers whether the catalogs offered it;
  * `text(key, ...args)` translates. The view is answered true once the page opened; otherwise it gets the reason, in the
  * window's language: not on this site, not from a Retis Window, or the owner's own. */

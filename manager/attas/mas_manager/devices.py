@@ -91,7 +91,8 @@ def admin_operations(descriptor: dict) -> list[str]:
 def peer_operations(descriptor: dict) -> list[str]:
     """The operations a component declares for programs on the owner's other computers (`meta.peer_operations`), which
     their Retis MAS Manager, paired with this one like any device, may call for them (`mas_remote_call`; Alvin,
-    2026-12-11, "Pair the Managers"): each one of its own whole operations, never a control, configure or install one.
+    2026-12-11, "Pair the Managers"; any agent, 2026-12-13): each one of its own whole operations, never a control,
+    configure or install one.
     While the component is shared with devices, every paired device reaches these, even where they are its owner's own
     (`Devices.refusal`); its other owner-only operations stay on this computer. A component that declares none can't be
     called that way. The callers are programs, such as AI consultants reading untrusted text, so a component never
@@ -533,8 +534,10 @@ class Devices:
             if not self.shared(component):
                 return 'That component is not shared with this device.'
         # A paired device also reaches the operations the component declares for the owner's other computers (Alvin,
-        # 2026-12-11, "Pair the Managers": another computer's Manager, paired like any device, calls a consultant's talk
-        # operations for a consultant there), even where they are its owner's own.
+        # 2026-12-11, "Pair the Managers": another computer's Manager, paired like any device, calls them for a program
+        # there), even where they are its owner's own. Any agent may declare them, and in the open version every paired
+        # computer and device reaches them alike, with no roles (Alvin, 2026-12-13, D1: "open version has no role,
+        # enterprise version or pipelined should be role-based"; in enterprise the roles above decide).
         peers = set(card.get('meta', {}).get('peer_operations') or ()) if device is not None else set()
         for name in names:
             if name in peers:

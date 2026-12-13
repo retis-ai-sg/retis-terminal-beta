@@ -5,15 +5,18 @@ pairs with another computer's Manager the way any device does (`phemacast.networ
 on both pages, and that computer's owner approves it there. The pairing is kept in this Manager's own folder: its device
 key and the computers it asked or paired with (`computers.json`, readable by this computer's user only).
 
-A program here (a coding consultant) then reaches what a paired computer shares with paired devices, through this
-Manager:
-- `mas_remote_components` lists it, with the operations each component there declares for its peers
-  (`meta.peer_operations`, `devices.peer_operations`);
+A program here then reaches what a paired computer shares with paired devices, through this Manager, the way it reaches
+the agents beside it (Alvin, 2026-12-13: "any agent can talk to agents on other computers, paired local or pipelined, as
+the local agents with role based permission"; docs/plans/agents-across-computers.md, P1):
+- `mas_remote_components` lists every agent each paired computer shares with this one, whatever it is (a coding
+  consultant, a data source, a Persona), with the operations each declares for its peers (`meta.peer_operations`,
+  `devices.peer_operations`; none for one that declares none);
 - `mas_remote_call` sends one of those operations, signed with this Manager's device key, on this network only.
 
-Anything else is refused here before it is sent, and that computer's door refuses the same (`devices.py`): a paired
-device reaches a component's declared peer operations, never its other owner-only ones. No Plaza, Pipeline or relay is
-used, and nothing of a call is kept here.
+Anything else is refused here before it is sent, and that computer's door decides again (`devices.py`, D1): in the open
+version every paired computer and device reaches a shared agent's declared peer operations alike, with no roles, never
+its other owner-only ones; in enterprise only what the caller's roles there allow. No Plaza, Pipeline or relay is used
+(the same network first, D3), and nothing of a call is kept here.
 """
 from __future__ import annotations
 
@@ -120,9 +123,10 @@ class OtherComputers:
 
     # ----- programs on this computer
     def components(self, wanted=()) -> list[dict]:
-        """What each paired computer shares with this one now, one row a component: the computer (its Manager's id, its
-        name and the place its owner named), and the component's id, resource id, name (`Codex Consultant@Office`), kind
-        and the operations it lists for its peers. `wanted` keeps only those components."""
+        """What each paired computer shares with this one now, one row an agent (every one, not only those that declare
+        operations for their peers): the computer (its Manager's id, its name and the place its owner named), and the
+        agent's component id, resource id, name (`Codex Consultant@Office`), kind and the operations it lists for its
+        peers ([] for none). `wanted` keeps only those components."""
         return self._wait(self._components(set(wanted or ())))
 
     async def _components(self, wanted: set) -> list[dict]:
@@ -163,7 +167,8 @@ class OtherComputers:
         return shared
 
     def call(self, manager_id: str, component: str, operation: str, parameters: dict) -> dict:
-        """One operation a component on a paired computer lists for its peers, sent through the pairing."""
+        """One operation an agent on a paired computer lists for its peers, whichever agent it is, sent through the
+        pairing."""
         return self._wait(self._call(manager_id, component, operation, dict(parameters or {})))
 
     async def _call(self, manager_id: str, component: str, operation: str, parameters: dict) -> dict:

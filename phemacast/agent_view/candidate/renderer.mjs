@@ -33,7 +33,7 @@ export const VIEW_SETTLED='phemacast:agent-view-settled';
  * {what, canSave} or null. The container asks the handle's `unsaved()` and `save()` before it closes the view. */
 export const VIEW_UNSAVED='phemacast:agent-view-unsaved';
 
-export function mountAgentView(root,reference,context,{request,presentation,compositionContext,onPresentation,openPhema,hostRelease,runtimeDigest,startTimeoutMs}){
+export function mountAgentView(root,reference,context,{request,presentation,compositionContext,onPresentation,openPhema,places,openPlace,hostRelease,runtimeDigest,startTimeoutMs}){
  Object.assign(root.style,{display:'flex',flexDirection:'column',flex:'1',minHeight:'0',overflow:'hidden'});
  const target=root.querySelector('[data-agent-view-host]');
  Object.assign(target.style,{height:'100%',flex:'1',minHeight:'0'});
@@ -48,7 +48,7 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  label();reload.type='button';
  Object.assign(reload.style,{font:'inherit',color:'inherit',background:'transparent',border:'1px solid currentColor',borderRadius:'4px',padding:'2px 8px',cursor:'pointer'});
  stale.append(note,reload);target.parentNode.insertBefore(stale,target);
- const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,openPhema,startTimeoutMs,onSettled:settled,
+ const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,openPhema,places,openPlace,startTimeoutMs,onSettled:settled,
   onUnsaved:state=>{if(!closed&&root.isConnected)root.dispatchEvent(new CustomEvent(VIEW_UNSAVED,{bubbles:true,detail:state?{...state}:null}));},
   ...(compositionContext?{compositionChannel:value=>new CompositionViewChannel({...compositionContext(root,value),reference:value,onStale:()=>{if(!closed)stale.style.display='flex';}})}:{}),
   // Mounting replaces the target's children; bring the status back when it has something to say.

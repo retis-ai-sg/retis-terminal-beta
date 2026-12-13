@@ -22,12 +22,13 @@ class ManagerNotifier:
         self.clients, self.sender = clients, sender
 
     def manager(self):
-        """This computer's Retis MAS Manager as discovery lists it, or None."""
+        """The Retis MAS Manager on this computer that runs Local Alerts (phemacast/network/binding.py), or None."""
+        from phemacast.network.binding import runner_manager
         try:
             rows = self.clients.discovery.resources()
         except Exception:
             return None
-        return next((row for row in rows if row.get('kind') == 'manager' and not row.get('paired') and not row.get('relay')), None)
+        return runner_manager(rows)
 
     async def notify(self, title: str, body: str) -> str:
         """Ask the Manager to show it: `shown`, `no-manager` when none answers, or `refused: <why>`."""

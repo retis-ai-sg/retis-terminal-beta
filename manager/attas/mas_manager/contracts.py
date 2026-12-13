@@ -108,6 +108,9 @@ _OPERATIONS = {
     'mas_plaza_disconnect': record({'site': {'type': 'string', 'minLength': 3, 'maxLength': 200}}),
     'mas_plaza_location': record({'location': {'type': 'string', 'maxLength': 40}}, ['location']),
     'mas_plaza_share': record({'component': COMPONENT, 'on': {'type': 'boolean'}}, ['component', 'on']),
+    # This MAS Manager's own name (empty: the one its launcher gives, if any), which this computer's Terminals show
+    # beside it and its components when several MAS Managers run here (Alvin, 2026-12-13). On this computer only.
+    'mas_manager_name': record({'name': {'type': 'string', 'maxLength': 40}}, ['name']),
     # The devices that use this computer's link through the relay on one of its sites (Plaza's device access,
     # docs/spec/pipeline-access.md), and the owner's decisions there: allow, block or remove a device, and the link's
     # limit. An allowed device uses everything this computer shares (P6, 2026-12-06). Plaza decides and keeps them; on
@@ -150,9 +153,10 @@ _OPERATIONS = {
     'mas_computers': record({}),
     'mas_computer_pair': record({'manager': MANAGER}, ['manager']),
     'mas_computer_forget': record({'manager': MANAGER}, ['manager']),
-    # For a program here: what those computers share with this one, and one of the operations a component there lists
-    # for its peers, sent through the pairing. Only programs on this computer ask, never a paired device or Plaza;
-    # nothing of it is kept here.
+    # For a program here: every agent those computers share with this one, and one of the operations an agent there
+    # lists for its peers, sent through the pairing, whichever agent it is (Alvin, 2026-12-13, "any agent can talk to
+    # agents on other computers"). Only programs on this computer ask, never a paired device or Plaza; nothing of it is
+    # kept here.
     'mas_remote_components': record({'sender': COMPONENT, 'components': {'type': 'array', 'maxItems': 16, 'items': COMPONENT}},
                                     ['sender']),
     'mas_remote_call': record({'sender': COMPONENT, 'computer': MANAGER, 'component': COMPONENT,
@@ -165,6 +169,7 @@ _OPERATIONS = {
 OWNER_OPERATIONS = frozenset({'mas_devices', 'mas_device_approve', 'mas_device_deny', 'mas_device_revoke',
                               'mas_device_rename', 'mas_notice_seen', 'mas_sharing', 'mas_component_share',
                               'mas_plaza_connect', 'mas_plaza_disconnect', 'mas_plaza_location', 'mas_plaza_share',
+                              'mas_manager_name',
                               'mas_relay_devices', 'mas_relay_device', 'mas_relay_limit',
                               'mas_computers', 'mas_computer_pair', 'mas_computer_forget'})
 # The Sharing tab's relay devices: Plaza's, asked as the owner through this computer's link (never through the door).

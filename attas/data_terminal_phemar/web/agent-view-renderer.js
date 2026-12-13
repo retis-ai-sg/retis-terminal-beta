@@ -32,8 +32,21 @@ let pageOpener=null;
 export function setViewPageOpener(open){pageOpener=typeof open==='function'?open:null;}
 /** Open the page a view names: true once it opened; false while no opener is set; otherwise the opener's reason. */
 export const openViewPage=key=>pageOpener?pageOpener(key):false;
+// Where else an open view's own page is offered (bridge.places; Alvin, 2026-12-13: "a page may ask the Terminal where
+// else the same page is offered ... it may open one of them in a new window"): the same program on this computer, a
+// paired computer or through Plaza, as the Phema chooser keeps them (view_places.py). Only a program's view asks.
+async function viewPlaces(reference){
+ const agent=typeof reference?.agentId==='string'&&/^local-[A-Za-z0-9_-]{1,120}$/.test(reference.agentId)?reference.agentId:'';
+ if(!agent)return [];
+ const answer=await api('/api/view-places?publisher='+encodeURIComponent(agent));
+ return Array.isArray(answer?.places)?answer.places.slice(0,50):[];
+}
+// How a place opens (app.js sets it): as the Phema chooser opens the page this Terminal keeps for it.
+let placeOpener=null;
+export function setViewPlaceOpener(open){placeOpener=typeof open==='function'?open:null;}
+const openViewPlace=key=>placeOpener?placeOpener(key):false;
 function timezone(){const selected=runtime.settings?.preferences?.displayTimezone;try{if(typeof selected==='string'){new Intl.DateTimeFormat('en',{timeZone:selected});return selected;}}catch{}return Intl.DateTimeFormat().resolvedOptions().timeZone;}
-installAgentViewRenderer({register:registerRenderer,openPhema:openViewPage,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
+installAgentViewRenderer({register:registerRenderer,openPhema:openViewPage,places:viewPlaces,openPlace:openViewPlace,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
  compositionContext:(root,reference)=>({request:api,lines:apiLines,prefix:compositionViewInstance(root).prefix,instance:()=>compositionViewInstance(root).instance,
   parameters:values=>setCompositionViewParameters(root,values),
   // The other open Phemas, once the viewer allows this Phema to see them (its permission review, ♧).
