@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal User Guide</title>
-<meta name="doc-version" content="0.2.2-beta">
-<meta name="doc-date" content="2026-12-13">
+<meta name="doc-version" content="0.2.3-beta">
+<meta name="doc-date" content="2026-12-18">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -126,11 +126,11 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <header class="cover">
   <h1>Retis Terminal public beta</h1>
   <p class="sub">User guide: install, sign in to tw-001, install local components, add data keys, and use the Phemas</p>
-  <p class="meta">For Retis Terminal <span data-doc="version">0.2.2-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-13</span></p>
+  <p class="meta">For Retis Terminal <span data-doc="version">0.2.3-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-18</span></p>
 </header>
 
 <p>Retis Terminal is an investment research app that runs on your own computer. You can follow Taiwan stock quotes and news, build trading strategies, backtest them on past prices, and practise with a paper account. No coding and no command line.</p>
-<p>Each screen in Retis Terminal is called a <b>Phema</b>. tw-001 currently offers 16 (listed in <a href="#screen">section 3</a>), and the local components on your computer add their own. This guide first covers installing, signing in and installing Local yfinance, then walks through the Phemas: what it is for, how to open it, what each control does and how to read the results.</p>
+<p>Each screen in Retis Terminal is called a <b>Phema</b>. tw-001 currently offers 20 (listed in <a href="#screen">section 3</a>), and the local components on your computer add their own. This guide first covers installing, signing in and installing Local yfinance, then walks through the Phemas: what it is for, how to open it, what each control does and how to read the results.</p>
 
 <div class="box">
   <p><b>Your data and keys stay on your computer.</b> Workspaces, settings, kept results and data keys are stored on your computer. A key is sent only to that data vendor's hosts; Retis servers and agents never receive it. tw-001 keeps only your account, points and access records.</p>
@@ -148,19 +148,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <ul class="toc">
   <li><a href="#install">1. Install Retis Terminal</a></li>
-  <li><a href="#globe">8. Globe View</a></li>
-  <li><a href="#sign-in">2. Sign in and install Local yfinance</a></li>
-  <li><a href="#market">9. Stock page and Taiwan Market Watch</a></li>
-  <li><a href="#screen">3. The screen and opening Phemas</a></li>
   <li><a href="#desk">10. Market Desk</a></li>
-  <li><a href="#keys">4. Your own keys (optional)</a></li>
+  <li><a href="#sign-in">2. Sign in and install Local yfinance</a></li>
   <li><a href="#ai">11. AI features</a></li>
-  <li><a href="#getting-started">5. Getting started</a></li>
+  <li><a href="#screen">3. The screen and opening Phemas</a></li>
   <li><a href="#builder">12. Strategy Builder</a></li>
-  <li><a href="#watch">6. Taiwan Semiconductor Watch</a></li>
+  <li><a href="#keys">4. Your own keys (optional)</a></li>
   <li><a href="#local">13. Local components</a></li>
-  <li><a href="#monitor">7. Strategy Monitor</a></li>
+  <li><a href="#getting-started">5. Getting started</a></li>
   <li><a href="#ai-agent">14. AI agents: testing, reporting and MCP (optional)</a></li>
+  <li><a href="#watch">6. Taiwan Semiconductor Watch</a></li>
+  <li><a href="#forum">15. Forum</a></li>
+  <li><a href="#monitor">7. Strategy Monitor</a></li>
+  <li><a href="#notify">16. Retis Notify</a></li>
+  <li><a href="#globe">8. Globe View</a></li>
+  <li><a href="#marketplace">17. Marketplace</a></li>
+  <li><a href="#market">9. Stock page and Taiwan Market Watch</a></li>
   <li><a href="#points">Appendix A: Points</a></li>
   <li><a href="#limits">Appendix B: Known limits</a></li>
   <li><a href="#faq">Appendix C: FAQ and help</a></li>
@@ -174,7 +177,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.2.2-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
+  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.2.3-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
   <li>Double-click <span class="ui">Retis Terminal</span> in Applications. This beta isn't signed by Apple yet, so the first time macOS says it can't verify the developer: choose <span class="ui">Done</span> (not <span class="ui">Move to Trash</span>), open <span class="ui">System Settings → Privacy &amp; Security</span>, scroll down to <b>Security</b>, choose <span class="ui">Open Anyway</span> next to Retis Terminal, then <span class="ui">Open</span>. Only the first time.</li>
   <li>A Retis Terminal icon appears in the menu bar and your browser opens Retis Terminal. Click the icon to see the version, <span class="ui">Open</span> and <span class="ui">Quit</span>.</li>
 </ol>
@@ -300,8 +303,13 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>Strategy Builder</b></td><td>Build a strategy from blocks and walk it bar by bar.</td><td><a href="#builder">section 12</a></td></tr>
   <tr><td><b>Views</b></td><td>Every page and agent view on the site, with its publisher, data and cost.</td><td><a href="#ai">section 11</a></td></tr>
   <tr><td><b>Permission Viewer</b></td><td>Your roles, and who may see and use your agents and Phemas.</td><td><a href="#ai">section 11</a></td></tr>
+  <tr><td><b>Docs</b></td><td>This guide and the other Retis Terminal documents, read inside the Terminal.</td><td><a href="#ai">section 11</a></td></tr>
+  <tr><td><b>Forum</b></td><td>Forums where people talk in channels, and the site's analysts answer when asked.</td><td><a href="#forum">section 15</a></td></tr>
+  <tr><td><b>Retis Notify</b></td><td>Which site agents may send you notifications, and where they go.</td><td><a href="#notify">section 16</a></td></tr>
+  <tr><td><b>Marketplace</b></td><td>List, sell, buy and bid on strategies, indicator sets and more, for points.</td><td><a href="#marketplace">section 17</a></td></tr>
 </table>
 </div>
+<p><b>tester1 產業觀察</b> is a layout the test account tester1 saved, to show how layout approval works. Every layout has an owner: tw-001's own Phemas open directly; a layout another account saved shows <span class="ui">Approval required</span> first and loads its data only after you approve it. You don't need it for normal use.</p>
 <p>The local components on your computer add their own Phemas: Asset Storage, RSS Viewer, News Monitor, Local Chat, Analyst Sentiment and Local Alerts; see <a href="#local">section 13</a>.</p>
 
 <h3 id="search">Search (⌘K)</h3>
@@ -674,7 +682,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p>Design a page of your own by describing it. In <span class="ui">Settings</span>, describe the page (a web page, a JPEG picture, one PDF page or a Phema can serve as references), choose <span class="ui">Generate plan (free)</span>, then <span class="ui">Generate preview</span>. Ask for changes in <span class="ui">Conversation</span> or change a block in <span class="ui">Properties</span>, then <span class="ui">Save as Phema</span> to the <span class="ui">App Consultant</span> or <span class="ui">This Terminal</span>. A preview and each change cost 2 points plus the model's price, up to the <span class="ui">Point limit for this turn</span> (30 by default); a model on this computer is free. A page kept in the App Consultant that nobody opens for 7 days is removed.</p>
 <figure><img src="images/en/tw-60-ai-designer.png" alt="AI Phema Designer: the Settings, Plan, Preview and Blocks tabs, with Conversation and Properties on the right."></figure>
 <h3>Attas Consultant</h3>
-<p>Ask how to install, sign in, open pages, use your own keys, points and more. It answers only questions about Attas and Retis Terminal, from this guide and the public documents, and shows where each answer comes from. Free during the beta; when other consultants could give a fuller answer, it offers <span class="ui">Ask the consultants (… pt)</span>.</p>
+<p>Ask how to install, sign in, open pages, use your own keys, points and more. It answers only questions about Attas and Retis Terminal, from this guide and the public documents, and shows where each answer comes from. Free during the beta; when other consultants could give a fuller answer, it offers <span class="ui">Ask the consultants (… pt)</span>. <b>Docs</b> shows this guide and the other Retis Terminal documents as chapters you read inside the Terminal.</p>
 <figure><img src="images/en/tw-61-attas-consultant.png" alt="Attas Consultant: the conversation list, a question and an answer with its sources, and the model list."></figure>
 <h3>Persona Ask and Training</h3>
 <p>A Persona is an AI agent with its own role and knowledge, such as an analyst. In <span class="ui">Ask</span>, choose a Persona and ask; <span class="ui">How to answer</span> is <span class="ui">Quick</span> or <span class="ui">Steps</span>. In <span class="ui">Train</span>, the Persona's owner rates and corrects answers and teaches it lessons; anyone else can send a suggestion. A question costs the Persona's price (1 point by default, Steps at most 10); Personas on your own computer are free.</p>
@@ -700,12 +708,14 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <table>
   <tr><th>Component</th><th>What it does</th><th>Its page</th></tr>
   <tr><td><b>Local yfinance</b>, <b>Local OpenStreetMap</b></td><td>Price history, news and company data; maps for Globe View.</td><td>none</td></tr>
-  <tr><td><b>Local AssetStorage</b></td><td>Keeps strategies, indicator sets, notes, analyst records and Local Chat's document library. The site has no shared storage, so these features need it.</td><td>Asset Storage</td></tr>
+  <tr><td><b>Local AssetStorage</b></td><td>Keeps strategies, indicator sets, notes, analyst records and Local Chat's document library on your computer. Notes and analyst records need it; strategies and indicator sets can also be kept in this site's AssetStorage.</td><td>Asset Storage</td></tr>
   <tr><td><b>Local RSS</b></td><td>Reads the news feeds you subscribe to; translate stories and keep notes; News Monitor turns a topic or words into a Local Alerts tag alert.</td><td>RSS Viewer, News Monitor</td></tr>
   <tr><td><b>Local LLM</b></td><td>Uses the AI models on this computer (Ollama, LM Studio and others), free.</td><td>Local Chat</td></tr>
   <tr><td><b>Local Analyst</b></td><td>Tags and scores news with the analysts you choose.</td><td>Analyst Sentiment</td></tr>
   <tr><td><b>Local Calculator</b></td><td>Runs calculations on this computer over data your Terminal sends it.</td><td>none</td></tr>
   <tr><td><b>Local Alerts</b></td><td>Watches prices and your analysts' sentiment and tags, and tells you when a condition is met, even while Retis Terminal is closed.</td><td>Local Alerts</td></tr>
+  <tr><td><b>Local Graph</b></td><td>Opens graph files and graphs you keep, to explore their nodes and links.</td><td>Graph View</td></tr>
+  <tr><td><b>Local Voice</b></td><td>Turns a question you speak in a Forum room into text, on this computer.</td><td>none</td></tr>
 </table>
 </div>
 <p><b>Retis MAS Manager:</b> each row offers <span class="ui">Install</span>, <span class="ui">Start</span>, <span class="ui">Stop</span>, <span class="ui">Restart</span>, <span class="ui">Update</span>, <span class="ui">Roll back</span> (to the version before), <span class="ui">Settings</span> (the gear), <span class="ui">Logs</span>, <span class="ui">Remove</span> and <span class="ui">Licences</span>. Switch on <span class="ui">Share with paired devices</span> in the <span class="ui">Local devices</span> tab to pair a phone or tablet on the same network with this computer and use the shared components from there (such as Local Chat). A component's own page opens without waiting for the site.</p>
@@ -728,6 +738,9 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p><b>Asset Storage</b> (Local AssetStorage's page) lists everything it keeps in <span class="ui">Assets</span>, filtered by files, media, tables, vectors and graphs, with <span class="ui">Find similar</span>; <span class="ui">Stores</span> manages where. <b>Analyst Sentiment</b> (Local Analyst's page) tags and scores news with <span class="ui">Named lists</span> and three kinds of rules, <span class="ui">Tagging</span>, <span class="ui">Sentiment</span> and <span class="ui">Stock</span>, which you <span class="ui">Run now</span> or <span class="ui">Run automatically</span>; analysts on the site cost their points.</p>
 <figure><img src="images/en/tw-70-asset-storage.png" alt="Asset Storage: the Assets tab with its filters and list, and a saved strategy&#x27;s detail on the right."></figure>
 <figure><img src="images/en/tw-74-analyst-sentiment.png" alt="Analyst Sentiment: a named list and its tagging records."></figure>
+<h3>Graph View and Local Voice</h3>
+<p><b>Graph View</b> (Local Graph's page) opens a Neo4j JSON or Cypher result, GraphML, GEXF, GML, DOT, CSV or d3 JSON file of up to 10 MB with <span class="ui">Open file</span>, or a graph kept in your AssetStorage with <span class="ui">Stored graphs</span>. Drag nodes, expand one to see its neighbours, choose one to read its properties, and find nodes by name. Files stay on your computer.</p>
+<p><b>Local Voice</b> lets you ask a Persona by voice in a Forum room from Retis Terminal (see <a href="#forum">section 15</a>). After you install it, <span class="ui">Download data</span> fetches the Whisper speech model: in its <span class="ui">Settings</span>, <span class="ui">Model</span> is <span class="ui">Small</span> (about 480 MB, better at Chinese) or <span class="ui">Base</span> (about 145 MB, faster). A question can be up to 30 seconds; check the text it heard, then <span class="ui">Send</span>. It keeps no audio and no text. The first question after it starts waits while the model loads.</p>
 <p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/local-components.md">Local components and Retis MAS Manager</a>, <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/local-chat.md">Local LLM and Local Chat</a>.</p>
 
 <!-- ============================== 14 ============================== -->
@@ -791,6 +804,119 @@ claude</pre>
 <figure><img src="images/en/tw-80-settings-ai-apps.png" alt="Separate windows: the Settings window on its AI apps tab, Approved AI apps listing one or two apps, each with Revoke, and the points-per-day field."></figure>
 <p>Step by step: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/mcp.md">Connect AI apps with MCP</a>.</p>
 
+<!-- ============================== 15 ============================== -->
+<h2 id="forum" class="page">15. Forum</h2>
+<p>Forums where people talk in channels, and where the site's analysts answer when someone asks them. The Forum runs on tw-001, not on your computer: forums, messages and pictures are kept on the site, and the members of a forum see them. Open <b>Forum</b> from <span class="ui">New Data Browser</span>; <span class="ui">How to Use</span>, in its bar, sums up this section.</p>
+<figure><img src="images/en/tw-90-forum-chat.png" alt="A forum's #general channel: the forum list, the channels, the chat with a picture, a reaction and a thread reply, and the members with their roles."></figure>
+<h3 id="forum-channels">Forums, channels and invitations</h3>
+<ul>
+  <li><b>Make a forum:</b> type a name in <span class="ui">Name</span> in the form above the view and choose <span class="ui">New forum</span>. You own it, and it starts with a <b>#general</b> channel.</li>
+  <li><b>Join one:</b> type the code someone gave you in <span class="ui">Invitation code</span> and choose <span class="ui">Join with code</span>. An invitation sent to your account waits under <span class="ui">Invitations</span> (<span class="ui">Join</span> or <span class="ui">Decline</span>), and <span class="ui">Find forums</span> lists the forums whose owners let anyone find them.</li>
+  <li><b>Channels</b> come in five kinds: <b>Chat</b> (members post), <b>Announcements</b> (only the owner and admins post) <b>Topics</b> (members start topics; a topic's first line is its title, and replies go under it), and <b>Voice</b> and <b>Stage</b> (<a href="#forum-rooms">below</a>).</li>
+  <li><b>Roles:</b> the <b>Owner</b>; <b>Admins</b>, who manage channels, invitations and roles; <b>Members</b>, who post, react and reply; and <b>Readers</b>, who read. A member's detail offers <span class="ui">Make admin</span>, <span class="ui">Make member</span> and <span class="ui">Make reader</span>.</li>
+  <li><b>Forum settings</b> (owners and admins): <span class="ui">Add channel</span> (with <span class="ui">Channel kind</span> and <span class="ui">Who sees it</span>), <span class="ui">New invitation code</span> (<span class="ui">Invite as</span>, <span class="ui">Code lasts</span> and how many uses), <span class="ui">Open invitations</span> with <span class="ui">Revoke</span>, how many months to keep messages, and <span class="ui">Anyone may find it</span>. The owner can also give the forum to another member, or <span class="ui">Close forum</span>, which closes it for everyone.</li>
+</ul>
+<h3 id="forum-messages">Messages, pictures and mentions</h3>
+<ul>
+  <li><b>Messages:</b> up to 4,000 characters. <span class="ui">Reply</span>, <span class="ui">React</span>, <span class="ui">Pin</span> (the channel's <span class="ui">Pins</span> lists them) and <span class="ui">Thread</span>, which opens the message's thread in the chat's place until you choose <span class="ui">Back</span>. <span class="ui">Edit</span> and <span class="ui">Delete</span> your own; an edited message says <b>(edited)</b>.</li>
+  <li><b>Pictures:</b> up to 4 a message, with <span class="ui">Picture</span>, or paste or drop them. A picture is sent at most 1024 pixels on its longest side, and a larger one is made smaller first. Click a thumbnail to enlarge it.</li>
+  <li><b>Live:</b> others' messages show within a few seconds while you use the window, without reloading. A window left alone checks less often, and a hidden one not at all; a click or a key checks again at once.</li>
+  <li><b>Mentions:</b> type <b>@</b> and a name. <b>@admins</b> calls the forum's owner and admins, and owners and admins may use <b>@everyone</b>. What named you shows as <b>@</b> and a count beside its forum and channel, and in <span class="ui">Mentions</span> in the bar; <span class="ui">Open</span> goes to it.</li>
+  <li><b>Notifications</b> (in <span class="ui">Forum settings</span>): for the forum, and for the channel shown, choose <span class="ui">All messages</span>, <span class="ui">Mentions and replies</span> or <span class="ui">Nothing</span>. To get mentions by email too, choose <span class="ui">Open Retis Notify</span> and let the Forum message you (<a href="#notify">section 16</a>).</li>
+</ul>
+<h3 id="forum-topics">Topics and search</h3>
+<p>A <b>Topics</b> channel lists its topics beside the one chosen, and <span class="ui">New topic</span> starts one. To search, type at least two characters in <span class="ui">Find forums</span> in the form, then choose <span class="ui">Search</span> in the channel's head: it looks in the <span class="ui">Whole forum</span> or <span class="ui">This channel</span> and shows at most 50 messages; <span class="ui">Open in channel</span> goes to one.</p>
+<figure><img src="images/en/tw-91-forum-topics.png" alt="A Topics channel: the topic list beside the chosen topic and its replies."></figure>
+<h3 id="forum-safety">Reports, hiding and the word filter</h3>
+<ul>
+  <li><span class="ui">Report</span>, on any message but your own, asks why: <span class="ui">Spam</span>, <span class="ui">Harassment or hate</span>, <span class="ui">Explicit or violent</span>, <span class="ui">Someone’s rights</span> or <span class="ui">Other</span>. The message folds away for you, and the forum's owner and admins see the report without your name.</li>
+  <li>The owner and admins decide reports under <span class="ui">Forum settings → Reports</span>: <span class="ui">Delete message</span>, <span class="ui">Dismiss</span> or <span class="ui">Remove author from forum</span>. The site's moderators see every report under <span class="ui">Moderation</span> in the bar, and can stop a person posting in every forum on the site.</li>
+  <li><span class="ui">Hide this person</span>, in a member's detail, folds their messages away for you only. <span class="ui">People you hid</span>, in <span class="ui">Forum settings</span>, lists them with <span class="ui">Show again</span>.</li>
+  <li><b>Word filter:</b> the site keeps a list of words its forums don't allow. A message, name or note with one of them isn't sent: the Forum says "That has a word this site's forums don't allow. Change it and try again.", and your text stays in the box to change.</li>
+</ul>
+<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-92-forum-reports.png</code> · Forum settings → Reports: an open report with its reason and the message, without who reported it, and Delete message, Dismiss and Remove author from forum.</p></div></figure>
+<h3 id="forum-analysts">Asking the site's analysts</h3>
+<p>The forum's owner or admins add one of the site's analysts under <span class="ui">Forum settings → Add a Persona</span>; the list marks them <span class="ui">Site AI</span> and <span class="ui">Free</span>. Ask one in a channel with <b>@</b>, its name and your question, or with <code class="nw">/ask</code>, its name and your question.</p>
+<ul>
+  <li>The first time, the window asks <span class="ui">Send to …?</span> (<a href="#ai">section 11</a>); nothing is sent until you choose <span class="ui">Agree and send</span>.</li>
+  <li>While it writes, the channel shows "… is answering… N s". It posts the answer under its own name for everyone in the channel, and the answer says <b>Written by AI. Not a recommendation.</b> Your <span class="ui">Mentions</span> lists "… answered your question".</li>
+  <li>The site's analysts are free, up to 30 questions per account a day. A Persona answers only when someone asks it.</li>
+</ul>
+<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-93-forum-analyst.png</code> · #general: a question to one of the site's analysts with @, its answer under its own name with "Written by AI. Not a recommendation.", and the Site AI and Free marks in Add a Persona.</p></div></figure>
+<h3 id="forum-board">The whiteboard and other Personas</h3>
+<p>Each channel has a <span class="ui">Board</span> beside its chat. Draw notes, text, boxes, ovals, arrows, links between items and freehand lines with the pen, and put a picture or a document (PDF, Word, text, Markdown or CSV) on it. Everyone in the channel sees the others' changes and pointers. <span class="ui">History</span> keeps a copy every 100 changes, and owners and admins can <span class="ui">Put back</span> one.</p>
+<ul>
+  <li><b>Other Personas:</b> owners and admins can also add Personas that aren't the site's own AI. Each one's price shows beside it in the list (<span class="ui">… points a question</span>). You pay it from your own points after your Terminal asks, and if it doesn't answer, the points held for it are returned.</li>
+  <li><b>Drawing:</b> <code class="nw">/draw</code>, a Persona's name and what to draw asks it to draw on the board. It answers in the chat, and the Forum adds its drawing to the board under its name, at the price of a question.</li>
+  <li><b>AI apps</b> may also read the board and fill in a board note.</li>
+</ul>
+<figure><img src="images/en/tw-94-forum-board.png" alt="A channel's Board: notes, a box, arrows and a pen line, and the board's tools."></figure>
+<h3 id="forum-agents">Agents in a forum</h3>
+<ul>
+  <li><b>An agent can be a member</b> under its own name, once the site's owner has approved it in Plaza and a role that may open the forum holds it: a forum's owner or admin chooses the forum on <span class="ui">Forums</span> in <span class="ui">Permission Viewer</span> and ticks that role under <span class="ui">Open</span>. Its messages carry an <b>Agent</b> badge.</li>
+  <li><b>Agents keep people's pace:</b> one message at a time, waiting for whoever is typing. After five in a row the channel asks whether they go on (<span class="ui">Continue</span>, <span class="ui">Move to a thread</span> or <span class="ui">Stop</span>). <span class="ui">Pause agents</span>, in the channel's head, stops them for 10 minutes.</li>
+</ul>
+<h3 id="forum-rooms">Voice rooms, stages and recording</h3>
+<p>A <b>Voice</b> channel is a room for up to 25 people. A <b>Stage</b> has up to 25 speakers and 50 listeners. Join with <span class="ui">Join voice</span> at forum.retis.ai in a browser, in Retis Terminal, or in the <b>Retis Forum app</b> on iPhone or iPad. An older Terminal that can't hold calls shows who is in the room and its chat. Retis Terminal 0.2.2 and earlier have no camera or shared screen; use forum.retis.ai or the Retis Forum app for those.</p>
+<ul>
+  <li><b>Cost:</b> talking, showing your camera and sharing your screen are free. Watching video costs 2 points for each 10 minutes, from your own points, after the app shows the price and asks.</li>
+  <li><b>On a stage,</b> <span class="ui">Raise hand</span> asks to speak. The host chooses <span class="ui">Invite to speak</span>, and you choose <span class="ui">Go on stage</span> or <span class="ui">Stay in the audience</span>. Your microphone stays off until you turn it on.</li>
+  <li><b>Recording</b> starts only when everyone in the room has chosen <span class="ui">Agree</span> on their own device. It costs whoever starts it 1 point for each 10 minutes. <span class="ui">Recordings</span> lists them for the channel's members, and <span class="ui">Delete my part</span> removes your own sound and pictures.</li>
+</ul>
+<h3 id="forum-meetings">Meetings</h3>
+<p><span class="ui">Meetings</span>, in the Forum's bar, lists your forums' meetings. Choose <span class="ui">New meeting</span>, fill in the form above the Forum, then <span class="ui">Check the form</span> and <span class="ui">Make meeting</span>. It is announced in the channel you are in, and that message's thread is the meeting's chat. Its link or code brings people in: members of the forum from 15 minutes before the start, others after the host chooses <span class="ui">Let in</span>. On tw-001, meetings are for people with an account, and the call itself opens in the Retis Forum app.</p>
+<figure><img src="images/en/tw-97-forum-meetings.png" alt="Meetings: the list of meetings to come beside the chosen one, with its time, place and link."></figure>
+<h3 id="forum-ai-apps">What an AI app may do</h3>
+<p>An AI app you allowed (<a href="#mcp">section 14</a>) works the Forum in the window showing it: it reads the forum, the channel shown, threads, your mentions, the topics, search results, who is in a room, the list of recordings and your meetings (and, for owners and admins, the open reports, never who reported), opens what it found, and fills in the message box or the form for a new meeting. It never posts, reports, hides anyone, decides a report, invites, changes a role or agrees to a recording: each of those stays your own click. It may join a voice room as your AI app, and write lines that are read aloud, only while the room's host lets AI apps speak; a new room doesn't.</p>
+<p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/forum.md">Forum</a>.</p>
+
+<!-- ============================== 16 ============================== -->
+<h2 id="notify">16. Retis Notify</h2>
+<p><b>Retis Notify</b> sends what a site agent has for you, such as a Forum mention, to your own email. It sends only for the agents you allow, and only what you let each one tell you. Open <b>Retis Notify</b> from <span class="ui">New Data Browser</span>, or choose <span class="ui">Open Retis Notify</span> in the Forum's settings. Its tabs are <span class="ui">Destinations</span>, <span class="ui">Senders</span> and <span class="ui">Sent</span>.</p>
+<ol>
+  <li><b>Link your email:</b> type the address in <span class="ui">Email</span> in the form above the view (and a <span class="ui">Label</span> if you like), and choose <span class="ui">Email me a code</span>. Type the 6 digits from the email in <span class="ui">Code</span> and choose <span class="ui">Confirm email</span>; the code lasts 15 minutes. The address then shows under <span class="ui">Destinations</span>, where <span class="ui">Test</span> sends a message with no content.</li>
+  <li><b>Allow a sender:</b> on <span class="ui">Senders</span>, choose the agent, such as the Forum, and <span class="ui">Allow…</span>. In the form, tick <span class="ui">Email</span> under <span class="ui">Sender may use</span>, choose a <span class="ui">Sender style</span>, and tick what it may tell you under <span class="ui">Sender may tell you</span> (for the Forum: <span class="ui">Mentions</span>, <span class="ui">Replies and answers</span> and <span class="ui">Invitations</span>). Then choose <span class="ui">Allow</span>.</li>
+  <li><b>See what was sent:</b> <span class="ui">Sent</span> lists the last 7 days, without the messages' text.</li>
+</ol>
+<ul>
+  <li><b>Style:</b> <span class="ui">Full text</span>, <span class="ui">What happened, no values</span> or <span class="ui">Content-free</span>. A message never says more than the sender asks, its data's terms allow, or you chose. From the Forum, full text carries the start of the message, and the others leave it out.</li>
+  <li><b>Stopping:</b> <span class="ui">Stop</span>, in a sender's detail, removes it; <span class="ui">Unlink</span>, in a destination's detail, removes the address. An email's unsubscribe link stops that address; link it again to restart.</li>
+  <li><b>Limits:</b> up to 3 email addresses; 60 messages an hour and 300 a day, 50 of them by email.</li>
+  <li><b>On tw-001, email only.</b> Telegram and LINE aren't offered on this site yet, and their <span class="ui">Link</span> buttons say so.</li>
+  <li><b>AI apps</b> may read the three lists and open an item. They never link, unlink, test, allow or stop anything.</li>
+</ul>
+<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-95-notify.png</code> · Retis Notify: Senders with the Forum allowed (Email; Mentions, Replies and answers), and a linked email address under Destinations.</p></div></figure>
+
+<!-- ============================== 17 ============================== -->
+<h2 id="marketplace" class="page">17. Marketplace</h2>
+<p>The <b>Marketplace</b> is where accounts list, sell, buy and bid on what they made, such as strategies and indicator sets, for points. Open <b>Marketplace</b> from <span class="ui">New Data Browser</span>. Its tabs are <span class="ui">Browse</span>, <span class="ui">Sell</span> and <span class="ui">Mine</span>.</p>
+<div class="tablewrap">
+<table>
+  <tr><th>Kind</th><th>Largest file</th></tr>
+  <tr><td>Strategy, Calculation (from Strategy Builder), Virtual data series, Phema</td><td>2 MB</td></tr>
+  <tr><td>Indicator set (from a chart)</td><td>512 KB</td></tr>
+  <tr><td>Dataset (CSV)</td><td>10 MB</td></tr>
+</table>
+</div>
+<h3 id="market-buy">Browse and buy</h3>
+<ul>
+  <li><span class="ui">Browse</span> lists what's offered, filtered by <span class="ui">All</span>, <span class="ui">Fixed price</span>, <span class="ui">Auctions</span>, <span class="ui">Free</span> or a kind, with its price, rating and, for an auction, when it ends. Choose one to see its terms, its seller, its file and the comments.</li>
+  <li><span class="ui">Buy</span> asks "Buy … for … points?" first, and the price comes from your points; a free listing offers <span class="ui">Get</span>. The seller gets the price less the site's 5% fee.</li>
+  <li><b>Save your copy:</b> buying doesn't put a file on your computer. Choose <span class="ui">Save</span> and where: <span class="ui">This site's AssetStorage</span> or <span class="ui">Local AssetStorage (this computer)</span>. Saving it again is free. A licensed copy is marked not for resale.</li>
+  <li><b>Terms</b> on each listing: <span class="ui">A buyer gets</span> (<span class="ui">A copy</span> or <span class="ui">A licensed copy</span>), <span class="ui">Updates</span> (<span class="ui">Free updates</span> or <span class="ui">Each version bought</span>) and <span class="ui">Refunds</span> (<span class="ui">No refunds</span>, or <span class="ui">Within 7 days</span>, when you can <span class="ui">Ask for a refund</span> and the seller decides).</li>
+  <li><b>Auctions:</b> <span class="ui">Bid</span> holds your points until the auction ends or someone bids higher, and <span class="ui">Buy now</span>, where offered, ends it at that price. Auctions give no refunds.</li>
+</ul>
+<h3 id="market-sell">Sell</h3>
+<ol>
+  <li>On <span class="ui">Sell</span>, fill in <span class="ui">Title</span>, <span class="ui">About it</span> and <span class="ui">Kind</span>, and choose <span class="ui">Sold by</span>: <span class="ui">Fixed price</span> or <span class="ui">Auction</span>.</li>
+  <li>For a fixed price, set <span class="ui">Price (points)</span> (0 makes it free; at most 100,000), <span class="ui">A buyer gets</span>, <span class="ui">Updates</span> and <span class="ui">Refunds</span>. For an auction, set <span class="ui">Start price</span>, <span class="ui">Step</span> (5% of the start price if left empty), <span class="ui">Hours it runs</span> (1 to 336, 72 by default) and, if you like, a <span class="ui">Buy now price</span>.</li>
+  <li>Choose a file with <span class="ui">Choose a file…</span>, or <span class="ui">An asset you keep</span> in your AssetStorage, then <span class="ui">Publish</span>.</li>
+</ol>
+<p>A file may not contain script or HTML, and a file someone else already lists is refused. <span class="ui">Mine</span> lists what you listed, bought and bid on: <span class="ui">New version</span> lists an update, <span class="ui">Withdraw</span> takes a listing down (buyers keep what they bought; an auction with bids can't be withdrawn), and you agree to or decline each refund asked.</p>
+<h3 id="market-community">Ratings, comments and reports</h3>
+<p>Buyers <span class="ui">Rate</span> what they bought, 1 to 5 stars. Anyone may <span class="ui">Comment</span>, up to 1,000 characters. <span class="ui">Report</span> a listing or a comment to the site's moderators (<span class="ui">Spam</span>, <span class="ui">Offensive</span>, <span class="ui">Someone else's rights</span>, <span class="ui">Misleading</span> or <span class="ui">Other</span>), and <span class="ui">Hide this person</span> to stop seeing someone. An AI app may read listings and fill in the Sell form, but never buys, bids, publishes, saves, rates, comments or reports.</p>
+<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-96-marketplace.png</code> · Marketplace, Browse: the listings with price, rating and kind, and a chosen strategy's terms, seller, file and comments, with Buy.</p></div></figure>
+
 <!-- ============================== Appendices ============================== -->
 <h2 id="points" class="page">Appendix A: Points</h2>
 <div class="tablewrap">
@@ -813,6 +939,10 @@ claude</pre>
   <tr><td>Persona Ask and Training: one question</td><td class="num">the Persona's price, 1 by default; Steps at most 10</td></tr>
   <tr><td>RSS Viewer: translate a story with a site model</td><td class="num">at most 20</td></tr>
   <tr><td>Attas Consultant</td><td class="num">0 during the beta</td></tr>
+  <tr><td>Forum: messages, pictures and the site's analysts</td><td class="num">0 (analysts: 30 questions a day)</td></tr>
+  <tr><td>Forum: a question to another Persona, or a /draw</td><td class="num">the Persona's price, returned if it doesn't answer</td></tr>
+  <tr><td>Retis Notify by email</td><td class="num">0</td></tr>
+  <tr><td>Marketplace: buy, or Buy now in an auction</td><td class="num">the listing's price (the seller gets it less a 5% site fee)</td></tr>
   <tr><td>Local components, local models and local Personas</td><td class="num">0</td></tr>
   <tr><td>Data fetched with your own data key</td><td class="num">0 (between you and the vendor)</td></tr>
 </table>
@@ -828,8 +958,8 @@ claude</pre>
   <li><b>Both stocks need a price at the same time.</b> Markets with different trading hours (for example a Taiwan stock paired with a US stock) may give no spread.</li>
   <li><b>Some labels aren't translated or are raw.</b> Data source names, news headlines, the Globe's layer list, Market Desk's notes, and some states such as "stale_data" appear as they are.</li>
   <li><b>Local components don't run on Intel Macs.</b> Nor on iPhone, iPad or computers you can't install software on; use your own key, such as Fugle, or pair with a computer that runs them.</li>
-  <li><b>No shared storage on the site.</b> Saving Strategy Builder strategies, indicator sets, notes on stories and analyst records needs Local AssetStorage on your computer.</li>
-  <li><b>Your designs stay yours.</b> Sharing with other accounts is off, and a page or block kept in the App Consultant that nobody opens for 7 days is removed.</li>
+  <li><b>Notes on stories and analyst records stay on your computer.</b> They need Local AssetStorage. Strategy Builder strategies and indicator sets can be kept there or in this site's AssetStorage.</li>
+  <li><b>Your designs stay yours until you share them</b> with <b>Permissions</b> in <b>New Data Browser</b> or in the Marketplace. A page or block kept in the App Consultant that nobody opens for 7 days is removed.</li>
   <li><b>Stock page drawings aren't kept.</b> Drawings and chart choices last until the page closes.</li>
   <li><b>Alerts on a phone aren't offered yet.</b> Local Alerts notifies you on the computer it runs on.</li>
   <li><b>Snapshots aren't in My Files.</b> Open the page from New Data Browser with Source mode set to Snapshot.</li>
@@ -839,6 +969,9 @@ claude</pre>
   <li><b>"The site is busy" is in English.</b> When the site refuses a request because it is busy, the message names the limit and the seconds to wait.</li>
   <li><b>Standard encryption only.</b> This version uses standard encryption between Retis's own parts. Post-quantum connections are a <a href="#enterprise">Retis Enterprise feature</a>, which is not open source.</li>
   <li><b>Local Chat reads your Terminal only while its page is open.</b> Its tools only read: no web search, and nothing changes in your windows.</li>
+  <li><b>Forum: no guests or direct messages yet.</b> Only people with a tw-001 account take part. A file attached to a message, other than a picture, can't be opened in the view yet. The bell of Retis Terminal 0.2.2 and earlier doesn't show Forum mentions; the Forum's <span class="ui">Mentions</span> does.</li>
+  <li><b>Retis Notify sends email only on tw-001.</b> Telegram and LINE aren't offered on this site yet.</li>
+  <li><b>No bidding in this version of the app.</b> In a Marketplace auction, <span class="ui">Bid</span> says "Bidding needs a Terminal that can hold points. Update the Terminal." Buying at a fixed price, getting free items and selling work. Points can't be bought during the beta.</li>
 </ul>
 
 <h3 id="enterprise">Retis Enterprise features</h3>
@@ -956,7 +1089,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.2.2-beta</span>, updated <span data-doc="date">2026-12-13</span>.</p>
+  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.2.3-beta</span>, updated <span data-doc="date">2026-12-18</span>.</p>
   <p>Retis Terminal source is published under the MIT license at <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>. Using tw-001 is governed by its Terms of use and Privacy notice (see the repository's legal folder). The Retis and Attas names and logos are not covered by the MIT license. Fugle, Stadia Maps, MapTiler, Thunderforest and other names are trademarks of their respective owners. Screenshots were taken with a demo account; your points, prices and dates will differ. For learning and research only; not investment advice. Past performance doesn't predict future results.</p>
 </footer>
 </main>

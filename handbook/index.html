@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>策略監看手冊</title>
-<meta name="doc-version" content="0.2.2-beta">
-<meta name="doc-date" content="2026-12-13">
+<meta name="doc-version" content="0.2.3-beta">
+<meta name="doc-date" content="2026-12-18">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -145,7 +145,7 @@ figure.half img { max-width: 50%; }
 <header class="cover">
   <h1>策略監看手冊</h1>
   <p class="sub">每個策略範本的用途、使用方式與參數設定</p>
-  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.2-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-13</span> · 收錄全部 8 個策略範本</p>
+  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.3-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-18</span> · 收錄全部 8 個策略範本</p>
 </header>
 
 <p>這本手冊說明 Retis Terminal「策略監看」裡每一種策略範本：它在做什麼、適合什麼情況、怎麼建立與執行，以及每一個參數的意思和怎麼設定。還沒安裝或登入的話，請先看《Retis Terminal 公開測試版使用指南》。</p>
@@ -317,7 +317,7 @@ figure.half img { max-width: 50%; }
   <dl>
     <dt>意思</dt><dd>進場時<b>賣出</b>（做空）的那一檔。</dd>
     <dt>預設</dt><dd>空白，<b>一定要填</b>，否則「載入設定」按不下去，並顯示「請填妥範本參數，再按「載入設定」。」</dd>
-    <dt>限制</dt><dd>不能和主要股票相同，否則會出現英文訊息「Reference instrument must differ from the selected primary instrument.」</dd>
+    <dt>限制</dt><dd>不能和主要股票相同，否則會出現「參考股票必須與主要股票不同。」</dd>
     <dt>注意</dt><dd>參考股票使用和主要股票<b>相同的價格來源與價格欄位</b>。</dd>
   </dl>
 </div>
@@ -574,7 +574,7 @@ figure.half img { max-width: 50%; }
   <tr><td>回測的參考股票數量和即時下單不同</td><td>回測預設「依進場價格平衡部位」，不使用避險比率；即時下單一律用 −避險比率 × 配對單位。想一致，回測改用「固定數量」並填入避險比率。</td></tr>
   <tr><td>改成「反向交易」後結果很奇怪</td><td>反向交易只對調買賣，不改進出場條件，見 <a href="#s-direction">組合方向</a>。</td></tr>
   <tr><td>出現「此策略監看已滿」或黃色的空間提示</td><td>每個策略監看約可保存 40 到 50 個策略與它們的回測，每個策略最多 20 份已儲存的回測。用策略清單旁的 <span class="ui">刪除策略</span>，或回測分頁 <span class="ui">下載報告</span> 旁的 <span class="ui">刪除已儲存的回測</span>，刪掉不需要的項目再試。</td></tr>
-  <tr><td>「載入設定」顯示英文錯誤</td><td>常見的有「entry_zscore must be smaller than exit_zscore.」（進場 Z 分數要小於出場）與「Reference instrument must differ from the selected primary instrument.」（兩檔不能相同）。</td></tr>
+  <tr><td>「載入設定」顯示錯誤</td><td>常見的有「進場 Z 分數必須小於出場 Z 分數。」與「參考股票必須與主要股票不同。」（兩檔不能相同）。</td></tr>
 </table>
 </div>
 <div class="box">
@@ -898,7 +898,7 @@ figure.half img { max-width: 50%; }
 <figure><img src="images/t-vw-params.png" alt="VWAP 交易的範本參數：交易時段時區 UTC、交易時段開始 00:00"><figcaption>圖 10-1　VWAP 交易的範本參數。</figcaption></figure>
 <div class="param" id="p-vw-tz"><h4>交易時段時區 <span class="en">Session time zone</span></h4><dl>
   <dt>意思</dt><dd>用哪個時區切分每天的交易時段。</dd>
-  <dt>預設</dt><dd><code>UTC</code>。必須是標準時區名稱（例如 <code>Asia/Taipei</code>），否則出現英文訊息「VWAP timezone must be an IANA timezone.」</dd>
+  <dt>預設</dt><dd><code>UTC</code>。必須是標準的 IANA 時區名稱（例如 <code>Asia/Taipei</code>），否則載入時出現「交易時段時區必須是有效的 IANA 時區名稱，例如 Asia/Taipei。」</dd>
   <dt>怎麼設定</dt><dd>台股交易時間 09:00–13:30（台北時間）等於 UTC 01:00–05:30，預設的 <code>UTC</code>／<code>00:00</code> 已經能把每個交易日分成一個時段。想讓設定更直觀，可改成 <code>Asia/Taipei</code> 搭配開始時間 <code>08:00</code>。</dd>
 </dl></div>
 <div class="param" id="p-vw-start"><h4>交易時段開始 <span class="en">Session start</span></h4><dl>
@@ -927,7 +927,7 @@ figure.half img { max-width: 50%; }
 </ul>
 
 <footer>
-  <p class="docmeta">本手冊適用 Retis Terminal <span data-doc="version">0.2.2-beta</span>，更新日期 <span data-doc="date">2026-12-13</span>。</p>
+  <p class="docmeta">本手冊適用 Retis Terminal <span data-doc="version">0.2.3-beta</span>，更新日期 <span data-doc="date">2026-12-18</span>。</p>
   <p>本手冊的畫面以示範帳號擷取（2026 年 11 月至 12 月），您看到的點數、價格與日期會不同。範例與數字只用來說明工具，不是投資建議；過去的表現不代表未來。Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。「富果」與「Fugle」為其所有者的商標。</p>
 </footer>
 </main>
