@@ -1,8 +1,8 @@
-# Connect Codex or Claude Code to Retis Terminal with MCP
+# Connect Codex, Claude Code or Hermes to Retis Terminal with MCP
 
-MCP stands for **Model Context Protocol**. It lets an AI app discover and call the tools another app exposes. Retis Terminal runs an MCP server on your computer. After you approve the connection, you can ask Codex or Claude Code to read your workspace, look up Phemas, or perform supported actions in Terminal.
+MCP stands for **Model Context Protocol**. It lets an AI app discover and call the tools another app exposes. Retis Terminal runs an MCP server on your computer. After you approve the connection, you can ask Codex, Claude Code or Hermes Agent to read your workspace, look up Phemas, or perform supported actions in Terminal.
 
-This walkthrough connects one AI app and verifies access with a read-only request. Use the [latest Retis Terminal](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) and run the AI app on the same computer.
+This walkthrough connects one AI app and verifies access with a read-only request. Use the [latest Retis Terminal](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) and run the AI app on the same computer. For an app on another computer, a phone or a web service, see [AI apps outside this computer](#ai-apps-outside-this-computer).
 
 ## 1. Copy the MCP address from Retis Terminal
 
@@ -32,13 +32,44 @@ This walkthrough connects one AI app and verifies access with a read-only reques
 2. Open Claude Code in that project and enter `/mcp`.
 3. Select **retis-terminal → Authenticate** and continue below. [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp)
 
+### Hermes Agent
+
+These steps were tested with Hermes Agent v1.0.0. Later versions may change them. [Hermes MCP documentation](https://hermesagent.com/docs/user-guide/features/mcp)
+
+1. In your system shell, run:
+
+   ```bash
+   hermes mcp add retis-terminal --url http://127.0.0.1:<port>/mcp --auth oauth
+   ```
+
+   Replace the address with the one you copied from Retis Terminal. Hermes opens your browser to sign in and waits about five minutes. Continue with step 3 below.
+2. After you choose **Allow**, Hermes lists the Terminal's tools and asks **Enable all … tools?** Press Enter to enable them all, or type `select` to choose some.
+3. If the sign-in timed out, run `hermes mcp login retis-terminal` and allow it again.
+4. Optional: to keep Hermes in one Terminal window, give that window a name no other window of yours uses (**Terminal settings → Terminal window name**). Then add the name under the server in `~/.hermes/config.yaml`. Keep `auth: oauth`; without it, Hermes doesn't sign in.
+
+   ```yaml
+   mcp_servers:
+     retis-terminal:
+       url: http://127.0.0.1:<port>/mcp
+       auth: oauth
+       headers:
+         X-Retis-Window: <Terminal window name>
+   ```
+5. Optional: install the [Retis Terminal skill](../../skills/retis-terminal/SKILL.md), so Hermes knows the Terminal's tools and rules:
+
+   ```bash
+   hermes skills install retis-ai-sg/retis-terminal-beta/skills/retis-terminal
+   ```
+
+   Hermes scans it before installing, as it does every skill from GitHub.
+
 ## 3. Approve the connection in Retis Terminal
 
-1. Authentication opens a browser page asking you to switch to Retis Terminal. Leave that page open and switch to the already signed-in Retis Terminal window.
+1. Authentication opens a browser page asking you to switch to Retis Terminal. Leave that page open and switch to the already signed-in Retis Terminal window. In **Separate windows**, the card appears on the **Retis Terminal toolbar** and in the window you're working in.
 2. Read the approval card: **{app} wants to control this account's Terminal windows.** Check the AI app name and the points budget, then choose **Allow** if it matches what you intend. One approval covers every Terminal window of this account. If another account on this Terminal already allowed the app, the card offers **Allow for this account**.
-3. Return to the browser page so it can complete the sign-in, then return to your AI app. The connected server should appear in **MCP servers** or `/mcp`.
+3. Return to the browser page so it can complete the sign-in, then return to your AI app. The connected server should appear in **MCP servers**, `/mcp` or `hermes mcp list`.
 
-If the browser is waiting and the approval card is missing, bring the signed-in **Retis Terminal** window to the front and give it a moment to check. If it still does not appear, confirm the client URL matches **How to connect**, and retry **Authenticate** with that window open. Use a local Codex session when connecting to a loopback address.
+If the browser is waiting and the approval card is missing, bring the signed-in **Retis Terminal** window, or one of its page windows, to the front and give it a moment to check. If it still does not appear, confirm the client URL matches **How to connect**, and retry **Authenticate** (in Hermes, `hermes mcp login retis-terminal`) with that window open. A sign-in request ends after 15 minutes if nobody allows it. Use a local Codex session when connecting to a loopback address, and run Hermes on this computer, not in a cloud service.
 
 ## 4. Verify with a read-only request
 
@@ -75,3 +106,41 @@ Local LLM on your computer asks for the same approval when a model in Local Chat
 - **Revoke.** Open **Terminal settings → AI apps → Approved AI apps** and choose **Revoke** next to the client. In **Separate windows**, the toolbar's **Settings** opens the same tab in a window of its own. The client must authenticate again to regain access.
 
 <img src="../images/mcp-approved.zh-TW.jpg" width="594" alt="Retis Terminal’s Approved AI apps list in Traditional Chinese, with Codex and Claude Code entries and a Revoke action for each">
+
+## AI apps outside this computer
+
+An AI app on another computer, a phone or a web service can use your Terminal windows too. It connects through Plaza on the site, and Retis's servers carry its requests and answers. Nothing new listens on your computer: Retis Terminal connects out. It is off until you turn it on, for each account.
+
+### Turn it on
+
+1. In a signed-in Terminal window, open **Terminal settings → AI apps** and go to **Outside this computer**.
+2. Turn on **AI apps outside this computer can use this account's Terminal windows**. Wait while it shows **Connecting…**. If it stays there, the line below says why, for example **This Plaza doesn't offer remote use of AI apps yet.**
+3. Choose **Copy** beside the address. It looks like `https://<site>/mcp/t/<code>`. It is this account's address on this computer; the Terminal on another computer gets its own.
+
+### Connect the app
+
+1. In the AI app, add a remote MCP server (some apps call it a connector) and paste the address. The app must support MCP's OAuth sign-in.
+2. The app opens Plaza's **Allow an AI app** page in your browser. Sign in with the Plaza account that turned this on. If this browser is already signed in to Plaza, choose **Continue as** with your name.
+3. Keep that page open and switch to Retis Terminal on your computer. The approval card says **{app} wants to control this account's Terminal windows from outside this computer.** and where the sign-in goes back to. Choose **Allow** only if you just started this sign-in.
+4. The page says **Allowed. Going back to the app…**, and the app connects. Check it with the read-only request in [step 4](#4-verify-with-a-read-only-request).
+
+A sign-in request ends after 15 minutes if nobody allows it.
+
+### What it may do
+
+- The same tools as an app on this computer ([What an AI app can do](#what-an-ai-app-can-do)), in this one account's windows only.
+- **No trading, paper trading included.** It refreshes a panel or uses a page's controls only when they read data or their agent says they don't trade. Otherwise it is refused, and you do it in the Terminal.
+- Paid actions count against the same **Points AI apps may spend per day**.
+- It works only while Retis Terminal runs on your computer with a signed-in window of this account. Otherwise the app is told your Terminal is offline.
+- An account can allow up to 5 apps from outside its computers. To add another, revoke one first.
+- An app that hasn't used the address for 7 days signs in again, and you allow it again.
+- An app that calls the address straight from a web page in your browser can't connect yet.
+
+### See and remove access
+
+In **Terminal settings → AI apps → Outside this computer**:
+
+- **Revoke** beside an app stops it on this Terminal at once. The list shows each app's name, where its sign-in goes back to, and **Approved · last used**.
+- **What they used** lists each call: **Time**, **AI app**, **Tool**, **Window** and **Result**. It is kept on this computer for 30 days, without what the app asked or got.
+- **Replace**, then **Replace address**, gives this account a new address. The old one stops, and every app must be allowed again.
+- Turn the switch off to stop every outside app at once. Turn it on again, and the same address and apps work again.

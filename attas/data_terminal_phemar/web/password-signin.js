@@ -16,7 +16,7 @@ async function post(path,body){
 const FIELDS=`<label><span data-label="identifier"></span><input name="identifier" autocomplete="username" required maxlength="320" spellcheck="false" autocapitalize="off"></label>
 <label><span data-label="password"></span><input name="password" type="password" autocomplete="current-password" required maxlength="500"></label>
 <label data-register-only hidden><span data-label="displayName"></span><input name="displayName" autocomplete="name" maxlength="120"></label>
-<label data-register-only hidden style="display:flex;align-items:center;gap:6px"><input name="newsletter" type="checkbox" checked><span data-label="newsletter"></span></label>
+<label data-register-only hidden style="display:flex;align-items:center;gap:6px"><input name="newsletter" type="checkbox"><span data-label="newsletter"></span></label>
 <div class="password-signin-actions"><button class="button primary" type="submit" data-password-submit></button><button type="button" class="link-button" data-password-mode></button><button type="button" class="link-button" data-password-reset></button></div>
 <p data-password-status role="status"></p>
 <p class="legal-links" data-legal-links hidden></p>`;
@@ -69,10 +69,11 @@ document.addEventListener('submit',async event=>{
   refused(null);
   try{
     if(register){
-      // The newsletter box starts checked (Alvin, 2026-11-18); Plaza keeps the choice with the account.
+      // The newsletter box starts unchecked: people tick it to subscribe (Alvin, 2026-12-13; it
+      // started checked from 2026-11-18). Plaza keeps the choice with the account.
       const result=await post('/api/auth/window-signin/register',{email:identifier,password,displayName:String(values.displayName||'').trim()||null,language:currentLocale(),newsletter:form.elements.newsletter.checked});
-      mode(form,'signin');form.elements.password.value='';form.elements.identifier.value=identifier;form.elements.newsletter.checked=true;
-      setUIText(status,!result.confirmationRequired?'Account created. Sign in to continue.':result.confirmationSent?'We sent a confirmation email to {0}. Open its link, then sign in here.':'Account created, but the confirmation email could not be sent. Try again later, or ask the Plaza owner.',identifier);
+      mode(form,'signin');form.elements.password.value='';form.elements.identifier.value=identifier;form.elements.newsletter.checked=false;
+      setUIText(status,!result.confirmationRequired?'Account created. Sign in to continue.':result.confirmationSent?'We sent an email to {0}. Open it for the next step, then sign in here.':'Account created, but the confirmation email could not be sent. Try again later, or ask the Plaza owner.',identifier);
       busy(form,false);return;
     }
     await post('/api/auth/window-signin/password',{identifier,password});

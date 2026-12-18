@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from prompits.core.capabilities import digest
 from phemacast.core.composition import reference_paths, content_hash, validate_composition
 from .pulse_forms import PulseFormSession, binding_of, EXTENSION, returned, CAPABILITY, JOB_CAPABILITY
-from .content_contract import OPERATIONS, handle_form_operation, transport_marker
+from .content_contract import OPERATIONS, handle_form_operation
 
 
 def protected_content_request(phema, body):
@@ -229,8 +229,3 @@ class MountedPulseSourceSdk:
         for key in list(self.sessions):
             if (key[0], key[2], key[3]) == (actor, window, mount):
                 self.sessions.pop(key)['session'].close()
-
-    def close_all(self):
-        for record in self.sessions.values():
-            record['session'].close()
-        self.sessions.clear()

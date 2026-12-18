@@ -3,9 +3,10 @@
 Every public method returns plain JSON-ready values, so an agent can serve them as operations to a local
 client today and to the owner's other computers later.
 
-Statuses (`status()[i]["state"]`): not_installed, installing, stopped, waiting, starting, running, needs_data,
-needs_server, unhealthy, restarting. `waiting`: wanted, but it starts only with variables whoever starts it hands over
-(`run.handover`), and none were handed over since this manager started. `update` is reported beside the state, as the version a newer parts list
+Statuses (`status()[i]["state"]`): not_installed, installing, stopped, waiting, needs_settings, starting, running,
+needs_data, needs_server, unhealthy, restarting. `waiting`: wanted, but it starts only with variables whoever starts it
+hands over (`run.handover`), and none were handed over since this manager started. `needs_settings`: not running, and a
+required setting is still empty (`missing_settings` names them); it starts once they are saved, if it was asked to. `update` is reported beside the state, as the version a newer parts list
 offers, because an update can be available whatever the component is doing.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from prompits.components import folders as folder_browser
 from prompits.components import health as health_checks
 from prompits.components import logs
 from prompits.components import monitor
@@ -66,6 +68,9 @@ class ComponentManager:
         self._included: dict[str, tuple[Component, Path]] = {}
         self.usage = monitor.Usage()
         self.data_jobs = monitor.DataJobs(clock)
+        # The sites this manager is linked to now, for a choice listed from `sites`: its host sets it (a callable
+        # answering [{"value", "name"}]); none without one.
+        self.site_options: Callable[[], Sequence[Mapping[str, Any]]] | None = None
 
     # ----- parts list
     def accept_parts_list(self, envelope: Mapping[str, Any], *, level: str = STANDARD) -> dict[str, Any]:
@@ -288,15 +293,162 @@ class ComponentManager:
             raise ManagerError(str(error)) from error
         if not component.settings:
             raise ManagerError(f"{component_id} has no settings.")
+        data_dir = self.layout.data_dir(component_id)
         try:
-            kept = component_settings.write(self.layout.data_dir(component_id), component.settings, values)
+            saved = component_settings.read(data_dir, component.settings)
+            self._check_here(component, component_settings.check_values(component.settings, values, saved), saved)
+            kept = component_settings.write(data_dir, component.settings, values)
         except component_settings.SettingsError as error:
             raise ManagerError(str(error)) from error
         # The event names what changed, never the values (an address or a name the user typed).
         self.state.record_event("settings_changed", component_id, fields=sorted(kept))
         if self.supervisor.is_running(component_id):
             return self.restart(component_id)
+        # One that waited for its required settings starts now that they are saved.
+        wanted = (self.state.read()["components"].get(component_id) or {}).get("desired") == "running"
+        if wanted and not component_settings.missing(component.settings, kept):
+            return self.start(component_id)
         return self._row(component_id)
+
+    def _check_here(self, component: Component, values: Mapping[str, Any], saved: Mapping[str, Any]) -> None:
+        """What only this computer can tell about the values: a folder is one here, and a choice listed from this
+        computer is one it offers now (a value saved before and left as it was stays, as the component may still
+        take it)."""
+        self._check_fields(component, component.settings, values, saved)
+
+    def _check_fields(self, component: Component, fields, values: Mapping[str, Any], saved: Mapping[str, Any],
+                      where: str = "", records: str = "") -> None:
+        for field in fields:
+            value, name = values.get(field["id"]), where + field["id"]
+            if field["type"] == "records":
+                kept = saved.get(field["id"]) if isinstance(saved.get(field["id"]), list) else []
+                for number, entry in enumerate(value or [], 1):
+                    before = next((item for item in kept if item == entry), {})
+                    self._check_fields(component, field["fields"], entry, before, f"{name} {number}: ",
+                                       records + "." + field["id"] if records else field["id"])
+                continue
+            if field["type"] == "folder" and value and not Path(value).expanduser().is_dir():
+                raise component_settings.SettingsError(f"{name}: that folder is not on this computer")
+            # A value the component itself offers (`component`) is checked by the component when it starts.
+            if (field["type"] == "choice" and field.get("options_from") and field["options_from"]["source"] != "component"
+                    and value and not any(option["value"] == value for option in field["options"])
+                    and value != saved.get(field["id"])):
+                offered = {option["value"] for option in self._listed(component, field, values, records=records)}
+                if value not in offered:
+                    raise component_settings.SettingsError(f"{name}: choose one of the offered values")
+
+    def _listed(self, component: Component, field: Mapping[str, Any], values: Mapping[str, Any],
+                language: str = "en", *, records: str = "", refresh: bool = False) -> list[dict[str, str]]:
+        """A choice's options listed from this computer, for the values in the form now (an entry's own values, for
+        a field of the `records` field named `records`)."""
+        source = field["options_from"]
+        if source["source"] == "component":
+            # What the component says while it runs (its health details' `options`); none while it is stopped. An
+            # option may name itself in each language (`names`), else once (`name`).
+            key = f"{records}.{field['id']}" if records else field["id"]
+            try:
+                port = self.supervisor.health_port(component.id, component)
+                # `refresh`: the owner pressed Refresh, so the component reads again now what it lists.
+                report = self.probe(port, component.run.health_path, refresh=True) if port and refresh else None
+                if port and (report is None or not report.details):  # one that can't read again answers as it is
+                    report = self.probe(port, component.run.health_path)
+            except Exception:  # a component that can't be asked lists nothing now
+                report = None
+            listed = ((report.details if report else {}) or {}).get("options", {}).get(key)
+            # One that follows another field (`by`) is offered only while the entry holds the value its `when` names.
+            # One marked `disabled` shows, with why in its name, but can't be chosen (a session not ready to join).
+            # Each keeps the value its `when` names for the field it follows, so a form whose entry holds a value but not
+            # the one it follows (a channel saved before its forum was asked) fills that in.
+            named = lambda item: (item.get("names") if isinstance(item.get("names"), Mapping) else {})
+            follows = source.get("by")
+            fits = lambda item: not follows or not isinstance(item.get("when"), Mapping) or follows not in values \
+                or item["when"].get(follows, values[follows]) == values[follows]
+            return [{"value": str(item["value"]), "name": str(named(item).get(language) or item.get("name") or
+                                                              named(item).get("en") or item["value"]),
+                     **({"disabled": True} if item.get("disabled") is True else {}),
+                     **({"when": {follows: str(item["when"][follows])}} if follows and isinstance(item.get("when"), Mapping)
+                        and isinstance(item["when"].get(follows), str) else {})}
+                    for item in [item for item in (listed if isinstance(listed, list) else [])
+                                 if isinstance(item, Mapping) and isinstance(item.get("value"), str) and fits(item)]
+                    [:component_settings.MAX_OPTIONS]]
+        if source["source"] == "sites":
+            # The sites the manager is linked to now, as its host reads them from its links; none it can't read.
+            try:
+                listed = list(self.site_options() or []) if self.site_options else []
+            except Exception:  # noqa: BLE001 - a host that can't list its sites now lists none
+                listed = []
+            return [{"value": str(item["value"]), "name": str(item.get("name") or item["value"])}
+                    for item in listed[:component_settings.MAX_OPTIONS]
+                    if isinstance(item, Mapping) and isinstance(item.get("value"), str) and item["value"]]
+        if source["source"] == "git_branches":
+            folder = str(values.get(source["folder"]) or "")
+            return [{"value": name, "name": name} for name in folder_browser.git_branches(str(Path(folder).expanduser()) if folder else "")]
+        # The other components installed here (not one its host app bundles), each by the name this computer lists it
+        # by, which is what a component naming a source matches: its own `name` setting when set, else its name.
+        rows = []
+        for other_id, record in sorted(self.state.read()["components"].items()):
+            current = record.get("current")
+            if other_id == component.id or not current or record.get("bundled"):
+                continue
+            try:
+                other = parse_component((record.get("entries") or {})[current])
+            except (KeyError, PartsListError):
+                continue
+            own = ""
+            if any(item["id"] == "name" and item["type"] == "text" for item in other.settings):
+                own = str(component_settings.read(self.layout.data_dir(other_id), other.settings).get("name") or "").strip()
+            rows.append({"value": own or other.name("en"), "name": own or other.name(language)})
+        return rows
+
+    def setting_options(self, component_id: str, field_id: str, values: Mapping[str, Any] | None = None,
+                        *, language: str = "en", item: str | None = None, refresh: bool = False) -> dict[str, Any]:
+        """The options a choice offers now: its own, then those listed from this computer for the values the form
+        holds (`values`, such as the folder just chosen; the saved ones otherwise). With `item`, the choice `item` of
+        one entry of the records field `field_id`, and `values` that entry's; `<its records>.<choice>` names a choice in
+        an entry's own records. `refresh` asks the component to read again now what it lists (the form's Refresh)."""
+        try:
+            component = self.supervisor.component(component_id)
+        except SupervisorError as error:
+            raise ManagerError(str(error)) from error
+        field = next((entry for entry in component.settings if entry["id"] == field_id), None)
+        if item is not None and field is not None and field["type"] == "records":
+            holder, records, path = field, field_id, str(item).split(".")
+            for part in path[:-1]:  # an entry's own records: one level deep
+                inner = next((entry for entry in holder["fields"] if entry["id"] == part), None)
+                if inner is None or inner["type"] != "records":
+                    raise ManagerError(f"{component_id} has no choice {field_id}.{item}.")
+                holder, records = inner, records + "." + part
+            choice = next((entry for entry in holder["fields"] if entry["id"] == path[-1]), None)
+            if len(path) > 2 or choice is None or choice["type"] != "choice":
+                raise ManagerError(f"{component_id} has no choice {field_id}.{item}.")
+            say = lambda texts, fallback: texts.get(language) or texts.get("en") or fallback
+            options = [{"value": option["value"], "name": say(option["names"], option["value"])} for option in choice["options"]]
+            if choice.get("options_from"):
+                given = {option["value"] for option in options}
+                entry_values = {key: value for key, value in (values or {}).items() if isinstance(key, str)}
+                options += [option for option in self._listed(component, choice, entry_values, language, records=records,
+                                                              refresh=refresh)
+                            if option["value"] not in given]
+            return {"component": component_id, "field": field_id, "item": item, "options": options}
+        if field is None or field["type"] != "choice":
+            raise ManagerError(f"{component_id} has no choice {field_id}.")
+        say = lambda texts, fallback: texts.get(language) or texts.get("en") or fallback
+        options = [{"value": option["value"], "name": say(option["names"], option["value"])} for option in field["options"]]
+        if field.get("options_from"):
+            current = {**component_settings.read(self.layout.data_dir(component_id), component.settings),
+                       **{key: value for key, value in (values or {}).items() if isinstance(key, str)}}
+            given = {option["value"] for option in options}
+            options += [option for option in self._listed(component, field, current, language, refresh=refresh)
+                        if option["value"] not in given]
+        return {"component": component_id, "field": field_id, "options": options}
+
+    def folders(self, path: str | None = None, *, files: bool = False, hidden: bool = False) -> dict[str, Any]:
+        """One folder of this computer as the settings form's folder browser shows it (prompits.components.folders);
+        with `files`, its files too; with `hidden`, its hidden folders too."""
+        try:
+            return folder_browser.listing(path, files=files, hidden=hidden)
+        except folder_browser.FolderError as error:
+            raise ManagerError(str(error)) from error
 
     # ----- data downloads
     def download_data(self, component_id: str, data_id: str) -> dict[str, Any]:
@@ -457,7 +609,11 @@ class ComponentManager:
         row["data_bytes"] = monitor.folder_size(self.layout.data_dir(component_id), max_age=5.0 if downloading else 30.0)
         programs = monitor.folder_size(self.layout.versions_dir(component_id))
         row["disk_bytes"] = programs + row["data_bytes"] if programs is not None and row["data_bytes"] is not None else None
-        if runtime["crash_loop"]:
+        row["missing_settings"] = list(runtime.get("needs_settings") or [])
+        if not runtime["running"] and row["missing_settings"]:
+            # Before "keeps crashing": a version that started without them may have crashed for want of them.
+            row.update(state="needs_settings", reason="needs settings")
+        elif runtime["crash_loop"]:
             row.update(state="unhealthy", reason="keeps crashing")
         elif runtime["restart_in"] is not None:
             row.update(state="restarting", reason=f"attempt {runtime['restart_attempt']}")

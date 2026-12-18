@@ -13,10 +13,21 @@ export function shownMountIds(){
   .filter(id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(id)).slice(0,200);
 }
 let telling=null;
+// The view's window title as the Terminal shows it, in the Terminal's language: its window's caption, else its panel's
+// heading. The view host names the view by it on its own cards (the save card).
+export function agentViewWindowTitle(root){
+ if(!root?.isConnected)return '';
+ const surface=root.closest('[data-browser]')||root.closest('#browser-surface');
+ const caption=surface?.querySelector('.browser-title-line strong')||(surface?.id==='browser-surface'?surface.querySelector(':scope > header strong'):null);
+ const heading=root.closest('[data-panel-id]')?.querySelector('.panel-heading h3');
+ return String((caption?.textContent||'').trim()||(heading?.textContent||'').trim()).slice(0,120);
+}
 // `openPhema(key)` opens the catalog page an open view asks for (bridge.openPhema) and answers whether it opened one.
 // `places(reference)` lists where else the view's own page is offered, and `openPlace(key)` opens one of them
-// (bridge.places, bridge.openPlace; Alvin, 2026-12-13).
-export function installAgentViewRenderer({register,request,presentation,compositionContext,openPhema,places,openPlace}){
+// (bridge.places, bridge.openPlace; Alvin, 2026-12-13). `placeInstance(reference, key, root)` opens the page kept for
+// one of them as an instance the view's calls there go through (bridge.invokeAt; T-CC2, Alvin, 2026-12-14).
+// `speech`: the Terminal's speech-to-text for call speech (W1): Local Voice on this computer, through its local resources.
+export function installAgentViewRenderer({register,request,presentation,compositionContext,openPhema,places,openPlace,placeInstance,speech}){
  telling??=setInterval(()=>{const mountIds=shownMountIds();if(mountIds.length)request('/api/agent-views/shown',{mountIds}).catch(()=>{});},SHOWN_MS);
  register({id:'phemacast:agent-view',version:'1.0.0',render:()=>'<section data-agent-view-host style="height:100%;min-height:0"></section>',mount(root,reference,context){
   let closed=false,dispose=null;const caption=agentViewPresentation(root);
@@ -24,7 +35,7 @@ export function installAgentViewRenderer({register,request,presentation,composit
   loadApprovedHost(request).then(({reference:host,module})=>{
    if(closed||!root.isConnected)return;
    // `presentation` also learns which view asks (agent-view-renderer.js gives a program on this computer its Plazas).
-   dispose=module.mountAgentView(root,reference,context,{request,presentation:(r,c)=>presentation(r,c,reference),compositionContext,openPhema,places:()=>places?places(reference):[],openPlace,hostRelease:host.release,runtimeDigest:host.runtime.digest,onPresentation:caption.update});
+   dispose=module.mountAgentView(root,reference,context,{request,presentation:(r,c)=>presentation(r,c,reference),compositionContext,openPhema,places:()=>places?places(reference):[],openPlace,...(placeInstance?{placeInstance:key=>placeInstance(reference,key,root)}:{}),hostRelease:host.release,runtimeDigest:host.runtime.digest,onPresentation:caption.update,viewTitle:()=>agentViewWindowTitle(root),...(speech?{speech}:{})});
    mounted.set(root,{reference,handle:dispose});
   }).catch(error=>{if(closed||!root.isConnected)return;status.textContent=error.message;status.hidden=false;root.querySelector('[data-agent-view-host]').replaceChildren(status);});
   return ()=>{closed=true;mounted.delete(root);caption.dispose();dispose?.();};

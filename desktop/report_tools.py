@@ -15,8 +15,11 @@ LONG = re.compile(r'\b(eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9+_-]{40,}={0,2})\b') 
 PARAMETER = re.compile(r'(?i)((?:[?&#;]|%3F|%26|%23)(?:ticket|state|code|code_verifier|local[-_]access)(?:=|%3D))'
                        r'([^\s&#"\'<>]+)')
 IDENTIFIER = re.compile(r'\b(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})\b', re.I)
-# Requests an open Terminal repeats every few seconds; they crowd out what happened.
-POLLING = re.compile(r'"GET /(?:api/ui-version|api/instances/[0-9a-f]{32}(?:/runs)?|health)(?:\?\S*)? HTTP/')
+# Requests an open Terminal repeats every few seconds; they crowd out what happened. Only the ones that worked are left
+# out: a failed one (404, 503 and so on) is what a report is for.
+POLLING = re.compile(r'"GET /(?:api/ui-version|api/instances/[0-9a-f]{32}(?:/runs)?|health)(?:\?\S*)? HTTP/[\d.]+" (?:2\d\d|304)\b')
+# Any of those polls, its route and its status: repeats of a failed one are folded into the latest (fold_failed_polls).
+POLL = re.compile(r'"GET /(api/ui-version|api/instances/[0-9a-f]{32}(?:/runs)?|health)(?:\?\S*)? HTTP/[\d.]+" (\d{3})\b')
 # Successful requests for the page's own files: opening the Terminal writes hundreds of them.
 STATIC = re.compile(r'"GET /\S+\.(?:js|mjs|css|map|svg|png|jpe?g|gif|webp|ico|woff2?|ttf)(?:\?\S*)? HTTP/[\d.]+" (?:200|304)\b')
 # What a report must never lose: warnings, errors and failed requests.
@@ -63,9 +66,39 @@ def line_time(line):
         return None
 
 
+def fold_failed_polls(lines):
+    """Which lines a run of one failed poll (its route and status) folds away, and what its latest line adds.
+
+    A Terminal that is down fails a poll every few seconds: the latest of each run stands for the others and says how
+    many and since when, as Plaza trust lines do. A poll of that route that worked ends its run.
+    """
+    runs, dropped, notes = {}, set(), {}
+
+    def close(key):
+        indexes = runs.pop(key)
+        if len(indexes) > 1:
+            first = TIME.match(lines[indexes[0]])
+            since = f' since {first.group(0)}' if first else ''
+            notes[indexes[-1]] = f' (and {len(indexes) - 1} earlier failed polls like it{since})'
+            dropped.update(indexes[:-1])
+    for index, line in enumerate(lines):
+        poll = POLL.search(line)
+        if not poll:
+            continue
+        if POLLING.search(line):
+            for key in [key for key in runs if key[0] == poll.group(1)]:
+                close(key)
+        else:
+            runs.setdefault(poll.groups(), []).append(index)
+    for key in list(runs):
+        close(key)
+    return dropped, notes
+
+
 def log_tail(path, count=400, earlier=100, hours=EARLIER_HOURS):
-    """A log's last `count` lines without routine requests (polling, static files), how many routine lines
-    were left out, the warnings, errors and failed requests from before those lines, and what those cover.
+    """A log's last `count` lines without routine requests (polling that worked, static files), how many routine
+    lines were left out, the warnings, errors and failed requests from before those lines, and what those cover.
+    Repeats of a failed poll are folded into its latest line (fold_failed_polls).
 
     The earlier lines reach back `hours` from the log's last line with a time, so a log kept for weeks shows its
     latest day. A line without a time counts as written when the next line with one was. Normal pre-sign-in
@@ -84,7 +117,10 @@ def log_tail(path, count=400, earlier=100, hours=EARLIER_HOURS):
         after = written if written is not None else after
         recent.append(cutoff is None or after is None or after >= cutoff)
     recent.reverse()
-    kept = [(line, fresh) for line, fresh in zip(lines, recent) if not POLLING.search(line) and not STATIC.search(line)]
+    routine = sum(1 for line in lines if POLLING.search(line) or STATIC.search(line))
+    dropped, notes = fold_failed_polls(lines)
+    kept = [(line + notes.get(index, ''), fresh) for index, (line, fresh) in enumerate(zip(lines, recent))
+            if index not in dropped and not POLLING.search(line) and not STATIC.search(line)]
     problems = [line for line, fresh in kept[:-count] if fresh and PROBLEM.search(line)] if len(kept) > count else []
     pre_sign_in = sum(1 for line in problems if PRE_SIGN_IN.search(line))
     problems = [line for line in problems if not PRE_SIGN_IN.search(line)]
@@ -103,7 +139,7 @@ def log_tail(path, count=400, earlier=100, hours=EARLIER_HOURS):
     problems = [line for index, line in enumerate(problems) if index not in folded]
     covered = {'since': cutoff.strftime('%Y-%m-%d %H:%M:%S%z') if cutoff else None, 'found': len(problems),
                'preSignIn': pre_sign_in}
-    return [line for line, _ in kept[-count:]], len(lines) - len(kept), problems[-earlier:], covered
+    return [line for line, _ in kept[-count:]], routine, problems[-earlier:], covered
 
 
 def log_report(name, path):

@@ -10,14 +10,16 @@ from pathlib import Path
 
 from prompits.core.capabilities import digest
 from phemacast.agent_view import list_detail
+from phemacast.agent_view import list_detail_script
 from phemacast.agent_view.contracts import CAPABILITY
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY
-from phemacast.core import phema_picture
+from phemacast.core import notices, phema_picture
 from phemacast.core.layout import GRAMMAR, from_layout
 
-from .contracts import (COOLDOWNS, DEFAULT_COOLDOWN, DEFAULT_HOURS, ENVELOPE, INDICATOR, INSTANT, KINDS, LEVEL_KINDS, LINE, MOVE_KINDS,
-                        NAME, PRICE, PULSE, REFERENCE, SENTIMENT_HOURS, SENTIMENT_KINDS, SYMBOL, TAG_KINDS, VIEW_ID)
+from .contracts import (COOLDOWNS, DEFAULT_COOLDOWN, DEFAULT_DELIVER, DEFAULT_HOURS, ENVELOPE, INDICATOR, INSTANT,
+                        KINDS, LEVEL_KINDS, LINE, MOVE_KINDS, NAME, PRICE, PULSE, REFERENCE,
+                        SENTIMENT_HOURS, SENTIMENT_KINDS, SYMBOL, TAG_KINDS, VIEW_ID)
 
 PACKAGE = Path(__file__).resolve().parent
 RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
@@ -25,7 +27,9 @@ CONTROL_PANEL = {'id': 'phemacast:control.panel', 'version': '1.0.0'}
 # Where a local resource serves its view's files (phemacast/network/service.py).
 PREFIX = '/local/v2/views/'
 # A Terminal takes a new copy of the Phema only when this goes up; a test pins each revision's digest.
-PHEMA_REVISION = 3  # 2: indicator conditions; 3: analyst sentiment and tag conditions
+PHEMA_REVISION = 7  # 2: indicator conditions; 3: analyst sentiment and tag conditions; 4: Send to (release 0.3 #2);
+#                    5: whole-number limits, so a window's copy matches what Local Alerts serves; 6: Source, each
+#                    alert's own price source (Alvin, 2026-12-12 and 2026-12-14); 7: its settings' choices in Chinese
 TITLE = 'Local Alerts'
 DESCRIPTION = ('Alerts kept on this computer: a price level or chart line crossed, a percent move, an indicator such as RSI, '
                "or an analyst's sentiment or tag. Retis MAS Manager shows them. Free.")
@@ -50,6 +54,16 @@ INDICATOR_CHOICES = [('rsi', 'RSI'), ('sma', 'SMA'), ('ema', 'EMA'), ('macd', 'M
 COOLDOWN_TEXT = {1: '1 min', 5: '5 min', 15: '15 min', 30: '30 min', 60: '1 hour', 240: '4 hours', 1440: '1 day'}
 # The Phema's names and the form's words in the Terminal's language (phemacast:ui).
 MESSAGES = {TITLE: '本機警示',
+            # The choices as the page's settings list them.
+            'once': '一次', 'every': '每次', 'crosses_above': '向上穿越', 'crosses_below': '向下穿越', 'crosses': '穿越',
+            'above': '達到或高於', 'below': '達到或低於', 'move': '漲跌幅達到', 'move_up': '上漲達到', 'move_down': '下跌達到',
+            'indicator_above': '指標達到或高於', 'indicator_below': '指標達到或低於', 'indicator_crosses_above': '指標向上穿越',
+            'indicator_crosses_below': '指標向下穿越', 'price_crosses_above_indicator': '價格向上穿越指標',
+            'price_crosses_below_indicator': '價格向下穿越指標', 'sentiment_above': '情緒分數達到或高於', 'sentiment_below': '情緒分數達到或低於',
+            'tag': '分析師標記或字詞', 'previous_close': '前一收盤', 'set_price': '設定時的價格', 'bollinger_upper': '布林上軌',
+            'bollinger_middle': '布林中軌', 'bollinger_lower': '布林下軌', 'macd:signal': 'MACD 訊號線', 'macd:histogram': 'MACD 柱狀體',
+            'rsi': 'RSI', 'sma': 'SMA', 'ema': 'EMA', 'macd': 'MACD', 'full': '完整內容', 'none': '不傳送',
+            'Source choices': '可選的來源', 'Send to choices': '可選的傳送對象',
             DESCRIPTION: '保存在這台電腦的警示：穿越價位或圖表上的線、漲跌幅、RSI 等指標，或分析師的情緒分數與標記。由 Retis MAS Manager 顯示。免費。',
             'Sentiment at or above': '情緒達到或高於', 'Sentiment at or below': '情緒達到或低於', 'Analyst tag or words': '分析師標記或關鍵字',
             'Tag': '標記', 'Words': '關鍵字', 'e.g. TSMC capex': '例如 台積電 資本支出',
@@ -65,12 +79,18 @@ MESSAGES = {TITLE: '本機警示',
             'Indicator at or above': '指標達到或高於', 'Indicator at or below': '指標達到或低於',
             'Price crosses above indicator': '價格向上穿越指標', 'Price crosses below indicator': '價格向下穿越指標',
             'MACD signal': 'MACD 訊號線', 'MACD histogram': 'MACD 柱狀體', 'Bollinger upper': '布林上軌',
-            'Bollinger middle': '布林中軌', 'Bollinger lower': '布林下軌'}
+            'Bollinger middle': '布林中軌', 'Bollinger lower': '布林下軌',
+            'Send to': '傳送到', 'Off this computer': '電腦以外', 'Full text': '完整內容',
+            'What fired, no values': '只說觸發，不含數值', 'Content-free': '不含內容', 'Source': '來源', 'Automatic': '自動'}
+# A level's bounds as whole numbers: a window keeps the Phema as the browser writes it (1e12 comes back as
+# 1000000000000), and the Terminal trusts a window's copy only when it matches what Local Alerts serves exactly.
+LIMIT = 10 ** 12
+DESTINATION = {'anyOf': [{'enum': list(notices.DESTINATIONS)}, {'type': 'string', 'pattern': notices.DESTINATION_ID.pattern}]}
 # The form's values, kept by the Terminal as this window's page values; Add alert in the view reads them.
 PARAMETERS = {
     'symbol': {'type': 'string', 'title': 'Symbol', 'maxLength': 40, 'default': ''},
     'kind': {'enum': FORM_KINDS, 'title': 'Condition', 'default': 'crosses_above'},
-    'value': {'type': 'number', 'title': 'Value', 'minimum': -1e12, 'maximum': 1e12, 'default': 0},  # an indicator may be below 0
+    'value': {'type': 'number', 'title': 'Value', 'minimum': -LIMIT, 'maximum': LIMIT, 'default': 0},  # an indicator may be below 0
     'basis': {'enum': ['previous_close', 'set_price'], 'title': 'From', 'default': 'previous_close'},
     'indicator': {'enum': [value for value, _ in INDICATOR_CHOICES], 'title': 'Indicator', 'default': 'rsi'},
     'period': {'type': 'integer', 'title': 'Period', 'minimum': 0, 'maximum': 500, 'default': 0},
@@ -80,7 +100,26 @@ PARAMETERS = {
     'repeat': {'enum': ['once', 'every'], 'title': 'Repeat', 'default': 'once'},
     'cooldown_minutes': {'enum': list(COOLDOWNS), 'title': 'Cooldown', 'default': DEFAULT_COOLDOWN},
     'note': {'type': 'string', 'title': 'Note', 'maxLength': 200, 'default': ''},
+    # Where a firing goes (release 0.3 #2): this computer, phones, and the Telegram chats, LINE accounts and email
+    # addresses the owner linked in Retis Notify. The view fills `send_choices` with them, in the person's language,
+    # and the Send to list draws them; it starts with the two that need no link.
+    'deliver': {'type': 'array', 'title': 'Send to', 'items': DESTINATION, 'uniqueItems': True, 'maxItems': 12,
+                'default': list(DEFAULT_DELIVER)},
+    'style': {'enum': list(notices.STYLES), 'title': 'Off this computer', 'default': notices.DEFAULT_STYLE},
+    # Which source gives this alert's prices: Automatic (empty: the first source here that streams quotes), the key's
+    # source, or a source running on this computer. The view fills `source_choices` from Local Alerts' own list.
+    'price_source': {'type': 'string', 'title': 'Source', 'maxLength': 40, 'default': ''},
+    'source_choices': {'type': 'array', 'title': 'Source choices', 'maxItems': 17, 'items': {
+        'type': 'object', 'additionalProperties': False, 'required': ['value', 'text'],
+        'properties': {'value': {'type': 'string', 'maxLength': 40}, 'text': {'type': 'string', 'maxLength': 100}}},
+        'default': [{'value': '', 'text': 'Automatic'}]},
+    'send_choices': {'type': 'array', 'title': 'Send to choices', 'maxItems': 12, 'items': {
+        'type': 'object', 'additionalProperties': False, 'required': ['value', 'text'],
+        'properties': {'value': DESTINATION, 'text': {'type': 'string', 'maxLength': 80}}},
+        'default': [{'value': 'desktop', 'text': 'This computer'}, {'value': 'phone', 'text': 'Phone'}]},
 }
+# What a message off the computer may say, at most (the source's terms may allow less).
+STYLE_TEXT = {'full': 'Full text', 'short': 'What fired, no values', 'none': 'Content-free'}
 
 
 def label(name, text):
@@ -103,7 +142,7 @@ FORM = {'type': 'panel', 'name': 'alert_form', 'controls': [
     bound('comboBox', 'kind', 'selectedValue', dropDownStyle='dropDownList',
           items=items([(kind, KIND_TEXT[kind]) for kind in FORM_KINDS])),
     label('value_label', 'Value'),
-    bound('numericUpDown', 'value', 'value', minimum=-1e12, maximum=1e12, increment=1, decimalPlaces=4, thousandsSeparator=True),
+    bound('numericUpDown', 'value', 'value', minimum=-LIMIT, maximum=LIMIT, increment=1, decimalPlaces=4, thousandsSeparator=True),
     label('basis_label', 'From'),
     bound('comboBox', 'basis', 'selectedValue', dropDownStyle='dropDownList',
           items=items([('previous_close', 'Previous close'), ('set_price', 'When set')])),
@@ -124,6 +163,14 @@ FORM = {'type': 'panel', 'name': 'alert_form', 'controls': [
           items=items([(minutes, COOLDOWN_TEXT[minutes]) for minutes in COOLDOWNS])),
     label('note_label', 'Note'),
     bound('textBox', 'note', 'text', maxLength=200),
+    label('deliver_label', 'Send to'),
+    {**bound('checkedListBox', 'deliver', 'checkedValues', selectionMode='multiSimple', checkOnClick=True),
+     'dataSource': {'$param': '/send_choices'}, 'valueMember': 'value', 'displayMember': 'text'},
+    label('style_label', 'Off this computer'),
+    bound('comboBox', 'style', 'selectedValue', dropDownStyle='dropDownList', items=items(STYLE_TEXT.items())),
+    label('price_source_label', 'Source'),
+    {**bound('comboBox', 'price_source', 'selectedValue', dropDownStyle='dropDownList'),
+     'dataSource': {'$param': '/source_choices'}, 'valueMember': 'value', 'displayMember': 'text'},
 ]}
 
 
@@ -132,7 +179,7 @@ class AlertsViewRelease(ViewRelease):
 
     def build(self, dependencies, directory):
         entry = Path(self.sources) / self.entry
-        return (list_detail.plain_script() + '\n' + entry.read_text(encoding='utf-8')).encode('utf-8'), [list_detail.SCRIPT, entry]
+        return (list_detail_script.plain_script() + '\n' + entry.read_text(encoding='utf-8')).encode('utf-8'), [list_detail.SCRIPT, entry]
 
 
 # What an AI app may ask this view to do (manifest extension phemacast:ai-actions). The view's own code (view/alerts.js,
@@ -177,6 +224,10 @@ CONDITION_FIELDS = {
     'line': {**deepcopy(LINE), 'description': 'The line, for line conditions: two points (a time with its offset and a price), '
              'extended both ways unless extend is false.'},
 }
+# An alert's price source, by the name describe lists it under (`sources`), or Automatic.
+SOURCE_NAME = {'type': 'string', 'minLength': 1, 'maxLength': 100,
+               'description': 'Which source gives its prices: a name describe lists under sources, or Automatic (the first '
+                              'source here that streams quotes, its own MAS Manager\'s first).'}
 REPEAT_FIELDS = {
     'repeat': {'enum': ['once', 'every'], 'description': 'once stops the alert when it fires; every keeps it, firing at most once a cooldown.'},
     'cooldown_minutes': {'enum': list(COOLDOWNS), 'description': 'Minutes between two firings of a repeating alert.'},
@@ -195,11 +246,11 @@ VIEW_ACTIONS = (
               {'symbol': {**SYMBOL, 'description': 'The symbol as the price source names it: 2330.TW, 6488.TWO, AAPL, ^TWII. '
                           'Left out only for a tag alert on any stock.'},
                **CONDITION_FIELDS, **{key: value for key, value in REPEAT_FIELDS.items() if key != 'expires_at'},
-               'expires_at': deepcopy(INSTANT)}, ['condition']),
+               'expires_at': deepcopy(INSTANT), 'source': SOURCE_NAME}, ['condition']),
     ai_action('change_alert', 'Change an alert',
               'Changes an alert\'s condition, repeat, cooldown, name, note or expiry, as editing it does. Only what is named '
               'changes; a new condition watches afresh from the next price.', 'edit',
-              {'alert': ALERT, **CONDITION_FIELDS, **REPEAT_FIELDS}, ['alert'], minProperties=2),
+              {'alert': ALERT, **CONDITION_FIELDS, **REPEAT_FIELDS, 'source': SOURCE_NAME}, ['alert'], minProperties=2),
     ai_action('pause_alert', 'Pause an alert', 'Stops an alert watching, as Pause does; it stays in the list.', 'edit',
               {'alert': ALERT}, ['alert']),
     ai_action('resume_alert', 'Resume an alert',

@@ -12,8 +12,10 @@ module never needs the SDK; only opening a connection does, and it says what to 
 - Capabilities: this client offers none of its own (no sampling, roots or elicitation), so a server never waits for
   an answer the client cannot give.
 - Results come back as plain dicts in the protocol's own field names (`structuredContent`, `isError`, ...).
-- Secrets: `redact_url` and `redact_value` hide credentials in URLs, headers and environment values before anything
-  is logged or returned for debugging.
+- Secrets: `redact_url` and `redact_text` hide credentials in URLs before anything is logged or returned for debugging.
+
+A config read from a plain mapping (a pulser's `mcp` block), a config described with its credentials hidden, and
+`redact_value` for nested values are in `prompits/mcp/client_config.py`, which ships in no package.
 """
 
 from __future__ import annotations
@@ -28,12 +30,6 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import anyio
 
 TRANSPORTS = ("stdio", "http", "sse")
-_TRANSPORT_ALIASES = {
-    "streamable-http": "http",
-    "streamable_http": "http",
-    "streamablehttp": "http",
-    "https": "http",
-}
 REQUIREMENTS_HINT = "pip install -r prompits/mcp/requirements.txt"
 DEFAULT_CLIENT_NAME = "prompits-mcp-client"
 DEFAULT_CLIENT_VERSION = "1.0.0"
@@ -105,28 +101,6 @@ def redact_text(text: Any) -> Any:
     return _URL_IN_TEXT.sub(lambda match: redact_url(match.group(0)), text)
 
 
-def redact_value(value: Any, key_hint: Optional[str] = None) -> Any:
-    """Return a copy of `value` with credentials hidden: values under credential-like keys and secrets inside URLs."""
-    if key_hint is not None and is_sensitive_name(key_hint) and value not in (None, "", {}, []):
-        return REDACTED
-    if isinstance(value, Mapping):
-        return {str(key): redact_value(item, str(key)) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [redact_value(item) for item in value]
-    if isinstance(value, str):
-        return redact_text(value)
-    return value
-
-
-def _optional_float(value: Any, default: Optional[float]) -> Optional[float]:
-    if value in (None, ""):
-        return default
-    number = float(value)
-    if number <= 0:
-        raise ValueError("MCP timeouts must be greater than 0.")
-    return number
-
-
 @dataclass(frozen=True)
 class MCPServerConfig:
     """Where an MCP server is and how to reach it."""
@@ -160,88 +134,6 @@ class MCPServerConfig:
         if self.transport == "sse" and self.protocol_version:
             raise ValueError("The sse transport only speaks the initialize handshake; leave protocol_version unset.")
 
-    @classmethod
-    def from_mapping(
-        cls,
-        config: Mapping[str, Any],
-        *,
-        client_name: str = DEFAULT_CLIENT_NAME,
-        client_version: str = DEFAULT_CLIENT_VERSION,
-    ) -> "MCPServerConfig":
-        """Build a config from a plain mapping such as a pulser's `mcp` block.
-
-        Keys: `transport` (or `type`), `command`, `args`, `env`, `cwd`, `url`, `headers`, `timeout`,
-        `read_timeout_seconds`, `sse_read_timeout`, `protocol_version` and `client_info` (`name`, `version`).
-        Without a transport, a command means stdio and a url means streamable HTTP. Values that are None are dropped.
-        """
-        if not isinstance(config, Mapping):
-            raise ValueError("MCP server config must be a mapping.")
-        command = str(config.get("command") or "").strip()
-        url = str(config.get("url") or "").strip()
-        transport = str(config.get("transport") or config.get("type") or "").strip().lower()
-        transport = _TRANSPORT_ALIASES.get(transport, transport)
-        if not transport:
-            transport = "stdio" if command else "http" if url else ""
-
-        raw_args = config.get("args")
-        if raw_args is None:
-            args: Tuple[str, ...] = ()
-        elif isinstance(raw_args, (list, tuple)):
-            args = tuple(str(arg) for arg in raw_args)
-        else:
-            args = (str(raw_args),)
-
-        raw_env = config.get("env")
-        env = (
-            {str(key): str(value) for key, value in raw_env.items() if value is not None}
-            if isinstance(raw_env, Mapping)
-            else None
-        )
-        raw_headers = config.get("headers")
-        headers = (
-            {str(key): str(value) for key, value in raw_headers.items() if value is not None}
-            if isinstance(raw_headers, Mapping)
-            else {}
-        )
-        client_info = config.get("client_info") or config.get("clientInfo")
-        if isinstance(client_info, Mapping):
-            client_name = str(client_info.get("name") or client_name)
-            client_version = str(client_info.get("version") or client_version)
-
-        cwd = config.get("cwd")
-        return cls(
-            transport=transport,
-            command=command,
-            args=args,
-            env=env,
-            cwd=str(cwd) if cwd not in (None, "") else None,
-            url=url,
-            headers=headers,
-            timeout=_optional_float(config.get("timeout"), DEFAULT_TIMEOUT_SECONDS) or DEFAULT_TIMEOUT_SECONDS,
-            read_timeout=_optional_float(config.get("read_timeout_seconds", config.get("read_timeout")), None),
-            sse_read_timeout=_optional_float(config.get("sse_read_timeout"), DEFAULT_SSE_READ_TIMEOUT_SECONDS)
-            or DEFAULT_SSE_READ_TIMEOUT_SECONDS,
-            protocol_version=str(config.get("protocol_version") or config.get("protocolVersion") or "").strip(),
-            client_name=client_name,
-            client_version=client_version,
-        )
-
-    def describe(self) -> Dict[str, Any]:
-        """Return the config with every credential hidden, for logs and debug output."""
-        return redact_value(
-            {
-                "transport": self.transport,
-                "command": self.command or None,
-                "args": list(self.args) or None,
-                "env": self.env,
-                "cwd": self.cwd,
-                "url": self.url or None,
-                "headers": self.headers or None,
-                "protocol_version": self.protocol_version or None,
-                "client_info": {"name": self.client_name, "version": self.client_version},
-            }
-        )
-
 
 def _wire(model: Any) -> Dict[str, Any]:
     """Dump an SDK model in the protocol's own field names."""
@@ -255,22 +147,6 @@ class MCPConnection:
 
     def __init__(self, client: Any):
         self._client = client
-
-    @property
-    def protocol_version(self) -> str:
-        """The protocol revision agreed with the server."""
-        return str(self._client.protocol_version)
-
-    @property
-    def server_info(self) -> Dict[str, Any]:
-        """The server's name and version, as it reported them."""
-        info = self._client.server_info
-        return _wire(info) if info is not None else {}
-
-    @property
-    def capabilities(self) -> Dict[str, Any]:
-        """The capabilities the server reported."""
-        return _wire(self._client.server_capabilities)
 
     async def list_tools(self) -> List[Dict[str, Any]]:
         """Return every tool the server lists, following its pages."""

@@ -164,8 +164,3 @@ class ASGIObservability:
         @app.on_event('shutdown')
         def close_logs():
             self.observations.close_log_capture()
-
-        @app.get('/api/agent/status')
-        async def status():
-            # Detailed jobs and logs travel only through the authenticated Plaza.
-            return {'name':self.name,'status':self.status,'health':self.collect_health()}

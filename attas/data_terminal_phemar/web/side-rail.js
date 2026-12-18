@@ -9,9 +9,10 @@
  *   item's fields beside the list, a bar dragged to resize. Whether the rail is open, which list it shows, its width and
  *   its lists' places are this window's, kept in the Terminal (my_files.py), never in browser storage.
  * The Terminal only stores and shows what the person saved; nothing here knows what a page shows. */
-import {t,currentLocale} from './i18n.js';
+import {t,currentLocale,translate} from './i18n.js';
+import {resolveUIMessage,uiBundle} from './phema-i18n.js';
 import {displayDateTime} from './time-display.js';
-import {LINK_COLOURS,COLOUR_NAMES,KIND_NAMES,MAX_PAGES,groupPages,startingChoice,suggestedColour,relink,freeName,rowKey,
+import {LINK_COLOURS,COLOUR_NAMES,KIND_NAMES,MAX_PAGES,groupPages,maximizedPage,startingChoice,suggestedColour,relink,freeName,rowKey,
  openedItem,fileRows,listedRows} from './page-groups.js';
 
 const SECTIONS=['favourites','recent','files'];
@@ -59,7 +60,7 @@ export function toolbarHTML(){
 }
 
 /** Set up the rail for this Terminal page. host: {api, t, toast, render, persist, user, workspaces, current, separate,
- * snapshot(browsers), hydrate(pages), addPages(browsers, {workspaceName}), loadWorkspace(id), openPhema(phema, key),
+ * maximized(), snapshot(browsers), hydrate(pages), addPages(browsers, {workspaceName, maximized}), loadWorkspace(id), openPhema(phema, key),
  * chooser()}. */
 export function install(options){
  host=options;
@@ -156,7 +157,9 @@ function noteOpened(){
   if(seen.has(b)&&seen.get(b)===id)continue;
   seen.set(b,id);if(id)fresh.push(b);
  }
- if(fresh.length)(state.kept?Promise.resolve():loadKept()).then(()=>{for(const b of fresh){const item=openedItem(b,state.kept);if(item)remember(item);}});
+ // Each page by the name the window shows it under: its Phema's own catalog in the window's language.
+ const shown=b=>title=>resolveUIMessage([uiBundle(b.customLayout)],currentLocale(),title,translate);
+ if(fresh.length)(state.kept?Promise.resolve():loadKept()).then(()=>{for(const b of fresh){const item=openedItem(b,state.kept,shown(b));if(item)remember(item);}});
 }
 async function remember(item){
  try{const value=await host.api('/api/side-rail/opened',{method:'POST',body:item});state.recent=value.recent||state.recent;state.stars=value.stars||state.stars;redraw();}catch{}
@@ -342,8 +345,11 @@ async function openPage(row,say){
  say('');
 }
 
+/** Which of these pages fills this workspace now, for the group to keep. */
+const shownMaximized=picked=>maximizedPage(picked,{maximized:host.maximized?.()===true,activeId:host.activeId?.()});
 /** Reopen a saved group: here, or in a new workspace named after it; its pages keep their places and values, and
- * those linked when saved stay linked, in a colour no other open page uses. */
+ * those linked when saved stay linked, in a colour no other open page uses. A new workspace also opens on the page that
+ * filled the workspace when the group was saved; opened here, the pages join this workspace as windows. */
 async function openGroup(row,{say,newWorkspace=false}){
  say(t('Opening {0}…',row.name));
  const started=Date.now(),tick=setInterval(()=>say(t('Opening {0}… {1} s',row.name,Math.floor((Date.now()-started)/1000))),1000);
@@ -354,7 +360,7 @@ async function openGroup(row,{say,newWorkspace=false}){
   const used=newWorkspace?[]:(host.current()?.browsers||[]).map(b=>b.linkGroup);
   const browsers=host.hydrate(relink(group.pages,used));
   alreadySeen(browsers);
-  await host.addPages(browsers,{workspaceName:newWorkspace?group.name:null});
+  await host.addPages(browsers,{workspaceName:newWorkspace?group.name:null,maximized:newWorkspace?group.maximized??null:null});
   remember({kind:'group',key:group.id,name:group.name});
   say('');host.toast(t('Opened {0}.',group.name));
  }finally{clearInterval(tick);}
@@ -431,7 +437,7 @@ export const sideRailForAI={
   if(state.groups===null)await loadGroups();
   const clean=String(name||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,60)||freeName(t('{0} group',String(picked[0].customLayout?.name||picked[0].design?.title||t('Page')).slice(0,40)),(state.groups||[]).map(g=>g.name));
   for(const b of picked)b.linkGroup=linkGroup;
-  const group=await host.api('/api/page-groups',{method:'POST',body:{name:clean,linkGroup,pages:groupPages(host.snapshot(picked))}});
+  const group=await host.api('/api/page-groups',{method:'POST',body:{name:clean,linkGroup,pages:groupPages(host.snapshot(picked)),maximized:shownMaximized(picked)}});
   host.render();await host.persist();await loadGroups();
   return {saved:group.name,key:group.id,pages:picked.length};
  },
@@ -507,7 +513,7 @@ export function openSaveGroup(){
   try{
    for(const b of picked)b.linkGroup=colour;
    const pages=groupPages(host.snapshot(picked));
-   const group=await host.api('/api/page-groups',{method:'POST',body:{name:name.value,linkGroup:colour,pages}});
+   const group=await host.api('/api/page-groups',{method:'POST',body:{name:name.value,linkGroup:colour,pages,maximized:shownMaximized(picked)}});
    host.render();await host.persist();
    dialog.close();
    await loadGroups();

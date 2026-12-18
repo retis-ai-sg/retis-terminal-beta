@@ -23,6 +23,11 @@ def serves(entry, pulse, parameters):
     pulses = {p.get('pulse_name') or p.get('name') for p in (entry.get('meta') or {}).get('supported_pulses') or [] if isinstance(p, dict)}
     if pulse not in pulses:
         return False
+    return serves_model(entry, parameters)
+
+
+def serves_model(entry, parameters):
+    """For a model request, the entry publishes the exact model version; a vendor endpoint call names none."""
     model = parameters.get('target_model') if isinstance(parameters, dict) else None
     if model is None:
         return True

@@ -115,8 +115,9 @@ export function stackAt({minList=180,minDetail=240,minSecondary=200,panes=2}={})
 }
 /** The grid's columns: the list at its kept width (it gives way down to its minimum when the view is short of room),
  * the bar, the detail taking what is left above its minimum, then the secondary pane's bar and pane, or its fold. */
-export function gridTemplate({list=null,secondary=null,folded=false,minList=180,minDetail=240,minSecondary=200,panes=2}={}){
- const listTrack=list?`minmax(${minList}px,${Math.max(minList,Math.round(list))}px)`:`minmax(${minList}px,34%)`;
+export function gridTemplate({list=null,secondary=null,folded=false,minList=180,minDetail=240,minSecondary=200,panes=2,listShare=0.34}={}){
+ const share=Number(listShare)>0&&Number(listShare)<1?Math.round(Number(listShare)*100):34;
+ const listTrack=list?`minmax(${minList}px,${Math.max(minList,Math.round(list))}px)`:`minmax(${minList}px,${share}%)`;
  let template=`${listTrack} ${BAR}px minmax(${minDetail}px,1fr)`;
  if(panes===3)template+=folded?` ${FOLDED}px`:` ${BAR}px `+(secondary?`minmax(${minSecondary}px,${Math.max(minSecondary,Math.round(secondary))}px)`:`minmax(${minSecondary}px,28%)`);
  return template;
@@ -318,16 +319,18 @@ export function drawContent(node,{value,text,locale='',words:overrides,labels,li
   for(const most of [limit,20,5,1]){markup=readableMarkup(value,{locale,words:overrides,labels,limit:most,timezone,format});if(markup.length<200000)break;}
  }
  const hasText=typeof text==='string'&&text!=='';
- const button=document.createElement('button');button.type='button';button.className='ld-original-toggle';
+ // The Original button is made only when it shows: one kept off the page is forgotten by the confined surface on a
+ // long-open page (surface.mjs sweep), and showOriginal() would then fail on it.
+ const button=hasText&&markup?document.createElement('button'):null;
  function draw(){
   if(original||!markup){
    const pre=document.createElement('pre');pre.className='ld-original';pre.textContent=hasText?text.slice(0,200000):w.unreadable;body.replaceChildren(pre);
   }else body.innerHTML=markup;
-  button.textContent=original?w.fields:w.original;button.setAttribute('aria-pressed',String(original));
+  if(button){button.textContent=original?w.fields:w.original;button.setAttribute('aria-pressed',String(original));}
  }
- button.addEventListener('click',()=>{original=!original;draw();});
  // The confined frame's elements have no childNodes: whether the button shows is known here.
- if(hasText&&markup){tools.append(button);box.append(tools);}
+ if(button){button.type='button';button.className='ld-original-toggle';button.addEventListener('click',()=>{original=!original;draw();});
+  tools.append(button);box.append(tools);}
  box.append(body);node.append(box);draw();
  return {node:box,showOriginal(on){original=!!on&&hasText;draw();}};
 }
@@ -353,6 +356,8 @@ const plain=value=>{try{return JSON.stringify(value);}catch{return String(Math.r
  *   detail pane meanwhile. A later choice wins over an earlier answer.
  * - secondary: {label, draw(row, pane, {data, key}), minWidth, foldable}: a third pane beside the detail.
  * - minList, minDetail (px): the panes' minimum widths. autoSelect (true): the first shown item opens when none is.
+ * - listShare (0.34): the list pane's share of the width until someone drags the bar, so it follows the window's size
+ *   (a view whose list is its main content, such as a plan with a timeline, gives it more).
  * - redraw: 'change' (the default) draws the detail again when the chosen item's data changed; 'choice' only when
  *   another item is chosen (or on redraw()), for a view that updates its open detail itself (a log it is showing stays).
  * - kept: phemacastAgentView.kept (read and write), where the places, the fold, the sort and the choice are kept.
@@ -382,6 +387,11 @@ export function mountListDetail(container,options={}){
  const start=o.start&&typeof o.start==='object'?o.start:{};
  let rows=Array.isArray(o.rows)?o.rows.slice():[],order=[],sections=null,matched=[],folds=new Set(Array.isArray(start.folds)?start.folds.map(String):[]),filter=String(start.filter||''),showing=shows.some(item=>item.id===start.show)?start.show:shows[0]?.id??'';
  let selected=null,wanted=start.selected!=null?String(start.selected):null,detailFor=null,cleanup=null,token=0,drag=null,keepTimer=null,disposed=false;
+ // The detail's waiting line, while its answer is on its way. A later choice stops it before clearing the pane: a line
+ // left off the page is forgotten by the confined surface on a long-open page (surface.mjs sweep), and its next second
+ // or its stop() would then fail.
+ let detailWait=null;
+ const stopDetailWait=line=>{if(line&&detailWait!==line)return;if(detailWait){detailWait.stop();detailWait=null;}};
  let sort=o.sort&&sortables.some(column=>column.key===o.sort.key)?{key:o.sort.key,descending:!!o.sort.descending}:sortables[0]?{key:sortables[0].key,descending:sortables[0].sort==='time'}:null;
  const place={list:null,secondary:null,folded:false},touched={place:false,sort:false,choice:false,folds:false};
  const id=String(Math.random()).slice(2,10),rowId=index=>`ld-${name}-${id}-${index}`;
@@ -408,7 +418,8 @@ export function mountListDetail(container,options={}){
  const listBar=container.querySelector('[data-bar=list]'),sideBar=secondary?container.querySelector('[data-bar=secondary]'):null;
  const sideNode=secondary?container.querySelector('.ld-secondary'):null,sideBody=secondary?container.querySelector('.ld-secondary-body'):null;
  const foldButton=secondary?container.querySelector('.ld-fold'):null,sortBox=container.querySelector('.ld-sort'),showBox=container.querySelector('.ld-show');
- let waiting=null,emptyNow=true;
+ // emptySaid: what this update's empty list says instead of `empty` ('' nothing: a read that failed is not an empty place).
+ let waiting=null,emptyNow=true,emptySaid=null;
  filterBox.value=filter;if(showBox)showBox.value=showing;
  const notify=()=>{if(typeof o.onChange==='function')o.onChange({filter,show:showing,sort,selected});};
 
@@ -438,7 +449,7 @@ export function mountListDetail(container,options={}){
  }
  // --- layout: widths, fold, the empty detail giving its room to the list -----------------------------------------------
  function layout(){
-  grid.style.gridTemplateColumns=gridTemplate({list:place.list,secondary:place.secondary,folded:place.folded,minList,minDetail,minSecondary,panes});
+  grid.style.gridTemplateColumns=gridTemplate({list:place.list,secondary:place.secondary,folded:place.folded,minList,minDetail,minSecondary,panes,listShare:o.listShare});
   if(secondary){
    if(place.folded)grid.setAttribute('data-folded','');else grid.removeAttribute('data-folded');
    if(foldButton){foldButton.textContent=place.folded?'«':'»';foldButton.setAttribute('aria-expanded',String(!place.folded));foldButton.title=place.folded?w.unfold:w.fold;}
@@ -457,34 +468,56 @@ export function mountListDetail(container,options={}){
   if(sortBox&&sort)sortBox.value=sort.key+':'+(sort.descending?'down':'up');
  }
  // One line per field, cut with an ellipsis (the whole text in its tooltip): the first field, then the second beside it
- // or under it.
+ // or under it. Every row is drawn unchosen; markChosen marks the chosen one, so the markup doesn't change with the choice.
+ const unchosen=index=>`data-ld-index="${index}" aria-selected="false"`;
  function rowMarkup(index){
-  const row=rows[index],key=keyOf(row),state=stateOf(row);
+  const row=rows[index],state=stateOf(row);
   const cells=drawn.map((item,at)=>{
    const text=cellText(item,row);
    return `<span class="ld-cell${at?' ld-second':' ld-first'}${item.align?' ld-end':''}"${text?` title="${escapeHTML(text)}"`:''}>${escapeHTML(text)}</span>`;}).join('');
-  return `<div class="ld-row" role="option" id="${rowId(index)}" data-ld-index="${index}" aria-selected="${key===selected}"${state?` data-state="${escapeHTML(state)}"`:''}>${cells}</div>`;
+  return `<div class="ld-row" role="option" id="${rowId(index)}" ${unchosen(index)}${state?` data-state="${escapeHTML(state)}"`:''}>${cells}</div>`;
  }
  // A group's heading: a button that folds the group, with its count.
  function groupMarkup(section){
   const label=escapeHTML(section.label);
   return `<button type="button" class="ld-group-head" data-ld-group="${escapeHTML(section.key)}" aria-expanded="${!section.folded}" title="${escapeHTML(format(section.folded?w.unfoldGroup:w.foldGroup,section.label))}"><span class="ld-group-mark">${section.folded?'▸':'▾'}</span><span class="ld-group-label">${label}</span><span class="ld-group-count">${section.count}</span></button>`;
  }
+ // The rows are drawn again only when their markup changed. A view may give the list the same rows again (the Forum does
+ // as it loads), and a row's node replaced between a press and its release gets no click, so the person's choice was
+ // lost. Unchanged rows keep their nodes, with the click, the scroll and the focus on them.
+ let drawnParts=[],marked=-1;
  function drawRows(){
-  const top=rowsNode.scrollTop;
-  if(!order.length&&!sections?.length){rowsNode.innerHTML=`<p class="ld-empty">${escapeHTML(rows.length?(o.none||w.none):(o.empty||w.empty))}</p>`;rowsNode.removeAttribute('aria-activedescendant');return;}
   // Each piece of markup stays well under the frame's 300,000-character limit for one drawing request.
   const parts=[];let part='';
   const add=html=>{if(part&&part.length+html.length>150000){parts.push(part);part='';}part+=html;};
-  if(sections)for(const section of sections){add(groupMarkup(section));if(!section.folded)for(const index of section.indexes)add(rowMarkup(index));}
+  // While the first answer is on its way (waiting, nothing to show yet) the list says nothing: its waiting line counts
+  // above, and a redraw meanwhile (the kept place arriving, a filter typed) draws no empty line.
+  if(!order.length&&!sections?.length){const said=rows.length?(o.none||w.none):waiting?'':(emptySaid??(o.empty||w.empty));if(said)add(`<p class="ld-empty">${escapeHTML(said)}</p>`);}
+  else if(sections)for(const section of sections){add(groupMarkup(section));if(!section.folded)for(const index of section.indexes)add(rowMarkup(index));}
   else for(const index of order)add(rowMarkup(index));
   parts.push(part);
-  if(parts.length===1)rowsNode.innerHTML=parts[0];
-  else{rowsNode.replaceChildren();for(const html of parts){const piece=document.createElement('div');piece.className='ld-chunk';piece.innerHTML=html;rowsNode.append(piece);}}
-  rowsNode.scrollTop=top;
-  const at=indexOf(selected);if(at>=0&&order.includes(at))rowsNode.setAttribute('aria-activedescendant',rowId(at));else rowsNode.removeAttribute('aria-activedescendant');
+  const at=indexOf(selected),shownAt=at>=0&&order.includes(at)?at:-1;
+  if(parts.length!==drawnParts.length||parts.some((html,i)=>html!==drawnParts[i])){
+   // The chosen row is drawn chosen.
+   const mark=html=>shownAt>=0?html.replace(unchosen(shownAt),`data-ld-index="${shownAt}" aria-selected="true"`):html;
+   const top=rowsNode.scrollTop;
+   if(parts.length===1)rowsNode.innerHTML=mark(parts[0]);
+   else{rowsNode.replaceChildren();for(const html of parts){const piece=document.createElement('div');piece.className='ld-chunk';piece.innerHTML=mark(html);rowsNode.append(piece);}}
+   rowsNode.scrollTop=top;drawnParts=parts;marked=shownAt;
+  }
+  markChosen(shownAt);
  }
- function drawCount(){countNode.textContent=matched.length===rows.length?(rows.length===1?w.one:format(w.count,rows.length)):format(w.some,matched.length,rows.length);}
+ // Marks the chosen row (at: its index; -1 when none is shown) and unmarks the one marked before.
+ function markChosen(at){
+  if(at!==marked){
+   const old=marked>=0?rowsNode.querySelector(`[data-ld-index="${marked}"]`):null;if(old)old.setAttribute('aria-selected','false');
+   const now=at>=0?rowsNode.querySelector(`[data-ld-index="${at}"]`):null;if(now)now.setAttribute('aria-selected','true');
+   marked=now?at:-1;
+  }
+  if(marked>=0)rowsNode.setAttribute('aria-activedescendant',rowId(marked));else rowsNode.removeAttribute('aria-activedescendant');
+ }
+ // No count while the first answer is on its way: "0 items" before anything was read is not a count.
+ function drawCount(){countNode.textContent=waiting&&!rows.length?'':matched.length===rows.length?(rows.length===1?w.one:format(w.count,rows.length)):format(w.some,matched.length,rows.length);}
  function compute(){
   const by=sort?column(sort.key):null;let next=sortOrder(rows,by,!!sort?.descending);
   if(showing&&shows.length){const choice=shows.find(item=>item.id===showing);if(choice&&typeof choice.test==='function')next=next.filter(index=>choice.test(rows[index]));}
@@ -513,14 +546,14 @@ export function mountListDetail(container,options={}){
   if(!force&&signature===detailFor)return;
   detailFor=signature;const mine=++token;
   if(typeof cleanup==='function'){try{cleanup();}catch{}}cleanup=null;
-  detailNode.replaceChildren();if(sideBody)sideBody.replaceChildren();
+  stopDetailWait();detailNode.replaceChildren();if(sideBody)sideBody.replaceChildren();
   if(!row)return;
   let data;
   if(typeof o.load==='function'){
-   const line=waitingLine(detailNode,o.waiting,o.locale);
+   const line=detailWait=waitingLine(detailNode,o.waiting,o.locale);
    try{data=await o.load(row);}
-   catch(error){line.stop();if(mine!==token||disposed)return;const p=document.createElement('p');p.className='ld-error';p.setAttribute('role','alert');p.textContent=format(w.failed,error?.message||error);detailNode.replaceChildren(p);detailFor=null;return;}
-   line.stop();if(mine!==token||disposed)return;
+   catch(error){stopDetailWait(line);if(mine!==token||disposed)return;const p=document.createElement('p');p.className='ld-error';p.setAttribute('role','alert');p.textContent=format(w.failed,error?.message||error);detailNode.replaceChildren(p);detailFor=null;return;}
+   stopDetailWait(line);if(mine!==token||disposed)return;
   }
   const done=typeof o.detail==='function'?o.detail(row,detailNode,{data,key:selected}):null;
   if(typeof done==='function')cleanup=done;
@@ -530,11 +563,10 @@ export function mountListDetail(container,options={}){
  function choose(key,{reveal=false,user=true}={}){
   if(key===selected){if(reveal)revealChosen();return;}
   if(user)touched.choice=true;
-  const before=indexOf(selected),after=indexOf(key);
+  const after=indexOf(key);
   selected=after>=0?key:null;
-  const old=before>=0?rowsNode.querySelector(`[data-ld-index="${before}"]`):null;if(old)old.setAttribute('aria-selected','false');
-  const now=after>=0?rowsNode.querySelector(`[data-ld-index="${after}"]`):null;
-  if(now){now.setAttribute('aria-selected','true');rowsNode.setAttribute('aria-activedescendant',rowId(after));if(reveal)revealNode(now);}
+  markChosen(after>=0&&order.includes(after)?after:-1);
+  if(reveal)revealChosen();
   keep();openDetail(false);notify();
  }
  // The first row under a heading brings its heading into view with it, so a row just pinned shows under Pinned (O7,
@@ -567,13 +599,32 @@ export function mountListDetail(container,options={}){
   rowsNode.querySelector?.(`[data-ld-group="${CSS_ESCAPE(key)}"]`)?.focus?.();
   return true;
  }
- rowsNode.addEventListener('click',event=>{
-  const head=event.target?.closest?.('[data-ld-group]');
-  if(head){const key=head.getAttribute('data-ld-group');fold(key,!folds.has(key));return;}
-  const node=event.target?.closest?.('[data-ld-index]');if(!node)return;
-  const index=Number(node.getAttribute('data-ld-index'));if(!Number.isInteger(index)||!rows[index])return;
-  choose(keyOf(rows[index]));rowsNode.focus();
+ // A row or a heading: what it stands for, {key} or {group}, read from its node and the rows it was drawn from.
+ const pressable=event=>event.target?.closest?.('[data-ld-group],[data-ld-index]')||null;
+ function itemOf(node){
+  if(!node)return null;
+  const group=node.getAttribute('data-ld-group');if(group!==null)return {group};
+  const row=rows[Number(node.getAttribute('data-ld-index'))];return row?{key:keyOf(row)}:null;
+ }
+ function take(item){
+  if(item?.group!=null){fold(item.group,!folds.has(item.group));return;}
+  if(item){choose(item.key);rowsNode.focus();}
+ }
+ // Rows that changed are drawn again. A press on a row (or a heading) that is drawn again before the release gets no
+ // click on it: the browser sends none, or sends it to the list. So the press is remembered, and a release over the same
+ // item's new node takes it as its click; over anything else (the row moved away), nothing happens, as with any click.
+ let pressed=null;
+ rowsNode.addEventListener('pointerdown',event=>{const node=event.button?null:pressable(event);pressed=node?{node,item:itemOf(node)}:null;});
+ rowsNode.addEventListener('pointerup',event=>{
+  const was=pressed;if(!was?.item)return;
+  let gone=true;try{gone=!was.node.isConnected;}catch{}
+  // Still drawn: its own click follows.
+  if(!gone)return;
+  pressed=null;
+  const now=itemOf(pressable(event));
+  if(now&&now.key===was.item.key&&now.group===was.item.group)take(now);
  });
+ rowsNode.addEventListener('click',event=>{pressed=null;take(itemOf(pressable(event)));});
  headNode.addEventListener('click',event=>{
   const node=event.target?.closest?.('[data-ld-sort]');if(!node)return;
   const key=node.getAttribute('data-ld-sort'),item=column(key);if(!item||item.sort===false)return;
@@ -623,8 +674,10 @@ export function mountListDetail(container,options={}){
  return {
   /** The panes, for a view that adds its own buttons (extra, under the filter) or reads them. */
   panes:{list:listPane,rows:rowsNode,detail:detailNode,secondary:sideBody,extra:extraNode},
-  /** New items: the filter, sort, choice and scroll stay. The detail redraws only when the chosen item changed. */
-  update(next,{detail=true}={}){rows=Array.isArray(next)?next.slice():[];if(waiting){waiting.stop();waiting=null;}noteNode.hidden=true;refresh({detail});},
+  /** New items: the filter, sort, choice and scroll stay, and rows that didn't change keep their nodes (a click under way
+   * still lands). The detail redraws only when the chosen item changed.
+   * `empty` is what an empty list says for this update instead of the view's own words ('': nothing). */
+  update(next,{detail=true,empty}={}){rows=Array.isArray(next)?next.slice():[];emptySaid=empty===undefined?null:String(empty??'');if(waiting){waiting.stop();waiting=null;}noteNode.hidden=true;refresh({detail});},
   rows:()=>rows.slice(),
   shown:()=>order.map(index=>rows[index]),
   selected:()=>{const at=indexOf(selected);return at>=0?rows[at]:null;},
@@ -635,14 +688,22 @@ export function mountListDetail(container,options={}){
   setFilter(text){filter=String(text??'');filterBox.value=filter;refresh();},
   setSort(key,descending=false){if(!column(key)||column(key).sort===false)return false;sort={key,descending:!!descending};keep();refresh();return true;},
   /** Show only what one of the Show choices lets through ('' or the first one: everything). */
+  /** Set the list pane's width as a dragged bar would (px, or a share of the width up to 1; null: the default), for a
+   * view that shows something else in the list pane for a while and keeps a width for each. Answers the width set. */
+  setListWidth(width){
+   touched.place=true;const total=grid.clientWidth,value=Number(width);
+   place.list=width==null||!(value>0)?null:clampWidth(value<=1?value*total:value,{total,minimum:minList,others:BAR+minDetail+sideRoom()});
+   layout();keep();return place.list;
+  },
   setShow(id){const value=String(id??'');if(!shows.some(item=>item.id===value))return false;showing=value;if(showBox)showBox.value=value;refresh();return true;},
   state:()=>({filter,show:showing,sort,selected,list:place.list,secondary:place.secondary,folded:place.folded,folds:[...folds]}),
   /** Fold a group, or show it again (group: the option above); false when no group has that key. */
   setFold(key,folded=true){return fold(String(key),!!folded);},
   /** The groups as drawn: [{key, label, count, folded}]. */
   groups:()=>(sections||[]).map(({key,label,count,folded})=>({key,label,count,folded})),
-  /** A waiting line with its seconds in the list pane, until update() or the returned stop(). */
-  wait(label){if(waiting)waiting.stop();noteNode.hidden=true;waiting=waitingLine(listPane,label||o.waiting,o.locale);rowsNode.before(waiting.node);const mine=waiting;return ()=>{mine.stop();if(waiting===mine)waiting=null;};},
+  /** A waiting line with its seconds in the list pane, until update(), note() or the returned stop(). With no rows yet
+   * the list shows no empty line and no count meanwhile; update() draws them, and note() leaves an error alone. */
+  wait(label){if(waiting)waiting.stop();noteNode.hidden=true;waiting=waitingLine(listPane,label||o.waiting,o.locale);rowsNode.before(waiting.node);drawRows();drawCount();const mine=waiting;return ()=>{mine.stop();if(waiting===mine)waiting=null;};},
   /** A short line over the list (an error in red). Empty text hides it. */
   note(text,error=false){if(waiting){waiting.stop();waiting=null;}noteNode.textContent=String(text||'');noteNode.hidden=!text;if(error)noteNode.classList.add('ld-error');else noteNode.classList.remove('ld-error');},
   /** Register the kit's AI actions (phemacast/agent_view/list_detail.py ai_actions declares them for the manifest). */
@@ -665,6 +726,6 @@ export function mountListDetail(container,options={}){
     return {opened:nameOf(rows[at])};
    });
   },
-  dispose(){disposed=true;clearTimeout(keepTimer);if(waiting)waiting.stop();if(typeof cleanup==='function'){try{cleanup();}catch{}}container.replaceChildren();},
+  dispose(){disposed=true;clearTimeout(keepTimer);if(waiting)waiting.stop();stopDetailWait();if(typeof cleanup==='function'){try{cleanup();}catch{}}container.replaceChildren();},
  };
 }

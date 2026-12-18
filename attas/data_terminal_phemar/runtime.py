@@ -170,6 +170,14 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             account_registration)
         network.accounts = accounts
     plaza_selection = None
+    remote_use = None
+    if accounts is not None:
+        # AI apps outside this computer, for each account that turns it on (remote_link.py); off until then.
+        from .remote_link import accounts_of_installation, make_remote_use
+        remote_use = make_remote_use(store=store, client=client, plaza_url=plaza_url, address=origin,
+                                     folder=state_dir / 'agents' / agent_id / 'remote', installation=agent_id, name=name,
+                                     terminal_scope=terminal_scope, accounts=accounts,
+                                     client_factory=registration._client_factory)
     local_only = plaza_context is None and os.environ.get('ATTAS_LOCAL_ONLY') == '1' and kind == 'data-terminal'
     discover_local = os.environ.get('PHEMACAST_LOCAL_DISCOVERY') == '1' and kind == 'data-terminal'
     local_token = secrets.token_urlsafe(32)
@@ -238,10 +246,20 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         enrollment_task = asyncio.create_task(enrollment.watch()) if enrollment else None
         # Windows that never save again still shed history their rules no longer keep.
         from .workspace_history import prune_all
+        from .recently_closed import prune_all as prune_closed
         history_trim = asyncio.create_task(asyncio.to_thread(prune_all, store))
+        # So do the Phemas closed there more than 7 days ago (Recently closed).
+        closed_trim = asyncio.create_task(asyncio.to_thread(prune_closed, store))
+        # Accounts deleted on Plaza's own page or another device: asked at start, at each sign-in and hourly.
+        deleted = getattr(app.state, 'deleted_accounts', None)
+        deleted_check = asyncio.create_task(deleted.run()) if deleted else None
         yield
-        if not history_trim.done():history_trim.cancel()
-        await asyncio.gather(history_trim, return_exceptions=True)
+        if deleted_check:
+            deleted_check.cancel()
+            await asyncio.gather(deleted_check, return_exceptions=True)
+        for task in (history_trim, closed_trim):
+            if not task.done():task.cancel()
+        await asyncio.gather(history_trim, closed_trim, return_exceptions=True)
         if plaza_selection:await plaza_selection.close()
         if enrollment_task:
             enrollment_task.cancel()
@@ -261,6 +279,11 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
 
     app = FastAPI(title=name, version=VERSION, lifespan=lifespan)
     registration.telemetry.install(app)
+    # Plaza's check that each registration this Terminal hosts answers at its address: its own and each signed-in
+    # account's. Without it Plaza kept them unverified and asked again every minute (local-plaza-slowness notes).
+    from prompits.core.address_proof import mount as answer_address_checks
+    answer_address_checks(app, lambda: [r.address_holder() for r in (registration, *(accounts.registrations.values() if accounts else ()),
+                                                                 *(remote_use.registrations() if remote_use else ()))])
     app.state.store, app.state.network, app.state.engine = store, network, engine
     app.state.registration = registration
     app.state.http_client = client
@@ -498,7 +521,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             # Plaza). A Plaza without the relay sends no count, and Settings then shows no Devices on Plaza.
             if type(body.get('pipeline_devices_waiting')) is int:
                 request.state.pipeline_devices_waiting = body['pipeline_devices_waiting']
-            authenticated = {'id': str(id), 'name': user.get('display_name') or user.get('email') or str(id), 'token': token, **({'email': str(user['email'])} if user.get('email') else {}), **({'terminalWindow':window} if window else {})}
+            # The account's Plaza username beside its name: Plaza fills the display name with the
+            # username until the account's own name arrives, so a window showed one and then the other.
+            authenticated = {'id': str(id), 'name': user.get('display_name') or user.get('email') or str(id), 'token': token, **({'email': str(user['email'])} if user.get('email') else {}), **({'username': str(user['username'])} if isinstance(user.get('username'), str) and user.get('username') else {}), **({'terminalWindow':window} if window else {})}
             return authenticated
         except httpx.RequestError:
             raise HTTPException(502, 'Plaza authentication is temporarily unavailable.')
@@ -518,11 +543,14 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                                                         discover_local=discover_local, local_only=local_only):
             app.state.mcp_access = mcp_access.install(app, port=port, state_dir=state_dir, store=store, engine=engine,
                                                       network=network, scheduled_runs=scheduled_runs,
-                                                      principal=principal, terminal_scope=terminal_scope)
+                                                      principal=principal, terminal_scope=terminal_scope,
+                                                      remote=remote_use,
+                                                      remote_accounts=lambda: accounts_of_installation(accounts))
         elif mcp_hub is not None:
             mcp_access.install(app, port=port, state_dir=state_dir, store=store, engine=engine, network=network,
                                scheduled_runs=scheduled_runs, principal=principal, terminal_scope=terminal_scope,
-                               hub=mcp_hub, plaza=plaza_url or '')
+                               hub=mcp_hub, plaza=plaza_url or '', remote=remote_use,
+                               remote_accounts=lambda: accounts_of_installation(accounts))
     if kind=='data-terminal' and os.environ.get('ATTAS_AGENT_VIEW_CONFIGURATION'):
         from phemacast.agent_view.container import mount_container
         from .local_resources import not_answering
@@ -535,8 +563,6 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             app.state.native_forms = mount_native_forms(principal, engine, network, store)
         from .native_workspaces import mount_native_workspaces
         mount_native_workspaces(app,principal,network)
-    from phemacast.agent_view.free_pulse import mount_free_pulses
-    mount_free_pulses(app, principal, network, paired_connections=os.environ.get('ATTAS_AGENT_OPERATION_CONNECTIONS'))
     if not local_only:
         from .session_handoff import install_session_handoff
         if kind == 'data-terminal': install_session_handoff(app, principal, store, terminal_scope, cookie, COOKIE)
@@ -545,7 +571,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # Settings → Plaza account → Delete account…, and the Plaza's privacy policy, terms and support links.
         from .account_deletion import install_account_deletion
         install_account_deletion(app, principal=principal, store=store, client=client, plaza_url=plaza_url,
-                                 terminal_scope=terminal_scope, window_context=window_context, accounts=accounts)
+                                 terminal_scope=terminal_scope, window_context=window_context, accounts=accounts, remote=remote_use,
+                                 # This Terminal's registrations live now, its own first: any one asks Plaza.
+                                 tokens=lambda: [r._token for r in (registration, *(accounts.registrations.values() if accounts else ()))
+                                                 if getattr(r, 'registered', False)])
     if kind == 'data-terminal':
         # The notification centre's inbox (notices.py) and the first-open intros an account has seen (view_intros.py).
         from .notices import install_notice_routes
@@ -656,9 +685,12 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # Delegated sign-in frames are restricted to the configured Plaza.
         auth_origin=urlsplit(os.environ.get('ATTAS_PLAZA_AUTH_ORIGIN') or plaza_url)
         auth_origin=auth_origin.scheme+'://'+auth_origin.netloc
-        response.headers.setdefault('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: http:; frame-src 'self' https: "+auth_origin+"; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
+        response.headers.setdefault('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: http: wss: ws://127.0.0.1:*; frame-src 'self' https: "+auth_origin+"; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
         response.headers['X-Frame-Options']='SAMEORIGIN'
-        response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+        # Calls (phemacast/agent_view/candidate/call.mjs): the Terminal's own page may ask for the microphone, camera and
+        # screen, after its own consent card; an agent view's confined frame, which has no allow= attribute, never may.
+        # connect-src above lets that page reach a view's declared media server (wss://, or ws:// on 127.0.0.1).
+        response.headers['Permissions-Policy']='camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()'
         # Public static JS is code, never account data; opaque extension frames
         # can import installed modules but cannot fetch authenticated APIs.
         if request.url.path.endswith('.js') and not request.url.path.startswith('/api/'):
@@ -1031,6 +1063,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     # Universal search: the agents that offer it asked, Plaza's directory narrowed, recent items kept here.
     from .universal_search import install_universal_search_routes
     install_universal_search_routes(app, store, principal, network)
+    # Recently closed: the Phemas closed in this window, newest 10 for 7 days, kept here (recently_closed.py).
+    from .recently_closed import install_recently_closed_routes
+    install_recently_closed_routes(app, store, principal)
 
     @app.get('/api/workspace-state')
     async def workspace_state(request: Request):
@@ -1088,14 +1123,16 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     @app.get('/api/workspace-state/revisions')
     async def workspace_revisions(request: Request):
         user = await principal(request); key = state_key(user)
-        from .workspace_history import REVISION, SHOT
-        # Names and times only: a window's history can hold many large versions.
+        from .workspace_history import REVISION, SHOT, summaries
+        # Names, page counts and times only: a window's history can hold many large versions.
         pictures = {revision for _, revision, _ in store.revision_times(user['id'], SHOT, key)}
+        named = summaries(store, user['id'], key)
         try:current = store.get(user['id'], 'workspace-state', key)
         except HTTPException:current = None
-        return {'records':[{'id':record_id,'revision':revision,'updatedAt':stamp,'picture':revision in pictures}
+        return {'records':[{'id':record_id,'revision':revision,'updatedAt':stamp,'picture':revision in pictures,**named.get(revision,{})}
                            for record_id, revision, stamp in store.revision_times(user['id'], REVISION, key)],
-                'current':{'revision':current['revision'],'updatedAt':current['updatedAt'],'picture':current['revision'] in pictures} if current else None}
+                'current':{'revision':current['revision'],'updatedAt':current['updatedAt'],'picture':current['revision'] in pictures,
+                           **named.get(current['revision'],{})} if current else None}
 
     @app.put('/api/workspace-state/pictures/{revision}')
     async def save_workspace_picture(revision: int, request: Request):

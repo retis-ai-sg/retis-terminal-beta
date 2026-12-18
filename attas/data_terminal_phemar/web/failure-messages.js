@@ -8,6 +8,8 @@ const MESSAGES={
  'source-busy':'The data source is busy. Try ↻ again shortly.',
  // The site's own gateway refused the call at one of its limits; the data source was not asked.
  'site-busy':'The site is busy. Try ↻ again shortly.',
+ // This Terminal's own limit on what AI apps may spend today refused a paid step an AI app caused (billing.AIPointsLimit).
+ 'ai-points-limit':'This step would pass the points AI apps may spend today in this Terminal window. Raise the limit in Settings → AI apps, or allow more points when the AI app asks.',
  'source-unavailable':'The data source does not offer this data.',
  'access-denied':'Your account has no access to this data.',
  'authentication-required':'Your Plaza sign-in expired or is being renewed. Press ↻ again in a few seconds; if it repeats, sign in again.',
@@ -29,9 +31,19 @@ const PROGRAM='The program on this computer that shows this view is not answerin
 const PAIRED_PROGRAM='{0} on {1} is not answering. Check that {1} is on and on this network.';
 const PAIRED=/^(.{1,80}) on (.{1,80}) is not answering\. Check that \2 is on and on this network\.$/;
 const MANAGER='Retis MAS Manager is not answering on this computer. Try again in a few minutes; if it still does not answer, restart the computer.';
+// A program this Terminal never saw (local_resources.UNSEEN_NOT_RUNNING): no advice to start it again.
+const UNSEEN='The program that shows this view is not running for this Terminal. Check in Retis MAS Manager that it is installed and running, then open the page again from New Data Browser.';
+// A kept page whose component is not installed on this computer (local_resources.NOT_INSTALLED).
+const NOT_INSTALLED='The component that shows this view is not installed on this computer. Install it in Retis MAS Manager if it is listed there, or remove this page in New Data Browser.';
+// A program this Terminal sees ships the current version of the page (local_resources.newer_page): the panel offers it.
+const NAMED_NEWER='{0} ships a newer version of this page. The current version loads without approval.';
+const NAMED_NEWER_TEXT=/^(.{1,80}) ships a newer version of this page\. The current version loads without approval\.$/;
+const NEWER='A program on this computer ships a newer version of this page. The current version loads without approval.';
 /** The Terminal's not-answering sentence as a message key and its arguments; any other text reads as the unnamed one. */
 export function notAnswering(message){
- if(message===PROGRAM||message===MANAGER)return {key:message,args:[]};
+ if(message===PROGRAM||message===MANAGER||message===UNSEEN||message===NOT_INSTALLED||message===NEWER)return {key:message,args:[]};
+ const newer=typeof message==='string'&&NAMED_NEWER_TEXT.exec(message);
+ if(newer)return {key:NAMED_NEWER,args:[newer[1]]};
  const paired=typeof message==='string'&&PAIRED.exec(message);
  if(paired)return {key:PAIRED_PROGRAM,args:[paired[1],paired[2]]};
  const named=typeof message==='string'&&NAMED.exec(message);

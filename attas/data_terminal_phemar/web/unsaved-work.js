@@ -16,10 +16,16 @@
  * An item is {id, kind: 'view' | 'dialog' | 'workspace', label, what, canSave, where}: `label` is the Phema's or
  * dialog's own title, `what` the view's own words (or the workspace's save error), `where` the Retis Window's key or ''.
  * The texts are content as it came; the one who shows them (the Mac app's dialog) adds its own words around them.
+ *
+ * What closing removes is gathered the same way, apart from unsaved work: a view that keeps saved
+ * content in its window says what a close takes (`phemacastAgentView.keeps`), and its handle answers `keeps()`. Those
+ * items are {id, kind: 'keeps', label, what, canSave: false, where}; `kept()` lists them, and Retis Windows report theirs
+ * with their unsaved work.
  */
 import {mountedAgentViews} from './agent-view-renderer-adapter.js';
 
 export const VIEW_UNSAVED='phemacast:agent-view-unsaved';
+export const VIEW_KEEPS='phemacast:agent-view-keeps';
 const DIALOG_WAIT_MS=10000;
 const clip=(value,limit)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,limit);
 
@@ -45,9 +51,12 @@ const hasSubmit=form=>[...form.querySelectorAll('button,input[type=submit]')].so
  * prompt's own). `stillOpen(key)` says whether a Retis Window that reported is still open.
  */
 export function createUnsavedWork({root=document,titleOf=()=>'',workspace=()=>null,onChange=()=>{},ignore=()=>false,stillOpen=()=>true}={}){
-  const changed=new WeakSet(),ids=new WeakMap(),remote=new Map();let next=0,queued=false;
+  const changed=new WeakSet(),ids=new WeakMap(),remote=new Map(),remoteKeeps=new Map();let next=0,queued=false;
   const idOf=node=>{if(!ids.has(node))ids.set(node,'dialog-'+(++next));return ids.get(node);};
-  const changedSoon=()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;try{onChange();}catch{}});};
+  // At the next frame, or after a moment in a window the browser doesn't draw (hidden, minimized or behind others), which
+  // runs no frames: a Retis Window still tells the Terminal page what a close would take.
+  const changedSoon=()=>{if(queued)return;queued=true;const run=()=>{if(!queued)return;queued=false;try{onChange();}catch{}};
+    requestAnimationFrame(run);setTimeout(run,300);};
   // A field the person changed inside an open dialog's form marks that dialog; a search box doesn't.
   const mark=event=>{
     const field=event.target;if(!(field instanceof Element)||field.matches('input[type=search]'))return;
@@ -58,11 +67,24 @@ export function createUnsavedWork({root=document,titleOf=()=>'',workspace=()=>nu
   // A dialog that closes (applied or cancelled) holds nothing any more.
   const closed=event=>{if(event.target instanceof HTMLDialogElement&&changed.delete(event.target))changedSoon();};
   root.addEventListener('input',mark,true);root.addEventListener('change',mark,true);root.addEventListener('close',closed,true);
-  root.addEventListener(VIEW_UNSAVED,changedSoon);
+  root.addEventListener(VIEW_UNSAVED,changedSoon);root.addEventListener(VIEW_KEEPS,changedSoon);
 
   const openDialogs=()=>[...root.querySelectorAll('dialog[open]')].filter(dialog=>changed.has(dialog)&&!ignore(dialog));
   const views=()=>mountedAgentViews(root.body||root).map(view=>({view,state:typeof view.handle?.unsaved==='function'?view.handle.unsaved():null}))
     .filter(entry=>entry.state);
+  const keepers=()=>mountedAgentViews(root.body||root).map(view=>({view,state:typeof view.handle?.keeps==='function'?view.handle.keeps():null}))
+    .filter(entry=>entry.state);
+
+  /** What closing removes in this page: each view that keeps content in its window; `within` keeps only those inside it. */
+  function kept({within=null}={}){
+    const items=[];
+    for(const {view,state} of keepers()){
+      if(within&&!within.contains(view.root))continue;
+      const mount=typeof view.handle.mountId==='function'?view.handle.mountId():null;if(!mount)continue;
+      items.push({id:'keeps:'+mount,kind:'keeps',label:clip(titleOf(view.root),120),what:clip(state.what,120),canSave:false,where:''});
+    }
+    return items;
+  }
 
   /** This page's own items, without the ones Retis Windows reported; `within` keeps only the views inside it. */
   function local({within=null}={}){
@@ -136,20 +158,25 @@ export function createUnsavedWork({root=document,titleOf=()=>'',workspace=()=>nu
     return results;
   }
 
+  const reported=(list,kinds)=>(Array.isArray(list)?list:[]).slice(0,50).filter(item=>item&&typeof item==='object'&&typeof item.id==='string'&&item.id.length<=120&&kinds.includes(item.kind))
+    .map(item=>({id:item.id,kind:item.kind,label:clip(item.label,120),what:clip(item.what,120),canSave:item.kind!=='keeps'&&item.canSave===true}));
   return {
-    items,local,save,
-    /** What Retis Window `key` reported (its own `local()` items); an empty list or null forgets it. */
-    setRemote(key,list){
-      const items=(Array.isArray(list)?list:[]).slice(0,50).filter(item=>item&&typeof item==='object'&&typeof item.id==='string'&&item.id.length<=120&&['view','dialog'].includes(item.kind))
-        .map(item=>({id:item.id,kind:item.kind,label:clip(item.label,120),what:clip(item.what,120),canSave:item.canSave===true}));
-      if(items.length)remote.set(key,items);else remote.delete(key);changedSoon();},
+    items,local,save,kept,
+    /** What Retis Window `key` reported: its own `local()` items and, apart, its `kept()` ones; an empty list or null
+     * forgets them. */
+    setRemote(key,list,keeps=[]){
+      const items=reported(list,['view','dialog']),keeping=reported(keeps,['keeps']);
+      if(items.length)remote.set(key,items);else remote.delete(key);
+      if(keeping.length)remoteKeeps.set(key,keeping);else remoteKeeps.delete(key);changedSoon();},
     /** What Retis Window `key` reported. */
     remoteOf:key=>(remote.get(key)||[]).map(item=>({...item,id:'retis:'+key+':'+item.id,where:key})),
+    /** What Retis Window `key` reported its close would remove. */
+    remoteKeepsOf:key=>stillOpen(key)?(remoteKeeps.get(key)||[]).map(item=>({...item,id:'retis:'+key+':'+item.id,where:key})):[],
     /** The Retis Windows that reported unsaved work. */
     remoteKeys:()=>[...remote.keys()],
     /** Asks for onChange soon, such as after the workspace's save state changed. */
     changed:changedSoon,
-    dispose(){root.removeEventListener('input',mark,true);root.removeEventListener('change',mark,true);root.removeEventListener('close',closed,true);root.removeEventListener(VIEW_UNSAVED,changedSoon);},
+    dispose(){root.removeEventListener('input',mark,true);root.removeEventListener('change',mark,true);root.removeEventListener('close',closed,true);root.removeEventListener(VIEW_UNSAVED,changedSoon);root.removeEventListener(VIEW_KEEPS,changedSoon);},
   };
 }
 

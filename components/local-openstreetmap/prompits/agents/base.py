@@ -34,7 +34,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
-from prompits.channels.notifications import store_forward_summary_from_card
+from prompits.channels.store_forward import store_forward_summary_from_card
 from prompits.core.message import Message
 from prompits.core.access_roles import OPEN_GROUPS, normalize_groups as normalize_permission_groups
 from prompits.core import directory_search as directory_search_rule
@@ -43,7 +43,7 @@ from prompits.core.init_schema import agent_practices_table_schema
 from prompits.core.pit import Pit, PitAddress
 from prompits.core.practice import Practice
 from prompits.core.schema import TableSchema
-from prompits.practices.plaza import PlazaCredentialStore
+from prompits.core.plaza_credentials import PlazaCredentialStore
 import threading
 from urllib.parse import urlparse
 from datetime import datetime, timezone
@@ -136,6 +136,20 @@ def httpx_path(url: Any) -> str:
         rest = text.split("://", 1)[1] if "://" in text else text
         path = "/" + rest.split("/", 1)[1] if "/" in rest else "/"
     return str(path).split("?", 1)[0]
+
+
+REFUSED_STATUSES = frozenset({"failed", "error", "unavailable"})
+
+
+def refused_result(result: Any) -> bool:
+    """Whether a paid practice's result says no instead of delivering: a dict whose `error` is set, or whose `status`
+    (or `response.status`) is failed, error or unavailable. A provider does not record such a result as delivered
+    work, so the caller's refund returns its points."""
+    if not isinstance(result, Mapping):
+        return False
+    response = result.get("response") if isinstance(result.get("response"), Mapping) else {}
+    statuses = {str(result.get("status") or "").strip().lower(), str(response.get("status") or "").strip().lower()}
+    return bool(result.get("error")) or bool(statuses & REFUSED_STATUSES)
 
 
 def _install_quiet_access_log_filter() -> None:
@@ -3582,6 +3596,27 @@ class BaseAgent(Pit, ABC):
     # Direct routes of data and generation practices skip /use_practice caller checks.
     LOCAL_ONLY_PRACTICE_PATHS = frozenset({'/get_pulse_data', '/quote_pulse_data', '/quote_request',
                                            '/generate_phema', '/snapshot_phema', '/embeddings'})
+    # Practices only this agent's owner's own agents call, each as itself (_own_agent_call): an agent's internal ones,
+    # such as a service's queue and its workers' data.
+    OWN_AGENTS_ONLY_PRACTICES: frozenset = frozenset()
+
+    @staticmethod
+    def _own_agent_call(verified: Mapping[str, Any]) -> bool:
+        """Whether a verified /use_practice call comes from one of this agent's owner's own agents acting for nobody:
+        a call grant Plaza issued because both agents have the same registered owner (`same_owner`, kept by onward
+        hops), a raw Plaza agent token Plaza confirmed shares this agent's owner (_require_same_owner_caller), or the
+        operator's direct token. Never a grant on another basis (an approved, published or role call, which may carry
+        another owner's agent), and never a call made for a signed-in account, the owner's included."""
+        mode = str(verified.get("auth_mode") or "")
+        if mode == "direct":
+            return True
+        if verified.get("user_id"):
+            return False
+        if mode == "plaza":
+            return True
+        grant = verified.get("delegation") if isinstance(verified.get("delegation"), Mapping) else {}
+        from prompits.core.approved_access import SAME_OWNER
+        return mode == "scoped_call" and grant.get("basis") == SAME_OWNER
 
     def _local_only_path(self, path: str) -> bool:
         """Pool storage and direct data-practice routes serve this host only; remote callers use /use_practice.
@@ -4054,6 +4089,8 @@ class BaseAgent(Pit, ABC):
             if practice_id.startswith("pool-") and verified.get("auth_mode") != "direct":
                 # Pool operations read and write this agent's own storage; they are not practices for other agents.
                 raise HTTPException(status_code=403, detail="Pool operations are available to this agent's operator only.")
+            if practice_id in self.OWN_AGENTS_ONLY_PRACTICES and not self._own_agent_call(verified):
+                raise HTTPException(status_code=403, detail="Only this agent's owner's own agents may call this practice.")
 
             verified_agent_name = str(verified.get("agent_name") or request.sender or "").strip().lower()
             if verified_agent_name == "plaza" and not store_forward_summary_from_card(self.agent_card).get("enabled"):
@@ -4253,7 +4290,7 @@ class BaseAgent(Pit, ABC):
                             amount=credit_cost,
                             request_id=request_id,
                         )
-                    elif billing_enabled and billing_config.get("legacy_fallback", True):
+                    elif billing_enabled and billing_config.get("legacy_fallback", True) and self._can_charge_caller(request):
                         await self._charge_remote_practice_credit_points(
                             plaza_url=str(verified.get("user_plaza_url") or verified.get("plaza_url") or self.plaza_url or ""),
                             caller_user_token=str(request.caller_user_token or ""),
@@ -4331,7 +4368,14 @@ class BaseAgent(Pit, ABC):
                                       and billing_config.get("allow_settlement_on_capture", True))
                 settles_on_capture = settles_on_capture or bool(payment_scope_context.get("settle_on_capture"))
                 settles_on_capture = settles_on_capture or delivered_entry is not None
-                if payment_scope_context and not settles_on_capture and (generic_payment or self.remote_practice_billing.get("complete_scope_on_success", True)):
+                # A refusal (an error or a failed status) is not delivered work: its scope is neither completed nor
+                # recorded delivered, so a refunded call or run returns all its points. Plaza used to pay a refused
+                # step on a refund, as delivered (2026-12-14). A captured run still pays every started step.
+                refused = (bool(payment_scope_context) and not generic_payment and delivered_entry is None
+                           and refused_result(result))
+                if refused:
+                    self.logger.info("Remote UsePractice '%s' refused; its payment scope is not recorded delivered.", practice_id)
+                elif payment_scope_context and not settles_on_capture and (generic_payment or self.remote_practice_billing.get("complete_scope_on_success", True)):
                     completion = {"billing_context": payment_scope_context, "practice_id": practice_id, "request_id": request_id}
                     if generic_payment:
                         completion["result"] = result
@@ -5471,6 +5515,9 @@ class BaseAgent(Pit, ABC):
         user_context = self._verified_user_from_context(verified)
         if user_context.get("id"):
             caller_context["user"] = user_context
+        if verified.get("parent_agent_id"):  # a child agent's call (prompits/core/child_agents.py)
+            caller_context.update(parent_agent_id=str(verified["parent_agent_id"]),
+                                  parent_agent_name=str(verified.get("parent_agent_name") or ""), child=True)
 
         enriched = dict(content)
         injected = False
@@ -5552,6 +5599,15 @@ class BaseAgent(Pit, ABC):
                 pass
             raise HTTPException(status_code=response.status_code, detail=detail)
         return response.json() if response.content else {}
+
+    @staticmethod
+    def _can_charge_caller(request: PracticeInvocationRequest) -> bool:
+        """Whether the old direct charge (Plaza's /credits) could take this call's points: only a person's own Plaza
+        sign-in or an owner key can. A call grant or no token can't, so such a call is asked for a payment scope (402),
+        which its caller answers by paying through Plaza, instead of failing at /credits."""
+        from prompits.core.call_grants import PREFIX
+        token = str(request.caller_user_token or "").strip()
+        return bool(token) and not token.startswith(PREFIX)
 
     def practice_request_cost(self, practice_id: str, content: Any) -> Optional[int]:
         """This request's Plaza-point price when the provider quotes requests individually; None uses the practice cost."""

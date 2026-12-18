@@ -22,13 +22,11 @@ import base64
 import hashlib
 import json
 import math
-import os
 import re
 import secrets
-import shutil
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 
@@ -110,6 +108,7 @@ DEFAULT_QUOTAS = {'user': (200 * MiB, 1000), 'agent': (1024 * MiB, 10000), 'site
 
 DETAILS = ('name', 'description', 'tags', 'labels', 'visibility', 'expires_at', 'source_ref')
 TAG = re.compile(r'^[\w .:-]{1,40}$')
+AGENT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$')
 LANGUAGE = re.compile(r'^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$')
 ASSET_ID = re.compile(r'^a-[0-9a-f]{24}$')
 UPLOAD_ID = re.compile(r'^u-[0-9a-f]{24}$')
@@ -146,13 +145,15 @@ class Principal:
 
     agent_id: the verified calling agent. user_id: the verified user the call is for. account: the verified owner
     account of the calling agent (or the user's own id). site_owner: the call belongs to the store's own owner.
-    local: the caller is this computer (a store on the user's own computer, which has one owner).
+    local: the caller is this computer (a store on the user's own computer, which has one owner). agent_name: the
+    calling agent's name as Plaza registered it ('' when Plaza didn't say), which picks a named agent's quota.
     """
     agent_id: str = ''
     user_id: str = ''
     account: str = ''
     site_owner: bool = False
     local: bool = False
+    agent_name: str = ''
 
     @property
     def verified(self) -> bool:
@@ -167,11 +168,14 @@ class Limits:
     min_free_bytes: int = 2 * 1024 * MiB
     upload_seconds: int = 1800
     uploads_per_owner: int = 4
+    agent_quotas: Mapping[str, Tuple[int, int]] = field(default_factory=dict)
 
     @classmethod
     def from_config(cls, config: Optional[Mapping[str, Any]] = None) -> 'Limits':
         """Limits from a store's configuration: `quotas` {kind: {bytes, assets}}, `type_max_bytes` {type: bytes},
-        `max_total_bytes`, `min_free_bytes`, `upload_seconds`, `uploads_per_owner`."""
+        `max_total_bytes`, `min_free_bytes`, `upload_seconds`, `uploads_per_owner`, and `agent_quotas`
+        {agent name: {bytes, assets}}: the quota of each named agent of the store's own owner, in place of the agent
+        kind's (AssetStore.recognize)."""
         config = dict(config or {})
         quotas = dict(DEFAULT_QUOTAS)
         for kind, value in dict(config.get('quotas') or {}).items():
@@ -179,6 +183,12 @@ class Limits:
                 raise ValueError(f'Unknown quota owner kind: {kind}')
             quotas[kind] = (_whole(value.get('bytes', quotas[kind][0]), 'quota bytes'),
                             _whole(value.get('assets', quotas[kind][1]), 'quota assets'))
+        agent_quotas = {}
+        for name, value in dict(config.get('agent_quotas') or {}).items():
+            if not isinstance(name, str) or not AGENT_NAME.fullmatch(name) or not isinstance(value, Mapping):
+                raise ValueError(f'An agent quota names one agent: {str(name)[:40]}')
+            agent_quotas[name] = (_whole(value.get('bytes', quotas['agent'][0]), 'quota bytes'),
+                                  _whole(value.get('assets', quotas['agent'][1]), 'quota assets'))
         type_max = {name: spec['max_bytes'] for name, spec in TYPES.items()}
         for name, value in dict(config.get('type_max_bytes') or {}).items():
             if name not in TYPES:
@@ -189,7 +199,8 @@ class Limits:
                    min_free_bytes=_whole(config.get('min_free_bytes', cls.min_free_bytes), 'min_free_bytes'),
                    upload_seconds=max(60, _whole(config.get('upload_seconds', cls.upload_seconds), 'upload_seconds')),
                    uploads_per_owner=max(1, _whole(config.get('uploads_per_owner', cls.uploads_per_owner),
-                                                   'uploads_per_owner')))
+                                                   'uploads_per_owner')),
+                   agent_quotas=agent_quotas)
 
 
 def _whole(value: Any, field: str) -> int:
@@ -251,6 +262,8 @@ class AssetStore:
         if not self.blobs.supports_blobs():
             raise ValueError(f'{self.blobs.__class__.__name__} does not store blobs.')
         self.limits = limits or Limits.from_config()
+        # The owner keys of the named agents with a quota of their own (recognize), as their calls show them.
+        self._named_agents: Dict[str, str] = {}
         self.clock = clock
         self.lock = threading.RLock()
         # Where each kind of asset is kept; uploads are always staged in `blob_pool` (the built-in files store).
@@ -290,10 +303,6 @@ class AssetStore:
             return None
         rows = self._rows(ASSETS, asset_id)
         return rows[0] if rows else None
-
-    def upload(self, upload_id: Any) -> Optional[Dict[str, Any]]:
-        """The stored record of an unfinished upload, without any access check."""
-        return self._upload(upload_id)
 
     def _upload(self, upload_id: Any) -> Optional[Dict[str, Any]]:
         if not isinstance(upload_id, str) or not UPLOAD_ID.fullmatch(upload_id):
@@ -414,26 +423,32 @@ class AssetStore:
             details['expires_at'] = expires
         return details
 
-    def _disk_free(self) -> Optional[int]:
-        place = getattr(self.blobs, 'root_path', None) or os.path.dirname(os.path.abspath(
-            str(getattr(self.blobs, 'db_path', '') or ''))) or None
-        if not place or not os.path.isdir(place):
-            return None
-        return shutil.disk_usage(place).free
+    def recognize(self, principal: Principal) -> None:
+        """Give a calling agent the quota its name has in `agent_quotas`, when it is one of the store owner's own agents
+        and Plaza named it. Each call shows the store who calls, so a restarted store learns it again with the agent's
+        first call, before that call writes anything."""
+        name = principal.agent_name
+        if principal.site_owner and principal.agent_id and name and name in self.limits.agent_quotas:
+            self._named_agents[Owner('agent', principal.agent_id).key] = name
+
+    def quota(self, owner: Owner) -> Tuple[int, int]:
+        """(bytes, assets) `owner` may keep: its named agent's quota, else its kind's."""
+        name = self._named_agents.get(owner.key) if owner.kind == 'agent' else None
+        return self.limits.agent_quotas[name] if name in self.limits.agent_quotas else self.limits.quotas[owner.kind]
 
     def usage(self, owner: Owner) -> Dict[str, int]:
         """What `owner` keeps now, open uploads included, and its quota."""
         records = [r for r in self._rows(ASSETS, {'owner_key': owner.key}) if r.get('status') == 'ready']
         uploads = [u for u in self._rows(UPLOADS, {'owner_key': owner.key}) if u.get('expires', 0) > self.clock()]
-        quota_bytes, quota_assets = self.limits.quotas[owner.kind]
+        quota_bytes, quota_assets = self.quota(owner)
         return {'bytes': sum(r['size'] for r in records) + sum(u['size'] for u in uploads),
                 'assets': len(records), 'uploads': len(uploads),
                 'quota_bytes': quota_bytes, 'quota_assets': quota_assets}
 
-    def _check_room(self, owner: Owner, size: int, replacing: Optional[Mapping[str, Any]], store: Optional[str] = None,
+    def _check_room(self, owner: Owner, size: int, replacing: Optional[Mapping[str, Any]], store: str,
                     *, upload: bool = True, new_asset: Optional[bool] = None) -> None:
         """Refuse a write of `size` more bytes that would go over the owner's quota, the store's total, or the free
-        space kept on the disk that holds `store` (the built-in files store when None)."""
+        space kept on the disk that holds `store` (every caller names one: stores.for_type or store_of)."""
         used = self.usage(owner)
         freed = replacing['size'] if replacing else 0
         new_asset = not replacing if new_asset is None else new_asset
@@ -445,7 +460,7 @@ class AssetStore:
         total += sum(u['size'] for u in self._rows(UPLOADS) if u.get('expires', 0) > self.clock())
         if total - freed + size > self.limits.max_total_bytes:
             raise AssetError(507, 'The asset store is full.')
-        free = self.stores.free_bytes(store) if store else self._disk_free()
+        free = self.stores.free_bytes(store)
         if free is not None and free - size < self.limits.min_free_bytes:
             raise AssetError(507, 'The disk is too full to keep this asset.')
 
@@ -668,29 +683,6 @@ class AssetStore:
         page = rows[start:start + limit]
         following = start + limit if start + limit < len(rows) else None
         return {'assets': page, 'next_cursor': str(following) if following is not None else None}
-
-    def tagged(self, tag: str, *, asset_type: Optional[str] = None, owner_kind: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Every ready, unexpired asset carrying `tag`, of every owner, newest first, without any access check (like
-        record()). For the store's own agent when it decides itself who may see each one, as AssetStorage's Phema
-        library does with Plaza's lists; a caller is shown only what that decision allows, through public_view."""
-        if not isinstance(tag, str) or not TAG.fullmatch(tag):
-            raise AssetError(422, 'Invalid tag.')
-        rows = [r for r in self._rows(ASSETS, {'asset_type': asset_type} if asset_type else None)
-                if r.get('status') == 'ready' and not self._expired(r) and tag in (r.get('tags') or [])
-                and (owner_kind is None or r['owner']['kind'] == owner_kind)]
-        rows.sort(key=lambda r: (-r['updated_at'], r['id']))
-        return rows
-
-    def content(self, record: Mapping[str, Any], limit: int) -> bytes:
-        """The whole file of an asset record of at most `limit` bytes, without any access check (see tagged())."""
-        if self.is_collection(record):
-            raise AssetError(422, f"A {record['asset_type']} has no file to read.")
-        if record['size'] > limit:
-            raise AssetError(413, f'The asset is larger than {limit} bytes.')
-        data = self._pool_of(record).read_blob(self._blob_key(record), 0, record['size'])
-        if data is None or len(data) != record['size']:
-            raise AssetError(503, "The asset's bytes are unavailable.")
-        return data
 
     # ---- collections: tables, vector sets, graphs ------------------------------------------------------------
 

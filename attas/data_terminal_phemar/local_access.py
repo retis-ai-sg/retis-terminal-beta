@@ -148,10 +148,6 @@ class LocalAccess:
     def gated(self, path):
         return path.startswith(GATED) and not path.startswith(OPEN)
 
-    def require(self, request):
-        if not self.allowed(request):
-            raise HTTPException(403, MESSAGE)
-
     def grant(self, request, response):
         response.set_cookie(self.name, self.value(browser_proof(request)), httponly=True, samesite='strict', path='/',
                             secure=request.url.scheme == 'https')

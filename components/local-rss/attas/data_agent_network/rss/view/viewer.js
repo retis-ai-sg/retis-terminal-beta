@@ -9,7 +9,7 @@ const KEPT_LIMIT=280000; // the Terminal keeps at most 300 KB of escaped JSON pe
 const WAKE_MS=30000; // the confined runtime holds one timer for at most 30 seconds
 const RETRY_MS=60000; // a feed never read yet is tried again after a minute, not after its interval
 const FREQUENCIES=[[0,'Manual'],[60,'1 min'],[300,'5 min'],[900,'15 min'],[1800,'30 min'],[3600,'1 hour'],[21600,'6 hours'],[86400,'1 day']];
-const ZH={'RSS Viewer':'RSS 閱讀器','Refresh':'更新','Feeds':'訂閱來源','How to Use':'使用說明','Add feed':'新增訂閱','Feed URL':'訂閱網址','Name (optional)':'名稱（選填）','Frequency':'更新頻率','Search articles':'搜尋文章','All feeds':'所有訂閱','Manual':'手動','1 min':'1 分鐘','5 min':'5 分鐘','15 min':'15 分鐘','30 min':'30 分鐘','1 hour':'1 小時','6 hours':'6 小時','1 day':'1 天','Edit':'編輯','Remove':'移除','Cancel':'取消','Save feed':'儲存訂閱','No articles yet. Add a feed, then refresh.':'尚無文章。請新增訂閱並更新。','Select an article to read.':'選取文章閱讀。','Reading feed content':'閱讀訂閱內容','Loading…':'載入中…','Snapshot':'快照','View Content':'檢視內容','No saved snapshots.':'沒有已儲存的快照。','Snapshot content · refresh is off.':'快照內容 · 已關閉更新。','Settings could not be saved: ':'無法儲存設定：','A feed with this URL already exists.':'此訂閱網址已存在。','Use a public HTTP or HTTPS feed URL.':'請使用公開的 HTTP 或 HTTPS 訂閱網址。','Add up to 100 feeds.':'最多可新增 100 個訂閱。','Updated':'已更新','articles':'篇文章','feed errors':'個訂閱錯誤','Last content kept; refresh failed: ':'保留上次內容；更新失敗：','No articles match.':'沒有符合的文章。','Group (optional)':'群組（選填）','Group name':'群組名稱','Other':'未分組','feeds':'個訂閱','Rename':'重新命名','Remove group':'移除群組','Import OPML':'匯入 OPML','Export OPML':'匯出 OPML','Choose file':'選擇檔案','Import':'匯入','Close':'關閉','Paste OPML here, or choose an OPML file.':'在此貼上 OPML，或選擇 OPML 檔案。','Copy this OPML into another reader.':'將此 OPML 複製到其他閱讀器。','Imported':'已匯入','already listed':'個已存在','over the limit':'個超過上限','No feeds found in this OPML.':'此 OPML 中沒有訂閱。','All in':'全部：','Groups need the updated RSS Viewer. In New Data Browser, select RSS Viewer, click 更新 and open a new one.':'群組需要更新後的 RSS 閱讀器。請在「新增資料瀏覽器」選取 RSS Viewer，按「更新」後開啟新的閱讀器。','Use a public HTTP or HTTPS feed URL without credentials or a custom port.':'請使用公開的 HTTP 或 HTTPS 訂閱網址，不含帳號密碼或自訂連接埠。','The feed hostname could not be resolved.':'找不到這個訂閱網址的主機。','Feeds must resolve only to public internet addresses.':'訂閱網址只能指向公開的網際網路位址。','The feed redirected too many times.':'這個訂閱轉址太多次。','The feed redirected from HTTPS to HTTP.':'這個訂閱從 HTTPS 轉址到 HTTP，已停止讀取。','The feed returned an unsupported compressed response.':'這個訂閱回應了不支援的壓縮格式。','The feed exceeds the 1 MB size limit.':'這個訂閱超過 1 MB 的大小上限。','The feed could not be retrieved.':'無法取得這個訂閱。','The feed is empty or too large.':'這個訂閱是空的，或內容太大。','Feed document types and entity declarations are not supported.':'不支援含文件類型或實體宣告的訂閱。','The response is not valid RSS or Atom XML.':'回應的內容不是有效的 RSS 或 Atom XML。','The response is not an RSS or Atom feed.':'回應的內容不是 RSS 或 Atom 訂閱。',"The feed's certificate could not be verified.":'無法驗證這個訂閱網站的憑證。','The feed could not be reached within the time limit.':'這個訂閱在時限內沒有回應。','The feed could not be reached.':'無法連上這個訂閱。'};
+const ZH={'RSS Viewer':'RSS 閱讀器','Paste OPML or choose an OPML file.':'請貼上 OPML，或選擇 OPML 檔案。','Use an OPML document up to 100 KB.':'OPML 文件不可超過 100 KB。','OPML with a document type or entity declarations is not supported.':'不支援含有文件類型或實體宣告的 OPML。','This is not an OPML document.':'這不是 OPML 文件。','The RSS source returned no feed results.':'RSS 來源沒有傳回結果。','Refresh':'更新','Feeds':'訂閱來源','How to Use':'使用說明','Add feed':'新增訂閱','Feed URL':'訂閱網址','Name (optional)':'名稱（選填）','Frequency':'更新頻率','Search articles':'搜尋文章','All feeds':'所有訂閱','Manual':'手動','1 min':'1 分鐘','5 min':'5 分鐘','15 min':'15 分鐘','30 min':'30 分鐘','1 hour':'1 小時','6 hours':'6 小時','1 day':'1 天','Edit':'編輯','Remove':'移除','Cancel':'取消','Save feed':'儲存訂閱','No articles yet. Add a feed, then refresh.':'尚無文章。請新增訂閱並更新。','Select an article to read.':'選取文章閱讀。','Reading feed content':'閱讀訂閱內容','Loading…':'載入中…','Snapshot':'快照','View Content':'檢視內容','No saved snapshots.':'沒有已儲存的快照。','Snapshot content · refresh is off.':'快照內容 · 已關閉更新。','Settings could not be saved: ':'無法儲存設定：','A feed with this URL already exists.':'此訂閱網址已存在。','Use a public HTTP or HTTPS feed URL.':'請使用公開的 HTTP 或 HTTPS 訂閱網址。','Add up to 100 feeds.':'最多可新增 100 個訂閱。','Updated':'已更新','articles':'篇文章','feed errors':'個訂閱錯誤','Last content kept; refresh failed: ':'保留上次內容；更新失敗：','No articles match.':'沒有符合的文章。','Group (optional)':'群組（選填）','Group name':'群組名稱','Other':'未分組','feeds':'個訂閱','Rename':'重新命名','Remove group':'移除群組','Import OPML':'匯入 OPML','Export OPML':'匯出 OPML','Choose file':'選擇檔案','Import':'匯入','Close':'關閉','Paste OPML here, or choose an OPML file.':'在此貼上 OPML，或選擇 OPML 檔案。','Copy this OPML into another reader.':'將此 OPML 複製到其他閱讀器。','Imported':'已匯入','already listed':'個已存在','over the limit':'個超過上限','No feeds found in this OPML.':'此 OPML 中沒有訂閱。','All in':'全部：','Groups need the updated RSS Viewer. In New Data Browser, select RSS Viewer, click 更新 and open a new one.':'群組需要更新後的 RSS 閱讀器。請在「新增資料瀏覽器」選取 RSS Viewer，按「更新」後開啟新的閱讀器。','Use a public HTTP or HTTPS feed URL without credentials or a custom port.':'請使用公開的 HTTP 或 HTTPS 訂閱網址，不含帳號密碼或自訂連接埠。','The feed hostname could not be resolved.':'找不到這個訂閱網址的主機。','Feeds must resolve only to public internet addresses.':'訂閱網址只能指向公開的網際網路位址。','The feed redirected too many times.':'這個訂閱轉址太多次。','The feed redirected from HTTPS to HTTP.':'這個訂閱從 HTTPS 轉址到 HTTP，已停止讀取。','The feed returned an unsupported compressed response.':'這個訂閱回應了不支援的壓縮格式。','The feed exceeds the 1 MB size limit.':'這個訂閱超過 1 MB 的大小上限。','The feed could not be retrieved.':'無法取得這個訂閱。','The feed is empty or too large.':'這個訂閱是空的，或內容太大。','Feed document types and entity declarations are not supported.':'不支援含文件類型或實體宣告的訂閱。','The response is not valid RSS or Atom XML.':'回應的內容不是有效的 RSS 或 Atom XML。','The response is not an RSS or Atom feed.':'回應的內容不是 RSS 或 Atom 訂閱。',"The feed's certificate could not be verified.":'無法驗證這個訂閱網站的憑證。','The feed could not be reached within the time limit.':'這個訂閱在時限內沒有回應。','The feed could not be reached.':'無法連上這個訂閱。'};
 const HELP='A new viewer starts with the RSS source\'s Chinese finance and business feeds, in groups. Under Feeds, edit, disable or remove feeds or whole groups, rename a group, or add public RSS or Atom URLs (100 at most) with a group name; each feed has its own frequency or Manual mode. Import OPML takes a feed list exported by another reader (a file or pasted text); Export OPML shows yours to copy. The RSS Feed Groups panel from Plaza can add groups of checked feeds here once you allow it in its permissions (♧). Automatic refresh runs while this viewer is open, including retries after errors. Closing it pauses refresh. Settings and the last content stay in your Terminal. The reader shows text supplied by the feed, which may be an excerpt. Feed content cannot run scripts or load images. Snapshot mode only reads a saved result.';
 function mount(root,bridge){
  const context=bridge.context||{};let language=/^zh/i.test(context.locale||'')?'zh':'en';
@@ -61,7 +61,7 @@ function mount(root,bridge){
  // A click while a read runs waits for it, then acts (it used to be dropped without a word).
  const idle=()=>new Promise(resolve=>{const check=()=>busy&&!disposed?setTimeout(check,150):resolve();check();});
  // An AI app's action (`raise`) gets the error back as well as the note.
- const action=(fn,raise=false)=>async()=>{while(busy&&!disposed)await idle();if(disposed){if(raise)throw Error('The view closed.');return;}busy=true;refresh.disabled=true;try{return await fn();}catch(error){note(error.message,true);if(raise)throw error;}finally{busy=false;refresh.disabled=false;schedule();}};
+ const action=(fn,raise=false)=>async()=>{while(busy&&!disposed)await idle();if(disposed){if(raise)throw Error('The view closed.');return;}busy=true;refresh.disabled=true;try{return await fn();}catch(error){note(t(error.message),true);if(raise)throw error;}finally{busy=false;refresh.disabled=false;schedule();}};
  const serial=fn=>action(fn,true)();
  function resetForm(){editing=-1;url.value='';name.value='';groupName.value='';frequency.value='900';add.textContent=t('Add feed');cancel.hidden=true;}
  cancel.onclick=resetForm;
@@ -121,7 +121,7 @@ function mount(root,bridge){
  importButton.onclick=()=>{transfer.hidden=false;opmlText.removeAttribute('readonly');opmlText.value='';transferNote.textContent=t('Paste OPML here, or choose an OPML file.');chooseFile.hidden=typeof bridge.pickTextFile!=='function';importNow.hidden=false;opmlText.focus();};
  exportButton.onclick=()=>{transfer.hidden=false;opmlText.setAttribute('readonly','');opmlText.value=globalThis.RSSOPML.write(settings(),t('RSS Viewer'));transferNote.textContent=t('Copy this OPML into another reader.');chooseFile.hidden=true;importNow.hidden=true;};
  closeTransfer.onclick=()=>{transfer.hidden=true;opmlText.value='';};
- chooseFile.onclick=async()=>{try{const file=await bridge.pickTextFile();if(file?.text!=null)opmlText.value=file.text;}catch(error){note(error.message,true);}};
+ chooseFile.onclick=async()=>{try{const file=await bridge.pickTextFile();if(file?.text!=null)opmlText.value=file.text;}catch(error){note(t(error.message),true);}};
  importNow.onclick=action(()=>importOPML(opmlText.value,()=>{transfer.hidden=true;opmlText.value='';}));
  async function importOPML(text,taken=()=>{}){
   const found=globalThis.RSSOPML.parse(text).feeds;if(!found.length)throw Error(t('No feeds found in this OPML.'));
@@ -233,9 +233,9 @@ function mount(root,bridge){
     failure=error;}
   }
   renderFeeds();render();
-  if(failure&&!answered){note(t('Last content kept; refresh failed: ')+failure.message,true);return;}
+  if(failure&&!answered){note(t('Last content kept; refresh failed: ')+t(failure.message),true);return;}
   const errors=Object.values(rows).filter(r=>r.status==='error').length;
-  note(failure?t('Last content kept; refresh failed: ')+failure.message:t('Updated')+' · '+articles().length+' '+t('articles')+(errors?' · '+errors+' '+t('feed errors'):''),Boolean(failure)||errors>0);
+  note(failure?t('Last content kept; refresh failed: ')+t(failure.message):t('Updated')+' · '+articles().length+' '+t('articles')+(errors?' · '+errors+' '+t('feed errors'):''),Boolean(failure)||errors>0);
   await keep();
  }
  // Each time it opens, a viewer saves the feeds it shows. A list that is only the Phema's default is not this panel's
@@ -260,7 +260,7 @@ function mount(root,bridge){
   clearTimeout(timer);if(disposed)return;
   const now=Date.now(),waits=feeds.map(f=>due(f,now)).filter(wait=>wait!=null);
   const wait=Math.min(WAKE_MS,...waits);
-  timer=setTimeout(async()=>{if(!busy){busy=true;try{await load(false);}catch(error){note(error.message,true);}finally{busy=false;}}schedule();},Math.max(1000,wait));
+  timer=setTimeout(async()=>{if(!busy){busy=true;try{await load(false);}catch(error){note(t(error.message),true);}finally{busy=false;}}schedule();},Math.max(1000,wait));
  }
  refresh.onclick=action(()=>load(true));search.oninput=render;filter.onchange=render;
  // --- What an AI app may ask (release.py VIEWER_ACTIONS) ----------------------------------------------------------------
@@ -379,8 +379,8 @@ function mount(root,bridge){
  if(context.sourceMode==='snapshot'){
   refresh.hidden=true;configure.hidden=true;picker=el('select');const view=btn('View Content');picker.setAttribute('aria-label',t('Snapshot'));bar.append(picker,view);view.disabled=true;
   savedLoading=Promise.resolve().then(()=>bridge.snapshots()).then(value=>{if(disposed)return;savedList=value?.snapshots||[];for(const row of savedList)picker.append(option(snapshotLabel(row),row.id));view.disabled=!picker.options.length;if(view.disabled)note(t('No saved snapshots.'));})
-   .catch(error=>{savedList=[];savedProblem=error.message;note(error.message,true);});
-  view.onclick=async()=>{try{await openSnapshot(picker.value);}catch(error){note(error.message,true);}};
+   .catch(error=>{savedList=[];savedProblem=error.message;note(t(error.message),true);});
+  view.onclick=async()=>{try{await openSnapshot(picker.value);}catch(error){note(t(error.message),true);}};
   render();return stop;
  }
  if(context.sourceMode&&context.sourceMode!=='parameters'){note('Select parameters or a saved snapshot.',true);refresh.disabled=true;return stop;}
@@ -389,7 +389,7 @@ function mount(root,bridge){
   await offerDefaults();
   if(bridge.kept?.read){const saved=await bridge.kept.read(KEPT);const value=saved?.value||saved;if(value?.source===source){rows=value.rows||{};last={};renderFeeds();render();}}
   config.hidden=feeds.length>0;await action(()=>load(true))();
- }).catch(error=>note(error.message,true));
+ }).catch(error=>note(t(error.message),true));
  return stop;
 }
 globalThis.RSSViewer=Object.freeze({mount});

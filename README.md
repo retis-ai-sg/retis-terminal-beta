@@ -22,6 +22,7 @@ Retis Terminal 是在您自己電腦上執行的投資研究工具。安裝後�
 | --- | --- |
 | [使用指南（PDF，2026/12/10）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.2.0-beta/Retis-Terminal-beta-user-guide.zh-TW.pdf) | [User guide (PDF, 2026-12-10)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.2.0-beta/Retis-Terminal-beta-user-guide.en.pdf) |
 | [策略監看手冊（PDF，2026/12/10）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.2.0-beta/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) | [Strategy Monitor handbook (PDF in Chinese, 2026-12-10)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.2.0-beta/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) |
+| [關於 Retis Terminal 與 Attas](docs/zh-TW/about.md) | [About Retis Terminal and Attas](docs/en/about.md) |
 | [Mac 安裝](docs/zh-TW/install-mac.md) | [Install on Mac](docs/en/install-mac.md) |
 | [Windows 安裝](docs/zh-TW/install-windows.md) | [Install on Windows](docs/en/install-windows.md) |
 | [第一次使用](docs/zh-TW/first-run.md) | [First run](docs/en/first-run.md) |
@@ -31,6 +32,9 @@ Retis Terminal 是在您自己電腦上執行的投資研究工具。安裝後�
 | [本機 LLM 與本機對話](docs/zh-TW/local-chat.md) | [Local LLM and Local Chat](docs/en/local-chat.md) |
 | [工作區、視窗與搜尋](docs/zh-TW/workspace.md) | [Workspaces, windows and search](docs/en/workspace.md) |
 | [網站上的頁面與 AI 功能](docs/zh-TW/pages.md) | [Pages on the site and AI features](docs/en/pages.md) |
+| [論壇](docs/zh-TW/forum.md) | [Forum](docs/en/forum.md) |
+| [Retis 通知](docs/zh-TW/notify.md) | [Retis Notify](docs/en/notify.md) |
+| [市集](docs/zh-TW/marketplace.md) | [Marketplace](docs/en/marketplace.md) |
 | [個股頁、台股每日盤勢與交易台](docs/zh-TW/market-pages.md) | [Stock page, Taiwan Market Watch and Market Desk](docs/en/market-pages.md) |
 | [策略監看入門](docs/zh-TW/strategy-monitor.md) | [Strategy Monitor basics](docs/en/strategy-monitor.md) |
 | [策略建構器教學](docs/zh-TW/strategy-builder.md) | [Strategy Builder tutorial](docs/en/strategy-builder.md) |

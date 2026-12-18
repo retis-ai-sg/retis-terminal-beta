@@ -15,11 +15,22 @@ or `audit` level, else write), `Default: Read` and `Default: Write` for what the
 `Manager: Control` (start, stop, restart, logs, data downloads) and `Manager: Configure` (settings, keys, update, roll
 back, remove, and the component's `admin_operations`). A declaration that isn't valid shares nothing. A stream is a read
 unless the component declares it a write (`meta.write_streams`): Local LLM's `llm_chat_stream` asks a question.
+
+**Both ways, and files** (Alvin, 2026-12-15: "the pairing should let the second device choose one way or both ways",
+then "Build, both ways preset, and make file transfer allowed"; docs/plans/agents-across-computers.md, "Both ways and
+files"). Another computer's Manager that asks to pair says how its own door is reached (`computer`: its Manager's id and
+its door's pin), signed with the key the code the owner compares is made from. Approving it both ways (`approve(...,
+both=True)`) keeps that, and this computer's Manager then pairs with that one (agent.py); its answer to `/pair/status`
+gives this computer's own pairing key (`back_key`), over the connection the code vouched for. That computer approves the
+request signed with that key by itself (`expect`), only once its owner confirmed the first pairing there. Each pairing
+also says whether this computer takes files from that device (`files`), into the AssetStorage the owner chose here
+(`files_to`): asked at approval (on by default for another computer's Manager), changed on its row.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -38,6 +49,11 @@ FORMER_ROLES = ('Viewer', 'Operator', 'Admin')
 NOTICE = 'open-version'
 PENDING_LIMIT = 20
 PENDING_SECONDS = 86400
+# One address on this network (or Pipeline) keeps at most this many requests waiting, and after the owner denies a
+# request from an address on this network, that address and the denied device wait this long before asking again (P4
+# security review, finding 13: an unpaired host could keep every waiting place full with a fresh key each time).
+WAITING_PER_SOURCE = 3
+DENIED_WAIT_SECONDS = 900
 # When a device was last seen is written to disk at most once a minute a device (a request comes every few seconds while
 # its Terminal is open), so it survives the Manager's restarts. How it came (this network, or Pipeline through Plaza) is
 # written at once when it changes.
@@ -45,8 +61,15 @@ SEEN_SAVE_SECONDS = 60
 # What a device may tell about itself when it asks to pair, beside its name and platform: its model ("iPhone 15 Pro"),
 # its system ("iOS 18.1") and its Retis Terminal version. Each is optional, and one that isn't a short line is left out.
 DETAILS = ('model', 'system', 'app_version')
+# An operation a program names, as `mas_remote_call` takes it (contracts.py).
+OPERATION_NAME = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
 # How a paired device's requests reach this computer.
 VIA = ('network', 'pipeline')
+# Another computer's Retis MAS Manager, as it names itself when it asks to pair (computers.PLATFORM).
+MANAGER_PLATFORM = 'Retis MAS Manager'
+MANAGER_ID = re.compile(r'^[A-Za-z0-9_-]{8,80}$')
+COMPONENT_ID = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
+STORE_ID = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 # Pseudo-operations: the descriptor, a shipped Phema, a view file, and data a call supplies for the component to keep.
 RESOURCE, PHEMAS, VIEWS, SUPPLIED = 'local/v2/resource', 'local/v2/phemas', 'local/v2/views', 'supplied_data'
 DEFAULT_READS = ('data_spec', 'data_availability', 'data_fetch', 'schema_query')
@@ -93,8 +116,9 @@ def peer_operations(descriptor: dict) -> list[str]:
     their Retis MAS Manager, paired with this one like any device, may call for them (`mas_remote_call`; Alvin,
     2026-12-11, "Pair the Managers"; any agent, 2026-12-13): each one of its own whole operations, never a control,
     configure or install one.
-    While the component is shared with devices, every paired device reaches these, even where they are its owner's own
-    (`Devices.refusal`); its other owner-only operations stay on this computer. A component that declares none can't be
+    While the component is shared with devices, every paired device reaches these on this network, even where they are
+    its owner's own (`Devices.refusal`), and through Pipeline only on the computer owner's own account (D1; the door's
+    `_pipeline_allowed`); its other owner-only operations stay on this computer. A component that declares none can't be
     called that way. The callers are programs, such as AI consultants reading untrusted text, so a component never
     declares one that changes stores, keys, sharing, or trust and approval decisions."""
     operations = {name for name in descriptor.get('operations') or [] if isinstance(name, str)}
@@ -102,6 +126,21 @@ def peer_operations(descriptor: dict) -> list[str]:
     names = [name for name in raw if isinstance(name, str)] if isinstance(raw, list) else []
     return [name for name in dict.fromkeys(names) if 0 < len(name) <= 64 and name in operations
             and name not in CONTROL_OPERATIONS + CONFIGURE_OPERATIONS + INSTALL_OPERATIONS][:50]
+
+
+def remote_calls(descriptor: dict) -> list[str]:
+    """The operations a program on this computer declares it calls on the owner's other computers (`meta.remote_calls`
+    in the descriptor it serves this computer), as it declares `site_calls`: `mas_remote_call` sends only those for it
+    (P4 security review, finding 11). One that declares none can't call there at all."""
+    raw = _declared(descriptor or {}, 'remote_calls')
+    names = [name for name in raw if isinstance(name, str)] if isinstance(raw, list) else []
+    return [name for name in dict.fromkeys(names) if OPERATION_NAME.fullmatch(name)][:16]
+
+
+def sends_files(descriptor: dict) -> bool:
+    """Whether a program on this computer declares it sends files of this computer to the owner's other computers
+    (`meta.sends_files`, as it declares `remote_calls`): `mas_file_send` sends only for one that does (files.py)."""
+    return _declared(descriptor or {}, 'sends_files') is True
 
 
 def write_streams(descriptor: dict) -> list[str]:
@@ -158,11 +197,6 @@ def component_card(descriptor: dict) -> tuple[dict, dict]:
     return card, levels
 
 
-def own_groups(card: dict, levels: dict) -> list[dict]:
-    """A component's own groups, {name, level}, as a role names them: Control and Configure are role words of their own."""
-    return [{'name': group['name'], 'level': levels.get(group['name'], 'write')}
-            for group in card['meta'].get('permission_groups') or []
-            if isinstance(group, dict) and levels.get(group['name']) in OPEN_LEVELS]
 
 
 def call_names(card: dict, operation: str, parameters) -> list[str]:
@@ -205,7 +239,7 @@ class Devices:
         except (OSError, ValueError):
             data = {}
         data = data if isinstance(data, dict) else {}
-        for key in ('requests', 'devices', 'denied', 'revoked'):
+        for key in ('requests', 'devices', 'denied', 'revoked', 'denied_sources', 'expected'):
             data[key] = data.get(key) if isinstance(data.get(key), dict) else {}
         data['sharing'] = data.get('sharing') is True
         if self._open_version(data):
@@ -246,7 +280,7 @@ class Devices:
     def _write(self, data: dict | None = None):
         temporary = self.path.with_suffix('.tmp')
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
+        with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as handle:
             json.dump(self.data if data is None else data, handle, indent=2, sort_keys=True)
         os.replace(temporary, self.path)
 
@@ -270,6 +304,12 @@ class Devices:
         for device, request in list(self.data['requests'].items()):
             if now - float(request.get('created') or 0) > PENDING_SECONDS:
                 del self.data['requests'][device]
+        for source, when in list(self.data['denied_sources'].items()):
+            if not isinstance(when, (int, float)) or now - when > DENIED_WAIT_SECONDS:
+                del self.data['denied_sources'][source]
+        for device, expected in list(self.data['expected'].items()):
+            if not isinstance(expected, dict) or now > float(expected.get('until') or 0):
+                del self.data['expected'][device]
 
     # ----- sharing
     @property
@@ -296,28 +336,54 @@ class Devices:
                 self._write()
 
     # ----- pairing (the door)
-    def request(self, key: bytes, name: str, platform: str, commitment: str, details: dict | None = None) -> dict:
-        """A device asks to pair: kept until the owner decides (at most PENDING_LIMIT waiting, each for a day)."""
+    def request(self, key: bytes, name: str, platform: str, commitment: str, details: dict | None = None, *,
+                via: str = 'network', source: str | None = None, computer=None) -> dict:
+        """A device asks to pair: kept until the owner decides (at most PENDING_LIMIT waiting, each for a day). `via`
+        'pipeline': the owner's other computer asked through Plaza (docs/plans/agents-across-computers.md, P3), which the
+        owner's page says beside the request. `source` is where it asked from (the door gives the address on this
+        network, or Pipeline and the account): at most WAITING_PER_SOURCE wait from one, and after a denial on this
+        network the address and the device wait DENIED_WAIT_SECONDS."""
         device = paired.device_id(key)
         platform = _label(platform or 'unknown', 'platform')
         told = _details(details)
+        # Another computer's Manager says how its own door is reached, for pairing both ways (`approve`).
+        offer = _offer(computer) if platform == MANAGER_PLATFORM else None
         if not isinstance(commitment, str) or len(commitment) != 64 or any(c not in '0123456789abcdef' for c in commitment):
             raise DeviceError('The pairing request needs a commitment.')
+        source = str(source)[:200] if source else None
+        reported, known = None, None
         with self.lock:
             self._expire()
             if device in self.data['devices']:
-                self._renamed_by_device(self.data['devices'][device], name)
-                return {'device': device, 'state': 'approved'}
-            name = _device_name(name)
-            if device not in self.data['requests'] and len(self.data['requests']) >= PENDING_LIMIT:
-                raise DeviceError('Too many devices are waiting for approval on this computer. Try again later.')
-            manager_nonce = secrets.token_bytes(32)
-            self.data['requests'][device] = {'key': paired.b64(key), 'name': name, 'platform': platform, **told,
-                                             'commitment': commitment, 'manager_nonce': paired.b64(manager_nonce),
-                                             'created': self.clock()}
-            self.data['denied'].pop(device, None)
-            self.data['revoked'].pop(device, None)
-            self._write()
+                known = self.data['devices'][device]['name']
+                reported = self._reported_by_device(self.data['devices'][device], name)
+            else:
+                name = _device_name(name)
+                now = self.clock()
+                denied = self.data['denied'].get(device)
+                if isinstance(denied, (int, float)) and now - denied < DENIED_WAIT_SECONDS:
+                    raise DeviceError('The owner denied this device here a short while ago. Ask again later.')
+                if source and now - self.data['denied_sources'].get(source, float('-inf')) < DENIED_WAIT_SECONDS:
+                    raise DeviceError('The owner denied a device at this address a short while ago. Ask again later.')
+                if device not in self.data['requests']:
+                    if len(self.data['requests']) >= PENDING_LIMIT:
+                        raise DeviceError('Too many devices are waiting for approval on this computer. Try again later.')
+                    if source and sum(1 for r in self.data['requests'].values() if r.get('source') == source) >= WAITING_PER_SOURCE:
+                        raise DeviceError('Too many devices at this address are waiting for approval on this computer. '
+                                          'Ask its owner to approve or deny them first.')
+                manager_nonce = secrets.token_bytes(32)
+                self.data['requests'][device] = {'key': paired.b64(key), 'name': name, 'platform': platform, **told,
+                                                 'commitment': commitment, 'manager_nonce': paired.b64(manager_nonce),
+                                                 'created': now, **({'via': 'pipeline'} if via == 'pipeline' else {}),
+                                                 **({'source': source} if source else {}),
+                                                 **({'computer': offer} if offer else {})}
+                self.data['denied'].pop(device, None)
+                self.data['revoked'].pop(device, None)
+                self._write()
+        if known is not None:
+            if reported:
+                self._event('device_reported_name', device=device, name=known, reported=reported)
+            return {'device': device, 'state': 'approved'}
         self._event('device_requested', device=device, name=name, platform=platform)
         return {'device': device, 'state': 'pending', 'manager_nonce': paired.b64(manager_nonce)}
 
@@ -333,13 +399,23 @@ class Devices:
                                                   device_key=paired.unb64(request['key'], 32), device_nonce=nonce,
                                                   manager_nonce=paired.unb64(request['manager_nonce'], 32))
             self._write()
+            self._expire()
+            expected = self.data['expected'].get(device)
+            if isinstance(expected, dict) and request['platform'] == MANAGER_PLATFORM:
+                # The owner's other computer pairs back, as its owner chose there and confirmed here (`expect`).
+                return self._approve_expected(device, expected)
         return {'device': device, 'state': 'pending'}
 
     def status(self, device: str) -> dict:
         with self.lock:
             self._expire()
             if device in self.data['devices']:
-                return {'device': device, 'state': 'approved', 'role': self.role_label(device)}
+                entry = self.data['devices'][device]
+                both = entry.get('both') if isinstance(entry.get('both'), dict) else {}
+                return {'device': device, 'state': 'approved', 'role': self.role_label(device),
+                        **({'files': True} if entry.get('files') is True else {}),
+                        # Approved both ways here: this computer's own key, which pairs back with that one.
+                        **({'both': True, 'back_key': both['key']} if both.get('key') else {})}
             if device in self.data['requests']:
                 return {'device': device, 'state': 'pending'}
             for state in ('denied', 'revoked'):
@@ -360,11 +436,6 @@ class Devices:
             return offered  # a new request, or one refused before: it may ask again, and may read that it was refused
 
 
-    def public_key(self, device: str) -> bytes | None:
-        """A paired device's own Ed25519 key, as it paired with it."""
-        with self.lock:
-            entry = self.data['devices'].get(device) if isinstance(device, str) else None
-            return paired.unb64(entry['key'], 32) if isinstance(entry, dict) else None
 
     def paired(self, device: str | None) -> bool:
         with self.lock:
@@ -426,56 +497,166 @@ class Devices:
         with self.lock:
             self._expire()
             waiting = [{'device': device, 'name': r['name'], 'platform': r['platform'], 'created': r['created'],
-                        'code': r.get('code'), **_details(r)} for device, r in self.data['requests'].items()]
+                        'code': r.get('code'), **_details(r), **({'via': 'pipeline'} if r.get('via') == 'pipeline' else {}),
+                        # Another computer's Manager that can be paired both ways; one this computer waits for (`expect`).
+                        **({'both': True} if r.get('computer') else {}),
+                        **({'expected': True} if device in self.data['expected'] else {})}
+                       for device, r in self.data['requests'].items()]
             devices = [{'device': device, 'name': d['name'], 'platform': d['platform'], 'approved': d['approved'],
-                        'last_seen': d.get('last_seen'), **_details(d),
+                        'last_seen': d.get('last_seen'), **_details(d), 'files': d.get('files') is True,
+                        **({'both': True} if isinstance(d.get('both'), dict) else {}),
+                        **({'back_error': d['both']['error']} if isinstance(d.get('both'), dict) and d['both'].get('error') else {}),
                         **{key: d[key] for key in ('last_via', 'last_address', 'former_role') if d.get(key)},
                         'push': bool(d.get('push')),
                         **({'reported_name': d['reported_name']} if d.get('reported_name', d['name']) != d['name'] else {})}
                        for device, d in self.data['devices'].items()]
-        answer = {'sharing': self.sharing, 'shared': list(self.data['shared']), 'notice': self.notice}
+        answer = {'sharing': self.sharing, 'shared': list(self.data['shared']), 'notice': self.notice,
+                  'filesTo': self.files_to()}
         return {**answer, 'requests': sorted(waiting, key=lambda r: r['created']),
                 'devices': sorted(devices, key=lambda d: d['name'].lower())}
 
-    def approve(self, device: str, role: str | None = None) -> dict:
-        """The owner lets a device in. It gets no role (`role`, from a page before the open version, is ignored)."""
+    def approve(self, device: str, role: str | None = None, *, both: bool = False, files: bool = False,
+                own_key: str | None = None) -> dict:
+        """The owner lets a device in. It gets no role (`role`, from a page before the open version, is ignored).
+
+        Another computer's Manager may be approved `both` ways: this computer's Manager then pairs with that one
+        (agent.py, `back`), and its answer to `/pair/status` gives that computer `own_key`, the key this one pairs
+        with, so it approves that request by itself (`expect`). `files`: whether this computer takes files from it."""
         with self.lock:
             request = self.data['requests'].get(device)
             if request is None:
                 raise DeviceError('No pairing request is waiting for this device.')
             if not request.get('code'):
                 raise DeviceError('This device has not finished asking yet; its code shows once it has.')
+            offer = request.get('computer') if isinstance(request.get('computer'), dict) else None
+            if both and (offer is None or not own_key):
+                raise DeviceError('Only another computer\'s Retis MAS Manager pairs both ways.')
             del self.data['requests'][device]
             self.data['devices'][device] = {'key': request['key'], 'name': request['name'], 'platform': request['platform'],
-                                            **_details(request), 'approved': self.clock()}
+                                            **_details(request), 'approved': self.clock(),
+                                            'files': bool(files) and request['platform'] == MANAGER_PLATFORM,
+                                            **({'both': {**offer, 'key': own_key}} if both else {})}
+            self.data['expected'].pop(device, None)
             self._write()
         self._event('device_approved', device=device, name=request['name'])
         return self.status(device)
 
+    def back(self, device: str) -> dict | None:
+        """For a device approved both ways: its Manager's id and its door's pin, which this computer pairs back with."""
+        with self.lock:
+            entry = self.data['devices'].get(device) or {}
+            both = entry.get('both') if isinstance(entry.get('both'), dict) else None
+            return {'manager': both['manager'], 'pin': both['pin'], 'name': entry['name']} if both else None
+
+    def back_result(self, device: str, error: str | None):
+        """How pairing back with that computer went: None when it asked, else why it didn't, for the owner's page."""
+        with self.lock:
+            both = (self.data['devices'].get(device) or {}).get('both')
+            if not isinstance(both, dict):
+                return
+            if error:
+                both['error'] = str(error)[:300]
+            else:
+                both.pop('error', None)
+            self._write()
+
+    def expect(self, key: str, name: str, *, files: bool, manager: str):
+        """The owner confirmed here a pairing that computer approved both ways: the request signed with `key` (its
+        Manager's own, which its `/pair/status` answer gave over the pairing the code vouched for) is approved by
+        itself, now if it waits with its code, else when it has one, within PENDING_SECONDS."""
+        try:
+            device = paired.device_id(paired.unb64(str(key), 32))
+        except ValueError:
+            return None
+        with self.lock:
+            self._expire()
+            if device in self.data['devices']:
+                return self.status(device)
+            expected = {'name': _label(name or 'Another computer', 'computer name'), 'files': files is True,
+                        'manager': str(manager)[:80], 'until': self.clock() + PENDING_SECONDS}
+            self.data['expected'][device] = expected
+            self._write()
+            request = self.data['requests'].get(device)
+            if request is not None and request.get('code') and request['platform'] == MANAGER_PLATFORM:
+                return self._approve_expected(device, self.data['expected'][device])
+        return {'device': device, 'state': 'pending'}
+
+    def _approve_expected(self, device: str, expected: dict) -> dict:
+        """Approve the request `expect` waits for, as the owner chose on that computer; never both ways again."""
+        with self.lock:
+            request = self.data['requests'].pop(device)
+            self.data['expected'].pop(device, None)
+            self.data['devices'][device] = {'key': request['key'], 'name': request['name'], 'platform': request['platform'],
+                                            **_details(request), 'approved': self.clock(), 'files': expected.get('files') is True,
+                                            'both': {'manager': expected['manager'], 'back': True}}
+            self._write()
+        self._event('device_approved', device=device, name=request['name'], both=True)
+        return self.status(device)
+
+    def files_from(self, device: str | None) -> bool:
+        """Whether this computer takes files from that paired device."""
+        with self.lock:
+            entry = self.data['devices'].get(device) if isinstance(device, str) else None
+            return isinstance(entry, dict) and entry.get('files') is True
+
+    def set_files(self, device: str, on: bool) -> dict:
+        with self.lock:
+            entry = self.data['devices'].get(device)
+            if entry is None:
+                raise DeviceError('That device is not paired with this computer.')
+            if on and entry.get('platform') != MANAGER_PLATFORM:
+                raise DeviceError('Only another computer\'s Retis MAS Manager sends files here.')
+            entry['files'] = bool(on)
+            self._write()
+        return {'device': device, 'files': bool(on)}
+
+    def files_to(self) -> dict | None:
+        """The AssetStorage on this computer that keeps the files paired computers send ({component, store}), as the
+        owner chose it; None until chosen (the door then takes the only one installed)."""
+        with self.lock:
+            place = self.data.get('files_to')
+            return dict(place) if isinstance(place, dict) and COMPONENT_ID.fullmatch(str(place.get('component') or '')) else None
+
+    def set_files_to(self, component: str | None, store: str | None = None) -> dict | None:
+        with self.lock:
+            if component is None:
+                self.data.pop('files_to', None)
+            else:
+                if not COMPONENT_ID.fullmatch(str(component)) or (store is not None and not STORE_ID.fullmatch(str(store))):
+                    raise DeviceError('Choose an AssetStorage on this computer.')
+                self.data['files_to'] = {'component': component, **({'store': store} if store else {})}
+            self._write()
+        return self.files_to()
+
     def deny(self, device: str) -> dict:
+        """The owner turns a request away. The device, and the address on this network it asked from, wait
+        DENIED_WAIT_SECONDS before they ask again (Pipeline is the owner's own account: no wait)."""
         with self.lock:
             request = self.data['requests'].pop(device, None)
             if request is None:
                 raise DeviceError('No pairing request is waiting for this device.')
             self.data['denied'][device] = self.clock()
+            source = request.get('source')
+            if isinstance(source, str) and source and request.get('via') != 'pipeline':
+                self.data['denied_sources'][source] = self.clock()
             self._write()
         self._event('device_denied', device=device, name=request['name'])
         return self.status(device)
 
-    def _renamed_by_device(self, entry: dict, name):
-        """A paired device that asks again gives its name again: it becomes the device's own name, unless the owner
-        named the device here, whose name stays and keeps the device's beside it. A missing name changes nothing."""
+    def _reported_by_device(self, entry: dict, name) -> str | None:
+        """A paired device that asks again gives its name again. It never renames itself (P4 security review, finding
+        6: a phone could call itself "Retis MAS Manager on Office"): the record keeps the name the owner approved, or
+        the owner's own name for it, which every caller note carries, and a new name it reports is kept beside it as
+        `reported_name` for the owner's page. The new name, when it is one; a missing or unchanged name changes nothing."""
         try:
             given = _device_name(name)
         except DeviceError:
-            return
-        if 'reported_name' in entry:
-            if entry['reported_name'] != given:
-                entry['reported_name'] = given
-                self._write()
-        elif entry['name'] != given:
-            entry['name'] = given
-            self._write()
+            return None
+        if entry.get('reported_name', entry['name']) == given:
+            return None
+        entry['reported_name'] = given
+        self._write()
+        return given
 
     def rename(self, device: str, name: str) -> dict:
         """The owner names a paired device; the name it gave when it paired stays beside it."""
@@ -523,11 +704,14 @@ class Devices:
 
 
     # ----- decisions (the door)
-    def refusal(self, device: str | None, component: str, card: dict, levels: dict, names) -> str | None:
+    def refusal(self, device: str | None, component: str, card: dict, levels: dict, names, *,
+    peers: bool = True) -> str | None:
         """None when every one of these names of one call is allowed; else why not, in words for the device.
 
         `device` is a paired device (None for a Plaza account's call, whose grant already decided it may use the
-        component). A shared component's own groups are allowed, never Control or Configure."""
+        component). A shared component's own groups are allowed, never Control or Configure. `peers` False: the
+        operations it lists for the owner's other computers are not open to the device either (its call came through
+        Pipeline for an account other than the computer owner's own; D1, security review finding 1)."""
         if device is not None:
             if not self.sharing or not self.paired(device):
                 return 'This device is not paired with this computer.'
@@ -536,11 +720,11 @@ class Devices:
         # A paired device also reaches the operations the component declares for the owner's other computers (Alvin,
         # 2026-12-11, "Pair the Managers": another computer's Manager, paired like any device, calls them for a program
         # there), even where they are its owner's own. Any agent may declare them, and in the open version every paired
-        # computer and device reaches them alike, with no roles (Alvin, 2026-12-13, D1: "open version has no role,
-        # enterprise version or pipelined should be role-based"; in enterprise the roles above decide).
-        peers = set(card.get('meta', {}).get('peer_operations') or ()) if device is not None else set()
+        # computer and device reaches them alike, with no roles (Alvin, 2026-12-13, D1); with roles on,
+        # and through Pipeline, the roles above decide.
+        listed = set(card.get('meta', {}).get('peer_operations') or ()) if device is not None and peers else set()
         for name in names:
-            if name in peers:
+            if name in listed:
                 continue
             needs = requirements(card, name)
             if not needs or not levels:
@@ -550,10 +734,6 @@ class Devices:
                     return 'Only this computer can do that.'
         return None
 
-
-    def allows(self, device: str | None, component: str, card: dict, levels: dict, names,
-               ) -> bool:
-        return self.refusal(device, component, card, levels, names) is None
 
     def visible(self, device: str, component: str) -> bool:
         """A component shows to a paired device while it is shared with devices."""
@@ -573,6 +753,16 @@ def _details(value) -> dict:
         except DeviceError:
             pass
     return found
+
+
+def _offer(value) -> dict | None:
+    """How the asking computer's own door is reached ({manager, pin}), when it says so well formed; else None."""
+    if not isinstance(value, dict):
+        return None
+    manager, pin = value.get('manager'), value.get('pin')
+    if not isinstance(manager, str) or not MANAGER_ID.fullmatch(manager) or not isinstance(pin, str) or not paired.PIN.fullmatch(pin):
+        return None
+    return {'manager': manager, 'pin': pin}
 
 
 def _device_name(value) -> str:

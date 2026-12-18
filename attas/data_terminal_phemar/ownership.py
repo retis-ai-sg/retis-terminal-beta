@@ -1,5 +1,4 @@
 """Use an existing Plaza profile as owner; never provision a synthetic owner."""
-import copy
 import json
 from pathlib import Path
 from phemacast.agents.plaza_client import PlazaClient
@@ -62,27 +61,6 @@ def owner_fields(profile):
               'display_name': profile.get('display_name') or profile.get('name') or email}
     return {'owner': email, 'owner_id': id, 'owner_user_id': id,
             'owner_username': public['username'], 'owner_email': email, 'owner_profile': public}
-
-
-def bind_owner(document, profile):
-    result = copy.deepcopy(document)
-    fields = owner_fields(profile)
-    result['plaza_owner_account'] = {'user_id': fields['owner_user_id'],
-        'username': fields['owner_username'], 'email': fields['owner_email'],
-        'display_name': fields['owner_profile']['display_name'], 'status': 'active',
-        'basis': 'existing-plaza-profile'}
-    # An old owner's key must never silently override the resolved identity.
-    for container in (result, result.setdefault('agent_card', {}), result['agent_card'].setdefault('meta', {})):
-        for key in ('plaza_owner_key', 'plaza_owner_key_id', 'owner_key', 'owner_key_id', 'plaza_owner_key_secret', 'owner_key_secret'):
-            container.pop(key, None)
-    result['agent_card'].update(fields)
-    result['agent_card']['meta'].update(fields)
-    # Respect the native Persona access-control structure where present.
-    for key in ('persona_access_control', 'access_control'):
-        if isinstance(result.get(key), dict) and any(k in result[key] for k in ('owner_user_id', 'owner_id')):
-            for name in ('owner_user_id', 'owner_id'):
-                if name in result[key]: result[key][name] = fields['owner_user_id']
-    return result
 
 
 def registration_owner(kind, store, terminal_scope, state_dir):

@@ -15,7 +15,6 @@ class PinnedPublisherTransport:
     def __init__(self, agent_id, accepted_origin, *, client=None, allow_local=False):
         if not agent_id:raise PermissionError('Verified publisher identity required.')
         self.agent_id=agent_id;self.origin=origin(accepted_origin,allow_local=allow_local)
-        self.owned_client=client is None
         from prompits.core import tls
         self.client=client or tls.async_client(timeout=15,follow_redirects=False)  # the agent, at the asking window's level
 
@@ -61,9 +60,6 @@ class PinnedPublisherTransport:
         import json
         return json.loads(data)
 
-    async def close(self):
-        if self.owned_client:await self.client.aclose()
-
 
 class LocalPublisherTransport:
     """A local resource's view: manifest and assets read from the program on this computer (127.0.0.1).
@@ -92,6 +88,3 @@ class LocalPublisherTransport:
 
     async def invoke(self,accepted_origin,wire,grant):
         raise PermissionError('A local publisher\'s view calls its agent only through composition references.')
-
-    async def close(self):
-        pass

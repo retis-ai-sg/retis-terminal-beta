@@ -6,8 +6,8 @@ DataGridViewColumn, DataGridViewCellStyle, TextBox, ComboBox …), written camel
 job, so Location, Size, Dock and Anchor are not properties. Colors and fonts are theme tokens, never raw values.
 
 `VOCABULARY` is the single source: `validate_control` checks a document against it, `json_schema` gives the contract a
-host publishes for each control renderer, and `write_generated` writes the same vocabulary for the browser
-(`phemacast/web/control-vocabulary.js`) and as a schema document (`phemacast/schemas/phema/controls.json`).
+host publishes for each control renderer, and scripts/write_control_vocabulary.py writes the same vocabulary for the
+browser (`phemacast/web/control-vocabulary.js`) and as a schema document (`phemacast/schemas/phema/controls.json`).
 
 A value may be a binding, an object with one `$` key:
 - `{"$param": "/name"}` a page value of this panel;
@@ -23,7 +23,6 @@ from __future__ import annotations
 import copy
 import json
 import re
-from pathlib import Path
 
 VERSION = '1.0.0'
 PREFIX = 'phemacast:control.'
@@ -609,33 +608,3 @@ def json_schema(kind):
         schema['$defs'] = {'column': {'type': 'object', 'properties': copy.deepcopy(COLUMN_PROPERTIES),
                                       'additionalProperties': False}}
     return schema
-
-
-def schema_document():
-    return {'$schema': 'https://json-schema.org/draft/2020-12/schema', 'title': 'Phemacast controls',
-            'version': VERSION, 'vocabulary': VOCABULARY,
-            'controls': {RENDERERS[kind]: json_schema(kind) for kind in KINDS}}
-
-
-ROOT = Path(__file__).resolve().parents[1]
-GENERATED = {
-    ROOT / 'schemas/phema/controls.json': lambda: json.dumps(schema_document(), indent=1, sort_keys=True) + '\n',
-    ROOT / 'web/control-vocabulary.js': lambda: (
-        '// Generated from phemacast/core/controls.py (python3 -m phemacast.core.controls --write). Do not edit.\n'
-        'export const VOCABULARY=' + json.dumps(VOCABULARY, sort_keys=True, separators=(',', ':')) + ';\n'),
-}
-
-
-def write_generated():
-    for path, render in GENERATED.items():
-        path.write_text(render())
-
-
-if __name__ == '__main__':
-    import sys
-    if '--write' in sys.argv:
-        write_generated()
-    else:
-        stale = [str(path) for path, render in GENERATED.items() if not path.exists() or path.read_text() != render()]
-        print('\n'.join(stale) or 'up to date')
-        sys.exit(1 if stale else 0)

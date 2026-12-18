@@ -73,9 +73,6 @@ class Local:
             self.thread = threading.Thread(target=self._loop, name='local-rss-reader', daemon=True)
             self.thread.start()
 
-    def stop(self):
-        self.stop_event.set()
-
     def _loop(self):
         while not self.stop_event.wait(READ_SECONDS):
             try:

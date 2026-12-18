@@ -4,7 +4,7 @@ import copy
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
-from .service import install_local_resource
+from .resource_install import install_local_resource
 
 # Card entries a pulser that is also a data source publishes about itself (its source id and its spec's hash), so
 # this computer's Terminal lists it as a source and a model planner can plan for it (phemacast.core.model_plans).
@@ -38,6 +38,18 @@ def install_pulser_local(pulser, *, views=None, phemas=None, handlers=None, stre
     # to every device paired with it while the component is shared: none unless declared, never all of its owner-only
     # ones, and never one that changes stores, keys, sharing, or trust and approval decisions.
     peer = list(config.get('peer_operations') or getattr(pulser, 'LOCAL_PEER_OPERATIONS', None) or [])
+    # The operations it calls on the owner's other computers through this computer's Retis MAS Manager
+    # (`remote_calls`, the Manager's `mas_remote_call`, which sends only those for it): none unless declared.
+    remote = [str(name) for name in config.get('remote_calls') or getattr(pulser, 'LOCAL_REMOTE_CALLS', None) or []][:16]
+    # Whether it sends files of this computer to the owner's other computers (the Manager's `mas_file_send`): no unless
+    # it says so.
+    sends_files = config.get('sends_files') is True
+    # The pulses it calls on a linked site as itself, or as one of its child agents (`child_calls`, the MAS Manager's
+    # `mas_child_call`, which sends only those for it), and the child agents it runs (`children`: {key, name, kind}, each
+    # key relative to this component; AGENTS.md "Child agents"): none unless declared.
+    child_calls = [str(name) for name in config.get('child_calls') or getattr(pulser, 'LOCAL_CHILD_CALLS', None) or []][:16]
+    children = [{field: str(row[field]) for field in ('key', 'name', 'kind') if field in row}
+                for row in config.get('children') or getattr(pulser, 'LOCAL_CHILDREN', None) or [] if isinstance(row, dict)]
     # Its streams that start work or change what it keeps (Retis MAS Manager's `write_streams`): a device needs Write
     # for them. Every other stream is a read.
     writing = [name for name in config.get('write_streams') or [] if name in (streams or {})]
@@ -61,6 +73,14 @@ def install_pulser_local(pulser, *, views=None, phemas=None, handlers=None, stre
             meta['admin_operations'] = list(admin)
         if peer:
             meta['peer_operations'] = list(peer)
+        if remote:
+            meta['remote_calls'] = list(remote)
+        if sends_files:
+            meta['sends_files'] = True
+        if child_calls:
+            meta['child_calls'] = list(child_calls)
+        if children:
+            meta['children'] = copy.deepcopy(children)
         if writing:
             meta['write_streams'] = list(writing)
         return {'name': pulser.name, 'pulses': pulses, 'meta': meta}

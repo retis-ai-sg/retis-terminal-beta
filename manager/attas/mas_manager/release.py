@@ -12,6 +12,7 @@ from pathlib import Path
 
 from prompits.core.capabilities import digest
 from phemacast.agent_view import list_detail
+from phemacast.agent_view import list_detail_script
 from phemacast.agent_view.contracts import MANIFEST, CONFINED_CAPABILITY, ai_action_extensions, validate_manifest, verify_assets
 from phemacast.core.composition_permissions import KEY as PERMISSIONS
 from phemacast.core.layout import GRAMMAR, from_layout
@@ -51,8 +52,10 @@ PARAMETERS = {
 # denying a device, revoking it and which components devices may use are trust and approval decisions; nor for
 # Sharing's Plaza section: linking to a site and approving there, leaving it and Share on Plaza are trust and sharing
 # decisions, and the computer's name is what sites and devices show of this computer; nor for the bar's MAS Manager
-# name, which is what this computer's Terminals show of this MAS Manager and its components; nor for a key setting
-# (a secret), which only the person types.
+# name, which is what this computer's Terminals show of this MAS Manager and its components; nor for Sharing's Agents on
+# Plaza: letting a Plaza agent use a component (B1) is a trust decision; nor for a key setting (a secret),
+# which only the person types; nor for the settings form's folder browser, where only the owner chooses a folder on
+# this computer, and its Show hidden folders box.
 # Local Chat's limits joined Local Analyst's name on 2026-12-09 (Alvin: "mcp should be provided before release", MCP
 # gap 9): how many answers a server writes at a time, the longest answer and wait, and the recent messages sent along.
 AI_SETTINGS = {'local-analyst': ('name',),
@@ -83,7 +86,8 @@ def ai_action(identity, title, description, effect, properties, required=()):
 
 VIEW_ACTIONS = {'version': '1.0.0', 'actions': [
     ai_action('describe', 'Describe the components',
-              'Reads the manager\'s status again, as Refresh does, and lists each Retis component on this computer: its '
+              'Reads the manager\'s status again, as Refresh does, and says this MAS Manager\'s name and version, then '
+              'lists each Retis component on this computer: its '
               'version, state, an update waiting, its last error, a data download, its CPU, memory and disk use, and the '
               'settings an AI app may change; then the alerts and recent events. Nothing changes.', 'read', {}),
     ai_action('set_settings', 'Change a component setting',
@@ -162,7 +166,7 @@ def bindings():
 def assets():
     """The page's script and style: phemacast's list-detail kit first (the page's lists use it, AGENTS.md "Lists are list and
     detail"), then the page's own, which may restyle the kit."""
-    return {'script': list_detail.plain_script().encode() + (UI / FILES['script']).read_bytes(),
+    return {'script': list_detail_script.plain_script().encode() + (UI / FILES['script']).read_bytes(),
             'style': list_detail.STYLE.read_bytes() + b'\n' + (UI / FILES['style']).read_bytes()}
 
 

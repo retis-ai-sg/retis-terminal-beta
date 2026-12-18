@@ -5,8 +5,9 @@ Phemacast assembles pulse inputs, phemas, and castrs into rendered research arti
 and interactive tooling. Within Phemacast, the agents package contains the actor roles
 that build, bind, and render phemas.
 
-Key definitions include `Pulser` and `validate_pulser_config_test_parameters`, which
-provide the main entry points used by neighboring modules and tests.
+Key definitions include `Pulser`, the main entry point used by neighboring modules and
+tests. Hosted pulsers' config checks, mapping rules and registry search live in
+`phemacast/pulsers/config_checks.py`, `mapping_rules.py` and `registry_search.py`.
 """
 
 from __future__ import annotations
@@ -26,8 +27,8 @@ from fastapi import HTTPException
 from fastapi.staticfiles import StaticFiles
 from prompits.agents.standby import StandbyAgent
 from prompits.core import directory_search
-from prompits.core.message import Message
 from prompits.core.pit import PitAddress
+from prompits.core.pit_refs import pit_ref
 
 from phemacast.agents.quote_cascade import QuoteCascadeMixin
 from phemacast.core.pulse_runtime import normalize_runtime_pulse_entry
@@ -145,92 +146,6 @@ def _point_cost_from_payload(payload: Any) -> int:
             if cost is not None:
                 return cost
     return DEFAULT_PULSE_COST_POINTS
-
-
-def _transform_item_mapping(item: Any, field_rules: Mapping[str, Any]) -> Dict[str, Any]:
-    """Internal helper to transform the item mapping."""
-    if not isinstance(item, Mapping):
-        return {}
-
-    transformed: Dict[str, Any] = {}
-    for output_field, rule in field_rules.items():
-        if isinstance(rule, str):
-            value = _resolve_path(item, rule)
-            if value is not None:
-                _assign_path(transformed, output_field, value)
-            continue
-
-        if isinstance(rule, Mapping):
-            if "value" in rule:
-                _assign_path(transformed, output_field, rule["value"])
-                continue
-
-            source = rule.get("source") or rule.get("from") or rule.get("path") or rule.get("input")
-            if source:
-                value = _resolve_path(item, str(source))
-                if value is not None:
-                    _assign_path(transformed, output_field, value)
-                    continue
-
-            if "default" in rule:
-                _assign_path(transformed, output_field, rule["default"])
-
-    return transformed
-
-
-def _coerce_positive_limit(value: Any) -> Optional[int]:
-    """Internal helper to coerce the positive limit."""
-    try:
-        limit = int(value)
-    except (TypeError, ValueError):
-        return None
-    return limit if limit >= 0 else None
-
-
-def _coerce_number(value: Any) -> Optional[float]:
-    """Internal helper to coerce the number."""
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        text = value.strip().replace(",", "")
-        if not text:
-            return None
-        try:
-            return float(text)
-        except ValueError:
-            return None
-    return None
-
-
-def _config_supported_pulses(config: Mapping[str, Any]) -> List[Mapping[str, Any]]:
-    """Internal helper to return the config supported pulses."""
-    pulser_config = config.get("pulser") if isinstance(config.get("pulser"), Mapping) else config
-    raw_pulses = pulser_config.get("supported_pulses") or config.get("supported_pulses") or []
-    return [pulse for pulse in raw_pulses if isinstance(pulse, Mapping)]
-
-
-def _pulse_has_explicit_test_parameters(pulse: Mapping[str, Any]) -> bool:
-    """Return whether the pulse has explicit test parameters."""
-    for key in ("test_data", "test_payload", "sample_input"):
-        value = pulse.get(key)
-        if isinstance(value, Mapping) and value:
-            return True
-    if str(pulse.get("test_data_path") or "").strip():
-        return True
-    return False
-
-
-def validate_pulser_config_test_parameters(config: Mapping[str, Any]) -> None:
-    """Validate the pulser config test parameters."""
-    supported_pulses = _config_supported_pulses(config)
-    if any(_pulse_has_explicit_test_parameters(pulse) for pulse in supported_pulses):
-        return
-    raise ValueError(
-        "Pulser config must provide at least one set of test parameters in supported_pulses "
-        "via test_data or test_data_path."
-    )
 
 
 PULSE_PRACTICES = ("get_pulse_data", "quote_pulse_data", "quote_request")
@@ -494,11 +409,6 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
                     )
             self._append_runtime_work_history(history_item)
 
-    @classmethod
-    def from_config(cls, config: ConfigInput, **kwargs: Any) -> "Pulser":
-        """Build an instance from config."""
-        return cls(config=config, **kwargs)
-
     @staticmethod
     def _merge_tags(*tag_groups: Any) -> List[str]:
         """Internal helper to merge the tags."""
@@ -723,7 +633,7 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
         """Internal helper for compact pit ref."""
         pit_address = PitAddress.from_value(value)
         if pit_address.pit_id:
-            return pit_address.to_ref(reference_plaza=self.plaza_url)
+            return pit_ref(pit_address, reference_plaza=self.plaza_url)
         return str(value or "")
 
     @staticmethod
@@ -795,24 +705,6 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
                 "card": card,
             })
         return shaped
-
-    def _search_plaza_directory(self, **params: Any) -> Optional[List[Dict[str, Any]]]:
-        """Registry records by type and name or id, through Plaza's definition view.
-
-        Kept for callers that list shared Pulse records by name (`pit_type="Pulse", name=...`): `name` is id or name
-        text, `agent_id`/`pit_id` an exact id. Plaza's directory is never read whole and agents' full records never
-        come back (AGENTS.md, Plaza directory search), so any other search returns None: use `_plaza_search_rows`
-        with the view it needs."""
-        pit_type = str(params.get("pit_type") or params.get("type") or "").strip()
-        if pit_type not in directory_search.REGISTRY_TYPES:
-            self.logger.warning("Directory search for %s refused: use a narrowed search in a named view.", pit_type or "every agent")
-            return None
-        unknown = sorted(key for key, value in params.items() if value and key not in {"pit_type", "type", "name", "agent_id", "pit_id"})
-        if unknown:
-            self.logger.warning("Directory search by %s isn't offered for %s records.", ", ".join(unknown), pit_type)
-            return None
-        identity = str(params.get("agent_id") or params.get("pit_id") or "").strip()
-        return self._registry_definition_rows(pit_type, ids=[identity] if identity else (), q=params.get("name"))
 
     def _cache_shared_pulse_card(self, card: Mapping[str, Any]) -> None:
         """Internal helper to return the cache shared pulse card."""
@@ -1235,35 +1127,14 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
             return raw_payload
 
     def _resolve_mapping_value(self, rule: Any, input_data: Dict[str, Any]) -> tuple[Any, bool]:
-        """Internal helper to resolve the mapping value."""
+        """Internal helper to resolve the mapping value: a path, or {value | source | default}. Lists of objects
+        (`items`) and arithmetic (`op`) are hosted pulsers' rules (phemacast/pulsers/mapping_rules.py)."""
         if isinstance(rule, str):
             value = _resolve_path(input_data, rule)
             return value, value is not None
 
         if isinstance(rule, Mapping):
-            item_rules = rule.get("items")
             source = rule.get("source") or rule.get("from") or rule.get("path") or rule.get("input")
-            if item_rules is not None and source:
-                value = _resolve_path(input_data, str(source))
-                if isinstance(value, list):
-                    limit = None
-                    if "limit" in rule:
-                        limit = _coerce_positive_limit(rule.get("limit"))
-                    elif rule.get("limit_from"):
-                        limit = _coerce_positive_limit(_resolve_path(input_data, str(rule.get("limit_from"))))
-                    entries = value[:limit] if limit is not None else value
-                    return [
-                        _transform_item_mapping(entry, item_rules)
-                        for entry in entries
-                        if isinstance(entry, Mapping)
-                    ], True
-                if "default" in rule:
-                    return rule["default"], True
-                return None, False
-
-            if rule.get("op") or rule.get("operation"):
-                return self._resolve_mapping_operation(rule, input_data)
-
             if "value" in rule:
                 return rule["value"], True
 
@@ -1278,111 +1149,3 @@ class Pulser(QuoteCascadeMixin, StandbyAgent):
             return None, False
 
         return rule, rule is not None
-
-    def _resolve_mapping_operation(self, rule: Mapping[str, Any], input_data: Dict[str, Any]) -> tuple[Any, bool]:
-        """Internal helper to resolve the mapping operation."""
-        operation = str(rule.get("op") or rule.get("operation") or "").strip().lower()
-        if not operation:
-            if "default" in rule:
-                return rule["default"], True
-            return None, False
-
-        operands = rule.get("args")
-        if operands is None:
-            operands = []
-            if "left" in rule:
-                operands.append(rule["left"])
-            if "right" in rule:
-                operands.append(rule["right"])
-        elif not isinstance(operands, list):
-            operands = [operands]
-
-        resolved_values: List[Any] = []
-        for operand in operands:
-            value, found = self._resolve_mapping_operand(operand, input_data)
-            if not found:
-                if "default" in rule:
-                    return rule["default"], True
-                return None, False
-            resolved_values.append(value)
-
-        numeric_values: List[float] = []
-        for value in resolved_values:
-            numeric = _coerce_number(value)
-            if numeric is None:
-                if "default" in rule:
-                    return rule["default"], True
-                return None, False
-            numeric_values.append(numeric)
-
-        try:
-            if operation == "abs":
-                if len(numeric_values) != 1:
-                    raise ValueError("abs expects exactly one operand")
-                result = abs(numeric_values[0])
-            elif operation == "add":
-                result = sum(numeric_values)
-            elif operation == "subtract":
-                if not numeric_values:
-                    raise ValueError("subtract expects at least one operand")
-                result = numeric_values[0]
-                for value in numeric_values[1:]:
-                    result -= value
-            elif operation == "subtract_abs":
-                if not numeric_values:
-                    raise ValueError("subtract_abs expects at least one operand")
-                result = numeric_values[0]
-                for value in numeric_values[1:]:
-                    result -= abs(value)
-            elif operation in {"multiply", "product"}:
-                if not numeric_values:
-                    raise ValueError("multiply expects at least one operand")
-                result = 1.0
-                for value in numeric_values:
-                    result *= value
-            elif operation in {"divide", "ratio"}:
-                if len(numeric_values) < 2:
-                    raise ValueError("divide expects at least two operands")
-                result = numeric_values[0]
-                for value in numeric_values[1:]:
-                    if value == 0:
-                        if "default" in rule:
-                            return rule["default"], True
-                        return None, False
-                    result /= value
-            else:
-                raise ValueError(f"Unsupported mapping operation: {operation}")
-        except (TypeError, ValueError):
-            if "default" in rule:
-                return rule["default"], True
-            return None, False
-
-        if "round" in rule:
-            try:
-                result = round(result, int(rule["round"]))
-            except (TypeError, ValueError):
-                if "default" in rule:
-                    return rule["default"], True
-                return None, False
-
-        return result, True
-
-    def _resolve_mapping_operand(self, operand: Any, input_data: Dict[str, Any]) -> tuple[Any, bool]:
-        """Internal helper to resolve the mapping operand."""
-        if isinstance(operand, Mapping) and (operand.get("op") or operand.get("operation")):
-            return self._resolve_mapping_operation(operand, input_data)
-        return self._resolve_mapping_value(operand, input_data)
-
-    def receive(self, message: Message):
-        """Handle receive for the pulser."""
-        if message.msg_type == "get_pulse":
-            content = message.content or {}
-            if not isinstance(content, dict):
-                return {"error": "get_pulse content must be a JSON object"}
-            return self.get_pulse_data(
-                input_data=content.get("params", {}),
-                pulse_name=content.get("pulse_name"),
-                pulse_address=content.get("pulse_address"),
-                output_schema=content.get("output_schema"),
-            )
-        return super().receive(message)

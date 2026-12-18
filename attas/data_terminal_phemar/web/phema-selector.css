@@ -50,11 +50,18 @@
 .phema-selector .ps-option-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .phema-selector .ps-option-head strong{min-width:0;overflow-wrap:anywhere}
 .phema-selector .ps-source{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 6px;border:1px solid #d4dcd8;border-radius:9px;background:#f2f5f2;color:#5d706b;font-size:10.5px;line-height:1.4}
-.phema-selector .ps-arrange{margin-left:auto;margin-right:12px}
+/* Arrange windows, with one line under it in single-page view. */
+.phema-selector .ps-arrange-box{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;margin-left:auto;margin-right:12px}
+.phema-selector .ps-arrange-box[hidden],.phema-selector .ps-arrange-note[hidden]{display:none}
+.phema-selector .ps-arrange-note{max-width:100%;color:#6b7877;font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The primary button sits at the right end of the footer, also when choosing a Phema (Use this Phema), where the window
    choices before it are hidden (Alvin, 2026-11-26). */
 .phema-selector>footer .ps-primary{margin-left:auto}
-.phema-selector>footer .ps-arrange:not([hidden])+.ps-primary{margin-left:0}
+.phema-selector>footer .ps-arrange-box:not([hidden])~.ps-primary{margin-left:0}
+/* Beside Open: the seconds a row from the last lists waits for its library, then why it can't open. */
+.phema-selector .ps-open-note{flex:0 1 auto;min-width:0;max-width:50%;margin:0 10px 0 auto;color:#6b7877;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phema-selector .ps-open-note.ps-error{color:#a43d39}
+.phema-selector>footer .ps-arrange-box:not([hidden])~.ps-open-note,.phema-selector>footer .ps-open-note:not([hidden])+.ps-primary{margin-left:0}
 .phema-selector .ps-arrange input{margin:0;padding:0}
 .phema-selector .ps-diagram>p{grid-column:1/-1;align-self:center;margin:0;text-align:center;color:#6b7877}
 .phema-selector label.ps-sort{flex-direction:row;align-items:center;gap:4px;margin-left:auto;white-space:nowrap}
@@ -69,3 +76,5 @@
 .phema-selector .ps-permission-tools{display:flex;gap:6px}
 .phema-selector .ps-permissions-title,.phema-selector .ps-permissions-status,.phema-selector .ps-locked-note{margin:0;font-size:.92em}
 .phema-selector .ps-locked-note{opacity:.8;grid-column:1/-1}
+/* A kept page of this computer whose component is not installed here: greyed, still openable and removable. */
+.phema-selector .ps-option.ps-not-installed strong{opacity:.62}.phema-selector .ps-option-head .ps-badge.ps-missing{color:var(--muted,#8a949c)}

@@ -6,7 +6,7 @@ a fixed group of fields. Callers ask for what they need when they need it, by ex
 pulse, owner or text for candidates. The contract is docs/spec/plaza-directory-search.md.
 """
 import re
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 PATH = "/api/directory/search"
 SUMMARY_PATH = "/api/directory/summary"
@@ -19,12 +19,8 @@ BASE_FIELDS = ("agent_id", "name", "pit_type")
 VIEWS = ("default", "trust", "pulses", "pulse", "endpoints", "meta", "practices", "definition")
 # Registry records that are not agents: listed only when a search asks for that type or names them by id.
 REGISTRY_TYPES = frozenset({"Pulse", "Schema", "AgentConfig", "Phema"})
-# Private fields no view returns, the definition of a registry record included.
-PRIVATE_FIELDS = frozenset({"owner_email", "ownerEmail", "login_history", "loginHistory"})
 # Meta sections the meta view never returns: pulses have their own views, and private fields never leave Plaza.
 CLOSED_META_KEYS = frozenset({"supported_pulses", "owner_email", "ownerEmail", "login_history", "loginHistory"})
-PULSE_SUMMARY_FIELDS = ("pulse_id", "name", "pulse_name", "title", "description", "mode", "category",
-                        "cost", "cost_points", "costPoints", "points", "price_points", "price")
 TRUST_FIELDS = ("connection_decision", "trust_evaluated", "trust_level", "trust_source")
 _KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 _ID = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._:@-]{0,126}[A-Za-z0-9])?$")
@@ -96,17 +92,6 @@ def parse(params: Iterable[Tuple[str, str]]) -> Dict[str, Any]:
             "live_only": str(single.get("live_only") or "").lower() in _TRUE}
 
 
-def _card(row: Dict[str, Any]) -> Dict[str, Any]:
-    return row.get("card") if isinstance(row.get("card"), dict) else {}
-
-
-def _meta(row: Dict[str, Any]) -> Dict[str, Any]:
-    card_meta = _card(row).get("meta")
-    if isinstance(card_meta, dict):
-        return card_meta
-    return row.get("meta") if isinstance(row.get("meta"), dict) else {}
-
-
 def pulse_names(record: Dict[str, Any]) -> set:
     """The names a pulse record answers to: its pulse name, name and pulse id."""
     return {str(record.get(key)) for key in ("pulse_name", "name", "pulse_id") if record.get(key)}
@@ -117,144 +102,6 @@ def pulse_text_matches(record: Dict[str, Any], text: str) -> bool:
     description: what `pulse_q` narrows by."""
     return any(text in str(record.get(key) or "").lower()
                for key in ("pulse_name", "name", "pulse_id", "title", "description"))
-
-
-def supported_pulses(row: Dict[str, Any]) -> List[Dict[str, Any]]:
-    card = _card(row)
-    found: List[Dict[str, Any]] = []
-    seen = set()
-    for source in (_meta(row).get("supported_pulses"), card.get("supported_pulses")):
-        for record in source if isinstance(source, list) else []:
-            if not isinstance(record, dict):
-                continue
-            name = record.get("pulse_name") or record.get("name") or record.get("pulse_id")
-            if name and name not in seen:
-                seen.add(name)
-                found.append(record)
-    return found
-
-
-def owner_ids(row: Dict[str, Any]) -> set:
-    found = set()
-    for source in (row, _card(row), row.get("meta"), _meta(row)):
-        if isinstance(source, dict):
-            for key in ("owner_user_id", "ownerUserId"):
-                value = str(source.get(key) or "").strip()
-                if value:
-                    found.add(value)
-    return found
-
-
-def practices(row: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The practices a row's card lists: id, name and path only, never their parameters or schemas."""
-    listed = _card(row).get("practices")
-    return [{key: item[key] for key in ("id", "name", "path") if item.get(key) is not None}
-            for item in listed if isinstance(item, dict) and item.get("id")] if isinstance(listed, list) else []
-
-
-def narrow(rows: List[Dict[str, Any]], search: Dict[str, Any], *,
-           visible: Optional[Callable[[Dict[str, Any]], bool]] = None) -> List[Dict[str, Any]]:
-    """The rows this search names. Narrowing describes; it never authorizes (trust is Plaza's decision)."""
-    ids = set(search.get("ids") or [])
-    text = str(search.get("q") or "").lower()
-    pulse = str(search.get("pulse") or "")
-    pulse_text = str(search.get("pulse_q") or "").lower()
-    owner = str(search.get("owner") or "")
-    address = str(search.get("address") or "")
-    role = str(search.get("role") or "")
-    practice = str(search.get("practice") or "")
-    party = str(search.get("party") or "")
-    has = str(search.get("has") or "")
-    kept = []
-    for row in rows:
-        identity = str(row.get("agent_id") or "")
-        if not identity:
-            continue
-        if not search.get("pit_type") and not ids and str(row.get("pit_type") or row.get("type") or "") in REGISTRY_TYPES:
-            continue
-        if ids and identity not in ids:
-            continue
-        if text and text not in identity.lower() and text not in str(row.get("name") or "").lower():
-            continue
-        if pulse and not any(pulse in pulse_names(record) for record in supported_pulses(row)):
-            continue
-        if pulse_text and not any(pulse_text_matches(record, pulse_text) for record in supported_pulses(row)):
-            continue
-        if owner and owner not in owner_ids(row):
-            continue
-        if address and str(_card(row).get("address") or "").rstrip("/") != address:
-            continue
-        if role and str(_card(row).get("role") or "") != role:
-            continue
-        if practice and not any(item["id"] == practice for item in practices(row)):
-            continue
-        if party and str(_card(row).get("party") or "") != party:
-            continue
-        if has and _meta(row).get(has) in (None, "", [], {}):
-            continue
-        if search.get("live_only") and visible is not None and not visible(row):
-            continue
-        kept.append(row)
-    kept.sort(key=lambda row: (str(row.get("name") or "").lower(), str(row.get("agent_id"))))
-    return kept
-
-
-def project(row: Dict[str, Any], search: Dict[str, Any]) -> Dict[str, Any]:
-    """One row in the search's view. No view returns the card, its meta or any other whole record."""
-    card = _card(row)
-    view = search["view"]
-    out = {"agent_id": row.get("agent_id"), "name": row.get("name") or card.get("name"),
-           "pit_type": row.get("pit_type") or row.get("type")}
-    if view == "default":
-        return out
-    # The name people read, when the card gives one besides its own (a source's name without its class suffix).
-    shown = card.get("display_name")
-    if isinstance(shown, str) and shown.strip():
-        out["display_name"] = shown.strip()[:120]
-    out["availability"] = row.get("availability")
-    if view in ("trust", "pulse", "endpoints", "practices"):
-        out["address"] = str(card.get("address") or "").rstrip("/") or None
-    if view == "trust":
-        for key in TRUST_FIELDS:
-            out[key] = row.get(key)
-    elif view == "pulses":
-        # Searched by pulse text, an agent lists only the pulses that hold it.
-        text = str(search.get("pulse_q") or "").lower()
-        out["pulses"] = [{key: record[key] for key in PULSE_SUMMARY_FIELDS if key in record}
-                         for record in supported_pulses(row) if not text or pulse_text_matches(record, text)]
-    elif view == "pulse":
-        out["pulse"] = next((record for record in supported_pulses(row) if search["pulse"] in pulse_names(record)), None)
-    elif view == "endpoints":
-        meta = _meta(row)
-        out["network_endpoints"] = meta.get("network_endpoints") or card.get("network_endpoints") or []
-        out["connectivity_mode"] = row.get("connectivity_mode")
-        out["accepts_direct_call"] = row.get("accepts_direct_call")
-        inbound = card.get("accepts_inbound_from_plaza", meta.get("accepts_inbound_from_plaza", row.get("accepts_inbound_from_plaza")))
-        out["accepts_inbound_from_plaza"] = None if inbound is None else bool(inbound)
-        # Pipeline endpoints only: kind, node and url, the route a caller needs (prompits/core/peer_transport.py).
-        out["endpoints"] = [{key: item[key] for key in ("kind", "node", "url") if key in item}
-                            for item in meta.get("endpoints") or [] if isinstance(item, dict) and item.get("kind") == "pipeline"]
-    elif view == "meta":
-        out["meta"] = {search["key"]: _meta(row).get(search["key"])}
-    elif view == "practices":
-        out["role"] = card.get("role")
-        out["party"] = card.get("party")
-        out["practices"] = practices(row)
-    elif view == "definition":
-        # A registry record (a Pulse, Schema, Phema or AgentConfig) is its definition; never an agent's card, which
-        # parse() refuses this view for.
-        out["definition"] = {key: value for key, value in card.items() if key not in PRIVATE_FIELDS}
-    return out
-
-
-def answer(rows: List[Dict[str, Any]], search: Dict[str, Any], *, matched: Optional[int] = None,
-           trust_evaluated: bool = False) -> Dict[str, Any]:
-    """The search's answer: at most `limit` agents in its view, and whether more matched. No next page."""
-    shown = rows[:search["limit"]]
-    total = len(rows) if matched is None else matched
-    return {"status": "success", "view": search["view"], "limit": search["limit"], "matched": total,
-            "truncated": total > len(shown), "trust_evaluated": bool(trust_evaluated),
-            "agents": [project(row, search) for row in shown]}
 
 
 def params(*, ids: Iterable[str] = (), view: str = "default", **narrowing: Any) -> List[Tuple[str, str]]:

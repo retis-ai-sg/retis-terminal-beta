@@ -7,12 +7,13 @@ A desktop app that ships components passes --included-components (a folder of co
 component.json `offer`) and --pip-folder (the folder holding the pip package it keeps outside its Python's import
 path): its components install from that folder, their libraries from the package index, with no parts list.
 
-The first run writes `manager.json`: a local resource on 127.0.0.1 that Bonjour announces, used by this computer's
-Terminal with no pairing. Later runs reuse it; the parts list options update it.
+The first run writes `manager.json`: a local resource on 127.0.0.1, used by this computer's Terminal with no pairing.
+Later runs reuse it; the parts list options update it.
 
 It has no fixed port: each start keeps its last port while that stays free, else takes one the system has free.
-The Terminal finds it by Bonjour and the desktop app through its private channel (`control.json`), so nothing needs
-the number. One manager runs per state folder (`manager.lock`); a second one started for the same folder stops.
+The Terminal finds it from its record in this user's folder of local resources (phemacast/network/records.py; by
+Bonjour too while this computer is on the LAN, `lan.py`) and the desktop app through its private channel
+(`control.json`), so nothing needs the number. One manager runs per state folder (`manager.lock`); a second one started for the same folder stops.
 
 Several managers may run on one computer, each with its own state folder and components, and each belongs to one
 Terminal (Alvin, 2026-12-13: "it should be bound to the terminal, no other terminal should open other terminal's mas
@@ -36,7 +37,7 @@ def hold(state):
 
     A port no longer stops a second copy (none is fixed), so this lock does: two managers on one folder would both
     run the components it records."""
-    from prompits.core.file_lock import try_exclusive
+    from prompits.core.file_lease import try_exclusive
     state = Path(state).expanduser().resolve()
     if state.is_relative_to(ROOT):
         raise ValueError('Keep runtime state outside the source checkout.')
@@ -138,12 +139,16 @@ def build(path):
 
 def runner_env(component, resource_id, state):
     """What each component this MAS Manager starts is told about it: which MAS Manager runs it, so only that MAS
-    Manager's Terminal sees it (phemacast/network/binding.py); and the Terminal it starts (the desktop app's), this MAS
-    Manager's folder, which binds that Terminal here."""
+    Manager's Terminal sees it (phemacast/network/binding.py); the folder of local resources this MAS Manager reads and
+    writes, so the component writes its record where the Terminal reads (phemacast/network/records.py: a component
+    inherits only some of the environment, which may not say where the folder is); and the Terminal it starts (the
+    desktop app's), this MAS Manager's folder, which binds that Terminal here."""
+    from phemacast.network import records
     from phemacast.network.binding import STATE_ENV
     from phemacast.network.service import MAS_MANAGER_ENV
     from .control import TERMINAL
-    return {MAS_MANAGER_ENV: resource_id, **({STATE_ENV: str(state)} if component == TERMINAL else {})}
+    return {MAS_MANAGER_ENV: resource_id, records.ENV: str(records.folder()),
+            **({STATE_ENV: str(state)} if component == TERMINAL else {})}
 
 
 def bind_to_terminal(agent, resource, caller_master):
@@ -181,9 +186,13 @@ async def serve(path, runtime=None):
     # This computer on its Plazas: the components the owner switches on, used through Pipeline (plaza_link.py).
     from .plaza_link import PlazaLinks
     agent.plaza_link = link = PlazaLinks(agent, door, state / 'plaza')
-    # The owner's other computers this Manager pairs with on this network, for programs here (computers.py).
+    # The owner's other computers this Manager pairs with, on this network or through Pipeline by the sites it is
+    # connected to (P3), for programs here (computers.py).
     from .computers import OtherComputers
-    agent.computers = computers = OtherComputers(state / 'computers', agent.devices.manager_id, door.computer)
+    # Both ways (devices.py): it offers this door's pin when it asks, and a computer that paired both ways is approved
+    # here by itself once the owner confirms the first pairing.
+    agent.computers = computers = OtherComputers(state / 'computers', agent.devices.manager_id, door.computer, relays=link,
+                                                 door_pin=lambda: door.pin, expect=agent.devices.expect)
     agent.run_background()
     def stop():  # the channel's shutdown ends the listener, and with it this process
         if resource.server:
@@ -195,9 +204,15 @@ async def serve(path, runtime=None):
     await door.start()
     await link.start()
     await computers.start()
+    # This computer on the LAN only while this Manager shares or keeps computers paired on this network, and records for
+    # the components it runs that keep none of their own (lan.py).
+    from . import lan
+    keeping = asyncio.create_task(lan.keep(agent, resource.config['resourceId']))
     try:
         await resource.task
     finally:
+        keeping.cancel()
+        await asyncio.gather(keeping, return_exceptions=True)
         await computers.close()
         await link.close()
         await door.close()
@@ -210,7 +225,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=NAME)
     parser.add_argument('--state', type=Path, required=True, help='Folder for the manager\'s records and components.')
     parser.add_argument('--port', type=int, help='Listen on this port (127.0.0.1). Default: the last port while it is '
-                        'free, else one this computer has free; the Terminal finds it by Bonjour.')
+                        'free, else one this computer has free; the Terminal finds it from its record.')
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--parts-list-url', help='HTTPS address of the signed parts list.')
     source.add_argument('--parts-list-file', help='A signed parts list file (development).')

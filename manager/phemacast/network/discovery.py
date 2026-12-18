@@ -1,9 +1,16 @@
-"""Bonjour finds the local resources running on this computer.
+"""Finding the local resources running on this computer: their records, and Bonjour while this computer is on the LAN.
 
-A resource announces `_phemacast._tcp` with its id, name, kind and this computer's addresses. A Terminal keeps an
-advert only when one of those addresses is its own computer's, and always connects to `127.0.0.1:<port>`: a
-resource listens on loopback only, so an advert from another computer (or a fake one) can point nowhere but at a
-program on this computer, and the client checks that the program there answers with the advertised id.
+Each resource writes a record in this user's folder of local resources (`records.py`): its id, name, kind and port.
+Discovery reads the folder every few seconds, so a program that starts is listed at once, with no network. While a
+Retis MAS Manager here shares with paired devices or keeps paired computers (`records.lan_on`), resources also
+announce `_phemacast._tcp` by Bonjour with their id, name, kind and this computer's addresses, and discovery browses for
+them; otherwise nothing opens a socket on the network, so Windows has nothing to ask about at the app's first launch
+(Alvin, 2026-12-13: "No prompt until sharing").
+
+A Terminal keeps an advert only when one of its addresses is its own computer's, and always connects to
+`127.0.0.1:<port>`, whether the row came from a record or an advert: a resource listens on loopback only, so a record or
+an advert (another computer's, or a fake one) can point nowhere but at a program on this computer, and the client
+checks that the program there answers with the id it names.
 """
 import asyncio
 import ipaddress
@@ -11,13 +18,20 @@ import logging
 import re
 import time
 
+from . import records
+
 LOG = logging.getLogger(__name__)
 
 SERVICE = '_phemacast._tcp.local.'
 PROTOCOL = 'phemacast.local/2'
 LOOPBACK = '127.0.0.1'
-# How often discovery checks its Bonjour sockets and resolves what it found again.
+# How often discovery checks its Bonjour sockets and checks again that what it found answers.
 MAINTAIN_SECONDS = 30
+# How often it reads this user's records of local resources (records.py): a program that starts is listed within
+# seconds, as Bonjour listed it.
+RECORDS_SECONDS = 3
+# The rows that came from a record are kept under this prefix; the others under their Bonjour service name.
+RECORD = 'record:'
 # A wait that took this much longer by the wall clock than asked: the computer slept (or the process was
 # frozen) in between. Sockets opened before a sleep may no longer hear Bonjour, even on the same addresses.
 SLEPT_SECONDS = 60
@@ -51,6 +65,23 @@ def decode_service(info, own=None):
         raise ValueError('Resource runs on another computer.')
     return {'id': properties['id'], 'name': label, 'kind': properties.get('kind', '')[:48], 'protocol': PROTOCOL,
             'url': f'http://{LOOPBACK}:{int(info.port)}', **mas_manager_fields(properties)}
+
+
+def decode_record(value):
+    """A record a resource wrote (`records.py`) as a row, like an advert's; ValueError when it isn't one."""
+    if not isinstance(value, dict) or value.get('protocol') != PROTOCOL or not isinstance(value.get('id'), str) \
+            or not RESOURCE_ID.fullmatch(value['id']):
+        raise ValueError('Unknown local resource protocol or identity.')
+    label = value.get('name')
+    if not isinstance(label, str) or not 1 <= len(label) <= 80 or any(ord(c) < 32 for c in label):
+        raise ValueError('Invalid local resource name.')
+    port = value.get('port')
+    if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
+        raise ValueError('Invalid local resource port.')
+    kind = value.get('kind') if isinstance(value.get('kind'), str) else ''
+    properties = {key: value[key] for key in ('id', 'label', 'runby') if isinstance(value.get(key), str)}
+    return {'id': value['id'], 'name': label, 'kind': kind[:48], 'protocol': PROTOCOL,
+            'url': f'http://{LOOPBACK}:{port}', **mas_manager_fields(properties)}
 
 
 # Several Retis MAS Managers on one computer (Alvin, 2026-12-13: "solve the problem to let multiple MAS mangers has
@@ -107,22 +138,28 @@ class Discovery:
         # moment (Local Chat's frame, walk round 8, 2026-12-09); slow twice in a row, it leaves the list.
         self.slow = set()
         self.status = 'stopped'
-        self.zc = self.browser = self.maintenance = None
+        self.zc = self.browser = self.maintenance = self.reading = None
         self.addresses = set()  # this computer's addresses when browsing began
 
     async def start(self):
+        # This user's records first: a program here is listed at once, with or without a network.
+        await self.read_records()
+        self.status = 'discovering'
         try:
-            await self.browse()
-            self.status = 'discovering'
+            await self.follow_lan()
         except ImportError:
-            self.status = 'unavailable'
-            await self.close()
-            self.status = 'unavailable'
-            return
+            pass  # no Bonjour library here: the records still list this computer's programs
         except OSError:
             # No network to browse on yet (the Terminal started offline): the maintenance below tries again.
             await self.stop_browsing()
-            self.status = 'unavailable'
+        async def read():
+            while True:
+                await asyncio.sleep(RECORDS_SECONDS)
+                try:
+                    await self.read_records()
+                except Exception as exc:  # one failed look never ends discovery
+                    LOG.warning('Reading the local resources\' records failed; trying again: %s', exc)
+        self.reading = asyncio.create_task(read())
         async def maintain():
             while True:
                 began = time.time()
@@ -150,11 +187,23 @@ class Discovery:
         self.browser = AsyncServiceBrowser(self.zc.zeroconf, SERVICE, handlers=[change])
 
     async def refresh(self, reopen=False):
-        """Every 30 s. After a network change this computer's addresses differ: Bonjour opened its sockets on the
-        interfaces of the time, so it browses again on today's, and hears the adverts resources make on their new
-        addresses. After the computer slept (`reopen`) it browses again too, since sockets opened before the sleep
-        may hear nothing even on the same addresses. Rows found earlier stay until the rescan finds they no longer
-        answer."""
+        """Every 30 s: Bonjour follows the LAN (`follow_lan`), then everything listed is checked again (`rescan`)."""
+        await self.follow_lan(reopen)
+        return await self.rescan()
+
+    async def follow_lan(self, reopen=False):
+        """Browse by Bonjour only while this computer is on the LAN (`records.lan_on`); otherwise close its sockets and
+        forget what it listed (the records still list every program here).
+
+        After a network change this computer's addresses differ: Bonjour opened its sockets on the interfaces of the
+        time, so it browses again on today's, and hears the adverts resources make on their new addresses. After the
+        computer slept (`reopen`) it browses again too, since sockets opened before the sleep may hear nothing even on
+        the same addresses. Rows found earlier stay until the rescan finds they no longer answer."""
+        if not await asyncio.to_thread(records.lan_on):
+            if self.zc is not None or self.names:
+                await self.stop_browsing()
+                self.forget_browsed()
+            return
         if reopen or self.zc is None or browsed_addresses() != self.addresses:
             await self.stop_browsing()
             try:
@@ -162,7 +211,12 @@ class Discovery:
             except BaseException:
                 await self.stop_browsing()  # half-open sockets: the next round opens them again
                 raise
-        return await self.rescan()
+
+    def forget_browsed(self):
+        for name in [name for name in self.rows if not name.startswith(RECORD)]:
+            self.rows.pop(name, None)
+        self.names.clear()
+        self.slow = {name for name in self.slow if name.startswith(RECORD)}
 
     async def stop_browsing(self):
         browser, zc, self.browser, self.zc = self.browser, self.zc, None, None
@@ -178,18 +232,36 @@ class Discovery:
         try:
             info = await self.zc.async_get_service_info(SERVICE, name, timeout=2000)
             if info:
-                row = decode_service(info)
-                answered = (len(self.rows) < 256 or name in self.rows) and await answers(row)
-                if answered:
-                    self.rows[name] = (time.monotonic() + 120, row)
-                    self.slow.discard(name)
-                elif answered is None and name in self.rows and self.rows[name][1] == row and name not in self.slow:
-                    # Listed, at the same address, and slow this once: it stays listed until the next round.
-                    self.slow.add(name)
-                else:
-                    self.rows.pop(name, None); self.slow.discard(name)
+                await self.admit(name, decode_service(info))
         except (ValueError, UnicodeError, OSError):
             self.rows.pop(name, None); self.slow.discard(name)
+
+    async def admit(self, name, row):
+        """List a row (from an advert or a record) when the program at its address answers with its id."""
+        answered = (len(self.rows) < 256 or name in self.rows) and await answers(row)
+        if answered:
+            self.rows[name] = (time.monotonic() + 120, row)
+            self.slow.discard(name)
+        elif answered is None and name in self.rows and self.rows[name][1] == row and name not in self.slow:
+            # Listed, at the same address, and slow this once: it stays listed until the next round.
+            self.slow.add(name)
+        else:
+            self.rows.pop(name, None); self.slow.discard(name)
+
+    async def read_records(self, verify=False):
+        """This user's records of local resources (`records.py`): a new or changed one is checked at once, the others
+        at each rescan (`verify`); a program whose record is gone leaves the list."""
+        found = {}
+        for value in await asyncio.to_thread(records.read):
+            try:
+                row = decode_record(value)
+            except ValueError:
+                continue
+            found[RECORD + row['id']] = row
+        for name in [name for name in self.rows if name.startswith(RECORD) and name not in found]:
+            self.rows.pop(name, None); self.slow.discard(name)
+        due = [name for name, row in found.items() if verify or name not in self.rows or self.rows[name][1] != row]
+        await asyncio.gather(*(self.admit(name, found[name]) for name in due[:32]))
 
     def resources(self):
         now = time.monotonic()
@@ -200,17 +272,18 @@ class Discovery:
         return list(found.values())
 
     async def rescan(self):
-        # Browsing stays active. Resolve known services again to refresh TTLs; a resource that no longer answers
-        # leaves the list, and one that returns is found again.
-        if self.zc is None:
-            return self.resources()
-        names = list(dict.fromkeys([*self.rows, *self.names]))[:32]
-        await asyncio.gather(*(self.resolve(name) for name in names))
+        # Browsing stays active. Check every record and resolve known services again to refresh TTLs; a resource that
+        # no longer answers leaves the list, and one that returns is found again.
+        names = list(dict.fromkeys([*(name for name in self.rows if not name.startswith(RECORD)), *self.names]))[:32] \
+            if self.zc is not None else []
+        await asyncio.gather(self.read_records(verify=True), *(self.resolve(name) for name in names))
         return self.resources()
 
     async def close(self):
-        if self.maintenance:
-            self.maintenance.cancel(); await asyncio.gather(self.maintenance, return_exceptions=True)
+        for task in (self.maintenance, self.reading):
+            if task:
+                task.cancel(); await asyncio.gather(task, return_exceptions=True)
+        self.maintenance = self.reading = None
         if self.browser:await self.browser.async_cancel()
         for task in list(self.tasks):task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)

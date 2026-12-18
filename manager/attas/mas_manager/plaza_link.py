@@ -28,6 +28,17 @@ location label and the components switched on for Plaza are one choice for every
 lists the Plazas the viewer's Terminal is connected to and the ones this computer is linked to, each with a checkbox:
 checking one links it, unchecking leaves that site and forgets its approval there.
 
+**The owner's other computers through Pipeline** (docs/plans/agents-across-computers.md, P3; Alvin, 2026-12-13, "Build
+Pipeline P3", D5 and D6). The link also finds the owner's other Retis MAS Managers the site lists (`other_managers`: one
+narrowed directory search as the owner) and carries one door request to one of them (`relay_to`): this link calls, under
+Plaza's connection grant for the owner's account, through that computer's link and the site's Pipeline node, with this
+Manager's signature as a device paired there (`computers.py`). The owner's session the site approved for this computer
+names the account; the link's own token goes only to Plaza. Nothing of a call is kept here or on the site.
+
+**Its children** (child_agents.py; Alvin, 2026-12-16). The components switched on for Plaza, and what they run for
+themselves, are this link's child agents there: the link tells its Plaza their list when it comes up and when it
+changes, and a program here may call a site's agent as the child it is.
+
 Each link keeps its Plaza identity (agent id and key) in `sites/<key>/plaza-link.json` (mode 600), and the site's proof
 beside it, so a restarted Manager reconnects to every site with no approval. A Manager that kept one link in the old
 layout (`plaza-link.json` beside `plaza-links.json`) moves it into `sites/` at its first start.
@@ -48,10 +59,12 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
-from phemacast.network.relay import COMPONENT, MANAGER_OPERATION, PULSE, RELAY_PATH as RELAY, operation_name, parse_operation
+from phemacast.network.relay import COMPONENT, MANAGER_OPERATION, PULSE, RELAY_PATH as RELAY, operation_name
+from phemacast.network.relay_operations import parse_operation
 from prompits.core.tls import client_context, link_headers
+from . import child_agents
 from .door import RELAY_EXTENSION
 
 LOG = logging.getLogger(__name__)
@@ -67,6 +80,13 @@ MAX_RELAY = 1_100_000
 MAPPINGS_PULSE = 'data_model_mappings'
 # What each read asks for, and of which agents: those Plaza trusts for this computer that publish the pulse.
 READ_PULSES = {'mappings': MAPPINGS_PULSE, 'plan': 'data_model_plan', 'calculate': 'calculate'}
+# The sources a site lists for a person's own key (`sources`, `spec`; Alvin, 2026-12-14: "no hard wired Fugle, use any
+# data source"): the agents Plaza trusts for this computer whose card has a data_source section, read in the meta view of
+# that section alone (one narrowed search, at most 50); a source that publishes a live stream and its vendor hosts is
+# listed. `spec` then asks that one source for a page of its own published API description. No vendor is named here.
+SOURCE_SECTION = 'data_source'
+SPEC_PULSE = 'data_spec'
+MAX_SOURCES = 32
 NONE_PUBLISHES = {'plan': 'No Data Consultant this computer trusts on Plaza plans data now.',
                   'calculate': 'No Calculator this computer trusts on Plaza is running now.'}
 # Those reads ask Plaza (a narrowed directory search, model definitions) with the link's own agent token. Signed-in
@@ -77,6 +97,11 @@ AGENT_CALLER = {'X-Attas-Caller': 'agent'}
 # Plaza's owner routes for the devices that use an agent through the relay (docs/spec/pipeline-access.md): the Sharing
 # tab lists and decides this computer's link's devices there, as the owner.
 DEVICES_PATH = '/api/pipeline/access/'
+# Plaza's access roles (prompits/core/access_roles.py): the owner lets a Plaza agent use a component this computer
+# shares (B1, Alvin, 2026-12-11) with one role of theirs per component, attached to its Read and Write groups on this
+# link, that holds the agents.
+ROLES_PATH = '/api/access/roles'
+AGENT_ROLE = 'Agents: {component}'
 # Plaza's fixed push to an account's own phone (prompits/core/device_push.py).
 DEVICE_PUSH_PATH = '/api/device-push/send'
 # A read's pulse calls on a site go through its gateway, as a Terminal's do: an agent there registers an address on the
@@ -86,6 +111,13 @@ DEVICE_PUSH_PATH = '/api/device-push/send'
 # only that grant (prompits/core/call_grants.py, attas-web/server/agent-network.mjs).
 NETWORK_DOCUMENT = '/.well-known/attas-network.json'
 NETWORK_SCHEMA = 'attas.public-network/1'
+# The site's delivery agent (release 0.3 #2, docs/plans/release-0.3-2-delivery.md): the agent the site's network
+# document publishes under this name, which only the site's operator gives (its gateway's aliases). The link sends the
+# owner's notices off the computer only to it, never to an agent another account registered.
+DELIVERY_ID = 'notify'
+DELIVERY_NAME = 'Retis Notify'
+# What the delivery agent may answer for one destination; anything else reads as 'failed'.
+DELIVERY_STATES = frozenset({'sent', 'not-linked', 'limit', 'no-points', 'stopped', 'failed'})
 NETWORK_REFRESH = 600  # seconds a site's network document is used
 NETWORK_RETRY = 30  # an agent the document doesn't list: read it again at most this often
 MAX_NETWORK_DOCUMENT = 512_000
@@ -93,12 +125,25 @@ PUBLIC_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$')
 PULSE_PATH = '/use_practice/get_pulse_data'
 CALL_GRANTS_PATH = '/api/call-grants'
 # Keys that mark an answer as the pulse's own, not an envelope around it.
-ANSWER_KEYS = ('sources', 'calls', 'result_type', 'error', 'schema')
+ANSWER_KEYS = ('sources', 'calls', 'result_type', 'error', 'schema', 'endpoints')
 MAPPINGS_SCHEMA = 'phemacast:model-mappings/1'
 READ_TIMEOUT = 30
+# A Plaza agent that calls a shared component as itself is named to the component by the name Plaza lists it under
+# (door.py, B1): looked up by its exact id, kept this long.
+AGENT_NAME_SECONDS = 600
 MAX_CONSULTANTS = 4
 MAX_READ = 4_000_000
-INNER_PATH = re.compile(r'^(/(components/[a-z0-9][a-z0-9-]{0,62}|manager)/local/v2/[A-Za-z0-9._/-]{1,400}|/shared)$')
+# The owner's other Managers a site lists are looked for again after this long, and one link's Pipeline route after this.
+OTHER_MANAGERS_SECONDS = 30
+ROUTE_SECONDS = 60
+# The largest answer one call to another computer brings back (computers.MAX_ANSWER is what a program here takes).
+MAX_RELAY_ANSWER = 16_000_000
+INNER_PATH = re.compile(r'^(/(components/[a-z0-9][a-z0-9-]{0,62}|manager)/local/v2/[A-Za-z0-9._/-]{1,400}|/shared'
+                        r'|/pair(?:/hello|/reveal|/status)?)$')
+# Pairing through Pipeline (docs/plans/agents-across-computers.md, P3, D6): the owner's other computer asks this door's
+# id and pin (`/pair/hello`, a read), then pairs signed, as on the network. The door takes them only for the computer
+# owner's own account; a device key (`/pair/key`) is never relayed.
+HELLO_PATH = '/pair/hello'
 
 
 def groups_for(component: str) -> list[dict]:
@@ -117,6 +162,19 @@ def link_card_names(computer: str) -> tuple[str, str]:
     """The link agent's name and description on a site, for this computer's name."""
     return (f'MAS Manager@{computer}',
             f'Retis MAS Manager on {computer}: the local services its owner shares from this computer.')
+
+
+class RelayUnavailable(RuntimeError):
+    """The owner's other computer can't be reached through this site now: the link isn't connected, the site doesn't list
+    that computer or its Pipeline route, or Plaza, the node or that computer didn't answer. Another site may."""
+
+
+class RelayRefused(RuntimeError):
+    """Plaza or that computer's link refused the call: Plaza's grant (its words), or the relay itself. `status` as given."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 class ReadRefused(ValueError):
@@ -206,7 +264,7 @@ def _write_private(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_suffix('.tmp')
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, 'w') as stream:
+    with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as stream:
         json.dump(value, stream)
     temporary.replace(path)
 
@@ -219,7 +277,7 @@ class LinkState:
         self.path = Path(folder) / name
         self.lock = threading.RLock()
         try:
-            value = json.loads(self.path.read_text())
+            value = json.loads(self.path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             value = {}
         self.data = value if isinstance(value, dict) else {}
@@ -372,6 +430,13 @@ class PlazaLink:
         self.published = ''
         self.components_cache: list[dict] = []
         self.network: dict = {}  # the site's network document's endpoints, by Plaza agent id (`_published_endpoint`)
+        self.agent_names: dict[str, tuple[float, str]] = {}  # `agent_name`: (when, name) by agent id
+        self.managers_kept: Optional[tuple[float, list]] = None  # `other_managers`: (when, rows)
+        self.routes: dict[str, tuple[float, dict]] = {}  # `_route`: (when, entry) by link id
+        # The children its Plaza last took from this link, and a list it didn't take (child_agents.py `declare`).
+        self.children_lock = asyncio.Lock()
+        self.children_taken: Optional[tuple] = None
+        self.children_refused: Optional[tuple] = None
 
     # ----- what the owner's page shows
     def computer(self) -> str:
@@ -384,9 +449,6 @@ class PlazaLink:
         if self.common is not None:
             return self.common.shared()
         return [component for component in self.state.get('shared') or [] if COMPONENT.match(str(component))]
-
-    def is_shared(self, component: str) -> bool:
-        return component in self.shared()
 
     def location(self) -> str:
         return self.common.location() if self.common is not None else self.state.get('location') or ''
@@ -421,6 +483,11 @@ class PlazaLink:
 
     # ----- the card
     # ----- reads for programs on this computer
+    def _owner_session(self) -> bool:
+        """Whether the site approved an owner's session for this computer, which owner_request sends."""
+        access = getattr(self, 'access', None)
+        return callable(getattr(access, 'token', None)) and bool(access.token())
+
     def reading(self) -> bool:
         agent = self.link_agent
         return self.phase == 'connected' and agent is not None and bool(agent.plaza_token)
@@ -434,6 +501,10 @@ class PlazaLink:
           answer one canonical request from a source on this computer;
         - `calculate`: a trusted Calculator's `calculate` over the rows `request` carries (the rows come with the call;
           the Calculator fetches nothing).
+        - `sources`: the sources this site lists that publish a live stream for a person's own key, by their published
+          id and name (`_sources`);
+        - `spec`: one of them (`request`: its site and id), its published card section, and with `page` one page of its
+          own API description (`data_spec`). The key never comes here; only descriptions go back.
 
         Plaza decides which agents this computer may trust, as it does for every agent; each costs no points, and the
         answer is passed on, never kept here."""
@@ -442,14 +513,43 @@ class PlazaLink:
         plaza, headers = agent.plaza_url.rstrip('/'), {'Authorization': 'Bearer ' + agent.plaza_token, **AGENT_CALLER}
         async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT, connect=5), follow_redirects=False,
                                      trust_env=False, verify=client_context(), headers=link_headers()) as client:
-            if kind == 'models':
+            if kind in ('sources', 'spec'):
+                listed = await self._sources(client, plaza, headers)
+                if kind == 'sources':
+                    return {'sources': [{key: row[key] for key in ('source_id', 'name')} for row in listed]}
+                wanted = str((request or {}).get('source') or '')
+                found = next((row for row in listed if row['source_id'] == wanted), None)
+                if found is None:  # not listed for this computer now: said as none, not as a failure
+                    return {'source': None}
+                if 'page' not in (request or {}):
+                    return {'source': {key: found[key] for key in ('source_id', 'name', 'card')}}
+                rows = [row for row in await self._trusted(client, plaza, headers, SPEC_PULSE) if row.get('id') == found['agent']]
+                if not rows:
+                    raise ValueError(f'{found["name"]} does not publish its API description to this computer.')
+            elif kind == 'models' and self._owner_session():
+                # Plaza answers model definitions only to a signed-in account (prompits/core/pulse_models.py), so the
+                # link reads them as a Terminal of its owner does: with the owner's session the site approved for this
+                # computer. Its own token is refused there (401), and Local Alerts' stream with the owner's key never
+                # started (T1 walk, 2026-12-16).
+                answer = await self.owner_request('POST', '/api/schema-query', {'refs': list(refs)})
+                records = answer.get('records') if isinstance(answer, dict) else None
+                if not isinstance(records, list) or len(json.dumps(records)) > MAX_READ:
+                    raise ValueError('The model definitions cannot be passed on.')
+                return {'records': records}
+            elif kind == 'models':
                 response = await client.post(plaza + '/api/schema-query', headers=headers, json={'refs': list(refs)})
                 response.raise_for_status()
                 if len(response.content) > MAX_READ:
                     raise ValueError('The model definitions are too large to pass on.')
                 records = response.json().get('records') if isinstance(response.json(), dict) else None
                 return {'records': records if isinstance(records, list) else []}
-            rows = await self._trusted(client, plaza, headers, READ_PULSES[kind])
+            else:
+                rows = await self._trusted(client, plaza, headers, READ_PULSES[kind])
+        if kind == 'spec':
+            answer = await self._ask(rows[0], SPEC_PULSE, dict(request['page']))
+            if not isinstance(answer, dict) or len(json.dumps(answer)) > MAX_READ:
+                raise ValueError(f'{found["name"]} gave an API description that cannot be passed on.')
+            return {'source': {key: found[key] for key in ('source_id', 'name', 'card')}, 'spec': answer}
         if kind in ('plan', 'calculate'):
             return await self._first_answer(rows, READ_PULSES[kind], dict(request or {}), kind)
         consultants, reason = [], ''
@@ -471,6 +571,36 @@ class PlazaLink:
         if len(json.dumps(consultants)) > MAX_READ:
             raise ValueError('The mappings are too large to pass on.')
         return {'consultants': consultants}
+
+    async def agent_name(self, agent_id: str) -> str:
+        """The name Plaza lists one agent under, for the door's note when that agent calls a shared component as
+        itself: one narrowed search by its exact id (the default view: id, name and type), as this link, kept
+        AGENT_NAME_SECONDS. '' when Plaza doesn't name it (this link can't see it); an unanswered lookup is not kept."""
+        import httpx
+        from prompits.core import directory_search
+        kept = self.agent_names.get(agent_id)
+        if kept and time.monotonic() - kept[0] < AGENT_NAME_SECONDS:
+            return kept[1]
+        agent = self.link_agent
+        if not self.reading():
+            return ''
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=3), follow_redirects=False, trust_env=False,
+                                         verify=client_context(), headers=link_headers()) as client:
+                response = await client.get(agent.plaza_url.rstrip('/') + directory_search.PATH,
+                                            params=directory_search.params(ids=[agent_id]),
+                                            headers={'Authorization': 'Bearer ' + agent.plaza_token, **AGENT_CALLER})
+            response.raise_for_status()
+            rows = response.json().get('agents') or []
+        except (httpx.HTTPError, ValueError, AttributeError) as error:
+            LOG.warning('Plaza did not name an agent calling a shared component: %s', error)
+            return ''
+        row = next((row for row in rows if isinstance(row, dict) and row.get('agent_id') == agent_id), None) or {}
+        name = ' '.join(str(row.get('name') or '').split())[:80]
+        if len(self.agent_names) >= 256:
+            self.agent_names.clear()
+        self.agent_names[agent_id] = (time.monotonic(), name)
+        return name
 
     async def push(self, token: str, grant: str) -> str:
         """Plaza's fixed push to one paired device, as this computer's link (its own agent token): 'sent', 'gone' or
@@ -496,16 +626,19 @@ class PlazaLink:
 
     async def relay_devices(self, method: str = 'GET', handle: str = '', body: Optional[dict] = None) -> dict:
         """The devices that use this computer's link through the relay on this site, or the owner's decision about one
-        of them or about the link's limit (Plaza's owner routes, with the owner's session the site approved for this
-        computer). Plaza decides and keeps them; nothing is kept here."""
+        of them or about the link's limit. Plaza decides and keeps them; nothing is kept here."""
+        return await self.owner_request(method, DEVICES_PATH + self.link_agent.agent_id + (f'/devices/{handle}' if handle else ''),
+                                        body)
+
+    async def owner_request(self, method: str, path: str, body: Optional[dict] = None, params=None) -> dict:
+        """One of Plaza's owner routes, with the owner's session the site approved for this computer: its JSON answer."""
         import httpx
         token = self.access.token() if self.access is not None else ''
         if not self.reading() or not token:
             raise ValueError('This computer is not connected to that site.')
-        path = DEVICES_PATH + self.link_agent.agent_id + (f'/devices/{handle}' if handle else '')
         async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT, connect=5), follow_redirects=False,
                                      trust_env=False, verify=client_context(), headers=link_headers()) as client:
-            response = await client.request(method, self.access.plaza.rstrip('/') + path, json=body,
+            response = await client.request(method, self.access.plaza.rstrip('/') + path, json=body, params=params,
                                             headers={'Authorization': 'Bearer ' + token})
         if response.status_code >= 400:
             try:
@@ -516,6 +649,189 @@ class PlazaLink:
                                  f'The site answered with status {response.status_code}.')[:300])
         return response.json()
 
+    # ----- the owner's other computers through Pipeline (P3)
+    async def other_managers(self) -> list[dict]:
+        """The owner's other Retis MAS Managers this site lists: one narrowed directory search as the owner (their links:
+        the owner's account, role `manager`, the `mas_manager` section; at most 50), this computer's own left out, kept
+        OTHER_MANAGERS_SECONDS. Each row: the Manager's id, the computer's name, its link's agent id, this site, and the
+        reads each component it shares on Plaza lists (which pick a relayed call's level). [] while this link isn't
+        connected or holds no owner's session."""
+        from phemacast.network import paired
+        from prompits.core import directory_search
+        if not self.reading() or self.access is None or not self.access.token():
+            return []
+        kept = self.managers_kept
+        if kept is not None and time.monotonic() - kept[0] < OTHER_MANAGERS_SECONDS:
+            return kept[1]
+        owner = self.account_id()
+        found = await self.owner_request('GET', directory_search.PATH, params=directory_search.params(
+            view='meta', key='mas_manager', role='manager', **({'owner': owner} if owner else {'trusted': True})))
+        me, mine = self.link_agent.agent_id, str(getattr(self.door.devices, 'manager_id', '') or '')
+        rows = []
+        for row in found.get('agents') or []:
+            if not isinstance(row, dict) or not row.get('agent_id') or row['agent_id'] == me:
+                continue
+            manager = (row.get('meta') or {}).get('mas_manager') if isinstance(row.get('meta'), dict) else None
+            if not isinstance(manager, dict) or manager.get('relay') != PULSE:
+                continue
+            manager_id = str(manager.get('id') or '')
+            if not paired.MANAGER_ID.match(manager_id) or manager_id == mine:
+                continue
+            name = ' '.join(str(row.get('name') or '').split())
+            reads = {str(item['component']): [str(name)[:200] for name in item.get('reads') or [] if isinstance(name, str)][:200]
+                     for item in manager.get('components') or [] if isinstance(item, dict) and COMPONENT.match(str(item.get('component') or ''))}
+            rows.append({'manager': manager_id, 'computer': (name.removeprefix('MAS Manager@') or 'Another computer')[:80],
+                         'link': str(row['agent_id'])[:120], 'site': self.state.get('site') or '', 'reads': reads})
+        self.managers_kept = (time.monotonic(), rows[:50])
+        return rows[:50]
+
+    async def _route(self, link_id: str) -> dict:
+        """The other link as a Pipeline call needs it (that it takes no connections in, and its Pipeline endpoint): one
+        narrowed search by its exact id, as the owner, kept ROUTE_SECONDS."""
+        from prompits.core import directory_search
+        from prompits.core.peer_transport import pipeline_route
+        kept = self.routes.get(link_id)
+        if kept is not None and time.monotonic() - kept[0] < ROUTE_SECONDS:
+            return kept[1]
+        try:
+            found = await self.owner_request('GET', directory_search.PATH,
+                                             params=directory_search.params(ids=[link_id], view='endpoints'))
+        except ValueError as error:
+            raise RelayUnavailable(str(error)) from error
+        row = next((row for row in found.get('agents') or [] if isinstance(row, dict) and row.get('agent_id') == link_id), None)
+        if row is None or row.get('availability') in ('offline', 'unavailable'):
+            raise RelayUnavailable('That computer is not on this site now.')
+        entry = {'id': link_id, 'name': str(row.get('name') or 'That computer')[:120],
+                 'card': {'accepts_inbound_from_plaza': row.get('accepts_inbound_from_plaza'),
+                          'meta': {'endpoints': row.get('endpoints') or []}}}
+        if not pipeline_route(entry):
+            raise RelayUnavailable('That computer is not reachable through Pipeline on this site now.')
+        if len(self.routes) >= 64:
+            self.routes.clear()
+        self.routes[link_id] = (time.monotonic(), entry)
+        return entry
+
+    async def relay_to(self, link_id: str, operation: str, method: str, path: str, content: bytes = b'',
+                       device: str = '', *, timeout: float = 45.0, limit: int = MAX_RELAY_ANSWER,
+                       **device_key) -> tuple[int, bytes]:
+        """One door request to the owner's other computer whose link is `link_id`, through this site's Pipeline: this
+        link calls, under Plaza's connection grant for `operation` and the owner's account, carrying `device`, this
+        Manager's signature as a device paired there (none for `/pair/hello`). (status, answer) as that door answered,
+        read as it comes up to `limit` bytes; RelayUnavailable when it can't be reached this way, RelayRefused when Plaza
+        refused the grant (or the answer was larger)."""
+        import httpx
+        from types import SimpleNamespace
+        from fastapi import HTTPException
+        from phemacast.network import relay
+        from prompits.core.agent_calls import as_self
+        from prompits.core.peer_transport import ScopedPeerTransport
+        token = self.access.token() if self.access is not None else ''
+        agent = self.link_agent
+        if not self.reading() or not token:
+            raise RelayUnavailable('This computer is not connected to that site.')
+        entry = await self._route(link_id)
+        body = relay.relay_body(operation, method, path, content, device)
+        registration = SimpleNamespace(agent_id=agent.agent_id, agent_name=agent.name, public_url='', _token=agent.plaza_token)
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT, connect=5), follow_redirects=False,
+                                         trust_env=False, verify=client_context(), headers=link_headers()) as client:
+                network = ScopedPeerTransport(agent.plaza_url, registration, client)
+                with as_self():  # this Manager's own call, for the owner: never under a caller's delegation
+                    async with network.pipeline_stream(entry, [operation], 'POST', relay.RELAY_PATH, json_body=body,
+                                                       token=token, timeout=timeout, **device_key) as response:
+                        answer = bytearray()
+                        async for chunk in response.aiter_bytes():
+                            answer.extend(chunk)
+                            if len(answer) > min(int(limit), MAX_RELAY_ANSWER):
+                                raise RelayRefused('That computer answered more than this call takes.', 502)
+                        return response.status_code, bytes(answer)
+        except HTTPException as error:
+            self.routes.pop(link_id, None)
+            if error.status_code in (409, 502, 503):  # no Pipeline route or node now, or this link isn't on Plaza
+                raise RelayUnavailable(str(error.detail or 'That computer is not reachable through Pipeline now.')) from error
+            raise RelayRefused(str(error.detail or 'Plaza refused this call.'), error.status_code) from error
+        except (httpx.HTTPError, OSError, asyncio.TimeoutError) as error:
+            self.routes.pop(link_id, None)
+            raise RelayUnavailable(f'That computer could not be reached through Pipeline: {error}') from error
+
+    # ----- Plaza agents the owner lets use a shared component (B1)
+    async def find_agents(self, text: str) -> dict:
+        """Agents on Plaza whose name or id holds `text`, for the owner to choose one to let in: one narrowed search in
+        the default view (id, name, type), as the owner, at most 20. This computer's own link is left out."""
+        from prompits.core import directory_search
+        found = await self.owner_request('GET', directory_search.PATH, params=directory_search.params(q=text, limit=20))
+        me = self.link_agent.agent_id
+        rows = [row for row in found.get('agents') or [] if isinstance(row, dict) and row.get('agent_id')
+                and row['agent_id'] != me]
+        return {'agents': [{'agent': str(row['agent_id']), 'name': ' '.join(str(row.get('name') or '').split())[:80],
+                            'type': str(row.get('pit_type') or '')[:40]} for row in rows],
+                'more': bool(found.get('truncated'))}
+
+    async def agents_let_in(self) -> dict:
+        """The Plaza agents the owner lets use each component this computer shares: the agents in the owner's roles
+        attached to a component's groups on this link, with the levels those groups give."""
+        me = self.link_agent.agent_id
+        found: dict = {}
+        for role in (await self.owner_request('GET', ROLES_PATH)).get('roles') or []:
+            for item in role.get('attachments') or []:
+                component, _, level = str(item.get('group') or '').partition(': ')
+                if item.get('agent') != me or level not in ('Read', 'Write'):
+                    continue
+                for member in role.get('members') or []:
+                    if isinstance(member, dict) and member.get('kind') == 'agent' and member.get('id'):
+                        row = found.setdefault((component, member['id']), {
+                            'component': component, 'agent': str(member['id']), 'levels': [],
+                            'name': ' '.join(str(member.get('name') or '').split())[:80], 'role': str(role.get('name') or '')})
+                        if level.lower() not in row['levels']:
+                            row['levels'].append(level.lower())
+        return {'agents': sorted(found.values(), key=lambda row: (row['component'], row['name'].casefold(), row['agent']))}
+
+    async def let_agent_use(self, component: str, agent: str, on: bool) -> dict:
+        """Let one Plaza agent use one component this computer shares on Plaza, or stop letting it: the owner's role for
+        that component (made, and attached to the component's Read and Write groups on this link, the first time), with
+        the agent added or taken out. The agent still asks under Devices on Plaza at its first call."""
+        me = self.link_agent.agent_id
+        name = AGENT_ROLE.format(component=component)[:64]
+        roles = (await self.owner_request('GET', ROLES_PATH)).get('roles') or []
+        role = next((row for row in roles if row.get('name') == name), None)
+        members = {member.get('id') for member in (role or {}).get('members') or [] if isinstance(member, dict)}
+        if on:
+            if component not in {item.get('component') for item in self.components_cache}:
+                raise ValueError(f'{component} is not on Plaza now. Turn Share on Plaza on for it first.')
+            if role is None:
+                role = await self.owner_request('POST', ROLES_PATH, {'name': name, 'description': (
+                    f'Plaza agents its owner lets use {component} on {self.computer()}.')[:300]})
+            attached = {item.get('group') for item in role.get('attachments') or [] if item.get('agent') == me}
+            for group in groups_for(component):
+                if group['name'] not in attached:
+                    await self.owner_request('POST', f"/api/access/agents/{quote(me, safe='')}/groups/"
+                                                     f"{quote(group['name'], safe='')}/roles", {'role_id': role['id']})
+            if agent not in members:
+                await self.owner_request('POST', f"{ROLES_PATH}/{role['id']}/members", {'agent': agent})
+        elif role is not None and agent in members:
+            await self.owner_request('DELETE', f"{ROLES_PATH}/{role['id']}/members/{quote(agent, safe='')}")
+        return await self.agents_let_in()
+
+
+    async def trusted_agent(self, pulse: str) -> str:
+        """The id of the agent this link's Plaza trusts for this computer that offers `pulse`, the first by name ('' when
+        none does): one narrowed search (`_trusted`), kept for NETWORK_REFRESH seconds. For a program here that calls a
+        site's agent by what it offers, such as the coding consultant's apps calling the site's Forum."""
+        import httpx
+        site = getattr(getattr(self, 'access', None), 'site', '') or ''
+        kept = getattr(self, 'pulse_agents', None) or {}
+        now = time.monotonic()
+        found = kept.get((site, pulse))
+        if found and now - found[0] < NETWORK_REFRESH:
+            return found[1]
+        agent = self.link_agent
+        plaza, headers = agent.plaza_url.rstrip('/'), {'Authorization': 'Bearer ' + agent.plaza_token, **AGENT_CALLER}
+        async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT, connect=5), follow_redirects=False,
+                                     trust_env=False, verify=client_context(), headers=link_headers()) as client:
+            rows = await self._trusted(client, plaza, headers, pulse)
+        chosen = next((str(row['id']) for row in rows if isinstance(row.get('id'), str) and row['id']), '')
+        self.pulse_agents = {**{k: v for k, v in kept.items() if now - v[0] < NETWORK_REFRESH}, (site, pulse): (now, chosen)}
+        return chosen
 
     @staticmethod
     async def _trusted(client, plaza, headers, pulse) -> list[dict]:
@@ -530,12 +846,41 @@ class PlazaLink:
         rows.sort(key=lambda row: (str(row.get('name') or '').casefold(), str(row.get('id') or '')))
         return rows
 
-    async def _ask(self, row, pulse, params):
+    @staticmethod
+    async def _sources(client, plaza, headers) -> list[dict]:
+        """The sources Plaza trusts for this computer that publish a live stream and the vendor hosts a person's own key
+        goes to: one narrowed directory search (trusted agents whose card has a data_source section, at most 50, in the
+        meta view of that one section), in a stable order. Each: its agent, published id, name and card section."""
+        from prompits.core import directory_search
+        response = await client.get(plaza + directory_search.PATH, headers=headers,
+                                    params=directory_search.params(trusted=True, has=SOURCE_SECTION, view='meta',
+                                                                   key=SOURCE_SECTION))
+        response.raise_for_status()
+        payload = response.json()
+        found = {}
+        for row in (payload.get('agents') if isinstance(payload, dict) else None) or []:
+            card = ((row.get('meta') if isinstance(row, dict) else None) or {}).get(SOURCE_SECTION)
+            if not isinstance(card, dict) or not isinstance(row.get('agent_id'), str):
+                continue
+            access = card.get('directAccess') if isinstance(card.get('directAccess'), dict) else {}
+            source_id, hosts = card.get('source_id'), [h for h in access.get('hosts') or [] if isinstance(h, str)][:8]
+            if not isinstance(source_id, str) or not source_id or access.get('streams') is not True or not hosts:
+                continue
+            name = ' '.join(str(row.get('display_name') or row.get('name') or source_id).split())[:80]
+            section = {'source_id': source_id, 'directAccess': {'streams': True, 'hosts': hosts}}
+            if isinstance(card.get('terms'), dict):
+                section['terms'] = {k: v for k, v in card['terms'].items() if isinstance(k, str) and isinstance(v, str)}
+            # One source a published id: the first by name (a site runs one copy of each).
+            found.setdefault(source_id, {'agent': row['agent_id'], 'source_id': source_id, 'name': name, 'card': section})
+        return sorted(found.values(), key=lambda row: (row['name'].casefold(), row['source_id']))[:MAX_SOURCES]
+
+    async def _ask(self, row, pulse, params, child=None):
         """One pulse of a trusted agent, as this computer's link; its answer out of the envelope it comes in. On a site,
         through the site's gateway with a grant for this one call (`_ask_through_site`); only a Plaza reached directly (a
-        development stand-in) is called at the address the agent registered."""
-        if getattr(getattr(self, 'access', None), 'site', ''):
-            answer = await self._ask_through_site(row, pulse, params)
+        development stand-in) is called at the address the agent registered. With `child` (child_agents.py), as that
+        child of this link, only ever with its grant."""
+        if child or getattr(getattr(self, 'access', None), 'site', ''):
+            answer = await self._ask_through_site(row, pulse, params, child)
         else:
             if loopback(str(row.get('address') or '')) and not loopback(self.link_agent.plaza_url):
                 # A Plaza on another host: an agent's loopback address there is that host's own, never this computer's.
@@ -552,40 +897,48 @@ class PlazaLink:
             answer = answer[key]
         return answer
 
-    async def _ask_through_site(self, row, pulse, params):
+    async def _ask_through_site(self, row, pulse, params, child=None):
         """A pulse call to an agent on this link's site, as a Terminal of the owner's makes one: at the endpoint the site
         publishes for that agent, with a Plaza grant for this one call (bound to its exact body, for the owner's account
-        and this link). The agent's registered address is never called, and the link's own token goes only to Plaza."""
+        and this link). The agent's registered address is never called, and the link's own token goes only to Plaza.
+
+        With `child` ({key, name}), the call is that child's own: its grant names it and no person, asked with the link's
+        own token alone, and the agent sees the child's id."""
         import httpx
         from prompits.core.call_grants import PREFIX, binding
         agent, access = self.link_agent, self.access
         name = str(row.get('name') or 'The agent')[:80]
-        session = access.token() if callable(getattr(access, 'token', None)) else ''
+        if child:
+            session = agent.plaza_token  # no person: never the owner's session
+        else:
+            session = access.token() if callable(getattr(access, 'token', None)) else ''
         if not session or not agent.plaza_token:
             raise ReadRefused('This computer is not connected to that site.')
+        caller = f'{agent.agent_id}/{child["key"]}' if child else agent.agent_id
         endpoint = await self._published_endpoint(row['id'])
         if not endpoint:
             raise ReadRefused(f'{name} is not published on this site for computers outside it.')
-        payload = {'sender': agent.agent_id, 'receiver': row['id'],
+        payload = {'sender': caller, 'receiver': row['id'],
                    'content': {'pulse_name': pulse, 'params': params}, 'msg_type': 'get_pulse_data',
-                   'caller_agent_name': str(getattr(agent, 'name', '') or '')[:120],
-                   'caller_agent_address': {'pit_id': agent.agent_id, 'plazas': []},
+                   'caller_agent_name': str((child['name'] if child else getattr(agent, 'name', '')) or '')[:120],
+                   'caller_agent_address': {'pit_id': caller, 'plazas': []},
                    'caller_protocol_version': '1.0', 'billing': None}
         async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT, connect=5), follow_redirects=False,
                                      trust_env=False, verify=client_context(), headers=link_headers()) as client:
             response = await client.post(agent.plaza_url.rstrip('/') + CALL_GRANTS_PATH,
-                                         headers={'Authorization': 'Bearer ' + session, 'X-Agent-Token': agent.plaza_token},
+                                         headers={'Authorization': 'Bearer ' + session, 'X-Agent-Token': agent.plaza_token,
+                                                  **(AGENT_CALLER if child else {})},
                                          json={'audience': row['id'], 'binding': binding('POST', PULSE_PATH, payload),
-                                               'operation': pulse, 'delegates': []})
+                                               'operation': pulse, 'delegates': [], **({'child': child['key']} if child else {})})
             if response.status_code != 200:
-                raise ReadRefused(refusal(response, f'Plaza did not let this computer call {name}'))
+                raise ReadRefused(refusal(response, f'Plaza did not let {child["name"] if child else "this computer"} call {name}'))
             try:
                 grant = response.json().get('token')
             except (ValueError, AttributeError):
                 grant = None
             if not isinstance(grant, str) or not grant.startswith(PREFIX):
                 raise ReadRefused(f'Plaza did not let this computer call {name}.')
-            payload.update(caller_plaza_token=grant, caller_user_token=grant)
+            payload.update(caller_plaza_token=grant, **({} if child else {'caller_user_token': grant}))
             response = await client.post(endpoint + PULSE_PATH, json=payload,
                                          headers={'Authorization': 'Bearer ' + grant, 'Cache-Control': 'no-store'})
         if response.status_code != 200:
@@ -606,6 +959,7 @@ class PlazaLink:
             return kept['endpoints'].get(agent_id, '')
         import httpx
         endpoints: dict[str, str] = {}
+        names: dict[str, str] = {}  # public name: Plaza agent id
         async with httpx.AsyncClient(timeout=httpx.Timeout(READ_TIMEOUT, connect=5), follow_redirects=False,
                                      trust_env=False, verify=client_context(), headers=link_headers()) as client:
             async with client.stream('GET', site + NETWORK_DOCUMENT, headers={'Accept': 'application/json'}) as response:
@@ -629,8 +983,56 @@ class PlazaLink:
             if (PUBLIC_ID.match(public) and isinstance(published, str) and published
                     and item.get('endpoint') == f'{site}/_network/agents/{public}' and published not in endpoints):
                 endpoints[published] = item['endpoint']
-        self.network = {'site': site, 'at': now, 'endpoints': endpoints}
+                names.setdefault(public, published)
+        self.network = {'site': site, 'at': now, 'endpoints': endpoints, 'names': names}
         return endpoints.get(agent_id, '')
+
+    async def _delivery_agent(self) -> str:
+        """The Plaza id of the site's own delivery agent: the one its network document publishes as DELIVERY_ID, a
+        name only the operator gives (an alias, so never the agent's own id); '' when the site publishes none."""
+        if not getattr(getattr(self, 'access', None), 'site', ''):
+            return ''  # a Plaza reached directly (a development stand-in) publishes no network document
+        await self._published_endpoint('')
+        published = ((getattr(self, 'network', None) or {}).get('names') or {}).get(DELIVERY_ID, '')
+        return published if published and published != DELIVERY_ID else ''
+
+    def account_id(self) -> str:
+        """The account this link acts for, as the site named it ('' before it is connected)."""
+        account = self.access.account() if callable(getattr(self.access, 'account', None)) else {}
+        return str((account or {}).get('id') or '')
+
+    async def deliver(self, message: dict) -> dict:
+        """Hand one notice to the site's delivery agent as this link (its `notify_send`), for the owner's account as
+        Plaza verified it. `message` names destination kinds or the agent's ids, never an address, and carries only
+        what may leave the computer. Its answer: each destination's state."""
+        agent_id = await self._delivery_agent()
+        if not agent_id:
+            raise ReadRefused('This site does not deliver messages off the computer.')
+        answer = await self._ask({'id': agent_id, 'name': DELIVERY_NAME}, 'notify_send', message)
+        if not isinstance(answer, dict) or answer.get('error'):
+            raise ReadRefused(str((answer or {}).get('error') or f'{DELIVERY_NAME} did not answer.')[:300]
+                              if isinstance(answer, dict) else f'{DELIVERY_NAME} did not answer.')
+        states = answer.get('destinations') if isinstance(answer.get('destinations'), dict) else {}
+        return {str(key): (state if state in DELIVERY_STATES else 'failed')
+                for key, state in states.items() if key in message['destinations']}
+
+    async def linked_destinations(self) -> list[dict]:
+        """The destinations the owner linked at the site's delivery agent: id, kind, masked label and state."""
+        from phemacast.core.notices import DESTINATION_ID, OFF_COMPUTER
+        agent_id = await self._delivery_agent()
+        if not agent_id:
+            raise ReadRefused('This site does not deliver messages off the computer.')
+        answer = await self._ask({'id': agent_id, 'name': DELIVERY_NAME}, 'notify_destinations', {})
+        rows = answer.get('destinations') if isinstance(answer, dict) else None
+        if not isinstance(rows, list):
+            raise ReadRefused(f'{DELIVERY_NAME} did not answer.')
+        kept = []
+        for row in rows[:30]:
+            if (isinstance(row, dict) and DESTINATION_ID.fullmatch(str(row.get('id') or ''))
+                    and row.get('kind') in OFF_COMPUTER + ('phone',)):
+                kept.append({'id': row['id'], 'kind': row['kind'], 'label': str(row.get('label') or '')[:60],
+                             'state': str(row.get('state') or '')[:20]})
+        return kept
 
     async def _first_answer(self, rows, pulse, params, kind) -> dict:
         """The first trusted agent's answer that is not a failure; ValueError with the last reason when none is."""
@@ -661,6 +1063,7 @@ class PlazaLink:
 
     def card_meta(self) -> dict:
         return {'computer': {'name': self.computer(), 'location': self.location()},
+                'children': True,  # it declares child agents (child_agents.py)
                 'mas_manager': {'id': getattr(self.door.devices, 'manager_id', ''), 'relay': PULSE,
                                 'components': [dict(item) for item in self.components_cache]}}
 
@@ -676,6 +1079,7 @@ class PlazaLink:
                 port, descriptor = await self.door.describe(component)
             except Exception:  # not running now: listed again once it answers
                 continue
+            child_agents.heard(child_agents.choices(self), component, descriptor)
             card, levels = D.component_card(descriptor)
             reads = sorted({name for group in card['meta'].get('permission_groups') or [] if levels.get(group['name']) == 'read'
                             for name in group['operations'] if not name.startswith('local/v2/')})
@@ -705,6 +1109,19 @@ class PlazaLink:
         self.published = mark
         return True
 
+    async def declare_children(self):
+        """Tell Plaza this link's child agents, when they changed (child_agents.py)."""
+        try:
+            await child_agents.declare(self)
+        except Exception as error:  # tried again at the next round
+            self._failed('children', "Telling Plaza this computer's agents", error)
+        else:
+            self._worked('children')
+
+    async def _refresh(self):
+        await self.refresh_card()
+        await self.declare_children()
+
     # ----- connecting
     async def start(self):
         """At the Manager's start: reconnect to the site it was connected to (its proof is kept, so no approval)."""
@@ -717,6 +1134,7 @@ class PlazaLink:
             return
         self.phase, self.error = 'connecting', ''
         self.failures = {}
+        self.children_taken = self.children_refused = None  # told again each time the link comes up
         self.task = asyncio.ensure_future(self._run(access))
 
     def _site_access(self, site: str):
@@ -803,6 +1221,7 @@ class PlazaLink:
                             self._failed('card', 'Refreshing the Plaza card', error)
                         else:
                             self._worked('card')
+                        await self.declare_children()
                         await asyncio.wait({serving}, timeout=REFRESH_SECONDS)
                 finally:
                     fresh.cancel()
@@ -862,7 +1281,7 @@ class PlazaLink:
         self.failures = {}
         self.leaving = False
         if forget:
-            self.state.update(site=None, identity=None)
+            self.state.update(site=None, identity=None, children_declared=None)
 
     def disconnect(self) -> dict:
         """From the owner's page: leave the site and forget its approval; connecting again asks for it again."""
@@ -877,28 +1296,11 @@ class PlazaLink:
         identity stay for the next start, which registers the same agent again."""
         await self._disconnect(False)
 
-    # ----- the owner's choices
-    def set_location(self, value) -> dict:
-        self.state.update(location=label(value, 'name'))
-        self._refresh_soon()
-        return self.status()
-
-    def share(self, component: str, on: bool) -> dict:
-        if not COMPONENT.match(str(component or '')):
-            raise ValueError('That component can\'t be shared on Plaza.')
-        if component in self.door.never_shared() or component not in self.door._installed():
-            raise ValueError('That program is not shared on Plaza.')
-        shared = [item for item in self.shared() if item != component] + ([component] if on else [])
-        self.state.update(shared=sorted(shared))
-        if not on:
-            self.door.close_plaza_streams()
-        self._refresh_soon()
-        return self.status()
-
+    # ----- the owner's choices (PlazaLinks keeps them for every site; it asks each link to refresh)
     def _refresh_soon(self):
         loop = self.loop
         if loop is not None and loop.is_running() and self.link_agent is not None:
-            asyncio.run_coroutine_threadsafe(self.refresh_card(), loop)
+            asyncio.run_coroutine_threadsafe(self._refresh(), loop)
 
     # ----- a relayed call
     def inner_request(self, claims: dict, body: bytes) -> dict:
@@ -923,7 +1325,12 @@ class PlazaLink:
             raise ValueError('The relayed body must be text, empty for a read.')
         if not isinstance(device, str) or len(device) > 4096:
             raise ValueError('Invalid device signature.')
-        if path.startswith('/manager/') or path == '/shared':
+        if path.startswith('/pair'):
+            if operation != MANAGER_OPERATION or (method == 'GET') != (path == HELLO_PATH):
+                raise PermissionError('Pairing through Plaza goes under the Manager\'s own operation.')
+            if path != HELLO_PATH and not device:
+                raise PermissionError('Only a signed request pairs through Plaza.')
+        elif path.startswith('/manager/') or path == '/shared':
             if operation != MANAGER_OPERATION or not device:
                 raise PermissionError('Only a paired device opens the Manager page through Plaza.')
         else:
@@ -961,7 +1368,7 @@ class PlazaLinks:
         if (self.folder / LINKS_FILE).exists() or not single.exists():
             return
         try:
-            old = json.loads(single.read_text())
+            old = json.loads(single.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             old = {}
         old = old if isinstance(old, dict) else {}
@@ -983,7 +1390,8 @@ class PlazaLinks:
 
     def read(self, kind: str, refs=(), request=None) -> dict:
         """For a program on this computer (`mas_read_plaza`, from a worker thread): the read on the first connected site
-        that answers, in the order the sites are listed."""
+        that answers, in the order the sites are listed. `sources` asks every connected site and names each source's
+        site; `spec` asks only the site its request names."""
         loop = self.loop
         if loop is None or not loop.is_running():
             raise RuntimeError('The Manager is starting; try again in a moment.')
@@ -997,6 +1405,25 @@ class PlazaLinks:
             links = [self.links[site] for site in self.state.get('sites') or [] if site in self.links and self.links[site].reading()]
         if not links:
             raise ValueError('This computer is not connected to a Plaza. Connect it in Retis MAS Manager first.')
+        wait = lambda link: asyncio.run_coroutine_threadsafe(link.read(kind, refs, request=request), loop).result(READ_TIMEOUT * (MAX_CONSULTANTS + 1))
+        if kind == 'sources':
+            sites, failed = [], ''
+            for link in links:
+                site = str(link.state.get('site') or '')
+                try:
+                    listed = wait(link).get('sources') or []
+                except Exception as error:  # a site that can't answer now leaves the others
+                    failed = plain_error(error, site)
+                    continue
+                sites.append({'site': site, 'sources': listed})
+            if not sites:
+                raise ValueError(failed or 'No Plaza answered.')
+            return {'sites': sites}
+        if kind == 'spec':
+            wanted = str((request or {}).get('site') or '').rstrip('/')
+            links = [link for link in links if str(link.state.get('site') or '').rstrip('/') == wanted]
+            if not links:
+                raise ValueError('This computer is not connected to that Plaza now. Connect it in Retis MAS Manager first.')
         failed = ''
         for link in links:
             try:
@@ -1004,6 +1431,50 @@ class PlazaLinks:
             except Exception as error:
                 failed = plain_error(error, link.state.get('site') or '')
         raise ValueError(failed or 'No Plaza answered.')
+
+    # ----- the owner's other computers through Pipeline (P3), on the Manager's loop
+    def _connected(self) -> list[PlazaLink]:
+        with self.lock:
+            return [self.links[site] for site in self.state.get('sites') or [] if site in self.links and self.links[site].reading()]
+
+    async def other_managers(self) -> list[dict]:
+        """The owner's other Managers every connected site lists, each once (the first site that lists it, in the order
+        the sites are listed). A site whose search fails is left out, and shows it as its error until it works again."""
+        rows, seen = [], set()
+        for link in self._connected():
+            try:
+                found = await link.other_managers()
+            except Exception as error:
+                link._failed('managers', 'Finding your other computers', error)
+                continue
+            link._worked('managers')
+            for row in found:
+                if row['manager'] not in seen:
+                    seen.add(row['manager'])
+                    rows.append(row)
+        return rows
+
+    async def relay_to(self, manager_id: str, request, *, timeout: float = 45.0, limit: int = MAX_RELAY_ANSWER,
+                       **device_key) -> tuple[int, bytes]:
+        """One door request to the owner's other computer whose Manager is `manager_id`, through the first connected
+        site that lists it and reaches it. `request(row)` gives (operation, method, path, content, device) for a site's
+        row (its reads pick the level); its answer is read up to `limit` bytes. RelayUnavailable when no site does,
+        RelayRefused as Plaza refused it."""
+        last = None
+        for link in self._connected():
+            try:
+                row = next((row for row in await link.other_managers() if row['manager'] == manager_id), None)
+            except Exception:
+                continue
+            if row is None:
+                continue
+            operation, method, path, content, device = request(row)
+            try:
+                return await link.relay_to(row['link'], operation, method, path, content, device, timeout=timeout,
+                                           limit=limit, **device_key)
+            except RelayUnavailable as error:
+                last = error
+        raise last or RelayUnavailable('No site this computer is connected to lists that computer now.')
 
     def push(self, token: str, grant: str, done=None) -> bool:
         """Start Plaza's fixed device push through the first connected site (Plaza's device push); never waits.
@@ -1028,8 +1499,55 @@ class PlazaLinks:
         future.add_done_callback(finished)
         return True
 
+    def _delivering(self, site: str = '') -> Optional[PlazaLink]:
+        """The connected link that delivers off the computer: the one on `site` when a window names it, else the first
+        connected site in the order they are listed."""
+        with self.lock:
+            links = [self.links[item] for item in self.state.get('sites') or [] if item in self.links and self.links[item].reading()]
+        if site:
+            try:
+                site = site_url(site)
+            except ValueError:
+                return None
+            return next((link for link in links if link.state.get('site') == site), None)
+        return links[0] if links else None
+
+    def deliver(self, message: dict, *, account: str = '', site: str = '') -> dict:
+        """For `mas_notify` (a worker thread): the notice to the site's delivery agent through the link; each
+        destination's state. 'offline' when no link is connected, 'other-account' when the window that made the
+        notice is signed in to another account or another Plaza than the link's."""
+        every = lambda state: {key: state for key in message['destinations']}
+        loop = self.loop
+        if loop is None or not loop.is_running():
+            return every('offline')
+        link = self._delivering(site)
+        if link is None:
+            return every('other-account' if site and self._delivering() is not None else 'offline')
+        if account and account != link.account_id():
+            return every('other-account')
+        try:
+            return {**every('failed'), **asyncio.run_coroutine_threadsafe(link.deliver(message), loop).result(READ_TIMEOUT * 2 + 5)}
+        except Exception as error:
+            LOG.warning('A notice did not reach %s: %s', DELIVERY_NAME, plain_error(error, link.state.get('site') or ''))
+            return every('failed')
+
+    def linked_destinations(self) -> list[dict]:
+        """For `mas_notify_destinations` (a worker thread): the owner's linked destinations, read through the link."""
+        loop = self.loop
+        link = self._delivering()
+        if loop is None or not loop.is_running() or link is None:
+            raise ValueError('This computer is not connected to a Plaza. Connect it in Retis MAS Manager first.')
+        try:
+            return asyncio.run_coroutine_threadsafe(link.linked_destinations(), loop).result(READ_TIMEOUT * 2 + 5)
+        except Exception as error:
+            raise ValueError(plain_error(error, link.state.get('site') or '')) from error
+
     def relay_devices(self, site: str, method: str = 'GET', handle: str = '', body: Optional[dict] = None) -> dict:
         """From the owner's page (a worker thread): Plaza's devices for this computer's link on `site`, or one decision."""
+        return self.owner_step(site, lambda link: link.relay_devices(method, handle, body))
+
+    def owner_step(self, site: str, step) -> dict:
+        """From the owner's page (a worker thread): `step(link)`, a coroutine of the link on `site`, on the link's loop."""
         loop = self.loop
         if loop is None or not loop.is_running():
             raise RuntimeError('The Manager is starting; try again in a moment.')
@@ -1038,7 +1556,7 @@ class PlazaLinks:
         if link is None:
             raise ValueError('This computer is not linked to that Plaza.')
         try:
-            return asyncio.run_coroutine_threadsafe(link.relay_devices(method, handle, body), loop).result(READ_TIMEOUT + 5)
+            return asyncio.run_coroutine_threadsafe(step(link), loop).result(READ_TIMEOUT * 4 + 5)
         except ValueError:
             raise
         except Exception as error:

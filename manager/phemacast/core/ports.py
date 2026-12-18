@@ -121,12 +121,6 @@ def share_of(ports, name):
     return share
 
 
-def shared(ports, values, *, writing=False):
-    """The page values another panel may see (`writing=False`) or set (`writing=True`)."""
-    allowed = ('readWrite',) if writing else ('readWrite', 'read')
-    return {name: copy.deepcopy(value) for name, value in (values or {}).items() if share_of(ports, name) in allowed}
-
-
 EXTENSION = 'phemacast:ports'
 
 
@@ -228,12 +222,3 @@ def check_value(port_type, value):
             raise PortError('A model is named by {id, version}.')
         return value
     raise PortError('Port type is one of ' + ', '.join(TYPES) + '.')
-
-
-def matches(sender, receivers):
-    """The receiving ports a sent value reaches in one panel: same type, and the same name too when the panel has
-    several inputs of that type."""
-    same_type = [port for port in receivers if port['type'] == sender['type']]
-    if len(same_type) <= 1:
-        return same_type
-    return [port for port in same_type if port['name'] == sender['name']]

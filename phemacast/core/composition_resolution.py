@@ -22,9 +22,10 @@ from .composition import validate_composition, composition, content_hash, depend
 LOG = logging.getLogger(__name__)
 
 
-# Categories a host may name on its own error, beyond what the HTTP status says: a local source that stopped, or the
-# host's own site refusing the call at one of its limits (a 429 that is not the source's).
-DECLARED_FAILURES = frozenset({'local-source-unreachable', 'site-busy'})
+# Categories a host may name on its own error, beyond what the HTTP status says: a local source that stopped, the
+# host's own site refusing the call at one of its limits (a 429 that is not the source's), or the host's own daily limit
+# on the points AI apps may spend (a 403 that is not the source's).
+DECLARED_FAILURES = frozenset({'local-source-unreachable', 'site-busy', 'ai-points-limit'})
 
 
 def resolution_failure(error):
@@ -64,49 +65,6 @@ def bind(value, parameters, results):
         source = value['$result']
         return pointer(results[source['reference']]['value'], source.get('path', ''))
     return {k: bind(v, parameters, results) for k, v in value.items()}
-
-
-def bind_keeping_live(phema, parameters):
-    """`phema` with the page's values bound in, as an owner opens a stored page, except what the host reads live as
-    the page changes: the controls' own media (their dataBindings, data sources and events), the ports between
-    panels, and the agent a reference asks when the viewer chooses it. Binding those would freeze a page value
-    into a control, a port or a target at the moment the page opened."""
-    from .composition import composition, walk_compositions
-    from .controls import RENDERERS
-    controls = set(RENDERERS.values())
-    value, kept = copy.deepcopy(phema), {}
-
-    def keep(holder, key):
-        token = f'\x00live:{len(kept)}'
-        kept[token] = holder[key]
-        holder[key] = token
-
-    for _, child in walk_compositions(value):
-        node = composition(child)
-        if 'phemacast:ports' in (node.get('extensions') or {}):
-            keep(node['extensions'], 'phemacast:ports')
-        for ref in node.get('references') or []:
-            if isinstance(ref, dict) and isinstance((ref.get('target') or {}).get('agentId'), dict):
-                keep(ref['target'], 'agentId')
-        layout = (((node.get('presentation') or {}).get('document') or {}).get('design') or {}).get('layout') or {}
-        stack = list(layout.get('children') or [])
-        while stack:
-            child_node = stack.pop()
-            if not isinstance(child_node, dict):
-                continue
-            if (child_node.get('renderer') or {}).get('id') in controls and 'media' in child_node:
-                keep(child_node, 'media')
-            stack += child_node.get('children') or []
-
-    def restore(item):
-        if isinstance(item, str) and item in kept:
-            return kept[item]
-        if isinstance(item, list):
-            return [restore(v) for v in item]
-        if isinstance(item, dict):
-            return {k: restore(v) for k, v in item.items()}
-        return item
-    return restore(bind(value, parameters, {}))
 
 
 AGENT = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$')

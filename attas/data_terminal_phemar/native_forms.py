@@ -6,6 +6,7 @@
 from copy import deepcopy
 from urllib.parse import quote
 import asyncio
+import hashlib
 import json
 import time
 import os
@@ -17,7 +18,7 @@ from phemacast.core.composition import composition,content_hash,reference_paths
 from phemacast.agent_view.grants import VerifiedOperationGrantIssuer
 from phemacast.agent_view.broker import ReceiptJournal
 from phemacast.operation_forms_candidate.source_sdk import MountedPulseSourceSdk,protected_content_request
-from phemacast.operation_forms_candidate.pulse_forms import EXTENSION,binding_of
+from phemacast.operation_forms_candidate.pulse_forms import EXTENSION,OwnerAnswerUnusable,OwnerUnavailable,binding_of
 
 
 def native_owner_timeout(environ):
@@ -28,9 +29,29 @@ def native_owner_timeout(environ):
     return value
 
 
+# A panel reads its instance every 2 seconds. Plaza's answer that a token is still its account's is reused for a read
+# for as long as the Terminal's own session check reuses it (runtime.py principal), and a panel's trust proof
+# (NativeTrust, 15 s) is carried to its next read until this little of it is left. Walk of 2026-12-10: asking Plaza
+# both on every read took 80% of the account's 600 calls a minute with one role workspace open.
+IDENTITY_REUSE = 30
+TRUST_RENEW_BEFORE = 5
+# A read resolves its operation contract two or three times (prepare, invoke). The resource a reference pins by id,
+# version and digest cannot change, so it is kept for a while; Plaza's answer that its publisher offers it now is
+# reused briefly, as trust answers are, and Plaza checks the publisher, its owner and its rules again at every grant.
+RESOURCE_KEEP = 600
+CONTRACT_REUSE = 10
+
+
 class NativeForms:
     def __init__(self, principal, engine, network, store):
         self.auth,self.engine,self.network,self.store=principal,engine,network,store
+        # Access-token digest -> (until, account): Plaza's answer that the token is still that account's, for reads.
+        self.identities={}
+        # Access-token digest -> (until, limit): the site gateway refused this token's session check and said when to
+        # ask again. Until then a read or write is answered here, as the Terminal's own session check does.
+        self.refused={}
+        # (account, id, version, digest) -> (until, value): pinned resources, and Plaza's answer on their contracts.
+        self.resources,self.contracts={},{}
         self.owner_timeout=native_owner_timeout(os.environ)
         # Each read performs issue, consume and final disclosure validation.
         # Bound the shared transport so opening several views cannot flood the
@@ -71,10 +92,18 @@ class NativeForms:
             expected='action' if any(resource['effects'].values()) else 'read'
             return effect(ref)==expected and rule['effect']==expected and rule.get('maxPoints',0)==0
         async def resolve(context,ref):
-            headers=await self.headers()
-            r=await network.client.get(network.plaza+'/api/resources/'+quote(ref['id'],safe='')+'/'+ref['version'],params={'digest':ref['digest']},headers=headers);r.raise_for_status()
-            value=r.json();r=await network.client.post(network.plaza+'/api/operation-contracts/resolve',json={'ref':ref},headers=headers);r.raise_for_status()
-            return {'ref':value['ref'],'resource':value['resource'],'verification':r.json()['verification']}
+            key=(context['actor'],ref['id'],ref['version'],ref['digest'])
+            value=self.kept(self.resources,key)
+            if value is None:
+                headers=await self.headers()
+                r=await network.client.get(network.plaza+'/api/resources/'+quote(ref['id'],safe='')+'/'+ref['version'],params={'digest':ref['digest']},headers=headers);r.raise_for_status()
+                value=self.keep(self.resources,key,r.json(),RESOURCE_KEEP)
+            verification=self.kept(self.contracts,key)
+            if verification is None:
+                headers=await self.headers()
+                r=await network.client.post(network.plaza+'/api/operation-contracts/resolve',json={'ref':ref},headers=headers);r.raise_for_status()
+                verification=self.keep(self.contracts,key,r.json()['verification'],CONTRACT_REUSE)
+            return {'ref':value['ref'],'resource':value['resource'],'verification':verification}
         async def issue(context,**kwargs):
             outer=self
             class Plaza:
@@ -92,13 +121,13 @@ class NativeForms:
             user=await self.user(self.sdk.request_scope.get());pub=resource['publisher']['agentId']
             # The publisher alone, by its exact id, in Plaza's trust view (AGENTS.md, Plaza directory search).
             rows=[x for x in await network.plaza_trust.entries(user['token'],agent_id=pub) if x['id']==pub]
-            if len(rows)!=1:raise PermissionError('Current publisher registration unavailable.')
+            if len(rows)!=1:raise OwnerUnavailable('Current publisher registration unavailable.')
             target={'id':pub,'address':rows[0]['address'].rstrip('/')}
             await network.require_trusted(target, user['token'])
             if wire['method']!='POST' or wire['path']!='/use_practice/get_pulse_data' or wire['query']:raise PermissionError('Exact native Pulse transport required.')
             r=await network.client.post(target['address']+wire['path'],headers={'Authorization':'Bearer '+grant['token']},json={**deepcopy(wire['body']),'caller_plaza_token':grant['token']},follow_redirects=False,timeout=self.owner_timeout);r.raise_for_status()
             value=r.json()
-            if value.get('status')!='ok' or value.get('practice_id')!='get_pulse_data' or not isinstance(value.get('result'),dict):raise PermissionError('Native owner response envelope unavailable.')
+            if value.get('status')!='ok' or value.get('practice_id')!='get_pulse_data' or not isinstance(value.get('result'),dict):raise OwnerAnswerUnusable('Native owner response envelope unavailable.')
             return value['result']
         async def writes(context,mount,release,ref,resource):
             effects=resource['effects']
@@ -115,6 +144,20 @@ class NativeForms:
             authorize=authorize,resolver=resolve,issuer=issue,transport=transport,
             journal=ReceiptJournal(store.path.parent/'native-operation-receipts'),write_ceiling=writes,
             job_ceiling=jobs if os.environ.get('ATTAS_NATIVE_JOB_FORMS')=='1' else None)
+
+    @staticmethod
+    def kept(store,key):
+        hit=store.get(key)
+        return deepcopy(hit[1]) if hit and hit[0]>time.monotonic() else None
+
+    @staticmethod
+    def keep(store,key,value,seconds):
+        now=time.monotonic()
+        if len(store)>=256:
+            for old in [k for k,v in store.items() if v[0]<=now]:del store[old]
+            if len(store)>=256:store.clear()
+        store[key]=(now+seconds,deepcopy(value))
+        return value
 
     def release(self,child):
         """Free the protected session of a Browser that has closed."""
@@ -139,10 +182,40 @@ class NativeForms:
         # Authenticate the original account once per bounded SDK request.
         # Current trust is rechecked at each authorization boundary; Source
         # grants and ACLs revalidate the session before protected dispatch.
-        r=await self.network.client.get(self.network.plaza+'/api/ui_auth/me',headers={'Authorization':'Bearer '+user['token']},timeout=20);r.raise_for_status()
-        if r.json().get('user',r.json()).get('id')!=user['id']:raise PermissionError('Original user no longer current.')
+        # A read reuses Plaza's answer for IDENTITY_REUSE seconds; every write asks again.
+        read=request.method in ('GET','HEAD')
+        digest=hashlib.sha256(user['token'].encode()).hexdigest()
+        known=self.identities.get(digest) if read else None
+        if known and known[0]>time.monotonic():
+            if known[1]!=user['id']:raise PermissionError('Original user no longer current.')
+        else:
+            from .public_transport import busy_detail,site_refusal
+            refused=self.refused.get(digest)
+            if refused and refused[0]>time.monotonic():
+                # Asking again before the gateway's Retry-After would be refused too, and would count against the
+                # account's limit (walk of 2026-12-10: 159 refused session checks in the minute after a refusal).
+                wait=max(1,math.ceil(refused[0]-time.monotonic()))
+                raise HTTPException(503,busy_detail(refused[1],wait),headers={'Retry-After':str(wait)})
+            r=await self.network.client.get(self.network.plaza+'/api/ui_auth/me',headers={'Authorization':'Bearer '+user['token']},timeout=20)
+            busy=site_refusal(r)
+            if busy:
+                if len(self.refused)>=1024:self.refused.clear()
+                self.refused[digest]=(time.monotonic()+busy['retryAfter'],busy['limit'])
+                raise HTTPException(503,busy['detail'],headers={'Retry-After':str(busy['retryAfter'])})
+            r.raise_for_status()
+            if r.json().get('user',r.json()).get('id')!=user['id']:
+                self.identities.pop(digest,None)
+                raise PermissionError('Original user no longer current.')
+            if len(self.identities)>=1024:self.identities.clear()
+            self.identities[digest]=(time.monotonic()+IDENTITY_REUSE,user['id'])
         child=request.scope.get('_native_child') or self.engine.instances.get(request.url.path.split('/api/instances/',1)[-1].split('/')[0])
-        if child:await self.trust.apply(user,child.phema)
+        if child:
+            # A read carries the panel's trust proof from its last read (NativeTrust checks its account, window, Phema
+            # and expiry), so Plaza is asked again only as the proof runs out, not at every 2-second read.
+            proof=(child.user or {}).get('_nativeTrust')
+            if read and isinstance(proof,dict) and proof.get('expires',0)-time.time()>=TRUST_RENEW_BEFORE and '_nativeTrust' not in user:
+                user['_nativeTrust']=proof
+            await self.trust.apply(user,child.phema)
         request.scope['_native_user_cache']=(time.monotonic()+60,deepcopy(user))
         return user
 

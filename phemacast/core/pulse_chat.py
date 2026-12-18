@@ -100,30 +100,3 @@ def prepare_parameters(schema, configured, submitted, text='', context=None, his
     if len(json.dumps(args, ensure_ascii=False, allow_nan=False)) > 20000:
         raise ValueError('Pulse arguments exceed 20,000 characters.')
     return validate_arguments(schema, args)
-
-
-def validate_defaults(schema, arguments):
-    """Validate supplied editor defaults; complete requests are checked on submit.
-
-    Missing root inputs and cross-field alternatives are deliberately deferred.
-    A configured property must still satisfy its declared value schema.
-    """
-    if not isinstance(arguments, dict):
-        raise ValueError('Pulse arguments must be an object.')
-    safe_arguments(arguments)
-    if len(json.dumps(arguments, ensure_ascii=False, allow_nan=False)) > 20000:
-        raise ValueError('Pulse arguments exceed 20,000 characters.')
-    try:
-        from .schema_security import check_schema
-        check_schema(schema)
-    except Exception:
-        raise ValueError('Publisher input schema is invalid.') from None
-    properties = schema.get('properties', {})
-    for key, value in arguments.items():
-        if key in properties:
-            # Preserve local definitions without allowing network schema retrieval.
-            contract = {'type':'object', 'properties':{key:properties[key]}, **{k:deepcopy(schema[k]) for k in ('$defs','definitions') if k in schema}}
-            validate_arguments(contract, {key:value})
-        elif schema.get('additionalProperties') is False:
-            raise ValueError('Pulse arguments: undeclared field ' + key)
-    return arguments

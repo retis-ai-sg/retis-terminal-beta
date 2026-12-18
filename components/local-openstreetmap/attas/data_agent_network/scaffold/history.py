@@ -1,30 +1,7 @@
 """Historical price bindings derived from a source's typed endpoint contract."""
 import copy
-import re
 
 PRICE_FIELDS = {'open', 'high', 'low', 'close', 'last', 'price', 'adjustedClose', 'bid', 'ask'}
-
-
-def valid_history_binding(binding):
-    """A published historical input is unusable without its complete mapping."""
-    if not isinstance(binding, dict) or not isinstance(binding.get('parameters'), dict):
-        return False
-    mapping = binding.get('mapping')
-    paths = binding.get('request_paths')
-    if not isinstance(mapping, dict) or not isinstance(paths, dict):
-        return False
-    fields = mapping.get('fields')
-    if not isinstance(fields, dict) or not fields:
-        return False
-    def path(value, root=False):
-        return isinstance(value, str) and len(value) <= 256 and (value == '' and root or
-            bool(re.fullmatch(r'[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*', value)) and
-            not {'__proto__', 'prototype', 'constructor'}.intersection(value.split('.')))
-    return (path(mapping.get('rows'), True) and path(mapping.get('timestamp')) and
-            ('instrument' not in mapping or path(mapping['instrument'])) and
-            all(path(value) for value in fields.values()) and
-            all(path(paths.get(key)) for key in ('start', 'end', 'interval')) and
-            ('instrument' not in paths or path(paths['instrument'])))
 
 
 def history_mapping(schema, path='', depth=0):

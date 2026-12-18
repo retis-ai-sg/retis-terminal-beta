@@ -1,7 +1,8 @@
 import {terminalHeaders} from './terminal-session.js';
 import {setUIAttribute,setUIText,ui as uiHTML,attribute} from './i18n.js';
 import {announced} from './manager-entry.js';
-// Programs on this computer (Retis MAS Manager and the components it runs): found by Bonjour, used at once, no pairing.
+// Programs on this computer (Retis MAS Manager and the components it runs): found from their records, used at once, no
+// pairing (phemacast/network/records.py).
 
 // Settings, Connections: This device, then Local computers (Alvin, 2026-12-02: "Change 這台電腦 to 這台設備 … 其他電腦
 // should be 本地電腦, add an info icon to each to describe what it is and how to connect"). Open Retis MAS Manager
@@ -132,7 +133,9 @@ async function refreshPaired(root){
   line.append(label,slot);rows.push(line);
  }
  list.replaceChildren(...rows);
- if(!rows.length)setUIText(status,'No other computer is sharing on this network.');else if(status.dataset.uiKey==='No other computer is sharing on this network.')status.replaceChildren();
+ // It looks on this network only after Discover, or while it has a computer: until then it says how.
+ const empty=value.looking===false?'Choose Discover to look for other computers on this network.':'No other computer is sharing on this network.';
+ if(!rows.length)setUIText(status,empty);else if(['No other computer is sharing on this network.','Choose Discover to look for other computers on this network.'].includes(status.dataset.uiKey))status.replaceChildren();
 }
 const observer=new MutationObserver(()=>{
  for(const root of document.querySelectorAll('[data-local-resources]:not([data-ready])')){

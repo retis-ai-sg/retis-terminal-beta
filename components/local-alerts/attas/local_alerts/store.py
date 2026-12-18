@@ -21,8 +21,10 @@ import sqlite3
 import threading
 import time
 
+from phemacast.core.notices import DEFAULT_STYLE
+
 from .conditions import instant, stamp
-from .contracts import (ANALYST_KINDS, DEFAULT_COOLDOWN, FIRED_DAYS, INDICATOR_KINDS, MAX_ALERTS, MAX_ANALYST_ALERTS, MAX_FIRED,
+from .contracts import (DEFAULT_DELIVER, ANALYST_KINDS, DEFAULT_COOLDOWN, FIRED_DAYS, INDICATOR_KINDS, MAX_ALERTS, MAX_ANALYST_ALERTS, MAX_FIRED,
                         MAX_INDICATOR_ALERTS, RETIRED_KINDS, TAG_KINDS)
 
 LOG = logging.getLogger('local_alerts')
@@ -58,6 +60,9 @@ class AlertStore:
         self.db.execute('create table if not exists fired (id integer primary key autoincrement, alert text not null, '
                         'symbol text not null, name text not null, at text not null, detail text not null, '
                         'delivered text not null, read integer not null default 0)')
+        # Each destination's answer for a firing (release 0.3 #2): {destination: state}, written by the delivery.
+        if 'sent' not in {row[1] for row in self.db.execute('pragma table_info(fired)')}:
+            self.db.execute("alter table fired add column sent text not null default '{}'")
         self.db.execute('create index if not exists fired_alert on fired (alert, id)')
 
     # ---- alerts ---------------------------------------------------------------------------------------------------
@@ -153,6 +158,8 @@ class AlertStore:
 
     def add(self, fields: dict) -> dict:
         fields = self._checked(fields)
+        if (fields.get('origin') or {}).get('kind') == 'ai' and ({'deliver', 'style'} & set(fields)):
+            raise AlertError('Only the person chooses where an alert is sent.')
         with self.lock:
             if len(self.alerts) >= MAX_ALERTS:
                 raise AlertError(f'Local Alerts keeps at most {MAX_ALERTS} alerts. Remove one you no longer need first.')
@@ -164,6 +171,7 @@ class AlertStore:
                      'repeat': fields.get('repeat') or 'once', 'cooldown_minutes': fields.get('cooldown_minutes') or DEFAULT_COOLDOWN,
                      'name': fields.get('name') or '', 'note': fields.get('note') or '', 'expires_at': fields.get('expires_at'),
                      'source': fields.get('source'), 'language': fields.get('language') or 'en',
+                     'deliver': list(fields.get('deliver') or DEFAULT_DELIVER), 'style': fields.get('style') or DEFAULT_STYLE,
                      'origin': fields.get('origin') or {'kind': 'view'},
                      'state': 'active', 'created_at': now, 'updated_at': now, 'fired_count': 0, 'last_fired_at': None,
                      'watch': {}}
@@ -265,9 +273,10 @@ class AlertStore:
             self._prune()
             return {'event': event, 'alert': copy.deepcopy(alert)}
 
-    def delivered(self, event: int, delivered: str) -> None:
+    def delivered(self, event: int, delivered: str, sent: dict | None = None) -> None:
         with self.lock:
-            self.db.execute('update fired set delivered = ? where id = ?', (delivered, event))
+            self.db.execute('update fired set delivered = ?, sent = ? where id = ?',
+                            (delivered, json.dumps(sent or {}, ensure_ascii=False), event))
 
     def _prune(self) -> None:
         oldest = stamp(self.now() - timedelta(days=FIRED_DAYS))
@@ -275,7 +284,7 @@ class AlertStore:
         self.db.execute('delete from fired where id not in (select id from fired order by id desc limit ?)', (MAX_FIRED,))
 
     def events(self, identity: str | None = None, limit: int = 50, before: int | None = None, unread: bool = False) -> list:
-        query, values = 'select id, alert, symbol, name, at, detail, delivered, read from fired where 1 = 1', []
+        query, values = 'select id, alert, symbol, name, at, detail, delivered, read, sent from fired where 1 = 1', []
         if unread:
             query += ' and read = 0'
         if identity:
@@ -285,7 +294,8 @@ class AlertStore:
         with self.lock:
             rows = self.db.execute(query + ' order by id desc limit ?', (*values, int(limit))).fetchall()
         return [{'event': row[0], 'alert': row[1], 'symbol': row[2], 'name': row[3], 'at': row[4],
-                 'detail': json.loads(row[5]), 'delivered': row[6], 'read': bool(row[7])} for row in rows]
+                 'detail': json.loads(row[5]), 'delivered': row[6], 'read': bool(row[7]), 'sent': json.loads(row[8] or '{}')}
+                for row in rows]
 
     def after(self, event: int, limit: int = 50) -> list:
         """The firings recorded after `event`, oldest first: what the Terminal's notification centre hasn't had yet."""

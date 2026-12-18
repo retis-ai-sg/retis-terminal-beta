@@ -754,12 +754,6 @@ class LocalChat:
         return sum(tokens(m['content']) + sum(pics.tokens(*sizes[i]) for i in m.get('images') or [] if i in sizes)
                    for m in messages)
 
-    def recent(self, conversation: str, budget: int, token_budget: Optional[int] = None) -> List[Dict[str, Any]]:
-        """The conversation's latest messages as shown (the path to its leaf), as `history` takes them."""
-        found = self.store.rows('SELECT leaf FROM conversations WHERE id=?', (conversation,))
-        tree = self._tree(conversation, found[0]['leaf'] if found else None)
-        return self.history(tree, tree.leaf, budget, token_budget, self._sizes(conversation))
-
     def start(self, parameters, caller, page: bool = True) -> Dict[str, Any]:
         """A question: new (after the conversation's last message), an edited one (`edit`: a question's id; it goes in
         its place as another version) or one answered again (`regenerate`: a question's or an answer's id). A new one

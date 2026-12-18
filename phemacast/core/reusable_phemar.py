@@ -10,8 +10,8 @@ one-panel Phema whose `phemacast:reusable-phemar` extension says how a designer 
 - `title` per language, `description`, `tags` and `version`.
 
 The panel and parameters are kept as JSON text, so the `{"$param": name}` inputs inside them never read as this
-Phema's own bindings. Nothing here knows what a panel shows: it checks the shape, makes the extension, reads it back
-and scores a search.
+Phema's own bindings. Nothing here knows what a panel shows: it checks the shape, makes the extension and reads it
+back. The App Consultant's designer scores a search over them (attas/app_consultant/designer/phemars.py).
 """
 from __future__ import annotations
 
@@ -56,25 +56,3 @@ def read(extensions):
     if not isinstance(panel, dict) or not isinstance(parameters, dict):
         return None
     return {**copy.deepcopy(found), 'panel': panel, 'parameters': parameters}
-
-
-def words(text):
-    return [w for w in re.split(r'[\s,，、;；/|]+', str(text or '').casefold()) if w]
-
-
-def score(found, query):
-    """How well a block matches a search: each query word found in its name, tags, description or titles counts; a word in
-    the name or a tag counts more. 0 for no match; every block matches an empty query (score 1)."""
-    asked = words(query)
-    if not asked:
-        return 1
-    name = str(found.get('title') or '').casefold()
-    tags = [str(tag).casefold() for tag in found.get('tags') or []]
-    rest = (str(found.get('description') or '') + ' ' + ' '.join((found.get('titles') or {}).values())).casefold()
-    total = 0
-    for word in asked:
-        total += 3 if word in name else 2 if any(word in tag for tag in tags) else 1 if word in rest else 0
-    # A request written without spaces (中文) holds the Phemar's name or a tag inside it.
-    text = str(query).casefold()
-    total += (3 if name and name in text else 0) + sum(2 for tag in tags if len(tag) > 1 and tag in text)
-    return total

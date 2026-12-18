@@ -395,13 +395,6 @@ def _text(value: Any) -> str:
     return str(value or "").strip()
 
 
-def field_learning_key(source_id: Any, field_id: Any = "", canonical_name: Any = "") -> str:
-    """Return the stable source-specific key used by granular field feedback."""
-    source = _text(source_id)
-    field = _text(field_id) or _text(canonical_name)
-    return f"{source}::{field}" if source and field else ""
-
-
 def _slug(value: Any) -> str:
     cleaned = _NUMBERED_FIELD_RE.sub("", _text(value)).lower()
     return re.sub(r"[^a-z0-9]+", "_", cleaned).strip("_")
@@ -484,11 +477,6 @@ def _canonical_definition(
             "x-attas-unit": resolved_unit,
         },
     }
-
-
-def canonical_field_definition(value: Any) -> Dict[str, Any]:
-    """Return the source-independent Attas definition for one financial field."""
-    return _canonical_definition(canonical_field_name(value))
 
 
 def _attas_pulse_field_definition(canonical_definition: Mapping[str, Any]) -> Dict[str, Any]:
@@ -1039,163 +1027,6 @@ def attach_result_sets(
     return enriched
 
 
-def _route_frequencies(field: Mapping[str, Any]) -> list[str]:
-    return sorted(
-        {
-            _text(value)
-            for route in field.get("access_routes") or []
-            if isinstance(route, Mapping)
-            for value in ((route.get("financial_dimensions") or {}).get("time") or {}).get("frequencies") or []
-            if _text(value)
-        }
-    )
-
-
-def build_field_comparisons(
-    sources: Sequence[Mapping[str, Any]],
-    request: Mapping[str, Any],
-    *,
-    limit: int = 12,
-    include_recommendation: bool = True,
-    field_source_scores: Mapping[str, Any] | None = None,
-) -> list[Dict[str, Any]]:
-    """Align canonical fields and optionally attach a source recommendation."""
-    available_source_ids = [
-        _text(source.get("source_id"))
-        for source in sources
-        if isinstance(source, Mapping) and source.get("available")
-    ]
-    groups: Dict[str, list[Dict[str, Any]]] = {}
-    definitions: Dict[str, str] = {}
-    canonical_definitions: Dict[str, Dict[str, Any]] = {}
-    pulse_definitions: Dict[str, Dict[str, Any]] = {}
-    matches: Dict[str, Mapping[str, Any]] = {}
-    for source_rank, source in enumerate(sources):
-        if not isinstance(source, Mapping):
-            continue
-        for field in source.get("fields") or []:
-            if not isinstance(field, Mapping):
-                continue
-            canonical_name = _text(field.get("canonical_name") or field.get("name"))
-            if not canonical_name:
-                continue
-            routes = [item for item in field.get("access_routes") or [] if isinstance(item, Mapping)]
-            entry = {
-                "source_id": _text(source.get("source_id")),
-                "source_name": _text(source.get("source_name") or source.get("source_id")),
-                "provider": _text(source.get("provider")),
-                "field_id": _text(field.get("field_id")),
-                "vendor_field_names": list(field.get("vendor_field_names") or []),
-                "provider_definitions": list(field.get("provider_definitions") or []),
-                "definition_source": (
-                    "provider"
-                    if field.get("provider_definitions")
-                    else "canonical_inference"
-                    if field.get("inferred")
-                    else "canonical"
-                ),
-                "type": _text(field.get("type")),
-                "unit": _text(field.get("unit")),
-                "availability": _text(field.get("availability") or "available"),
-                "direct_access": any(bool(route.get("executable")) for route in routes),
-                "access_route_count": len(routes),
-                "frequencies": _route_frequencies(field),
-                "pulse_names": sorted(
-                    {
-                        _text(route.get("pulse_name"))
-                        for route in routes
-                        if _text(route.get("pulse_name"))
-                    }
-                ),
-                "canonical_contract_version": _text(
-                    (field.get("canonical_definition") or {}).get("contract_version")
-                ),
-                "cost": copy.deepcopy(dict(field.get("cost") or {})),
-                "quality": copy.deepcopy(dict(field.get("quality") or {})),
-                "source_rank": source_rank,
-            }
-            groups.setdefault(canonical_name, []).append(entry)
-            definitions[canonical_name] = _text(field.get("definition"))
-            canonical_definitions[canonical_name] = copy.deepcopy(
-                dict(field.get("canonical_definition") or {})
-            )
-            pulse_definitions[canonical_name] = copy.deepcopy(
-                dict(field.get("attas_pulse_definition") or {})
-            )
-            matches[canonical_name] = field.get("match") if isinstance(field.get("match"), Mapping) else {}
-
-    learned_scores = field_source_scores if isinstance(field_source_scores, Mapping) else {}
-    comparisons: list[Dict[str, Any]] = []
-    for canonical_name, entries in groups.items():
-        def _field_rank(item: Mapping[str, Any]) -> tuple[float, int]:
-            key = field_learning_key(item.get("source_id"), item.get("field_id"), canonical_name)
-            try:
-                learned = float(learned_scores.get(key) or 0.0)
-            except (TypeError, ValueError):
-                learned = 0.0
-            return -learned, int(item.get("source_rank") or 0)
-
-        entries.sort(key=_field_rank)
-        types = {_text(item.get("type")) for item in entries if _text(item.get("type"))}
-        units = {_text(item.get("unit")) for item in entries if _text(item.get("unit"))}
-        vendor_names = {name for item in entries for name in item.get("vendor_field_names") or []}
-        definition_sources = {_text(item.get("definition_source")) for item in entries}
-        direct_access = {bool(item.get("direct_access")) for item in entries}
-        frequency_profiles = {tuple(item.get("frequencies") or []) for item in entries}
-        differences: list[str] = []
-        if len(vendor_names) > 1:
-            differences.append(f"Vendor labels differ: {', '.join(sorted(vendor_names))}.")
-        if len(types) > 1:
-            differences.append(f"Reported types differ: {', '.join(sorted(types))}.")
-        if len(units) > 1:
-            differences.append(f"Units differ: {', '.join(sorted(units))}.")
-        if len(definition_sources) > 1:
-            differences.append(
-                "Definition provenance differs by source: "
-                f"{', '.join(sorted(definition_sources))}."
-            )
-        if len(direct_access) > 1:
-            differences.append("Direct execution is available from only some sources.")
-        if len(frequency_profiles) > 1:
-            differences.append("Available observation frequencies differ by source.")
-        compatibility = "different" if len(types) > 1 or len(units) > 1 else "equivalent" if len(entries) > 1 else "single_source"
-        coverage = "all_sources" if available_source_ids and len({item["source_id"] for item in entries}) == len(set(available_source_ids)) else "partial"
-        recommended = entries[0]
-        comparisons.append(
-            {
-                "canonical_name": canonical_name,
-                "definition": definitions.get(canonical_name, ""),
-                "canonical_definition": canonical_definitions.get(canonical_name, {}),
-                "attas_pulse_definition": pulse_definitions.get(canonical_name, {}),
-                "semantic_type": _text(_CANONICAL_FIELDS.get(canonical_name, {}).get("semantic_type") or canonical_name),
-                "requested": bool(matches.get(canonical_name, {}).get("requested")),
-                "match_score": int(matches.get(canonical_name, {}).get("score") or 0),
-                "source_count": len({item["source_id"] for item in entries}),
-                "coverage": coverage,
-                "compatibility": compatibility,
-                "differences": differences,
-                "sources": [{key: value for key, value in item.items() if key != "source_rank"} for item in entries],
-                "recommended_source_id": recommended["source_id"] if include_recommendation else "",
-                "recommendation": (
-                    f"Prefer {recommended['source_name']} for this field based on the current source ranking; "
-                    "confirm provider methodology and units before combining observations."
-                    if include_recommendation
-                    else ""
-                ),
-            }
-        )
-
-    comparisons.sort(
-        key=lambda item: (
-            int(item.get("match_score") or 0),
-            int(item.get("source_count") or 0),
-            -_FIELD_ORDER.get(_text(item.get("canonical_name")), 10_000),
-        ),
-        reverse=True,
-    )
-    return comparisons[: max(1, int(limit or 1))]
-
-
 __all__ = [
     "ATTAS_DATA_FETCH_CONTRACT_VERSION",
     "ATTAS_DATA_FETCH_PULSE_ADDRESS",
@@ -1206,13 +1037,10 @@ __all__ = [
     "attach_result_sets",
     "build_attas_pulse_access",
     "build_data_fetch_contract",
-    "build_field_comparisons",
     "build_field_results",
-    "canonical_field_definition",
     "canonical_field_name",
     "canonicalize_data",
     "enrich_dataset_fields",
     "enrich_field",
     "fields_from_schema",
-    "field_learning_key",
 ]

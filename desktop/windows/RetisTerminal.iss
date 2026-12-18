@@ -111,8 +111,8 @@ Filename: "{app}\RetisTerminal.exe"; Description: "{cm:OpenNow}"; Flags: nowait 
 ; The MAS Manager and the components it runs (Local yfinance) use this app's Python: stop them and remove the
 ; manager's login item first, so no running program keeps the app's files.
 Filename: "{app}\RetisTerminal.exe"; Parameters: "--quit-for-update"; Flags: runhidden waituntilterminated; RunOnceId: "QuitTray"
-Filename: "{app}\python\python.exe"; Parameters: "-I ""{app}\kit\retis_desktop.py"" manager-stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopManager"
-Filename: "{app}\python\python.exe"; Parameters: "-I ""{app}\kit\retis_desktop.py"" stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopTerminal"
+Filename: "{app}\python\RetisRuntime.exe"; Parameters: "-I ""{app}\kit\retis_desktop.py"" manager-stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopManager"
+Filename: "{app}\python\RetisRuntime.exe"; Parameters: "-I ""{app}\kit\retis_desktop.py"" stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopTerminal"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM RetisTerminal.exe"; Flags: runhidden waituntilterminated; RunOnceId: "StopTray"
 
 [UninstallDelete]
@@ -154,15 +154,20 @@ end;
 procedure StopRunning();
 var
   Code: Integer;
+  Python: String;
 begin
   { Stop the MAS Manager with the components it runs, a running Terminal and the tray app before their files are
     replaced; the user's data stays. The manager starts its components again when the updated app runs it. An app
-    from before the manager answers manager-stop with its usage and goes on. }
-  if FileExists(ExpandConstant('{app}\python\python.exe')) then
+    from before the manager answers manager-stop with its usage and goes on. An older app has its
+    Python under Python's own name. }
+  Python := ExpandConstant('{app}\python\RetisRuntime.exe');
+  if not FileExists(Python) then
+    Python := ExpandConstant('{app}\python\python.exe');
+  if FileExists(Python) then
   begin
-    Exec(ExpandConstant('{app}\python\python.exe'), '-I "' + ExpandConstant('{app}\kit\retis_desktop.py') + '" manager-stop',
+    Exec(Python, '-I "' + ExpandConstant('{app}\kit\retis_desktop.py') + '" manager-stop',
          '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Exec(ExpandConstant('{app}\python\python.exe'), '-I "' + ExpandConstant('{app}\kit\retis_desktop.py') + '" stop',
+    Exec(Python, '-I "' + ExpandConstant('{app}\kit\retis_desktop.py') + '" stop',
          '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
   EndTrayApp();

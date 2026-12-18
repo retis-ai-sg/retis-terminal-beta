@@ -113,15 +113,6 @@ def stop_local_yfinance(config):
     return len(pids)
 
 
-def address_available(host,port):
-    """Whether a listener can bind this address, as uvicorn does (address reuse on)."""
-    with socket.socket(socket.AF_INET6 if ':' in host else socket.AF_INET) as check:
-        check.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-        try:check.bind((host,port))
-        except OSError:return False
-    return True
-
-
 def last_port(record):
     """The port this Terminal listened on last (its process record), while that port is free."""
     try:port=urlsplit(record.get('url') or '').port
@@ -367,8 +358,8 @@ def main():
                PROMPITS_PLAZA_OWNER_KEY='',PLAZA_OWNER_KEY='',PROMPITS_USE_OWNER_KEY_AS_CALLER_USER_TOKEN='0')
     env['ATTAS_TRUSTED_PLAZAS_FILE']=str(registry.path)
     from attas.data_terminal_phemar.launch_settings import terminal_channel
-    # The desktop app ships no local sources to find, and listening for them would bring up a firewall prompt on Windows.
-    # Under the MAS Manager its paired components are found by discovery, so it is on there.
+    # The desktop app ships no local sources to find without the MAS Manager. Under it, its components are found by
+    # discovery, from their records, with Bonjour only while this computer is on the LAN (phemacast/network/records.py).
     env['PHEMACAST_LOCAL_DISCOVERY']='0' if terminal_channel()=='public' and os.environ.get('RETIS_MAS_MANAGER')!='1' else '1'
     # Where local discovery runs, this Terminal may also pair with another computer's Retis MAS Manager on this network.
     env['PHEMACAST_LAN_MANAGERS']=env['PHEMACAST_LOCAL_DISCOVERY']

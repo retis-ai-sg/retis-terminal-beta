@@ -4,8 +4,8 @@
 It listens on 127.0.0.1 only and is announced by Bonjour; this computer's Terminal uses it at once, with no Plaza,
 sign-in, pairing or token, and so do the devices its owner paired, as their roles allow
 (docs/spec/local-resource-connections.md). It ships the Local Alerts Phema. It watches the prices a source on this
-computer streams (Local yfinance first, free and keyless) and asks Retis MAS Manager to show a desktop notification
-when an alert fires. It holds no key and never reaches the internet itself. --state holds this component's identity,
+computer streams, or the source the owner's own key is for (here or on a Plaza this computer is linked to), and asks
+Retis MAS Manager to show a desktop notification when an alert fires. The key goes only to that source's vendor hosts. --state holds this component's identity,
 its alerts (alerts.json), what fired (fired.sqlite) and its view release, outside the program folder.
 
     python3 scripts/run_local_alerts.py --state <folder> [--port N] [--health-port N]
@@ -20,9 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from prompits.components.logs import configure_logging  # noqa: E402  every start's log format, set before it serves
 NAME = 'Local Alerts'
-# What the health check says while no source here streams prices: the alerts wait, and nothing fires.
-NO_SOURCE = {'en': 'No price source is running on this computer; install or start Local yfinance.',
-             'zh-Hant': '這台電腦沒有執行中的報價來源；請安裝或啟動 Local yfinance。'}
+# What the health check says while no source streams prices: the alerts wait, and nothing fires. No source is named:
+# any source that streams quotes here, or the key's source, will do.
+NO_SOURCE = {'en': 'No price source is streaming: start one on this computer, or choose the key\'s source in Settings.',
+             'zh-Hant': '沒有串流中的報價來源：請在這台電腦啟動一個來源，或在「設定」選擇金鑰的來源。'}
 
 
 def prepare(state, port):
@@ -44,24 +45,43 @@ def prepare(state, port):
 
 def build(path, *, clients=None, connect=None):
     from attas.local_alerts.agent import build as build_pulser
-    from attas.local_alerts.keyed import SETTING
+    from attas.local_alerts.keyed import LEGACY_SETTING, PINS, SETTING, SOURCE_SETTING, TERMS_SETTING
     from prompits.components import settings as component_settings
+    state = Path(path).parent
     network = json.loads(Path(path).read_text())['local_network']
-    # The owner's Fugle key, typed in Retis MAS Manager → Local Alerts → Settings (write-only there); read at start.
-    key = component_settings.read(Path(path).parent).get(SETTING) or ''
-    return build_pulser(network, Path(path).parent, clients=clients, key=key if isinstance(key, str) else '', connect=connect)
+    # A key saved before 2026-12-10 under the vendor's own setting id moves to `provider_key`, with the source it was
+    # pinned to as `key_source`, before the Manager next saves (it keeps only the fields it declares).
+    try:
+        pinned = json.loads((state / PINS).read_text()).get('source')
+    except (OSError, ValueError, AttributeError):
+        pinned = None
+    component_settings.rename(state, {LEGACY_SETTING: SETTING},
+                              {SOURCE_SETTING: pinned} if isinstance(pinned, str) else None)
+    # The owner's data-provider key, the source it is for (here or on a linked Plaza) and whether what is made from its
+    # rows may leave this computer, set in Retis MAS Manager → Local Alerts → Settings (the key write-only there); read
+    # at start.
+    saved = component_settings.read(state)
+    key, source = saved.get(SETTING) or '', saved.get(SOURCE_SETTING) or ''
+    return build_pulser(network, state, clients=clients, key=key if isinstance(key, str) else '',
+                        source=source if isinstance(source, str) else '', leaves=saved.get(TERMS_SETTING) is True,
+                        connect=connect)
 
 
 def health(pulser):
-    """Ready while a source here streams prices; else it says why, and that it needs one (Retis MAS Manager shows
-    Needs its server)."""
+    """Ready while a source here streams prices or the key's source is ready; else it says why, and that it needs one
+    (Retis MAS Manager shows Needs its server). Its details offer the key's source menu (`options`), which the Manager's
+    settings form lists."""
     from prompits.components.health import health_payload
+    from attas.local_alerts.keyed import SOURCE_SETTING
     engine = getattr(pulser, 'engine', None)
     if engine is None or engine.loop is None:
         return health_payload(ready=False, version='', reason='starting')
-    if not engine.feed.report().get('sources'):
-        return health_payload(ready=False, version='', reason=NO_SOURCE['en'], needs=['server'], reasons=NO_SOURCE)
-    return health_payload(ready=True, version='')
+    details = {'options': {SOURCE_SETTING: list(getattr(engine, 'key_choices', None) or [])}}
+    keyed = getattr(engine.feed, 'keyed', None)
+    if not engine.feed.report().get('sources') and not (keyed is not None and keyed.ready()):
+        return health_payload(ready=False, version='', reason=NO_SOURCE['en'], needs=['server'], reasons=NO_SOURCE,
+                              details=details)
+    return health_payload(ready=True, version='', details=details)
 
 
 async def serve(path, health_port=None):

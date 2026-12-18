@@ -38,8 +38,14 @@ export async function terminalReplaced(){
  return false;
 }
 
-/** This tab gave its window to a new tab: it says so and sends nothing more for that window. */
-export function windowMoved(){
+// Why this tab's window moved ('' after a restart, 'toolbar' or 'return'; see windowMoved), and what takes it back.
+let movedWhy='',takeBack=null;
+/** This tab gave its window to a new tab: it says so and sends nothing more for that window. `reason` 'toolbar': it went
+ * to this tab's own small toolbar, and `back` takes it back (terminal-session.js takeWindowBack); 'return': this small
+ * toolbar gave it back to the tab it came from. */
+export function windowMoved({reason='',back=null}={}){
+ if(state==='moved')return;
+ movedWhy=reason==='toolbar'||reason==='return'?reason:'';takeBack=movedWhy==='toolbar'&&typeof back==='function'?back:null;
  if(probe){clearInterval(probe);probe=0;}
  set('moved');
 }
@@ -94,13 +100,17 @@ export function stoppedText(launcherApp,platform=browserPlatform()){
   :t('This Terminal has stopped. Open {0} again. It opens the Terminal in a new tab.',launcherApp);
 }
 
-/** The sentence a tab shows once it gave its window to a newer tab: what happened and which tab to use. Reloading this
- * tab can't take the window back (the newer tab's Terminal answers, so it keeps it), so it isn't offered (#162). */
-export function movedMessage(launcherApp){
+/** The sentence a tab shows once it gave its window to a newer tab: what happened and which tab to use. After a restart,
+ * reloading this tab can't take the window back (the newer tab's Terminal answers, so it keeps it), so it isn't offered
+ * (#162). A window handed to this tab's small toolbar says so, and how to come back; only a restart says restarted.
+ * `why` is why it moved (windowMoved), by default this tab's. */
+export function movedMessage(launcherApp,why=movedWhy){
+ if(why==='toolbar')return ['This window moved to its small toolbar. Continue there; you can close this tab. To come back here, close the small toolbar, then reload this tab.'];
+ if(why==='return')return ['This window went back to the tab it came from. You can close this one.'];
  return launcherApp?['{0} restarted and opened this window in a new tab. Continue in that tab; you can close this one.',launcherApp]
   :['This Terminal restarted, and this window is now open in another tab. Continue in that tab; you can close this one.'];
 }
-export function movedText(launcherApp){return t(...movedMessage(launcherApp));}
+export function movedText(launcherApp,why){return t(...movedMessage(launcherApp,why));}
 
 /** The sentence a tab shows once its Terminal answers again as a new process. Started from the app, the Terminal opens
  * a new tab, which takes this window over a few seconds later; started by Retis MAS Manager, it opens none. So the app's
@@ -133,5 +143,19 @@ function notice(){
  if(state==='restarted'){
   const reload=document.createElement('button');reload.type='button';reload.textContent=t('Reload this tab');
   reload.onclick=()=>location.reload();node.append(reload);
+ }
+ // Handed to its small toolbar: one click takes the window back here (the toolbar closes, this tab reloads into it).
+ if(state==='moved'&&takeBack){
+  const back=document.createElement('button');back.type='button';back.textContent=t('Return to this tab');
+  back.onclick=async()=>{
+   back.disabled=true;let taken=false;
+   try{taken=await takeBack();}catch{}
+   if(taken)return;
+   back.disabled=false;
+   let why=node.querySelector('[data-return-failed]');
+   if(!why){why=document.createElement('span');why.dataset.returnFailed='';node.append(why);}
+   why.textContent=t("The small toolbar didn't answer. Close it, then reload this tab.");
+  };
+  node.append(back);
  }
 }

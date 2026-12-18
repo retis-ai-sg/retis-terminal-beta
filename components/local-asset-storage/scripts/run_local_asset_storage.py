@@ -238,12 +238,6 @@ def build(path):
     return pulser, resource
 
 
-def network_mounts():
-    """The folders where a network share is mounted (prompits.core.asset_stores.network_mounts)."""
-    from prompits.core.asset_stores import network_mounts as mounts
-    return mounts()
-
-
 def drives():
     """Drives connected to this computer besides its own disk, to offer as the location
     (prompits.core.asset_stores.connected_drives)."""

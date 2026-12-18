@@ -79,6 +79,11 @@ MAX_ITEMS = 16
 MAX_ROUNDS = 8
 MAX_SUPPLIED_BYTES = 6_000_000
 IDENTIFIER = re.compile(r'[A-Za-z0-9_.:-]{1,128}')
+# A model-data item may ask the person first (`confirm`): the Terminal shows its own card with the agent's words and
+# one of these buttons, and on the person's click makes the call with CONFIRMED in its parameters: the time and the
+# digest of what the card showed. An item that already carries CONFIRMED is refused, so no page or agent fakes it.
+CONFIRM_LABELS = ('Approve', 'Decline', 'Stop all', 'Resume')
+CONFIRMED = 'phemacast_confirmed'
 NAME = re.compile(r'[A-Za-z0-9_.-]{1,120}')
 
 
@@ -130,11 +135,15 @@ def checked_request(value):
         if 'echo' in item and not isinstance(item['echo'], dict):
             raise ValueError('An echo is an object.')
         if item.get('kind') == MODEL_DATA:
-            if (set(item) - {'id', 'kind', 'agentId', 'pulse', 'parameters', 'echo'}
+            if (set(item) - {'id', 'kind', 'agentId', 'pulse', 'parameters', 'echo', 'confirm'}
                     or not isinstance(item.get('agentId'), str) or not item['agentId']
                     or not isinstance(item.get('pulse'), str) or not NAME.fullmatch(item['pulse'])
                     or not isinstance(item.get('parameters'), dict)):
                 raise ValueError('A model-data item names one source agent, its pulse and parameters.')
+            if CONFIRMED in item['parameters']:
+                raise ValueError('Only the Terminal marks a call as confirmed.')
+            if 'confirm' in item:
+                checked_confirm(item['confirm'])
         elif item.get('kind') == MODEL_SOURCES:
             models = item.get('models')
             if (set(item) - {'id', 'kind', 'models', 'echo'} or not isinstance(models, list) or not 1 <= len(models) <= 16
@@ -181,6 +190,23 @@ def checked_request(value):
         else:
             raise ValueError('Unknown data request item.')
     return copy.deepcopy(items)
+
+
+def checked_confirm(card):
+    """A confirm card: a title (1 to 120 characters), up to 6 lines of up to 200, and one of CONFIRM_LABELS."""
+    lines = card.get('lines', []) if isinstance(card, dict) else None
+    if (not isinstance(card, dict) or set(card) - {'title', 'lines', 'label'} or not isinstance(card.get('title'), str)
+            or not 1 <= len(card['title'].strip()) <= 120 or card.get('label') not in CONFIRM_LABELS
+            or not isinstance(lines, list) or len(lines) > 6
+            or any(not isinstance(line, str) or len(line) > 200 for line in lines)):
+        raise ValueError('A confirm card has a title, up to 6 short lines and one of: ' + ', '.join(CONFIRM_LABELS) + '.')
+
+
+def confirm_digest(item):
+    """The digest a confirmed call carries: of the card the person saw, and the agent, pulse and parameters it asked."""
+    import hashlib
+    shown = {'confirm': item['confirm'], 'agentId': item['agentId'], 'pulse': item['pulse'], 'parameters': item['parameters']}
+    return hashlib.sha256(json.dumps(shown, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
 
 
 def answer(item, **fields):

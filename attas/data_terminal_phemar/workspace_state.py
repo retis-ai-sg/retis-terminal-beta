@@ -11,6 +11,12 @@ from .phema_transfer import from_entry,to_entry
 KIND='workspace-state'
 
 
+def with_summary(payload):
+    """The saved payload with its workspace's name and page count, which Workspace history lists (workspace_history.py)."""
+    from .workspace_history import summary
+    return {**payload,'summary':summary(payload.get('document'))}
+
+
 def project(document):
     result=copy.deepcopy(document)
     for workspace in result.get('workspaces',[]):
@@ -58,8 +64,8 @@ def initialize_window(store,owner,key):
     legacy=read(store,owner)
     if not legacy['document']:return current
     try:
-        store.put(owner,KIND,key,{'document':canonical_copy(store,owner),
-                                'migrations':['window-isolation/1']},0)
+        store.put(owner,KIND,key,with_summary({'document':canonical_copy(store,owner),
+                                'migrations':['window-isolation/1']}),0)
     except HTTPException as exc:
         if exc.status_code!=409:raise
     return read(store,owner,key)
@@ -74,7 +80,7 @@ async def save(store,owner,body,key='default'):
     document=await canonical_document(body.get('document'))
     current=read(store,owner,key)
     try:
-        saved=store.put(owner,KIND,key,{'document':document,'migrations':current.get('migrations',[])},body['revision'])
+        saved=store.put(owner,KIND,key,with_summary({'document':document,'migrations':current.get('migrations',[])}),body['revision'])
     except HTTPException as exc:
         if exc.status_code!=409:raise
         id=secrets.token_hex(16)
@@ -107,7 +113,7 @@ async def migrate(store,owner,body,state_key='default'):
             combined['workspaces'].append(copy_workspace)
         if len(combined['workspaces'])>32:raise HTTPException(409,'Import exceeds 32 workspaces. Legacy state is preserved; remove an unused workspace before retrying.')
     store.put(owner,'workspace-import',key,{'document':document})
-    saved=store.put(owner,KIND,state_key,{'document':combined,'migrations':[*current.get('migrations',[]),key]},current['revision'])
+    saved=store.put(owner,KIND,state_key,with_summary({'document':combined,'migrations':[*current.get('migrations',[]),key]}),current['revision'])
     return {**saved,'document':project(saved['document'])}
 
 
@@ -115,6 +121,6 @@ def rollback_workspace(store, owner, previous_revision, expected_revision, key='
     """Restore a saved workspace revision without applying application policy."""
     previous = store.get(owner, 'workspace-revision', key+':'+str(previous_revision))
     restored = {k: v for k, v in previous.items() if k not in ('id', 'revision', 'updatedAt')}
-    saved = store.put(owner, 'workspace-state', key, {**restored, 'restoredRevision': previous_revision}, expected_revision)
+    saved = store.put(owner, 'workspace-state', key, with_summary({**restored, 'restoredRevision': previous_revision}), expected_revision)
     trim_history(store, owner, key)
     return saved

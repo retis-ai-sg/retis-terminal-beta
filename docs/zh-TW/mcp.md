@@ -1,8 +1,8 @@
-# 透過 MCP 將 Codex 或 Claude Code 連到 Retis Terminal
+# 透過 MCP 將 Codex、Claude Code 或 Hermes 連到 Retis Terminal
 
-MCP 是 **Model Context Protocol（模型情境協定）**。AI 應用程式透過它找到並呼叫其他應用程式提供的工具。Retis Terminal 在你的電腦上提供 MCP 服務。授權後，就能請 Codex 或 Claude Code 讀取工作區、搜尋 Phema，或在 Terminal 執行支援的操作。
+MCP 是 **Model Context Protocol（模型情境協定）**。AI 應用程式透過它找到並呼叫其他應用程式提供的工具。Retis Terminal 在你的電腦上提供 MCP 服務。授權後，就能請 Codex、Claude Code 或 Hermes Agent 讀取工作區、搜尋 Phema，或在 Terminal 執行支援的操作。
 
-這篇教學會設定一個 AI 應用程式，再用唯讀指令測試。請使用 [最新版 Retis Terminal](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest)，並在同一台電腦執行 AI 應用程式。
+這篇教學會設定一個 AI 應用程式，再用唯讀指令測試。請使用 [最新版 Retis Terminal](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest)，並在同一台電腦執行 AI 應用程式。其他電腦、手機或網路服務上的應用程式，請見 [這台電腦以外的 AI 應用程式](#這台電腦以外的-ai-應用程式)。
 
 ## 1. 從 Retis Terminal 複製 MCP 位址
 
@@ -32,13 +32,44 @@ MCP 是 **Model Context Protocol（模型情境協定）**。AI 應用程式透�
 2. 在同一個專案開啟 Claude Code，輸入 `/mcp`。
 3. 選 **retis-terminal → Authenticate**，接著照下方步驟授權。[Claude Code MCP 官方文件](https://code.claude.com/docs/en/mcp)
 
+### Hermes Agent
+
+以下步驟以 Hermes Agent v1.0.0 測試，之後的版本可能會改變。[Hermes MCP 官方文件](https://hermesagent.com/docs/user-guide/features/mcp)
+
+1. 在系統終端機執行：
+
+   ```bash
+   hermes mcp add retis-terminal --url http://127.0.0.1:<連接埠>/mcp --auth oauth
+   ```
+
+   請把位址換成你從 Retis Terminal 複製的位址。Hermes 會打開瀏覽器登入，並等候約五分鐘。接著照下方步驟 3 授權。
+2. 按 **允許** 後，Hermes 會列出 Terminal 的工具，並詢問 **Enable all … tools?**。按 Enter 全部啟用，或輸入 `select` 自行挑選。
+3. 如果登入逾時，請執行 `hermes mcp login retis-terminal`，再按一次 **允許**。
+4. 選用：若要讓 Hermes 固定在一個終端視窗，先替那個視窗取一個你其他視窗都沒用過的名稱（**終端設定 → 終端視窗名稱**），再把名稱加到 `~/.hermes/config.yaml` 的這個伺服器底下。請保留 `auth: oauth`，少了它 Hermes 不會登入。
+
+   ```yaml
+   mcp_servers:
+     retis-terminal:
+       url: http://127.0.0.1:<連接埠>/mcp
+       auth: oauth
+       headers:
+         X-Retis-Window: <終端視窗名稱>
+   ```
+5. 選用：安裝 [Retis Terminal 技能](../../skills/retis-terminal/SKILL.md)，讓 Hermes 了解 Terminal 的工具與規則：
+
+   ```bash
+   hermes skills install retis-ai-sg/retis-terminal-beta/skills/retis-terminal
+   ```
+
+   Hermes 會先掃描再安裝，GitHub 上的每個技能都一樣。
+
 ## 3. 回到 Retis Terminal 按「允許」
 
-1. 驗證會打開瀏覽器頁面，提示你切回 Retis Terminal。保留這個頁面，切回已登入的 Retis Terminal 視窗。
+1. 驗證會打開瀏覽器頁面，提示你切回 Retis Terminal。保留這個頁面，切回已登入的 Retis Terminal 視窗。在 **獨立視窗** 模式，授權提示會出現在 **Retis Terminal 工具列** 和你正在使用的視窗。
 2. 查看授權提示：**{應用程式} 想要操作此帳戶的終端視窗。** 確認 AI 應用程式名稱與點數預算後，按 **允許**。一次允許就涵蓋這個帳戶的所有終端視窗。如果這台終端上的另一個帳戶已經允許過這個應用程式，提示會提供 **也允許此帳戶**。
-3. 回到瀏覽器頁面完成驗證，再切回 AI 應用程式。連線會出現在 **MCP servers** 或 `/mcp`。
+3. 回到瀏覽器頁面完成驗證，再切回 AI 應用程式。連線會出現在 **MCP servers**、`/mcp` 或 `hermes mcp list`。
 
-如果瀏覽器停在等待畫面，卻沒看到 **允許**，請把已登入的 **Retis Terminal** 視窗切到前景，稍等一下。還是沒出現時，確認 AI 應用程式裡的位址與 **如何連線** 一致，再保持 Terminal 視窗開啟並重試 **Authenticate**。使用 Codex 時，請在本機工作階段連線。
+如果瀏覽器停在等待畫面，卻沒看到 **允許**，請把已登入的 **Retis Terminal** 視窗，或它的任一個頁面視窗，切到前景，稍等一下。還是沒出現時，確認 AI 應用程式裡的位址與 **如何連線** 一致，再保持 Terminal 視窗開啟並重試 **Authenticate**（Hermes 請執行 `hermes mcp login retis-terminal`）。登入要求若 15 分鐘內沒人允許就會結束。使用 Codex 時，請在本機工作階段連線；Hermes 也請在這台電腦上執行，不要用雲端服務。
 
 ## 4. 用唯讀指令確認連線
 
@@ -75,3 +106,41 @@ AI 應用程式變更視窗後，視窗會顯示 **{應用程式} 變更了這�
 - **撤銷**。到 **終端設定 → AI 應用程式 → 已核准的 AI 應用程式**，在要收回權限的應用程式旁按 **撤銷**。在 **獨立視窗** 模式，工具列的 **設定** 會在獨立的視窗打開同一個分頁。它要再次驗證才能連線。
 
 <img src="../images/mcp-approved.zh-TW.jpg" width="594" alt="Retis Terminal 已核准的 AI 應用程式清單，Codex 和 Claude Code 兩列各有撤銷按鈕">
+
+## 這台電腦以外的 AI 應用程式
+
+其他電腦、手機或網路服務上的 AI 應用程式，也能使用你的終端視窗。它透過網站上的 Plaza 連線，請求與回覆會經過 Retis 的伺服器。你的電腦不會多開任何連接埠：是 Retis Terminal 主動向外連線。這項功能預設關閉，每個帳戶要自己開啟。
+
+### 開啟
+
+1. 在已登入的終端視窗開啟 **終端設定 → AI 應用程式**，找到 **在這台電腦以外**。
+2. 開啟 **允許這台電腦以外的 AI 應用程式使用此帳戶的終端視窗**。畫面顯示 **連線中…** 時請稍候。如果一直停在這裡，下方會說明原因，例如 **此 Plaza 尚未提供 AI 應用程式的遠端使用。**
+3. 按位址旁的 **複製**。位址格式像 `https://<網站>/mcp/t/<代碼>`。這是此帳戶在這台電腦上的位址；其他電腦上的 Terminal 會有自己的位址。
+
+### 連接應用程式
+
+1. 在 AI 應用程式新增遠端 MCP 伺服器（有些應用程式稱為連接器），貼上位址。應用程式需支援 MCP 的 OAuth 登入。
+2. 應用程式會在瀏覽器打開 Plaza 的 **允許 AI 應用程式** 頁面。請用開啟這項功能的 Plaza 帳戶登入。如果這個瀏覽器已登入 Plaza，可以按 **以 … 繼續**（顯示你的名稱）。
+3. 保留這個頁面，切到你電腦上的 Retis Terminal。授權提示會寫 **{應用程式} 想要從這台電腦以外操作此帳戶的終端視窗。**，並寫出登入後會返回哪裡。只有在你剛才自己開始這次登入時，才按 **允許**。
+4. 頁面顯示 **已允許，正在回到應用程式…**，應用程式就連上了。可以用 [步驟 4](#4-用唯讀指令確認連線) 的唯讀指令確認。
+
+登入要求若 15 分鐘內沒人允許就會結束。
+
+### 它可以做什麼
+
+- 和這台電腦上的 AI 應用程式相同的工具（見 [AI 應用程式可以做什麼](#ai-應用程式可以做什麼)），但只能用在這一個帳戶的視窗。
+- **不能交易，模擬交易也不行。** 只有在面板或頁面控制項只讀取資料，或它們的代理表明不會交易時，它才能重新整理面板或使用控制項。否則會被拒絕，請你自己在 Terminal 操作。
+- 付費操作同樣計入 **AI 應用程式每天可花費的點數**。
+- 只有在你的電腦上 Retis Terminal 正在執行，且這個帳戶有已登入的視窗時才能使用。否則應用程式會收到 Terminal 離線的訊息。
+- 每個帳戶最多允許 5 個電腦以外的應用程式。要再加一個，請先撤銷一個。
+- 應用程式 7 天沒有使用這個位址，就要重新登入，你也要再允許一次。
+- 直接從瀏覽器網頁呼叫這個位址的應用程式，目前還無法連線。
+
+### 查看與收回存取權
+
+在 **終端設定 → AI 應用程式 → 在這台電腦以外**：
+
+- 應用程式旁的 **撤銷** 會立即在這個 Terminal 停用它。清單會列出每個應用程式的名稱、登入後返回的位置，以及 **核准時間 · 上次使用**。
+- **使用紀錄** 列出每次呼叫：**時間**、**AI 應用程式**、**工具**、**視窗** 與 **結果**。紀錄在這台電腦上保留 30 天，不含應用程式的請求與取得的內容。
+- 按 **替換**，再按 **替換位址**，此帳戶就會得到新位址。舊位址停用，每個應用程式都必須重新允許。
+- 關閉開關，所有電腦以外的應用程式會立即停用。再次開啟後，原本的位址和應用程式會恢復使用。

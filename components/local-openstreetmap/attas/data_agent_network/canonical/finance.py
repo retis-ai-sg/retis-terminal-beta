@@ -4,16 +4,10 @@ Provider fields retain their original values alongside canonical projections.
 """
 import math
 import re
-import time
 from datetime import datetime, timezone
 from .earnings import earnings_rows
 
 CANONICAL_SCHEMAS={"market.quotes.v1","market.history.v1","company.profile.v1","company.financials.v1","research.reports.v1","research.news.v1","research.news_feed.v1","company.peers.v1","company.earnings.v1","company.estimates.v1","portfolio.holdings.v1","market.fx.v1"}
-
-def history_window(rows, chart_range, now=None):
-    days = {'1D': 1, '1W': 7, '1M': 31, '3M': 93, '1Y': 365}[chart_range]
-    cutoff = datetime.fromtimestamp((time.time() if now is None else now) - days * 86400, timezone.utc).date().isoformat()
-    return sorted((row for row in rows if str(row.get('timestamp', '')) >= cutoff), key=lambda row: str(row.get('timestamp', '')))
 
 def clean(value):
     if isinstance(value, float) and not math.isfinite(value):
@@ -82,6 +76,19 @@ def number(value):
         return result if math.isfinite(result) else None
     except (ValueError, TypeError):
         return None
+
+def research_number(value):
+    """A number as research tables write it: thousands separators and spaces allowed, a bool is no number."""
+    if isinstance(value,bool): return None
+    return number(value.replace(',','').strip() if isinstance(value,str) else value)
+
+def epoch_time(value):
+    """Epoch seconds, milliseconds or microseconds as an ISO time in UTC; None when it is none of them."""
+    try:
+        raw=float(value)
+        divisor=1_000_000 if raw>10_000_000_000_000 else 1000 if raw>10_000_000_000 else 1
+        return datetime.fromtimestamp(raw/divisor,timezone.utc).isoformat()
+    except (ValueError,TypeError,OverflowError,OSError): return None
 
 def semantic_rows(rows, requirement):
     fields = set(requirement['fields'])

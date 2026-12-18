@@ -142,13 +142,14 @@ def saved_tabs(store, user):
 
 
 def forget_tabs(store, owner, windows):
-    """Remove what these saved windows kept: settings and keys, workspace, its history and pictures, previews and scheduled runs."""
+    """Remove what these saved windows kept: settings and keys, workspace, its history and pictures, previews, scheduled runs
+    and the Phemas closed there (Recently closed)."""
     keys = {'window.' + window for window in windows}
     prefixes = tuple(key + ':' for key in keys)
     def gone(kind, record):
         if kind in ('settings', 'workspace-state'):
             return record['id'] in keys
-        if kind in ('workspace-revision', 'workspace-preview', 'workspace-shot'):
+        if kind in ('workspace-revision', 'workspace-preview', 'workspace-shot', 'recently-closed'):
             return record['id'].startswith(prefixes)
         if kind == 'workspace-conflict':
             return record.get('windowKey') in keys
@@ -158,7 +159,7 @@ def forget_tabs(store, owner, windows):
             return record['id'].split(':', 1)[0] in windows
         return kind == 'scheduled-run' and record.get('window') in windows
     for kind in ('settings', 'workspace-state', 'workspace-revision', 'workspace-preview', 'workspace-shot', 'workspace-conflict',
-                 'connection', 'phema-permission', 'scheduled-run'):
+                 'connection', 'phema-permission', 'scheduled-run', 'recently-closed'):
         for record in store.list(owner, kind):
             if gone(kind, record):
                 store.delete(owner, kind, record['id'])

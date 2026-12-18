@@ -1,4 +1,5 @@
 import {refreshPhemaFrame} from './phema-frame-refresh.js';
+import {displayDateTime} from './time-display.js';
 import {reloadBrowserPhema,setCompositionViewParameters} from './connected.js';
 import {installPhemaEdit,mountPhemaEdit,phemaEditToolbar,togglePhemaEdit,phemaEditGesture} from './browser-phema-edit.js';
 import {uiBundle,resolveUIMessage,validateUIBundle} from './phema-i18n.js';
@@ -26,13 +27,14 @@ import {refreshPanels} from './panel-refresh.js';
 import {keepMounted} from './composition-renderers.js';
 import {captureOperationDrafts,restoreOperationDrafts} from './operation-form-drafts.js';
 const operationDraftScopes=new WeakMap();
-import {normalizeInstrumentOverrides} from './browser-instruments.js';
+import {normalizeInstrumentOverrides,browserSymbol} from './browser-instruments.js';
 import {providerOrigin,consultantURL} from './host-context.js';
-import {runtime, connect, api, scopedStorage, statusHTML, settingsHTML, syncBrowsers, setBrowserLanguage, browserState, browserCompany, panelHTML, loadCatalog, discussionHTML, remoteIdOf, releaseBrowser} from './connected.js';
-import {installAICommands,askToSpend,askToAllow,undoToast,viewUndo,titleIn} from './ai-commands.js';
+import {runtime, accountName, connect, api, scopedStorage, statusHTML, settingsHTML, syncBrowsers, setBrowserLanguage, browserState, browserCompany, panelHTML, loadCatalog, discussionHTML, remoteIdOf, releaseBrowser, followBrowser, setBrowserParameters, browserSaved} from './connected.js';
+import {installAICommands,askToSpend,askToAllow,askToConfirm,undoToast,viewUndo,titleIn,viewPanel} from './ai-commands.js';
 import {mountedAgentViews} from './agent-view-renderer-adapter.js';
 import {createUnsavedWork,guardLeaving} from './unsaved-work.js';
-import {confirmClose} from './unsaved-prompt.js';
+import {confirmClose,confirmRemove} from './unsaved-prompt.js';
+import {createRecentlyClosed} from './recently-closed.js';
 import {captureForAI} from './ai-capture.js';
 // The notification centre, views' first-open intros, and a window's Save and copy picture (gaps 10-12, 2026-12-08).
 import {noticeBellHTML,installNotices,recordNotice} from './notices.js';
@@ -45,8 +47,8 @@ await connect();
 import {installWorkspaceLauncher,openingIndicator} from './agent-workspaces.js';
 import {resolveWorkspaceEntry,workspaceEntryReference} from './workspace-entry-navigation.js';
 import {installPhemaSelector,readStarterWorkspace,readWorkspaceTemplates,openWorkspaceTemplate,templateIn,workspaceTemplate} from './phema-selector.js';
-import {createViewLinks,createPageOpener,createPlaceOpener} from './open-link.js';
-import {setViewPageOpener,setViewPlaceOpener} from './agent-view-renderer.js';
+import {createViewLinks,createPageOpener,createPlaceOpener,createPlaceCaller} from './open-link.js';
+import {setViewPageOpener,setViewPlaceOpener,setViewPlaceCaller} from './agent-view-renderer.js';
 import {openFeedbackDialog} from './feedback-dialog.js';
 import {agentStorages} from './phema-storages.js';
 import {LayoutPreviews} from './layout-previews.js';
@@ -72,6 +74,8 @@ const phemaWindows=createPhemaWindows({read:()=>runtime.settings?.preferences?.p
  if(runtime.user)await api('/api/settings',{method:'PUT',body:{phemaWindows:list}});
 }});
 const phemaSelector=installPhemaSelector({request:api,toEntry:phemaToEntry,workspaceId:()=>currentWorkspace().id,text:t,onOpen:args=>openChosenPhema(args),previews:layoutPreviews,trustOwner,
+ // A workspace on this canvas showing one page maximized, where Arrange windows tiles the others out of sight (#760).
+ singlePage:()=>!RETIS&&!SEPARATE()&&ui.focus===true&&ui.browsers.length>0,
  storages:()=>agentStorages({request:api,toEntry:phemaToEntry,workspaceId:()=>currentWorkspace().id}),preference:chooserPreference,
  // The libraries' lists as last shown, for this Terminal tab only; each opening asks the libraries again and replaces them.
  cache:{read:()=>chooserLists().getItem('phema-chooser-lists'),write:value=>chooserLists().setItem('phema-chooser-lists',value)}});
@@ -93,7 +97,7 @@ import {retisKey,retisHeld,createBus,openRetisWindows,retisURL,retisName,closedW
 import {onWindowSignIn} from './window-signin.js';
 let workspaceClient=new WorkspaceClient(api,scopedStorage());
 import { initializeTheme, applyAccountTheme, renderThemeSettings } from './theme.js';
-import { sessionNameTagHTML, applySessionName, sessionNameSettingsHTML, windowActionsHTML } from './session-name.js';
+import { sessionName, sessionNameTagHTML, applySessionName, sessionNameSettingsHTML, windowActionsHTML } from './session-name.js';
 
 import { renderPlazaStatus, closePlazaStatus } from './plaza-status.js';
 import { normalizeFrame, moveFrame, resizeFrame, tileFrames, cascadeFrame, openingFrame } from './window-geometry.js';
@@ -173,7 +177,18 @@ const notOwn=list=>list.filter(b=>!ownWindow(b));
 const handoff=new Map();
 function syncHere(list){
   for(const b of list)if(ownWindow(b)){const remote=releaseBrowser(b.id);if(remote)handoff.set(b.previewId,remote);}
-  syncBrowsers(notOwn(list),ui.workspaceId,renderData);
+  syncBrowsers(notOwn(list).filter(b=>!b.soloTab),ui.workspaceId,renderData);
+  // A tab in a window of its own follows the instance the Terminal page has for its Browser (popOutTab).
+  for(const b of list)if(b.soloTab)followBrowser(b,b.follows||null,forwardTabValues);
+}
+// Its page values go to the Terminal page, the only page that writes its Browser's, which answers once they are saved.
+function forwardTabValues(values){
+  const id=crypto.randomUUID();
+  return bus.request('tab-values',{id,key:retisKey,values},'tab-values-taken',{match:m=>m.id===id,timeoutMs:30000}).then(answer=>{
+    if(!answer)throw new Error(t('Its Terminal window did not take the change. Try again.'));
+    if(!answer.ok)throw new Error(String(answer.error||''));
+    return answer.values;
+  });
 }
 // A Phema coming back from its window takes over the instance its window showed (that window lets go of it).
 function takeBack(b){
@@ -187,9 +202,12 @@ function takeBack(b){
 // choosing their Phema.
 const retisRemote=new Map(),retisHandles=new Map(),missingSince=new Map(),retisStarted=Date.now(),choosing=new Map();
 let retisOpen=new Set(),frontKey=null,settingsOrigin=null;
+// Tabs in Retis Windows of their own (popOutTab): the instance each window last said it follows, and the Browser of
+// each tab put back lately, so a change its window sent just before still lands.
+const tabRemote=new Map(),dockedTabs=new Map();
 // Separate windows (P3, P4): the windows seen open since this page started, those this page closed itself, the
-// Phemas closed with their window's × (Recently closed), the screens the browser lets the page list, and windows
-// placed away from a screen that is missing, with where this page put them.
+// screens the browser lets the page list, and windows placed away from a screen that is missing, with where this page
+// put them.
 const seenOpen=new Set(),closingByUs=new Set(),awayFrom=new Map(),expectPlace=new Map();
 // Windows opened at their Phema's kept place, by key: the outer place they must have. window.open sizes a window's page,
 // not its frame, so the first place it reports is set right once, and it never grows by its title bar on each reopen.
@@ -199,7 +217,10 @@ const fitOnce=new Map();
 // Phema's (rememberOwnPlace) until the person moves or resizes it. New windows still choosing their Phema, by key:
 // where they opened. A New window that chose a Phema with a last size takes that size when it first says where it is.
 const untouched=new Map(),chooserAt=new Map(),sizeOnReport=new Map();
-let recentlyClosed=[],screenList=null,screenDetails=null;
+let screenList=null,screenDetails=null;
+// Recently closed (最近關閉): every Phema closed in this window, newest 10 for 7 days, kept by the Terminal for the account
+// and window so a reload keeps it (recently-closed.js; Alvin 2026-12-14).
+const recentClosed=createRecentlyClosed({request:(path,options={})=>api(path,options),signedIn:()=>!!runtime.user&&!RETIS});
 // Installed as an app with its title bar hidden (window-controls-overlay, manifest.json): the page's own bar, the
 // Retis Window's Phema bar or the toolbar, takes the title bar's place.
 const overlay=globalThis.navigator?.windowControlsOverlay;
@@ -342,6 +363,8 @@ async function restore({strict=false}={}) {
     selectWorkspace(workspace);
     starterPending=!!runtime.user&&!ui.storageError;
   }
+  // The Phemas closed in this window before, for the account now signed in.
+  recentClosed.load().then(()=>{if(!sessionTransition)render();},()=>{});
 }
 // A Retis Window shows its one Browser as the Terminal page has it now, or as last saved when that page doesn't answer.
 async function restoreRetis(saved){
@@ -351,12 +374,17 @@ async function restoreRetis(saved){
  }
  const answer=await bus.request('want',{key:retisKey},'browser',{match:m=>m.key===retisKey&&!!m.snapshot,timeoutMs:1500});
  let snapshot=answer?.snapshot,workspaceId=answer?.workspaceId||(CHOOSE?pageParams.get('workspace'):null);
- if(!snapshot)for(const w of saved?.workspaces||[]){const found=w.browsers.find(b=>b.previewId===retisKey);if(found){snapshot=found;workspaceId=w.id;break;}}
+ if(!snapshot)for(const w of saved?.workspaces||[]){const found=w.browsers.find(b=>b.previewId===retisKey||Object.values(b.poppedTabs||{}).includes(retisKey));if(found){snapshot=found;workspaceId=w.id;break;}}
  snapshot=normalizedBrowser(snapshot);
  const w=workspaceFromSaved({id:typeof workspaceId==='string'?workspaceId:crypto.randomUUID(),name:'',updatedAt:Date.now(),
   browsers:snapshot?[snapshot]:[],activeIndex:0,focus:!!snapshot});
  ui.workspaces=[w];selectWorkspace(w);ui.focus=!!snapshot;
- if(snapshot&&typeof answer?.remoteId==='string'&&w.browsers[0])w.browsers[0].adoptRemote=answer.remoteId;
+ // One tab of a Browser on the Terminal page (popOutTab): this window shows that tab and follows that page's instance,
+ // which that page names once it has one when it didn't answer now (tab-instance).
+ const shown=w.browsers[0],tab=typeof answer?.tab==='string'?answer.tab:Object.entries(shown?.poppedTabs||{}).find(([,key])=>key===retisKey)?.[0];
+ if(shown)delete shown.poppedTabs;
+ if(shown&&tab){shown.soloTab=tab;shown.follows=typeof answer?.remoteId==='string'?answer.remoteId:null;}
+ else if(shown&&typeof answer?.remoteId==='string')shown.adoptRemote=answer.remoteId;
 }
 // A Browser another page sent over the window bus, checked as a saved workspace's Browser is.
 function normalizedBrowser(snapshot){
@@ -367,7 +395,7 @@ function normalizedBrowser(snapshot){
 // A saved workspace as this page keeps it: on restore, and for a copy of another Terminal window's (open_workspace).
 // Each Browser window gets a new id here (createBrowser).
 function workspaceFromSaved(w){
- const browsers = w.browsers.map(b => ({ ...createBrowser(b.command,b.customLayout), ...(b.placement?{placement:b.placement}:{}), linkGroup:b.linkGroup||null,opened:b.opened||{},layoutSplits:normalizeSplits(b.layoutSplits), terminalDocumentId:b.terminalDocumentId,previewId:b.previewId||crypto.randomUUID(),range:b.range,sourceMode:b.sourceMode||'parameters',contentSnapshotId:b.contentSnapshotId,selectionKey:typeof b.selectionKey==='string'?b.selectionKey:null,uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null, frame:b.frame, z:b.z, messages:b.messages||[], discussionDrafts:b.discussionDrafts||{},interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs, layoutPublication:b.layoutPublication,consultantId:b.consultantId || null,unsupportedLayout:b.unsupportedLayout || null }));
+ const browsers = w.browsers.map(b => ({ ...createBrowser(b.command,b.customLayout), ...(b.placement?{placement:b.placement}:{}), ...(b.poppedTabs?{poppedTabs:{...b.poppedTabs}}:{}), linkGroup:b.linkGroup||null,opened:b.opened||{},layoutSplits:normalizeSplits(b.layoutSplits), terminalDocumentId:b.terminalDocumentId,previewId:b.previewId||crypto.randomUUID(),range:b.range,sourceMode:b.sourceMode||'parameters',contentSnapshotId:b.contentSnapshotId,selectionKey:typeof b.selectionKey==='string'?b.selectionKey:null,uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null, frame:b.frame, z:b.z, messages:b.messages||[], discussionDrafts:b.discussionDrafts||{},interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs, layoutPublication:b.layoutPublication,consultantId:b.consultantId || null,unsupportedLayout:b.unsupportedLayout || null }));
  topZ = Math.max(topZ, ...browsers.map(b => b.z));
  const workspace={ id:w.id, name:w.name, updatedAt:w.updatedAt, browsers, activeId:browsers[w.activeIndex]?.id || null, focus:w.focus, arrange:browsers.length>0 && browsers.every(b=>!b.frame), terminalDraft:'' };
  workspace.lastSnapshot=workspaceContent(workspace);
@@ -410,7 +438,7 @@ async function openStarterWorkspace(){
 }
 const currentWorkspace = () => ui.workspaces.find(w=>w.id===ui.workspaceId);
 function workspaceSnapshot(w) {
-  return { id:w.id, name:w.name, updatedAt:w.updatedAt, browsers:w.browsers.map(b=>({command:b.command,...(b.placement?{placement:b.placement}:{}),linkGroup:b.linkGroup||null,opened:b.opened||{},layoutSplits:normalizeSplits(b.layoutSplits),terminalDocumentId:b.terminalDocumentId,previewId:b.previewId,range:b.range,sourceMode:b.sourceMode||'parameters',contentSnapshotId:b.contentSnapshotId,selectionKey:b.selectionKey||null,uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null,frame:b.frame,z:b.z,messages:b.messages||[],discussionDrafts:b.discussionDrafts||{},interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs,...(b.customLayout?{customLayout:b.customLayout}:{}),...(b.layoutPublication?{layoutPublication:b.layoutPublication}:{}),...(b.consultantId?{consultantId:b.consultantId}:{}),...(b.unsupportedLayout?{unsupportedLayout:b.unsupportedLayout}:{})})), activeIndex:w.browsers.findIndex(b=>b.id===w.activeId), focus:w.focus };
+  return { id:w.id, name:w.name, updatedAt:w.updatedAt, browsers:w.browsers.map(b=>({command:b.command,...(b.placement?{placement:b.placement}:{}),...(b.poppedTabs?{poppedTabs:{...b.poppedTabs}}:{}),linkGroup:b.linkGroup||null,opened:b.opened||{},layoutSplits:normalizeSplits(b.layoutSplits),terminalDocumentId:b.terminalDocumentId,previewId:b.previewId,range:b.range,sourceMode:b.sourceMode||'parameters',contentSnapshotId:b.contentSnapshotId,selectionKey:b.selectionKey||null,uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null,frame:b.frame,z:b.z,messages:b.messages||[],discussionDrafts:b.discussionDrafts||{},interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs,...(b.customLayout?{customLayout:b.customLayout}:{}),...(b.layoutPublication?{layoutPublication:b.layoutPublication}:{}),...(b.consultantId?{consultantId:b.consultantId}:{}),...(b.unsupportedLayout?{unsupportedLayout:b.unsupportedLayout}:{})})), activeIndex:w.browsers.findIndex(b=>b.id===w.activeId), focus:w.focus };
 }
 function workspaceContent(w) {
   const {updatedAt,...snapshot}=workspaceSnapshot(w);
@@ -468,6 +496,8 @@ async function persist() {
 let adopted=!CHOOSE;
 // A Retis Window saves nothing itself: it sends its Browser to the Terminal page, which saves the workspace.
 function persistRetis(){
+  // A tab in a window of its own sends nothing: the Terminal page keeps its Browser.
+  if(ui.browsers[0]?.soloTab)return true;
   captureWorkspace();
   const w=currentWorkspace(),snapshot=w?.browsers.length?workspaceSnapshot(w).browsers[0]:null,b=ui.browsers[0];
   if(snapshot)bus.send('patch',{key:retisKey,snapshot,remoteId:b?remoteIdOf(b.id):null,create:!adopted});
@@ -489,7 +519,7 @@ function loadWorkspace(id) {
   if(SEPARATE())for(const b of ui.browsers)if(!retisOpen.has(b.previewId))b.openWindow=true;
   render();
   $('.workspace-toggle')?.focus();
-  toast(`${next.name} loaded.${ui.storageError?' Changes remain in this session.':''}`);
+  toast(ui.storageError?t('{0} loaded. Changes remain in this session.',next.name):t('{0} loaded.',next.name));
 }
 function submitWorkspaceName(form, create) {
   const input=form.elements.name;
@@ -506,13 +536,13 @@ function submitWorkspaceName(form, create) {
     selectWorkspace(w);
     render();
     $('.empty-workspace button')?.focus();
-    toast(`${name} created. Open a browser to get started.`);
+    toast(t('{0} created. Choose New Data Browser to add its first page.',name));
   } else {
     currentWorkspace().name=name;
     render();
     renderModal();
     $('#workspace-rename-form input')?.focus();
-    toast(ui.storageError?'Workspace renamed for this session.':`${name} renamed and saved.`);
+    toast(ui.storageError?t('Workspace renamed for this session.'):t('{0} renamed and saved.',name));
   }
 }
 const active = () => ui.browsers.find(b => b.id === ui.activeId);
@@ -706,6 +736,8 @@ function toggleBrowserCommand(b,open=!b.commandOpen) {
 }
 
 function render() {
+  // Each window's symbol follows the values it shows now, whichever page or message changed them (browserSymbol).
+  for(const b of ui.browsers)b.ticker=browserSymbol(b);
   const operationDrafts=new Map([...document.querySelectorAll('#app [data-browser]')].map(node=>[
     node.dataset.browser,{scope:operationDraftScopes.get(node),fields:captureOperationDrafts(node)}]));
   chartId = 0;
@@ -717,7 +749,7 @@ function render() {
       <div class="top-actions">${statusHTML()}<span class="demo-indicator"><i></i> Beta</span><span class="workspace-control"><button class="icon-button workspace-toggle" data-action="workspaces" aria-label="Workspaces" aria-haspopup="dialog" title="Workspaces · ${esc(workspaceName(currentWorkspace()))}">${icon('layers')}</button></span>${renderTerminalCommands()}${noticeBellHTML()}<button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
     </header>
     <div class="app-body ${sidebarCollapsed?'sidebar-collapsed':'sidebar-expanded'}"><aside class="sidebar" id="terminal-sidebar"><div class="sidebar-top"><span class="nav-label">WORKSPACE</span><button class="nav-item selected workspace-nav" data-action="workspaces" aria-label="${esc(workspaceName(currentWorkspace()))}" aria-haspopup="dialog" title="Switch workspace · ${esc(workspaceName(currentWorkspace()))}">${icon('grid')}<span>${esc(workspaceName(currentWorkspace()))}</span><span class="nav-count">${ui.browsers.length}</span></button><button class="nav-item" data-action="agent-workspaces" aria-label="Agent workspaces">${icon('agents')}<span>Agent workspaces</span></button>${sideRail.navHTML()}</div>
-      <div class="browser-nav"><div class="nav-label label-row">OPEN BROWSERS<button class="tiny-button" data-action="new" aria-label="Add Data Browser" ${newBrowserState()}>${icon('plus')}</button></div>${ui.browsers.map((b,i)=>uiHTML`<button class="browser-nav-item ${b.id===ui.activeId?'active':''}" data-action="activate" data-id="${b.id}" data-phema-ui="${esc(JSON.stringify(uiBundle(b.customLayout)||{}))}"><span class="browser-number">${String(i+1).padStart(2,'0')}</span><span><strong>${label(b.design.title)}</strong><small>${esc(b.ticker)} <span>· Data Browser</span>${runningPhemas().has(browserState(b).phema?.id)?uiHTML` <span class="browser-running">· Running</span>`:''}</small></span></button>`).join('')}${ui.browsers.length?'':uiHTML`<p class="sidebar-empty">Your browsers will appear here.</p>`}<button class="add-browser-link" data-action="new" ${newBrowserState()}>${icon('plus')} New Data Browser</button></div>
+      <div class="browser-nav"><div class="nav-label label-row">OPEN BROWSERS<button class="tiny-button" data-action="new" aria-label="Add Data Browser" ${newBrowserState()}>${icon('plus')}</button></div>${ui.browsers.map((b,i)=>uiHTML`<button class="browser-nav-item ${b.id===ui.activeId?'active':''}" data-action="activate" data-id="${b.id}" data-phema-ui="${esc(JSON.stringify(uiBundle(b.customLayout)||{}))}"><span class="browser-number">${String(i+1).padStart(2,'0')}</span><span><strong>${label(b.design.title)}</strong><small>${esc(b.ticker)} <span>· Data Browser</span>${runningPhemas().has(browserState(b).phema?.id)?uiHTML` <span class="browser-running">· Running</span>`:''}</small></span></button>`).join('')}${ui.browsers.length?'':uiHTML`<p class="sidebar-empty">Your browsers will appear here.</p>`}<button class="add-browser-link" data-action="new" ${newBrowserState()}>${icon('plus')} New Data Browser</button>${recentClosed.items.length?uiHTML`<div class="arrange-menu recent-closed-menu"><button class="nav-item recent-closed-toggle" data-action="recent-menu" aria-expanded="${!!ui.recentOpen}" aria-controls="recent-closed-list" title="Recently closed">${icon('clock')}<span>Recently closed</span><span class="nav-count">${String(recentClosed.items.length)}</span></button>${ui.recentOpen?uiHTML`<div class="recent-closed-list" id="recent-closed-list" role="menu" aria-label="Recently closed">${recentClosedItems()}</div>`:''}</div>`:''}</div>
       <div class="sidebar-bottom"><button class="nav-item" data-action="settings" aria-label="Terminal settings" title="Terminal settings">${icon('settings')}<span>Terminal settings</span></button><div class="local-status">${icon('check')} Saved to your account</div></div>
     </aside>
     <main class="main" aria-label="Data Browser workspace">${sideRail.panelHTML()}
@@ -726,7 +758,6 @@ function render() {
     </main></div>`;
   applySessionName();
   if(RETIS)applyRetisTitle();
-  else if(SEPARATE())applyToolbarTitle();
   syncHostToolbar();
   fitToolbarWords();
   for(const b of ui.browsers){
@@ -748,7 +779,7 @@ function render() {
 document.addEventListener('focusout',event=>{if(event.target.matches?.('[data-requirement-source],[data-source-type]'))setTimeout(renderData,0);});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&event.target.matches?.('[data-requirement-source],[data-source-type]'))setTimeout(()=>event.target.blur(),0);});
 
-installLayoutTabs(()=>{syncHere(ui.browsers);renderData();persist();},id=>ui.workspaces.flatMap(w=>w.browsers).find(b=>b.id===id));
+installLayoutTabs(()=>{syncHere(ui.browsers);renderData();persist();},id=>ui.workspaces.flatMap(w=>w.browsers).find(b=>b.id===id),tabWindowsOffered);
 // A Phema's split-container border moved or a panel hidden: the grid's columns change, then the panels redraw.
 installSplitters(id=>ui.workspaces.flatMap(w=>w.browsers).find(b=>b.id===id),b=>{const layout=document.querySelector(`[data-browser="${CSS.escape(b.id)}"] .browser-layout`);if(layout)layout.style.cssText=browserLayoutStyle(b);renderData();persist();});
 function renderPhemaBrowser(b){
@@ -787,6 +818,7 @@ function renderData() {
 const windowName=b=>{const symbol=String(b.ticker||'').trim();return symbol?message('{0} · {1}',message(b.design.title),symbol):message(b.design.title);};
 function renderBrowser(b) {
   if(ownWindow(b))return ownWindowPlaceholder(b);
+  if(b.soloTab)return soloTabWindow(b);
   if(b.unsupportedLayout)return uiHTML`<article class="browser-window" data-browser="${b.id}"><header class="browser-chrome" data-drag-window="${b.id}"><strong>Unsupported saved layout</strong><button data-action="close" data-id="${b.id}">Close</button></header><div class="settings-body"><p>The original layout has been preserved. Export this workspace to recover or migrate it.</p></div></article>`;
   // Render the consultant's actual DBL proposal, rather than choosing a layout
   // inside the browser. The registry only supplies display metadata.
@@ -819,13 +851,19 @@ function renderBrowser(b) {
 function retisMarkup(){
   return uiHTML`<div class="app-body retis-body"><main class="main" aria-label="Retis Window"><div class="browser-grid window-canvas focused single">${ui.browsers.map(renderBrowser).join('')}${ui.browsers.length?'':CHOOSE?uiHTML`<div class="empty-workspace">${icon('layers')}<h2>Choose a Phema for this window.</h2><button class="button" data-action="new">Choose a Phema</button></div>`:uiHTML`<div class="empty-workspace">${icon('layers')}<h2>This Phema is no longer open in its Terminal window.</h2><p>Close this window, or open the Phema again from the Terminal.</p></div>`}</div></main></div>`;
 }
-// The window's caption: the Phema's name and symbol, then Retis Window, so the system's window list tells them apart.
+// The window's name in the system's window list and taskbar: the Terminal window's name, then the Phema's name and symbol
+// (Alvin, 2026-12-16: "<Window Name> - <Phema Name>", without Retis Terminal).
+// The name reads as the window's header does, in the owner's words for the window's language (12-10 walk: in Chinese
+// most windows were titled in English).
 function applyRetisTitle(){
   const title=document.querySelector('title'),b=ui.browsers[0];if(!title)return;
   delete title.dataset.uiKey;delete title.dataset.uiArgs;
-  if(PANEL){title.textContent=t('Terminal settings')+' · '+t('Retis Terminal');return;}
-  const name=b?[String(b.design?.title||'').trim(),String(b.ticker||'').trim()].filter(Boolean).join(' · '):'';
-  title.textContent=name?t('{0} — Retis Window',name):t('Retis Window');
+  const named=what=>[sessionName(),what].filter(Boolean).join(' - ');
+  if(PANEL){title.textContent=named(t('Terminal settings'));return;}
+  const tab=b?.soloTab&&b.design?.layout?.tabbedView?.tabs.find(x=>x.id===b.soloTab);
+  const node=b&&document.querySelector(`[data-browser="${CSS.escape(b.id)}"]`),say=text=>text&&node?scopedTranslate(node,text):text;
+  const name=b?[say(String(b.design?.title||'').trim()),say(String(tab?.title||'').trim())||String(b.ticker||'').trim()].filter(Boolean).join(' · '):'';
+  title.textContent=named(name||(CHOOSE?t('Choose a Phema'):''))||t('Retis Window');
 }
 // Open this Browser in a Retis Window of its own (the Terminal page), or put it back in the Terminal window (a Retis Window).
 function ownWindowTool(b){
@@ -842,6 +880,13 @@ function ownWindowPlaceholder(b){
     ${ui.focus?'':['n','s','e','w','ne','nw','se','sw'].map(edge=>uiHTML`<div class="resize-handle resize-${edge}" data-resize-window="${b.id}" data-edge="${edge}" aria-hidden="true"></div>`).join('')}
   </article>`;
 }
+// A tab of a Browser on the Terminal page in a Retis Window of its own (popOutTab): its Phema's and its own names, the
+// way back, and the tab's panels filling the window.
+function soloTabWindow(b){
+  const tab=b.design.layout.tabbedView?.tabs.find(x=>x.id===b.soloTab);
+  return uiHTML`<article class="browser-window is-active" data-browser="${b.id}" data-phema-ui="${esc(JSON.stringify(uiBundle(b.customLayout)||{}))}" data-ui-locale="${esc(b.uiLanguage||'')}"><header class="browser-chrome"><button class="browser-title" data-action="activate" data-id="${b.id}"><span class="window-icon">${icon('popout')}</span><span class="browser-identity"><span class="browser-title-line"><strong>${label(b.design.title)}</strong>${tab?uiHTML`<span class="symbol-tag">${label(tab.title)}</span>`:''}</span></span></button><div class="window-tools"><button class="icon-button" data-action="bring-back" data-id="${b.id}" aria-label="Back into the Terminal window" title="Back into the Terminal window">${icon('popin')}</button></div></header>
+    <div class="browser-layout layout-${layoutKind(b.layoutId)} ${b.design.layout.columns===12?'composed-browser-layout':''} ${usesFreePlacement(b.design.layout)?'free-placement':''}" style="${esc(browserLayoutStyle(b))}">${renderBrowserPanels(b)}</div></article>`;
+}
 
 // Separate windows: the Retis Terminal toolbar (decision 2) in place of the top bar and sidebar, and below it, when
 // the toolbar's window has the room, this workspace's windows with Show, Open and Close.
@@ -851,15 +896,17 @@ function toolbarMarkup(){
   // unpractical if windows more than 2. use dropdown to display all open windows"): its number, name and symbol, open
   // or closed; choosing one shows or opens its window, × closes it, and closed ones can be restored together.
   const opened=ui.browsers.length-closed;
-  const items=ui.browsers.map((b,i)=>{const open=retisOpen.has(b.previewId);return uiHTML`<div class="retis-chip ${open?'is-open':'is-closed'}" role="none"><button role="menuitem" class="retis-chip-main" data-action="show-own-window" data-id="${b.id}" ${attribute('title',open?'Show {0}':'Open {0}',windowName(b))}><span class="browser-number">${String(i+1).padStart(2,'0')}</span><span class="retis-chip-name">${label(b.design.title)}</span>${b.ticker?uiHTML`<span class="symbol-tag">${esc(b.ticker)}</span>`:''}<small class="retis-chip-state">${open?label('In its own window'):label('Closed')}</small></button><button class="icon-button retis-chip-close" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',i+1,windowName(b))} title="Close browser">${icon('close')}</button></div>`;}).join('');
+  const items=ui.browsers.map((b,i)=>{const open=retisOpen.has(b.previewId);return uiHTML`<div class="retis-chip ${open?'is-open':'is-closed'}" role="none" data-phema-ui="${esc(JSON.stringify(uiBundle(b.customLayout)||{}))}"><button role="menuitem" class="retis-chip-main" data-action="show-own-window" data-id="${b.id}" ${attribute('title',open?'Show {0}':'Open {0}',windowName(b))}><span class="browser-number">${String(i+1).padStart(2,'0')}</span><span class="retis-chip-name">${label(b.design.title)}</span>${b.ticker?uiHTML`<span class="symbol-tag">${esc(b.ticker)}</span>`:''}<small class="retis-chip-state">${open?label('In its own window'):label('Closed')}</small></button><button class="icon-button retis-chip-close" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',i+1,windowName(b))} title="Close browser">${icon('close')}</button></div>`;}).join('');
   const chips=uiHTML`<div class="arrange-menu retis-windows-menu"><button class="toolbar-button retis-windows-button" data-action="windows-menu" aria-haspopup="menu" aria-expanded="${!!ui.windowsOpen}" data-open="${opened}" data-total="${ui.browsers.length}" ${attribute('title','{0} of {1} windows open',opened,ui.browsers.length)}>${icon('popout')}<span>Windows</span><span class="retis-windows-count">${opened}/${ui.browsers.length}</span></button>${ui.windowsOpen?uiHTML`<div class="arrange-panel retis-windows-panel" role="menu" aria-label="Open windows">${items||uiHTML`<p class="retis-empty">No Phema is open. New Data Browser opens one in a window of its own.</p>`}${closed?uiHTML`<button class="retis-windows-restore" data-action="open-all-windows">${label('Restore {0} windows',closed)}</button>`:''}</div>`:''}</div>`;
-  const rows=ui.browsers.map((b,i)=>{const open=retisOpen.has(b.previewId);return uiHTML`<div class="retis-window-row ${open?'is-open':'is-closed'}"><span class="browser-number">${String(i+1).padStart(2,'0')}</span><strong class="retis-row-name">${label(b.design.title)}</strong>${b.ticker?uiHTML`<span class="symbol-tag">${esc(b.ticker)}</span>`:''}<span class="retis-row-state">${open?label('In its own window'):label('Closed')}</span><button class="button" data-action="show-own-window" data-id="${b.id}">${open?label('Show'):label('Open')}</button><button class="icon-button" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',i+1,windowName(b))} title="Close browser">${icon('close')}</button></div>`;}).join('');
+  const rows=ui.browsers.map((b,i)=>{const open=retisOpen.has(b.previewId);return uiHTML`<div class="retis-window-row ${open?'is-open':'is-closed'}" data-phema-ui="${esc(JSON.stringify(uiBundle(b.customLayout)||{}))}"><span class="browser-number">${String(i+1).padStart(2,'0')}</span><strong class="retis-row-name">${label(b.design.title)}</strong>${b.ticker?uiHTML`<span class="symbol-tag">${esc(b.ticker)}</span>`:''}<span class="retis-row-state">${open?label('In its own window'):label('Closed')}</span><button class="button" data-action="show-own-window" data-id="${b.id}">${open?label('Show'):label('Open')}</button><button class="icon-button" data-action="close" data-id="${b.id}" ${attribute('aria-label','Close browser {0} ({1})',i+1,windowName(b))} title="Close browser">${icon('close')}</button></div>`;}).join('');
+  // With only their icons (fitToolbarWords) the buttons' words are hidden: each button keeps a name and a tooltip of its
+  // own, in the viewer's language.
   return uiHTML`<header class="topbar retis-toolbar"><span class="brand" ${attribute('title','Retis Terminal {0}',runtime.version||'')}><img class="retis-logo" src="./app-icon-192.png" alt="" width="24" height="24"><strong>Retis Terminal</strong></span>${sessionNameTagHTML()}
     <button class="toolbar-button" data-action="workspaces" aria-haspopup="dialog" ${attribute('title','Workspaces · {0}',workspaceName(w))}>${icon('layers')}<span>${esc(workspaceName(w))}</span></button>
-    <button class="toolbar-button" data-action="new" ${newBrowserState()}>${icon('plus')}<span>New Data Browser</span></button>
+    <button class="toolbar-button" data-action="new" aria-label="New Data Browser" ${runtime.user?attribute('title','New Data Browser'):newBrowserState()}>${icon('plus')}<span>New Data Browser</span></button>
     <button class="toolbar-button" data-action="agent-workspaces" aria-label="Agent workspaces" title="Agent workspaces">${icon('agents')}</button>${sideRail.toolbarHTML()}
     ${chips}
-    <div class="arrange-menu"><button class="toolbar-button" data-action="arrange-menu" aria-haspopup="menu" aria-expanded="${!!ui.arrangeOpen}">${icon('grid')}<span>Arrange</span></button>${ui.arrangeOpen?uiHTML`<div class="arrange-panel" role="menu"><button role="menuitem" data-action="tile-windows">Tile on this screen</button>${screenList&&screenList.length>1?uiHTML`<button role="menuitem" data-action="tile-every-screen">Tile on every screen</button>`:''}<button role="menuitem" data-action="gather-windows">Gather here</button>${screenList||typeof getScreenDetails!=='function'?'':uiHTML`<button role="menuitem" data-action="use-all-screens">Use all screens…</button>`}<button role="menuitem" data-action="layout-single">One window</button>${STRIP||HOST?'':uiHTML`<button role="menuitem" data-action="toolbar-small">Make the toolbar small</button>`}</div>`:''}</div>${recentlyClosed.length?uiHTML`<div class="arrange-menu"><button class="toolbar-button" data-action="recent-menu" aria-haspopup="menu" aria-expanded="${!!ui.recentOpen}" title="Recently closed">${icon('clock')}<span>${String(recentlyClosed.length)}</span></button>${ui.recentOpen?uiHTML`<div class="arrange-panel" role="menu">${recentlyClosed.map((item,i)=>uiHTML`<button role="menuitem" data-action="reopen-closed" data-index="${i}">${label(item.title)}${item.ticker?' · '+esc(item.ticker):''}</button>`).join('')}</div>`:''}</div>`:''}
+    <div class="arrange-menu"><button class="toolbar-button" data-action="arrange-menu" aria-haspopup="menu" aria-expanded="${!!ui.arrangeOpen}" aria-label="Arrange" title="Arrange">${icon('grid')}<span>Arrange</span></button>${ui.arrangeOpen?uiHTML`<div class="arrange-panel" role="menu"><button role="menuitem" data-action="tile-windows">Tile on this screen</button>${screenList&&screenList.length>1?uiHTML`<button role="menuitem" data-action="tile-every-screen">Tile on every screen</button>`:''}<button role="menuitem" data-action="gather-windows">Gather here</button>${screenList||typeof getScreenDetails!=='function'?'':uiHTML`<button role="menuitem" data-action="use-all-screens">Use all screens…</button>`}<button role="menuitem" data-action="layout-single">One window</button>${STRIP||HOST?'':uiHTML`<button role="menuitem" data-action="toolbar-small">Make the toolbar small</button>`}</div>`:''}</div>${recentClosed.items.length?uiHTML`<div class="arrange-menu"><button class="toolbar-button" data-action="recent-menu" aria-haspopup="menu" aria-expanded="${!!ui.recentOpen}" title="Recently closed">${icon('clock')}<span>${String(recentClosed.items.length)}</span></button>${ui.recentOpen?uiHTML`<div class="arrange-panel" role="menu" aria-label="Recently closed">${recentClosedItems()}</div>`:''}</div>`:''}
     <div class="top-actions">${statusHTML()}<span class="local-status" title="Workspaces follow your Plaza account.">${icon('check')}</span>${renderTerminalCommands()}${noticeBellHTML()}<button class="icon-button" data-action="settings" aria-label="Open settings">${icon('settings')}</button><button class="avatar" data-action="plaza" aria-label="Plaza account">${esc(runtime.user?.name?.slice(0,2).toUpperCase()||'G')}</button></div>
   </header>
   <main class="retis-toolbar-body" aria-label="Open windows">${awayNote()}<div class="retis-list-head"><h2>${label('Windows in {0}',workspaceName(w))}</h2>${closed?uiHTML`<button class="button" data-action="open-all-windows">${label('Restore {0} windows',closed)}</button>`:''}</div>${ui.browsers.length?layoutMapHTML(640,240,'retis-map'):''}${rows||uiHTML`<p class="retis-empty">No Phema is open. New Data Browser opens one in a window of its own.</p>`}</main>${STRIP&&!HOST?uiHTML`<button type="button" class="retis-strip-note" data-action="fit-strip">This window is the Retis Terminal toolbar. Click here to make it a strip again.</button>`:''}${layoutMapHTML(480,300,'retis-map retis-map-picture','retis-map-picture')}`;
@@ -873,13 +920,6 @@ document.addEventListener('keydown',event=>{
   if(event.key!=='Escape'||!(ui.windowsOpen||ui.arrangeOpen||ui.recentOpen)||document.querySelector('dialog[open]'))return;
   ui.windowsOpen=ui.arrangeOpen=ui.recentOpen=false;render();
 });
-// The toolbar's caption: the Terminal window's name, then Retis Terminal.
-function applyToolbarTitle(){
-  const title=document.querySelector('title');if(!title)return;
-  delete title.dataset.uiKey;delete title.dataset.uiArgs;
-  const name=String(runtime.settings?.preferences?.sessionName||'').trim();
-  title.textContent=name?name+' · '+t('Retis Terminal'):t('Retis Terminal');
-}
 // The toolbar's buttons in Separate windows; true when handled here.
 function separateAction(action,b,el){
   if(action==='arrange-menu'){ui.arrangeOpen=!ui.arrangeOpen;ui.recentOpen=false;ui.windowsOpen=false;render();return true;}
@@ -896,7 +936,6 @@ function separateAction(action,b,el){
   }
   if(action==='windows-menu'){ui.windowsOpen=!ui.windowsOpen;ui.arrangeOpen=false;ui.recentOpen=false;render();return true;}
   if(action==='open-all-windows')ui.windowsOpen=false;
-  if(action==='reopen-closed'){ui.recentOpen=false;reopenClosed(Number(el.dataset.index));return true;}
   if(['tile-windows','tile-every-screen','gather-windows','use-all-screens','layout-single','toolbar-small'].includes(action))ui.arrangeOpen=false;
   if(action==='tile-every-screen'){tileEveryScreen();render();return true;}
   if(action==='gather-windows'){gatherWindows();render();return true;}
@@ -1024,9 +1063,11 @@ function openPendingWindows(){
 // puts them back on the canvas. A phone shows one window.
 async function reopenLastWindows(){
   if(RETIS||PHONE||!terminalWindow()||windowHandedOver())return;
-  const wanted=ui.browsers.filter(b=>b.placement?.open===true);if(!wanted.length)return;
+  const wanted=ui.browsers.filter(b=>b.placement?.open===true),tabbed=ui.browsers.filter(b=>b.poppedTabs);if(!wanted.length&&!tabbed.length)return;
   const open=SEPARATE()?retisOpen:await openRetisWindows(terminalWindow());if(!open)return;
   for(const b of wanted)if(!open.has(b.previewId))b.openWindow=true;
+  // A tab that was in a window of its own opens in one again; one the browser blocks is back in its Browser.
+  for(const b of tabbed)for(const [tab,key] of Object.entries(b.poppedTabs))if(!open.has(key)&&(SEPARATE()||!openTabWindow(b,key)))undock(b,tab);
 }
 // An AI app's open in Separate windows fails when the browser blocks its window (decision 8): the Phema is taken out
 // again and the app is told how to let it open.
@@ -1059,17 +1100,18 @@ function addChosen(key,snapshot,remoteId){
   bus.send('adopted',{key});render();persist();
 }
 // Tile windows: this workspace's open Retis Windows share this screen evenly; each places itself.
-function tileWindows(on=thisScreen(),open=ui.browsers.filter(b=>retisOpen.has(b.previewId))){
-  if(!open.length)return;
+function tileWindows(on=thisScreen(),open=ui.browsers.filter(b=>retisOpen.has(b.previewId)),options={}){
+  if(!open.length)return [];
   // The small toolbar keeps its strip at the top of its own screen.
   const reserve=(STRIP||HOST)&&SEPARATE()&&sameScreen(on,thisScreen())?outerFrame().height:0;
   const frames=tileFrames(open.length,{width:on.availWidth,height:Math.max(200,on.availHeight-reserve)});
-  open.forEach((b,i)=>placeRetisWindow(b,{x:on.availLeft+frames[i].x,y:on.availTop+reserve+frames[i].y,width:frames[i].width,height:frames[i].height}));
+  return open.map((b,i)=>placeRetisWindow(b,{x:on.availLeft+frames[i].x,y:on.availTop+reserve+frames[i].y,width:frames[i].width,height:frames[i].height},options));
 }
 // Make the toolbar small: a small window of its own takes this Terminal window over, and this tab says it may close.
-// An installed app's window that handed its Terminal window to a strip-sized toolbar window closes itself.
+// An installed app's window that handed its Terminal window to a strip-sized toolbar window closes itself, and so does
+// a small toolbar that gave its window back to its tab (Return to this tab).
 let closeAfterHandover=false;
-onWindowHandedOver(()=>{if(closeAfterHandover)setTimeout(()=>{try{window.close();}catch{}},300);});
+onWindowHandedOver(({reason}={})=>{if(closeAfterHandover||(TOOLBAR_SMALL&&reason==='return'))setTimeout(()=>{try{window.close();}catch{}},300);});
 function makeToolbarSmall(){
   const win=terminalWindow();if(!win)return;
   closeAfterHandover=APP_WINDOW;
@@ -1111,17 +1153,24 @@ function fitStrip({move=false}={}){
 // actually a window not toolbar").
 if(STRIP&&!HOST)document.addEventListener('pointerdown',event=>{
   if(!SEPARATE()||innerHeight<=TOOLBAR_HEIGHT+40||event.target.closest?.('button,a,select,input,textarea,label,summary,details,dialog,[role=menu]'))return;
-  if(document.querySelector('dialog[open],.retis-toolbar .arrange-panel,.retis-toolbar details[open],[data-window-menu-list]:not([hidden]),.retis-toolbar .terminal-command-panel,.universal-search'))return;
+  if(document.querySelector('dialog[open],.retis-toolbar .arrange-panel,.retis-toolbar details[open],[data-window-menu-list]:not([hidden]),.retis-toolbar .terminal-command-panel,.universal-search,'+AI_CARDS))return;
   fitStrip();
 },true);
-// The toolbar strip grows while a dialog is open in it, and shrinks back after; so does the app's.
+// The toolbar strip grows while a dialog is open in it, and shrinks back after; so does the app's. An AI app's card
+// ("<app> wants to control …", asking to spend points or to allow an action) grows it just enough to show the card under
+// the toolbar's row: drawn in the middle of a strip, it was cut off (Hermes re-test, 2026-12-12).
+const AI_CARDS='[data-ai-app-request],[data-ai-spend-request],[data-ai-action-request]';
 if(STRIP||HOST&&!RETIS){
   new MutationObserver(()=>{
     if(!SEPARATE()){stripGrown=0;return;}
     // A dialog: room for it; a toolbar menu (Windows, Arrange, Recently closed, the window's name, Terminal commands
     // with the search list under them): down to the menu's last row.
     const menus=[...document.querySelectorAll('.retis-toolbar :is(.arrange-panel,[data-window-menu-list]:not([hidden]),details[open]>:not(summary),.terminal-command-panel),.universal-search')];
+    const card=document.querySelector(AI_CARDS),row=Math.ceil(document.querySelector('.retis-toolbar')?.getBoundingClientRect().bottom||TOOLBAR_HEIGHT);
+    // The card sits under the row, not in the middle of the strip (its style isn't watched, so this doesn't come back).
+    if(card){card.style.top=row+12+'px';card.style.transform='translateX(-50%)';}
     const want=document.querySelector('dialog[open]')?Math.min(760,(screen.availHeight||800)-20)
+      :card?Math.min((screen.availHeight||800)-20,Math.ceil(row+12+card.getBoundingClientRect().height+12))
       :menus.length?Math.min((screen.availHeight||800)-20,Math.ceil(Math.max(...menus.map(m=>m.getBoundingClientRect().bottom)))+12):0;
     if(want===stripGrown)return;stripGrown=want;
     if(HOST){HOST.toolbar(want?'grown':'on',want);return;}
@@ -1189,26 +1238,50 @@ function placeFor(b,index,{width,height}){
   }
   return {left:here.availLeft+80+step,top:here.availTop+80+step,width:w,height:h};
 }
-// A Retis Window moves itself to an absolute place (P0: a window may move itself).
-function placeRetisWindow(b,rect){
+// A Retis Window moves itself to an absolute place (P0: a window may move itself). With `confirm` (an AI app's
+// arrange), the promise gives {b, rect, at}: where the window says it is a moment after the move, or `at` null when it
+// didn't answer in time. A browser may ignore a page's move without a word (Chrome can leave the window where it was,
+// and the AI app would then be told it had moved).
+const PLACE_ANSWER_MS=2500;
+function placeRetisWindow(b,rect,{confirm=false}={}){
   const r={x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)};
   expectPlace.delete(b.previewId);awayFrom.delete(b.previewId);
-  bus.send('place',{key:b.previewId,rect:r});
+  if(!confirm){bus.send('place',{key:b.previewId,rect:r});return Promise.resolve(null);}
+  const id=crypto.randomUUID();
+  return new Promise(resolve=>{
+    let stop=()=>{};
+    const timer=setTimeout(()=>{stop();resolve({b,rect:r,at:null});},PLACE_ANSWER_MS);
+    stop=bus.on('placed',message=>{
+      if(message.id!==id)return;clearTimeout(timer);stop();
+      const at=message.at;
+      resolve({b,rect:r,at:at&&typeof at==='object'&&['x','y','width','height'].every(k=>Number.isFinite(at[k]))?at:null});
+    });
+    bus.send('place',{key:b.previewId,rect:r,id});
+  });
+}
+// What a confirmed place did not do: 'move', 'resize', or 'unknown' when the window didn't say where it is. Its frame is
+// the outer one the page moved, so only a title bar's height is allowed for, as where a window opened is (bus 'moved').
+function placeNotDone({rect,at}){
+  if(!at)return ['unknown'];
+  const missed=[];
+  if(Math.abs(at.x-rect.x)>8||Math.abs(at.y-rect.y)>48)missed.push('move');
+  if(Math.abs(at.width-rect.width)>8||Math.abs(at.height-rect.height)>48)missed.push('resize');
+  return missed;
 }
 // Tile on every screen: this workspace's open windows shared out over every screen, in order, each screen tiled.
-function tileEveryScreen(){
+function tileEveryScreen(options={}){
   const list=screenList?[...screenList].sort((a,b)=>a.left-b.left||a.top-b.top):null;
   const open=ui.browsers.filter(b=>retisOpen.has(b.previewId));
-  if(!list||list.length<2||!open.length){tileWindows(thisScreen(),open);return;}
+  if(!list||list.length<2||!open.length)return tileWindows(thisScreen(),open,options);
   const per=Math.ceil(open.length/list.length);
-  list.forEach((s,i)=>tileWindows(s,open.slice(i*per,(i+1)*per)));
+  return list.flatMap((s,i)=>tileWindows(s,open.slice(i*per,(i+1)*per),options));
 }
 // Gather here: every open window onto the toolbar's screen, cascaded.
-function gatherWindows(){
+function gatherWindows(options={}){
   const here=thisScreen();
-  ui.browsers.filter(b=>retisOpen.has(b.previewId)).forEach((b,i)=>{
+  return ui.browsers.filter(b=>retisOpen.has(b.previewId)).map((b,i)=>{
     const w=Math.min(b.placement?.rect?.width||900,here.availWidth-80),h=Math.min(b.placement?.rect?.height||640,here.availHeight-100);
-    placeRetisWindow(b,{x:here.availLeft+40+28*(i%10),y:here.availTop+40+28*(i%10),width:w,height:h});
+    return placeRetisWindow(b,{x:here.availLeft+40+28*(i%10),y:here.availTop+40+28*(i%10),width:w,height:h},options);
   });
 }
 // Windows placed away from a screen that was missing, now that it is back: one line with Put back.
@@ -1224,25 +1297,40 @@ function putBack(){
     if(b&&on)placeRetisWindow(b,{x:on.availLeft+p.rect.x,y:on.availTop+p.rect.y,width:Math.min(p.rect.width,on.availWidth),height:Math.min(p.rect.height,on.availHeight)});
   }
 }
-// A Phema whose window the person closed: out of the workspace, first in Recently closed (newest 10).
+// A Phema the person closed (its × on the canvas or in the toolbar, its window's Close or ×): out of the workspace, first
+// in Recently closed with its parameters, so whatever it kept in its window reopens with it.
 function closeToRecent(b){
   const w=currentWorkspace(),index=ui.browsers.indexOf(b);if(index<0)return;
   rememberOwnPlace(b);
   captureWorkspace();
   const snapshot=workspaceSnapshot(w).browsers[index];
-  recentlyClosed=[{snapshot,title:b.design?.title||'Browser',ticker:b.ticker||''},...recentlyClosed].slice(0,10);
-  ui.browsers=ui.browsers.filter(x=>x!==b);if(ui.activeId===b.id)ui.activeId=ui.browsers[0]?.id;
+  recentClosed.add({snapshot,title:b.design?.title||'Browser',ticker:b.ticker||''});
+  ui.browsers=ui.browsers.filter(x=>x!==b);if(ui.activeId===b.id)ui.activeId=ui.browsers[0]?.id;if(!ui.browsers.length)ui.focus=false;
   retisRemote.delete(b.previewId);retisHandles.delete(b.previewId);persist();
 }
-// Reopen a Phema from Recently closed, in its own window where it was.
-function reopenClosed(index){
-  const item=recentlyClosed[index];if(!item)return;
+// The entries of Recently closed, newest first: each reopens its Phema.
+function recentClosedItems(){
+  return recentClosed.items.map(item=>uiHTML`<button role="menuitem" data-action="reopen-closed" data-closed="${esc(item.id)}">${label(item.title)}${item.ticker?' · '+esc(item.ticker):''}</button>`).join('');
+}
+// Reopen a Phema from Recently closed as it was: in its own window where it was, or on the canvas. It leaves the list
+// once it is open again; one that can no longer open leaves it too.
+async function reopenClosed(id){
+  const shown=recentClosed.items.find(item=>item.id===id);if(!shown)return;
   if(ui.browsers.length>=12){toast(t('Close a browser before opening another.'));return;}
-  const next=normalizedBrowser(item.snapshot);if(!next){recentlyClosed.splice(index,1);render();return;}
+  let taken;
+  try{taken=await recentClosed.take(id);}
+  catch(error){
+    if(error?.status!==404){toast(t('{0} could not reopen: {1}',shown.title||'Browser',String(error?.message||error)));return;}
+    taken=null;
+  }
+  const next=taken&&normalizedBrowser(taken.snapshot);
+  if(!next){await recentClosed.remove(id);render();return;}
   const b=workspaceFromSaved({id:ui.workspaceId,name:'',browsers:[next],activeIndex:0}).browsers[0];
-  b.previewId=item.snapshot.previewId||crypto.randomUUID();b.openWindow=true;
-  recentlyClosed.splice(index,1);
-  ui.browsers.push(b);ui.activeId=b.id;render();persist();
+  b.previewId=taken.snapshot.previewId||crypto.randomUUID();
+  if(SEPARATE()||b.placement?.open===true)b.openWindow=true;
+  ui.browsers.push(b);ui.activeId=b.id;render();
+  await persist();
+  await recentClosed.remove(id);render();
 }
 // The layout map: the screens and this workspace's windows on them, scaled into width × height. Shown in the toolbar
 // when it has the room, and the picture Workspace history keeps with each version in Separate windows.
@@ -1291,7 +1379,7 @@ function applyLayout(){
   if(SEPARATE()){
     const canvas=$('.window-canvas')?.getBoundingClientRect(),outer=outerFrame(),chrome=Math.max(0,outer.height-innerHeight);
     for(const b of ui.browsers){
-      b.placement={open:true};
+      dockTabs(b);b.placement={open:true};
       if(retisOpen.has(b.previewId))continue;
       b.openWindow=true;
       if(canvas&&b.frame)b.openAt={left:outer.x+canvas.left+b.frame.x,top:outer.y+chrome+canvas.top+b.frame.y};
@@ -1355,16 +1443,20 @@ function openModal(type, id) {
   closePlazaStatus();
   closeTerminalCommands();
   lastFocus = document.activeElement;
+  // Another dialog in place of Workspaces stops its role workspaces read (only then: a dialog may open while this
+  // module still starts, before that read's state exists).
+  const fromWorkspaces=ui.modal==='workspaces'&&type!=='workspaces';
   ui.modal = type;
   if (id) ui.activeId=id;
   
   renderModal();
-  if(type==='workspaces')loadRoleWorkspaces();
+  if(type==='workspaces')loadRoleWorkspaces();else if(fromWorkspaces)stopRoleWorkspaces();
 }
 function closeModal() {
   // The Settings window is its Settings: closing them closes the window.
   if(PANEL&&ui.modal==='settings'){window.close();return;}
   const wasWorkspace=ui.modal==='workspaces';
+  if(wasWorkspace)stopRoleWorkspaces();
   ui.modal=null; ui.signInFirst=false; $('#overlay').innerHTML='';
   if(lastFocus?.isConnected) lastFocus.focus();
   else $(wasWorkspace?'.workspace-toggle':'.terminal-command-toggle')?.focus();
@@ -1376,8 +1468,8 @@ function renderWorkspaceManager() {
   const current=currentWorkspace();
   return uiHTML`<div class="workspace-manager"><p class="workspace-intro">Workspaces follow your Plaza account.</p>
     <section class="workspace-current" aria-label="Current workspace"><h3>Current workspace</h3><form id="workspace-rename-form" class="workspace-name-form"><label for="workspace-name">Workspace name</label><input id="workspace-name" name="name" aria-label="Workspace name" value="${esc(workspaceName(current))}" maxlength="60" required autocomplete="off"/><button class="button subtle" type="submit">Rename workspace</button></form><div class="workspace-save-row"><span class="workspace-storage-status">${icon(ui.storageError?'clock':'check')} ${label(ui.storageError?'Not saved · session only':'Saved to your account')}</span><button class="button subtle" data-action="save-current-workspace" aria-label="Save current workspace">${icon('save')} Save current workspace</button></div></section>
-    ${ui.storageError?uiHTML`<p class="workspace-error" role="alert">${esc(ui.storageError)}</p>`:''}
-    <div class="workspace-save-row"><button class="button" data-workspace-action="saved-library">Load saved workspace</button><button class="button" data-workspace-action="export">Export workspace</button><label class="button">Import workspace<input type="file" accept="application/json,.json" data-workspace-import hidden></label>${readWorkspaceStore(localStorage).data?uiHTML`<button class="button" data-workspace-action="legacy">Import legacy workspaces</button>`:''}<button class="button" data-workspace-action="conflicts">Review saved drafts</button><button class="button" data-workspace-action="history">Workspace history</button><button class="button" data-workspace-action="duplicate">Duplicate current</button><button class="button" data-workspace-action="delete">Delete current</button></div><div class="section-label">WORKSPACES <span>${ui.workspaces.length}</span></div><div class="workspace-list" aria-label="Saved workspaces">${ui.workspaces.map(w=>uiHTML`<div class="workspace-entry ${w.id===ui.workspaceId?'is-current':''}" data-workspace-id="${esc(w.id)}"><button class="workspace-load" data-action="load-workspace" data-workspace-id="${esc(w.id)}" aria-label="Load workspace ${esc(workspaceName(w))}" ${w.id===ui.workspaceId?'disabled':''}>${icon('grid')}<span class="workspace-entry-text"><strong title="${esc(workspaceName(w))}">${esc(workspaceName(w))}</strong><small>${w.browsers.length} ${w.browsers.length===1?'browser':'browsers'} · ${ui.storageError?'Open in this session':w.updatedAt?`Saved ${esc(new Date(w.updatedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}`:label('Saved to your account')}</small></span>${w.id===ui.workspaceId?uiHTML`<span class="workspace-active-label">Current</span>`:icon('arrow')}</button></div>`).join('')}</div>
+    ${ui.storageError?uiHTML`<p class="workspace-error" role="alert">${label(ui.storageError)}</p>`:''}
+    <div class="workspace-save-row"><button class="button" data-workspace-action="saved-library">Load saved workspace</button><button class="button" data-workspace-action="export">Export workspace</button><label class="button">Import workspace<input type="file" accept="application/json,.json" data-workspace-import hidden></label>${readWorkspaceStore(localStorage).data?uiHTML`<button class="button" data-workspace-action="legacy">Import legacy workspaces</button>`:''}<button class="button" data-workspace-action="conflicts">Review saved drafts</button><button class="button" data-workspace-action="history">Workspace history</button><button class="button" data-workspace-action="duplicate">Duplicate current</button><button class="button" data-workspace-action="delete">Delete current</button></div><div class="section-label">WORKSPACES <span>${ui.workspaces.length}</span></div><div class="workspace-list" aria-label="Saved workspaces">${ui.workspaces.map(w=>uiHTML`<div class="workspace-entry ${w.id===ui.workspaceId?'is-current':''}" data-workspace-id="${esc(w.id)}"><button class="workspace-load" data-action="load-workspace" data-workspace-id="${esc(w.id)}" aria-label="Load workspace ${esc(workspaceName(w))}" ${w.id===ui.workspaceId?'disabled':''}>${icon('grid')}<span class="workspace-entry-text"><strong title="${esc(workspaceName(w))}">${esc(workspaceName(w))}</strong><small>${w.browsers.length===1?label('1 browser'):label('{0} browsers',w.browsers.length)} · ${ui.storageError?label('Open in this session'):w.updatedAt?label('Saved {0}',displayDateTime(w.updatedAt)):label('Saved to your account')}</small></span>${w.id===ui.workspaceId?uiHTML`<span class="workspace-active-label">Current</span>`:icon('arrow')}</button></div>`).join('')}</div>
     <section id="role-workspaces" class="role-workspaces" aria-label="Role workspaces">${roleWorkspacesHTML()}</section>
     <form id="workspace-create-form" class="workspace-create-form"><label for="new-workspace-name">New workspace</label><input id="new-workspace-name" name="name" aria-label="New workspace name" placeholder="e.g. Asia markets" maxlength="60" required autocomplete="off"/><button class="button primary" type="submit">${icon('plus')} Create workspace</button></form></div>`;
 }
@@ -1487,11 +1579,24 @@ document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-action]');if(!el)return;
   const action=el.dataset.action, id=el.dataset.id, b=ui.browsers.find(x=>x.id===id);
   if(SEPARATE()&&separateAction(action,b,el))return;
+  // Recently closed: its list in the sidebar (One window; the toolbar has its own menu), and reopening one entry.
+  if(action==='reopen-closed'){ui.recentOpen=false;reopenClosed(el.dataset.closed);return;}
+  if(action==='recent-menu'){
+    ui.recentOpen=!ui.recentOpen;
+    // A collapsed sidebar opens, so the list has room.
+    if(ui.recentOpen&&sidebarIsCollapsed()){if(narrowViewport.matches)narrowSidebarOpen=true;else ui.sidebarCollapsed=false;}
+    render();return;
+  }
   if(action==='pop-out'&&b){popOut(b);return;}
+  if(action==='pop-out-tab'&&b){popOutTab(b,el.dataset.tab);return;}
+  if(action==='show-tab-window'&&b){showTabWindow(b,el.dataset.tab);return;}
+  if(action==='dock-tab'&&b){dockTab(b,el.dataset.tab);return;}
   if(action==='show-own-window'&&b){if(ui.windowsOpen){ui.windowsOpen=false;render();}showOwnWindow(b);return;}
   if(action==='bring-back'&&b){if(RETIS){bus.send('bring-back',{key:retisKey});return;}bringBack(b);return;}
   if(action==='close'&&RETIS){
-    // Its unsaved work first: Save, Don't Save or Cancel (unsaved-prompt.js).
+    // What its views keep in this window first, which closing takes (Close or Cancel), then its unsaved work: Save,
+    // Don't Save or Cancel (unsaved-prompt.js). The Terminal page then keeps it in Recently closed.
+    if(!await confirmRemove(unsavedWork.kept({within:document.body})))return;
     if(!await confirmClose(unsavedWork.local({within:document.body}),ids=>unsavedWork.save(ids)))return;
     bus.send('close-phema',{key:retisKey});closeRetis();return;
   }
@@ -1514,7 +1619,7 @@ document.addEventListener('click',async e=>{
     const conflict=b.layoutConflict,dialog=document.createElement('dialog');dialog.className='config-dialog';
     dialog.innerHTML=uiHTML`<div class="config-dialog-header"><h2>Review layout update</h2></div><div class="config-dialog-body"><p>The new layout changes mapped datasets. Keep this revision or open the update in a separate Browser with fresh mappings.</p><p>${esc(conflict.requirements.join(', '))}</p><button data-view>View Content</button><pre hidden></pre></div><footer class="config-dialog-footer"><button data-keep>Keep current revision</button><button data-open>Open updated copy</button></footer>`;
     document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector('[data-keep]').onclick=()=>dialog.close();dialog.querySelector('[data-view]').onclick=()=>{const pre=dialog.querySelector('pre');pre.textContent=JSON.stringify(conflict.entry,null,2);pre.hidden=false;};
-    dialog.querySelector('[data-open]').onclick=()=>{if(ui.browsers.length>=12){toast('Close a browser before opening another. The preview supports 12.');return;}const copy=createBrowser(b.command,conflict.entry);copy.consultantId=conflict.agentId;copy.layoutPublication={publicationId:conflict.publicationId,revision:conflict.revision};ui.browsers.push(copy);ui.activeId=copy.id;dialog.close();render();};dialog.showModal();return;
+    dialog.querySelector('[data-open]').onclick=()=>{if(ui.browsers.length>=12){toast(t('Close a browser before opening another. The preview supports 12.'));return;}const copy=createBrowser(b.command,conflict.entry);copy.consultantId=conflict.agentId;copy.layoutPublication={publicationId:conflict.publicationId,revision:conflict.revision};ui.browsers.push(copy);ui.activeId=copy.id;dialog.close();render();};dialog.showModal();return;
   }
   if(action==='browser-edit'){if(b)togglePhemaEdit(b);return;}
   // The link-group chip: next colour, then not linked. A Browser joining a group takes its latest values.
@@ -1533,7 +1638,7 @@ document.addEventListener('click',async e=>{
     const saved=await persist();
     renderModal();
     $('[data-action="save-current-workspace"]')?.focus();
-    toast(saved?`${currentWorkspace().name} saved to your account.`:ui.storageError);
+    toast(saved?t('{0} saved to your account.',currentWorkspace().name):ui.storageError);
     return;
   }
   if(action==='settings'||action==='plaza'){ui.settingsTab=action==='plaza'?'plaza':'workspace';openModal('settings');return;}
@@ -1544,16 +1649,23 @@ document.addEventListener('click',async e=>{
   if(action==='dismiss'){closeModal();return;}
   if(action==='workspace'){ui.focus=false;rememberMaximized();render();return;}
   if(action==='activate'){bringToFront(id);if(ui.focus)layoutWindows();else if(el.closest('.browser-nav,.window-tabs'))$(`[data-browser="${id}"]`)?.scrollIntoView({block:'nearest'});return;}
-  if(action==='save'){const ok=await persist();toast(ok?'Workspace saved to your account.':ui.storageError);if(ok)previews.capture(true).catch(()=>{});return;}
+  if(action==='save'){const ok=await persist();toast(ok?t('Workspace saved to your account.'):ui.storageError);if(ok)previews.capture(true).catch(()=>{});return;}
   if(action==='tile'||action==='focus'){ui.focus=action==='focus';if(action==='tile')ui.arrange=true;rememberMaximized();render();return;}
   if(action==='maximize'){ui.activeId=id;ui.focus=!ui.focus;rememberMaximized();render();return;}
-  if(action==='close'&&b&&!await confirmClose(browserUnsaved(b),ids=>unsavedWork.save(ids,{saveRemote:saveInWindow})))return;
+  // Close (its × on the canvas, or in the toolbar's list in Separate windows): first what its views keep in their window,
+  // which the close takes (Close or Cancel), then its unsaved work; then it goes to Recently closed.
+  if(action==='close'&&b){
+    if(!await confirmRemove(browserKeeps(b)))return;
+    if(!await confirmClose(browserUnsaved(b),ids=>unsavedWork.save(ids,{saveRemote:saveInWindow})))return;
+    if(ui.browsers.includes(b)){closeToRecent(b);render();}
+    return;
+  }
   if(action==='close'){ui.browsers=ui.browsers.filter(x=>x.id!==id);if(ui.activeId===id)ui.activeId=ui.browsers[0]?.id;if(!ui.browsers.length)ui.focus=false;render();return;}
   if(action==='history'){
    // The current version and each kept version with its picture (workspace-history.js).
    try{await openWorkspaceHistory({api,persist});}catch(error){toast(error.message);}return;
   }
- if(action==='duplicate'){if(ui.browsers.length>=12){toast('This Terminal supports up to 12 browsers.');return;}const copy=createBrowser(b.command,b.customLayout);copy.range=b.range;copy.uiLanguage=b.uiLanguage;copy.fieldBindings=normalizeFieldBindings(b.fieldBindings);copy.refreshOverrides=normalizeRefreshOverrides(b.refreshOverrides);copy.contentOverrides=normalizeContentOverrides(b.contentOverrides);copy.instrumentOverrides=normalizeInstrumentOverrides(b.instrumentOverrides);copy.parameterValues=normalizeResearchState(b.parameterValues);copy.researchView=normalizeResearchState(b.researchView);copy.layoutPublication=b.layoutPublication?{...b.layoutPublication}:undefined;copy.consultantId=b.consultantId;copy.frame={...b.frame,x:b.frame.x+28,y:b.frame.y+28};ui.browsers.push(copy);if(SEPARATE())copy.openWindow=true;ui.activeId=copy.id;ui.focus=false;render();toast('Independent browser copy opened.');return;}
+ if(action==='duplicate'){if(ui.browsers.length>=12){toast(t('This Terminal supports up to 12 browsers.'));return;}const copy=createBrowser(b.command,b.customLayout);copy.range=b.range;copy.uiLanguage=b.uiLanguage;copy.fieldBindings=normalizeFieldBindings(b.fieldBindings);copy.refreshOverrides=normalizeRefreshOverrides(b.refreshOverrides);copy.contentOverrides=normalizeContentOverrides(b.contentOverrides);copy.instrumentOverrides=normalizeInstrumentOverrides(b.instrumentOverrides);copy.parameterValues=normalizeResearchState(b.parameterValues);copy.researchView=normalizeResearchState(b.researchView);copy.layoutPublication=b.layoutPublication?{...b.layoutPublication}:undefined;copy.consultantId=b.consultantId;copy.frame={...b.frame,x:b.frame.x+28,y:b.frame.y+28};ui.browsers.push(copy);if(SEPARATE())copy.openWindow=true;ui.activeId=copy.id;ui.focus=false;render();toast(t('Independent browser copy opened.'));return;}
   if(action==='change-layout'){openModal('consultant',id);ui.target='current';renderModal();return;}
   if(action==='range'){b.range=el.dataset.range;render();return;}
   if(action==='requirements'){b.showRequirements=!b.showRequirements;render();return;}
@@ -1594,6 +1706,10 @@ setViewPageOpener(createPageOpener({text:t,retis:RETIS,
 // 2026-12-13), opened as the Phema chooser opens the page kept for it: a new window, never rearranging the others.
 setViewPlaceOpener(createPlaceOpener({text:t,retis:RETIS,
  open:async key=>{const clear=openingIndicator(t,'Opening Phema…');try{return !!await phemaSelector.openKept({key,options:{arrange:false}});}finally{clear();}}}));
+// A call an open view sends to the same program at another of its places (bridge.invokeAt; T-CC2, Alvin, 2026-12-14):
+// through the page this Terminal keeps for that place, opened as an instance with no window. It opens nothing on
+// screen, so a Retis Window sends them too.
+setViewPlaceCaller(createPlaceCaller({request:api,toEntry:phemaToEntry,text:t,kept:key=>phemaSelector.keptPhema({key})}));
 await restore();
 reloadLinks();
 if(!RETIS)installSideRail();
@@ -1670,7 +1786,7 @@ onWindowSignIn(async()=>{
   sessionTransition=false;
   render();
   // Say which account this window now uses, so a finished sign-in is not mistaken for nothing happening.
-  if(runtime.user?.name||runtime.user?.email)toast(t('Signed in as {0}.',runtime.user.name||runtime.user.email));
+  if(runtime.user?.name||runtime.user?.email)toast(t('Signed in as {0}.',accountName(runtime.user)||runtime.user.email));
   // An account with no saved workspace yet starts on its Plaza's starter workspace; a link that waited for the sign-in
   // opens after it.
   openStarterWorkspace().finally(()=>viewLinks?.resume());
@@ -1681,7 +1797,7 @@ onWindowSignIn(async()=>{
   // Layout checks must not delay account adoption or a usable workspace.
   const browsers=ui.workspaces.flatMap(w=>w.browsers);
   refreshSavedLayouts(browsers,api).then(result=>{
-   if(result.updated){render();toast(`${result.updated} layout${result.updated===1?'':'s'} updated from App Consultant.`);}
+   if(result.updated){render();toast(result.updated===1?t('1 layout updated from App Consultant.'):t('{0} layouts updated from App Consultant.',result.updated));}
   }).catch(()=>{});
  }finally{sessionTransition=false;}
 });
@@ -1712,13 +1828,13 @@ document.addEventListener('click',async event=>{
  }
  captureWorkspace();const w=currentWorkspace();
  if(action==='export'){const blob=new Blob([JSON.stringify({contract:'attas.workspace/1',workspace:workspaceSnapshot(w)},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=w.name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
- if(action==='legacy'){const legacy=readWorkspaceStore(localStorage);if(!legacy.data){toast(legacy.error||'No legacy workspace found.');return;}if(ui.workspaces.length+legacy.data.workspaces.length>32){toast('Workspace limit reached.');return;}for(const saved of legacy.data.workspaces){const copy={...saved,id:crypto.randomUUID(),name:saved.name+' imported',browsers:saved.browsers.map(b=>({...createBrowser(b.command,b.customLayout),frame:b.frame,terminalDocumentId:b.terminalDocumentId,range:b.range,sourceMode:b.sourceMode||'parameters',contentSnapshotId:b.contentSnapshotId,uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null,messages:normalizeMessages(b.messages),discussionDrafts:normalizeDiscussionDrafts(b.discussionDrafts),interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs,layoutPublication:b.layoutPublication,consultantId:b.consultantId,unsupportedLayout:b.unsupportedLayout})),updatedAt:Date.now()};copy.activeId=copy.browsers[0]?.id;while(ui.workspaces.some(w=>w.name===copy.name))copy.name+=' copy';ui.workspaces.push(copy);}render();renderModal();toast('Legacy workspaces copied into this account.');}
+ if(action==='legacy'){const legacy=readWorkspaceStore(localStorage);if(!legacy.data){toast(t(legacy.error||'No legacy workspace found.'));return;}if(ui.workspaces.length+legacy.data.workspaces.length>32){toast(t('Workspace limit reached.'));return;}for(const saved of legacy.data.workspaces){const copy={...saved,id:crypto.randomUUID(),name:saved.name+' imported',browsers:saved.browsers.map(b=>({...createBrowser(b.command,b.customLayout),frame:b.frame,terminalDocumentId:b.terminalDocumentId,range:b.range,sourceMode:b.sourceMode||'parameters',contentSnapshotId:b.contentSnapshotId,uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null,messages:normalizeMessages(b.messages),discussionDrafts:normalizeDiscussionDrafts(b.discussionDrafts),interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs,layoutPublication:b.layoutPublication,consultantId:b.consultantId,unsupportedLayout:b.unsupportedLayout})),updatedAt:Date.now()};copy.activeId=copy.browsers[0]?.id;while(ui.workspaces.some(w=>w.name===copy.name))copy.name+=' copy';ui.workspaces.push(copy);}render();renderModal();toast(t('Legacy workspaces copied into this account.'));}
  if(action==='conflicts'){try{const {records}=await api('/api/workspace-state/conflicts');const dialog=document.createElement('dialog');dialog.className='config-dialog';dialog.innerHTML=uiHTML`<div class="config-dialog-body"><h2>Review saved drafts</h2>${records.map(r=>uiHTML`<p>${esc(new Date(r.updatedAt*1000).toLocaleString())} · ${r.document.workspaces.length} <button data-merge-draft="${esc(r.id)}">Merge saved draft</button></p>`).join('')}<button data-close-draft>Close</button></div>`;document.body.append(dialog);dialog.showModal();dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.addEventListener('click',async e=>{if(e.target.closest('[data-close-draft]'))dialog.close();const id=e.target.closest('[data-merge-draft]')?.dataset.mergeDraft;if(id){try{await api('/api/workspace-state/import',{method:'POST',body:{document:records.find(r=>r.id===id).document}});location.reload();}catch(error){toast(error.message);}}});}catch(error){toast(error.message);}return;}
  if(action==='history'){
   // The current version and each kept version with its picture (workspace-history.js).
   try{await openWorkspaceHistory({api,persist});}catch(error){toast(error.message);}return;
  }
- if(action==='duplicate'){if(ui.workspaces.length>=32){toast('Workspace limit reached.');return;}const copy=structuredClone(w);copy.id=crypto.randomUUID();copy.name=w.name+' copy';while(ui.workspaces.some(x=>x.name===copy.name))copy.name+=' copy';copy.browsers=copy.browsers.map(b=>({...b,id:'browser-'+nextId++}));copy.activeId=copy.browsers[0]?.id;ui.workspaces.push(copy);selectWorkspace(copy);render();renderModal();}
+ if(action==='duplicate'){if(ui.workspaces.length>=32){toast(t('Workspace limit reached.'));return;}const copy=structuredClone(w);copy.id=crypto.randomUUID();copy.name=w.name+' copy';while(ui.workspaces.some(x=>x.name===copy.name))copy.name+=' copy';copy.browsers=copy.browsers.map(b=>({...b,id:'browser-'+nextId++}));copy.activeId=copy.browsers[0]?.id;ui.workspaces.push(copy);selectWorkspace(copy);render();renderModal();}
  if(action==='delete'){ui.workspaces=ui.workspaces.filter(x=>x.id!==w.id);if(!ui.workspaces.length)ui.workspaces.push({id:crypto.randomUUID(),name:DEFAULT_WORKSPACE,browsers:[],activeId:null,focus:false,arrange:true,updatedAt:Date.now()});selectWorkspace(ui.workspaces[0]);render();renderModal();}
 });
 document.addEventListener('change',async event=>{
@@ -1750,6 +1866,7 @@ function aiDescribe(){
    ...(ownWindow(b)?{ownWindow:true,open:retisOpen.has(b.previewId)||!SEPARATE(),
      ...(b.placement?.rect?{screen:screenOf(b),place:{x:b.placement.rect.x,y:b.placement.rect.y,width:b.placement.rect.width,height:b.placement.rect.height}}:{})}
     :b.frame?{place:{x:Math.round(b.frame.x),y:Math.round(b.frame.y),width:Math.round(b.frame.width),height:Math.round(b.frame.height)}}:{}),
+   ...(b.poppedTabs?{tabsInOwnWindows:Object.keys(b.poppedTabs)}:{}),
    ...(b.sourceMode==='snapshot'?{showing:'snapshot'}:{})})),
   workspaces:ui.workspaces.map(x=>({id:x.id,name:x.name,current:x.id===w.id,browserWindows:x.id===w.id?ui.browsers.length:x.browsers.length}))};
 }
@@ -1759,7 +1876,7 @@ function aiViews(b,panel){
  const node=document.querySelector(`[data-browser="${CSS.escape(b.id)}"]`);if(!node)return [];
  return mountedAgentViews(node).map(({root,reference,handle})=>{
   const surface=root.closest('[data-content-interaction]'),path=surface?surface.dataset.contentInteraction.split('/').slice(1).filter(Boolean).join('/'):'';
-  return {root,handle,panel:path||String(reference?.viewId||'view'),title:String(b.design?.title||reference?.viewId||'Agent view').slice(0,120)};
+  return {root,handle,panel:viewPanel({path,surface:surface?.dataset.panelId,viewId:reference?.viewId},b.design?.layout?.children),title:String(b.design?.title||reference?.viewId||'Agent view').slice(0,120)};
  }).filter(view=>!panel||view.panel===panel);
 }
 // The declarative controls a Browser window draws (phemacast control-forms.js and control-table.js), by panel.
@@ -1780,7 +1897,7 @@ function aiScreen(name){
   return found;
 }
 function aiWorkspace(key){const w=key?ui.workspaces.find(x=>x.id===key||x.name===key):currentWorkspace();if(!w)throw new Error('No workspace has that id or name.');return w;}
-async function aiSave(by){render();if(by)toast(t('{0} changed this window.',by));if(!await persist())throw new Error(ui.storageError||'This window could not save its workspace.');}
+async function aiSave(by,draw=render){draw();if(by)toast(t('{0} changed this window.',by));if(!await persist())throw new Error(ui.storageError||'This window could not save its workspace.');}
 const aiDecision=answer=>({allowed:answer===true,answered:answer!==null});
 const aiCommands={
  describe:async()=>aiDescribe(),
@@ -1792,8 +1909,12 @@ const aiCommands={
  // The agent libraries' Phemas for `query` (search_phemas): what the Phema chooser lists from them.
  catalog_phemas:async({query=''})=>phemaSelector.searchLibraries({query}),
  open_phema:async({phema,library=null,parameters={},where='newPanel'},by)=>{
-  const listed=library?[]:(await api('/api/kept-phemas'))?.phemas||[];
+  // "Local" is this account's own library, as search_phemas names it; any other library is an agent's catalog
+  // (R03-UI-01, Alvin 2026-12-12: "Approve the fix").
+  const local=!library||String(library).trim().toLowerCase()==='local';
+  const listed=local?(await api('/api/kept-phemas'))?.phemas||[]:[];
   const row=listed.find(r=>r.id===phema||r.source?.key===phema||r.name===phema);
+  if(!row&&library&&local)throw new Error('No Phema in this account\'s library (Local) has that id or name; search_phemas lists them.');
   // Not kept here: a Phema of an agent library (a catalog), opened as the chooser opens it.
   if(!row){
    if(where==='newWorkspace')throw new Error('A catalog Phema opens in the current workspace; switch workspace first.');
@@ -1828,21 +1949,39 @@ const aiCommands={
   if(SEPARATE()||(own&&ownWindow(own))){
     // Which windows are open now: in One window the toolbar's list isn't kept, for a Phema popped out of the canvas.
     if(!SEPARATE())retisOpen=await openRetisWindows(terminalWindow())||retisOpen;
+    // Each window moves itself and says where it is then; the answer waits for that, as a browser may ignore a move.
+    const confirm={confirm:true};let moves=[];
     if(action==='switch'){const w=aiWorkspace(workspace);captureWorkspace();selectWorkspace(w);
       if(SEPARATE())for(const b of ui.browsers)if(!retisOpen.has(b.previewId))b.openWindow=true;}
-    else if(action==='gather')gatherWindows();
-    else if(action==='tile'){if(screenName==='all')tileEveryScreen();else tileWindows(aiScreen(screenName));}
+    else if(action==='gather')moves=gatherWindows(confirm);
+    else if(action==='tile')moves=screenName==='all'?tileEveryScreen(confirm):tileWindows(aiScreen(screenName),undefined,confirm);
     else if(action==='place'||action==='maximize'){
       if(!own)throw new Error('Name the Browser window to '+action+'.');
       if(!retisOpen.has(own.previewId))throw new Error('That Browser window is closed; open it from the toolbar first.');
       const on=screenName!=null?aiScreen(screenName):matchScreen(own.placement?.screen)||thisScreen();
-      if(action==='maximize')placeRetisWindow(own,{x:on.availLeft,y:on.availTop,width:on.availWidth,height:on.availHeight});
-      else placeRetisWindow(own,{x:on.availLeft+x,y:on.availTop+y,width:Math.min(width,on.availWidth),height:Math.min(height,on.availHeight)});
+      if(action==='maximize')moves=[placeRetisWindow(own,{x:on.availLeft,y:on.availTop,width:on.availWidth,height:on.availHeight},confirm)];
+      else{
+        // Inside the screen, where a browser would keep it anyway, so the place it answers with can be checked.
+        const w=Math.min(width,on.availWidth),h=Math.min(height,on.availHeight);
+        moves=[placeRetisWindow(own,{x:on.availLeft+Math.min(x,on.availWidth-w),y:on.availTop+Math.min(y,on.availHeight-h),width:w,height:h},confirm)];
+      }
     }
     else if(action==='front'){if(!own)throw new Error('Name the Browser window to bring to the front.');bus.send('raise',{key:own.previewId});}
     else if(action==='restore'){}
     else throw new Error('Arrange front, maximize, tile, gather, switch or place.');
-    await aiSave(by);return aiDescribe();
+    const missed=(await Promise.all(moves)).map(done=>({b:done.b,not:placeNotDone(done)})).filter(row=>row.not.length);
+    const ask='Ask the person to use the toolbar\'s Arrange menu, or to ';
+    let note=null;
+    if(missed.length&&(action==='place'||action==='maximize')){
+      const not=missed[0].not;
+      if(not.includes('move')&&not.includes('resize'))throw new Error('The browser didn\'t let that window move or resize as asked; show_window gives where it is. '+ask+'move it by hand.');
+      note=not.includes('unknown')?'That window didn\'t say where it is now; call show_window to see whether it moved.'
+        :not.includes('move')?'The browser resized that window but didn\'t let it move. '+ask+'move it by hand.'
+        :'The browser moved that window but didn\'t let it resize. '+ask+'resize it by hand.';
+    }
+    else if(missed.length)note=missed.length+' of these windows didn\'t move or resize as asked, or didn\'t say where they are (notMoved lists them); the browser may not let the Terminal move them. '+ask+'move them by hand.';
+    await aiSave(by);
+    return {...aiDescribe(),...(note?{note}:{}),...(missed.length&&!(action==='place'||action==='maximize')?{notMoved:missed.map(row=>row.b.id)}:{})};
   }
   if(action==='switch'){const w=aiWorkspace(workspace);captureWorkspace();selectWorkspace(w);}
   // As moving and resizing it by hand does: it keeps that place, which the window opens at again (rememberPlace).
@@ -1894,8 +2033,12 @@ const aiCommands={
  },
  // Closing asks the window's views first, as the × does (unsaved-work.js): with unsaved work it closes nothing and says
  // what is unsaved; with `save` it saves what can be saved here, as Save does, and closes only when nothing is left.
- // Don't Save stays the person's.
+ // Don't Save stays the person's. A window whose views keep content in it, which closing would take, is never closed
+ // here: it says what it keeps, and only the person closes it (D3). A closed one goes to Recently
+ // closed, as the × takes it.
  close_window:async({window,save=false},by)=>{const b=aiBrowser(window),said=list=>list.map(({label,what,canSave})=>({label,what,canSave}));
+  const keeps=browserKeeps(b);
+  if(keeps.length)return {closed:false,window:b.id,keeps:keeps.map(({label,what})=>({label,what}))};
   let unsaved=browserUnsaved(b);
   if(unsaved.length&&save){
    const results=await unsavedWork.save(unsaved.filter(item=>item.canSave).map(item=>item.id),{saveRemote:saveInWindow});
@@ -1903,7 +2046,7 @@ const aiCommands={
    if(unsaved.length)return {closed:false,window:b.id,unsaved:said(unsaved),notSaved:results.filter(r=>!r.saved).map(r=>String(r.reason||'').slice(0,200))};
   }
   else if(unsaved.length)return {closed:false,window:b.id,unsaved:said(unsaved)};
-  ui.browsers=ui.browsers.filter(x=>x.id!==b.id);if(ui.activeId===b.id)ui.activeId=ui.browsers[0]?.id;if(!ui.browsers.length)ui.focus=false;await aiSave(by);return {...aiDescribe(),closed:true};},
+  closeToRecent(b);await aiSave(by);return {...aiDescribe(),closed:true};},
  // A data panel's source, as the menu in its heading picks it; one source per schema: the Phema's default for a schema
  // (the Phema content dialog), a block's own choice for one of its schemas (its menu in Phema Edit), and whether blocks
  // show their sources (the Phema Edit toolbar). The Browser keeps each with its saved settings, as those menus do.
@@ -1918,7 +2061,10 @@ const aiCommands={
   b.contentOverrides=normalizeContentOverrides(answer.contentOverrides);
   if(answer.dataSources?.byPanel)b.panelSources=answer.dataSources.byPanel;
   document.dispatchEvent(new CustomEvent('browser:interaction'));
-  await aiSave(by);
+  // Drawn as the ▣ dialog's choice is (connected.js): only the data panels, so each block whose sources changed mounts
+  // its view anew with them. A full render() puts the open views back as they were mounted (keepMounted), and each then
+  // lost its Phema connection at its next read, the page's content overrides having changed.
+  await aiSave(by,renderData);
   return {window:b.id,changed:answer.changed||[],chosen:answer.dataSources?.chosen??null,
    panels:Object.fromEntries(Object.entries(answer.dataSources?.byPanel||{}).map(([path,row])=>[path,row?.chosen??null]))};
  },
@@ -1934,6 +2080,8 @@ const aiCommands={
   return {window:b.id,remoteId:remoteIdOf(b.id),views:aiViews(b,panel).map(v=>({panel:v.panel,title:v.title,ready:typeof v.handle?.action==='function',
    mountId:typeof v.handle?.mountId==='function'?v.handle.mountId()||null:null}))};},
  confirm_action:async({what,titles,seconds},by,{signal}={})=>aiDecision(await askToAllow({by,what:titleIn(what,titles,currentLocale()),seconds,signal},{label,esc,html:uiHTML})),
+ // An agent's confirm card (a data request item's `confirm`): its own words, and one of the Terminal's own buttons.
+ confirm_call:async({what,lines,button,seconds},by,{signal}={})=>aiDecision(await askToConfirm({by,what,lines,button,seconds,signal},{label,esc,html:uiHTML})),
  // The view runs the action with its own code, as a click would. An edit can be undone for 60 s when the view says how
  // (viewUndo): its inverse runs through the view's own code, or the window's earlier parameter values are written back
  // and the view reloaded. An edit the view gives no way back for shows no Undo.
@@ -1966,13 +2114,15 @@ const aiCommands={
   if(!hosts.length)throw new Error('No control by that name in that Browser window; controls lists them.');
   if(hosts.length>1)throw new Error('Several panels have a control by that name; name the panel.');
   const before=structuredClone(b.parameterValues||{}),arg=op==='select_row'||op==='set_cell'?{row,column,value}:value;
-  const result=hosts[0].host._aiControls.use(control,op,arg),label=String(b.design?.title||'Browser').slice(0,120);
-  if(by&&(op==='set'||op==='set_cell'))undoToast({text:t('{0} changed {1}.',by,label),onUndo:async()=>{
+  const result=hosts[0].host._aiControls.use(control,op,arg),title=String(b.design?.title||'Browser').slice(0,120);
+  if(by&&(op==='set'||op==='set_cell'))undoToast({text:t('{0} changed {1}.',by,title),onUndo:async()=>{
    const now=b.parameterValues||{},patch={...before};for(const key of Object.keys(now))if(!Object.hasOwn(before,key))patch[key]=null;
-   b.parameterValues=Object.fromEntries(Object.entries({...now,...patch}).filter(([,v])=>v!==null));await persist();
+   // In a tab's own window the Terminal page writes them (setBrowserParameters).
+   if(b.soloTab){try{await setBrowserParameters(b.id,patch);}catch(error){toast(error.message);return;}}
+   else{b.parameterValues=Object.fromEntries(Object.entries({...now,...patch}).filter(([,v])=>v!==null));await persist();}
    document.querySelector('[data-action="reload-phema"][data-id="'+CSS.escape(b.id)+'"]')?.click();
   }},{label,html:uiHTML});
-  else if(by)toast(t('{0} changed {1}.',by,label));
+  else if(by)toast(t('{0} changed {1}.',by,title));
   return {panel:hosts[0].panel,control,result};
  },
  // Universal search as the command bar runs it (universal-search.js): pages, instruments, agents, workspaces, Recent and
@@ -2043,6 +2193,9 @@ if(!RETIS)installAICommands({api,signedIn:()=>!!runtime.user&&!!terminalWindow()
  // A Browser shown in a Retis Window answers in that window, with the same command (window-bus.js).
  const own=RELAYED.has(kind)&&args?.window?ui.browsers.find(b=>ownWindow(b)&&(b.id===args.window||retisRemote.get(b.previewId)===args.window)):null;
  if(own)return relayCommand(own,kind,args,by,options);
+ // A Browser with tabs in windows of their own: the views and controls on those tabs answer there.
+ const tabbed=TAB_RELAYED.has(kind)&&args?.window?ui.browsers.find(b=>b.poppedTabs&&(b.id===args.window||remoteIdOf(b.id)===args.window)):null;
+ if(tabbed)return withTabWindows(tabbed,kind,args,by,options);
  // In Separate windows an AI app's Allow card shows in the front Retis Window (decision 7).
  const front=CARDS.has(kind)&&SEPARATE()?frontWindow():null;
  if(front)return relayCommand(front,kind,args,by,options);
@@ -2052,11 +2205,11 @@ if(!RETIS)installAICommands({api,signedIn:()=>!!runtime.user&&!!terminalWindow()
 // Retis Windows (window-bus.js). The Terminal page opens them, answers them and keeps watch on which are still open;
 // a Retis Window shows its one Browser, sends its changes back and runs the AI app commands that are about it.
 const RELAYED=new Set(['set_parameters','show_snapshot','choose_source','capture','view_actions','view_action','controls','use_control']);
-const CARDS=new Set(['confirm_spend','confirm_action']);
+const CARDS=new Set(['confirm_spend','confirm_action','confirm_call']);
 const ownBrowser=key=>ui.browsers.find(b=>b.previewId===key&&ownWindow(b));
 // An AI app's command about a Browser in a Retis Window runs there; its answer comes back over the bus.
-function relayCommand(b,kind,args,by,{signal}={}){
-  const id=crypto.randomUUID(),limit=kind==='view_action'&&args?.effect==='run'?290000:130000;
+function relayCommand(b,kind,args,by,{signal,wait}={}){
+  const id=crypto.randomUUID(),limit=wait||(kind==='view_action'&&args?.effect==='run'?290000:130000);
   return new Promise((resolve,reject)=>{
     let stop=()=>{};
     const finish=()=>{clearTimeout(timer);stop();signal?.removeEventListener?.('abort',abort);};
@@ -2072,14 +2225,34 @@ function relayCommand(b,kind,args,by,{signal}={}){
     bus.send('command',{id,key:b.previewId,kind,args,by});
   });
 }
+// Views and controls on a Browser's tabs in windows of their own answer in those windows: a list joins theirs to this
+// page's, and an action this page has no such view or control for runs in the window that has it.
+const TAB_RELAYED=new Set(['view_actions','view_action','controls','use_control']);
+async function withTabWindows(b,kind,args,by,options){
+  const there=(key,wait)=>relayCommand({id:b.id,previewId:key},kind,args,by,{...options,wait}),keys=Object.values(b.poppedTabs);
+  if(kind==='view_actions'||kind==='controls'){
+    const field=kind==='controls'?'panels':'views',here=await aiCommands[kind](args,by,options);
+    const answers=await Promise.all(keys.map(key=>there(key,15000).catch(()=>null)));
+    return {...here,[field]:[...here[field],...answers.flatMap(answer=>Array.isArray(answer?.[field])?answer[field]:[])]};
+  }
+  try{return await aiCommands[kind](args,by,options);}
+  catch(error){for(const key of keys){try{return await there(key);}catch{}}throw error;}
+}
+// Where on the screen a Retis Window opens over what the canvas shows of Browser b: over `node` (a tab's panels), else
+// over the Browser's frame.
+function canvasPlace(b,node){
+  const canvas=$('.window-canvas')?.getBoundingClientRect(),frame=b.frame||{x:0,y:0,width:720,height:520},at=node?.getBoundingClientRect?.();
+  const rect=at?.width?{x:at.left,y:at.top,width:at.width,height:at.height}:{x:(canvas?.left||0)+frame.x,y:(canvas?.top||0)+frame.y,width:frame.width,height:frame.height};
+  const outer=outerFrame(),left=Math.round(outer.x+rect.x),top=Math.round(outer.y+Math.max(0,outer.height-innerHeight)+rect.y);
+  return `popup,width=${Math.round(Math.max(360,rect.width))},height=${Math.round(Math.max(260,rect.height))},left=${left},top=${top}`;
+}
 // Open this Browser in a Retis Window of its own, where it sits on the canvas now; the canvas keeps its place.
 function popOut(b){
   const win=terminalWindow();if(!win||!b.previewId)return;
-  const canvas=$('.window-canvas')?.getBoundingClientRect(),frame=b.frame||{x:0,y:0,width:720,height:520};
-  const outer=outerFrame(),left=Math.round(outer.x+(canvas?.left||0)+frame.x),top=Math.round(outer.y+Math.max(0,outer.height-innerHeight)+(canvas?.top||0)+frame.y);
-  const features=`popup,width=${Math.round(Math.max(360,frame.width))},height=${Math.round(Math.max(260,frame.height))},left=${left},top=${top}`;
+  // Its tabs in windows of their own come back first: its own window shows all its tabs.
+  dockTabs(b);
   b.placement={open:true};
-  const handle=window.open(retisURL(win,b.previewId),retisName(win,b.previewId),features);
+  const handle=window.open(retisURL(win,b.previewId),retisName(win,b.previewId),canvasPlace(b));
   if(!handle){b.placement=null;toast(t('Your browser blocked the window. Allow pop-ups for {0}, then try again.',location.host));return;}
   retisHandles.set(b.previewId,handle);
   // A new window has a few seconds to load and take its lock before it could be taken for closed.
@@ -2093,15 +2266,58 @@ async function showOwnWindow(b){
   if(handle&&!handle.closed){if(HOST)bus.send('raise',{key:b.previewId});else handle.focus();return;}
   const open=await openRetisWindows(win);
   if(open&&!open.has(b.previewId)){if(SEPARATE()){if(!openOwnWindow(b))toast(t('Your browser blocked the window. Allow pop-ups for {0}, then try again.',location.host));else{retisOpen.add(b.previewId);render();persist();}}else popOut(b);return;}
-  // It is open, but this page didn't open it, or has reloaded since. The page that opened it gets it back by its name;
-  // any other page gets a new blank window instead (P0), which closes again, and the window is asked to come forward.
-  // In the app the window comes forward when asked.
-  if(HOST){bus.send('raise',{key:b.previewId});return;}
-  handle=window.open('',retisName(win,b.previewId));
+  raiseOpen(win,b.previewId);
+}
+// A Retis Window that is open, but this page didn't open it, or has reloaded since. The page that opened it gets it back
+// by its name; any other page gets a new blank window instead (P0), which closes again, and the window is asked to come
+// forward. In the app the window comes forward when asked.
+function raiseOpen(win,key){
+  if(HOST){bus.send('raise',{key});return;}
+  const handle=window.open('',retisName(win,key));
   let blank=true;try{blank=!handle||handle.location.href==='about:blank';}catch{blank=false;}
-  if(handle&&!blank){retisHandles.set(b.previewId,handle);handle.focus();return;}
+  if(handle&&!blank){retisHandles.set(key,handle);handle.focus();return;}
   try{handle?.close();}catch{}
-  bus.send('raise',{key:b.previewId});
+  bus.send('raise',{key});
+}
+// A tab of a Browser's own tabbed view (layout-tabs.js) in a Retis Window of its own, offered in One window only: the
+// window shows that tab of the Browser and follows the one instance this page has for it, which only this page writes;
+// the page values its views set come here (tab-values) and every view reads them from that instance. The Browser goes
+// on to its next tab here; the tab's place says it is in its own window. b.poppedTabs: tab id → window key.
+function tabWindowsOffered(){return !RETIS&&!PHONE&&!SEPARATE()&&bus.available&&!!terminalWindow();}
+function poppedTab(key){for(const b of ui.browsers)for(const [tab,k] of Object.entries(b.poppedTabs||{}))if(k===key)return {b,tab};return null;}
+const tabName=(b,tab)=>[b.design?.title,b.design?.layout?.tabbedView?.tabs.find(x=>x.id===tab)?.title].filter(Boolean).map(String).join(' · ');
+function popOutTab(b,tab){
+  if(!tabWindowsOffered()||b.poppedTabs?.[tab]||!b.design?.layout?.tabbedView?.tabs.some(x=>x.id===tab))return;
+  b.poppedTabs={...b.poppedTabs,[tab]:crypto.randomUUID()};
+  if(!openTabWindow(b,b.poppedTabs[tab],document.querySelector(`[data-browser="${CSS.escape(b.id)}"] [data-tab-content]`))){undock(b,tab);toast(t('Your browser blocked the window. Allow pop-ups for {0}, then try again.',location.host));return;}
+  const next=b.design.layout.tabbedView.tabs.find(x=>!b.poppedTabs[x.id]);if(next)b.layoutTabs={...b.layoutTabs,root:next.id};
+  render();persist();
+}
+function openTabWindow(b,key,node){
+  const win=terminalWindow(),handle=win?window.open(retisURL(win,key),retisName(win,key),canvasPlace(b,node)):null;if(!handle)return false;
+  // A new window has a few seconds to load and take its lock before it could be taken for closed.
+  retisHandles.set(key,handle);missingSince.set(key,Date.now()+8000);return true;
+}
+async function showTabWindow(b,tab){
+  const key=b.poppedTabs?.[tab],win=terminalWindow();if(!key||!win)return;
+  const handle=retisHandles.get(key);
+  if(handle&&!handle.closed){if(HOST)bus.send('raise',{key});else handle.focus();return;}
+  const open=await openRetisWindows(win);
+  if(open&&!open.has(key)){if(!openTabWindow(b,key))toast(t('Your browser blocked the window. Allow pop-ups for {0}, then try again.',location.host));return;}
+  raiseOpen(win,key);
+}
+// The tab is no longer in a window of its own (its window closed, or is closing).
+function undock(b,tab){
+  const key=b.poppedTabs?.[tab];if(!key)return;
+  const rest={...b.poppedTabs};delete rest[tab];b.poppedTabs=Object.keys(rest).length?rest:undefined;
+  retisHandles.delete(key);missingSince.delete(key);tabRemote.delete(key);dockedTabs.set(key,b.id);
+}
+function dockTabs(b){for(const [tab,key] of Object.entries(b.poppedTabs||{})){undock(b,tab);bus.send('close',{key});}}
+// Back into its Browser, which shows it; its window closes.
+function dockTab(b,tab){
+  const key=b.poppedTabs?.[tab];if(!key)return;
+  undock(b,tab);bus.send('close',{key});
+  b.layoutTabs={...b.layoutTabs,root:tab};ui.activeId=b.id;b.z=++topZ;render();persist();
 }
 // Put a Browser back in this window's canvas; its Retis Window closes.
 function bringBack(b){
@@ -2114,10 +2330,13 @@ function bringBack(b){
 async function watchRetisWindows(){
   const win=terminalWindow();if(!win||sessionTransition||windowHandedOver())return;
   const open=await openRetisWindows(win);if(!open)return;
-  const own=ui.browsers.filter(ownWindow),keys=own.map(b=>b.previewId);
+  const own=ui.browsers.filter(ownWindow),tabs=SEPARATE()?[]:ui.browsers.flatMap(b=>Object.values(b.poppedTabs||{})),keys=[...own.map(b=>b.previewId),...tabs];
   for(const key of open)if(!keys.includes(key)&&!choosing.has(key))bus.send('close',{key});
+  // A tab in a window of its own follows this page's instance for its Browser: a new one once this page reloads.
+  for(const b of ui.browsers){const remote=remoteIdOf(b.id);if(remote)for(const key of Object.values(b.poppedTabs||{}))if(open.has(key)&&tabRemote.get(key)!==remote)bus.send('tab-instance',{key,remoteId:remote});}
   for(const [key,at] of choosing)if(!open.has(key)&&Date.now()-at>8000){choosing.delete(key);chooserAt.delete(key);}
   if(SEPARATE()){
+    if(ui.browsers.some(b=>b.poppedTabs)){ui.browsers.forEach(dockTabs);persist();}
     // A window the person closed with its × takes its Phema out of the workspace, into Recently closed (decision 4).
     // Its lock stays free for 2 s first, so a reload isn't a close; a quit takes this page too, which then removes
     // nothing, and the windows come back with Restore (decision 3).
@@ -2133,9 +2352,11 @@ async function watchRetisWindows(){
   }
   const back=closedWindows({known:keys,alive:open,missing:missingSince,now:Date.now(),startedAt:retisStarted}).filter(stillGone);
   if(!back.length)return;
-  for(const b of own)if(back.includes(b.previewId)){b.placement=null;retisHandles.delete(b.previewId);}
+  const names=[];
+  for(const b of own)if(back.includes(b.previewId)){b.placement=null;retisHandles.delete(b.previewId);names.push(String(b.design?.title||'Browser'));}
+  for(const key of back){const popped=poppedTab(key);if(popped){undock(popped.b,popped.tab);names.push(tabName(popped.b,popped.tab));}}
   render();persist();
-  toast(t('Back in this window: {0}.',own.filter(b=>back.includes(b.previewId)).map(b=>String(b.design?.title||'Browser')).join(', ')));
+  toast(t('Back in this window: {0}.',names.join(', ')));
 }
 // Whether a window whose lock is free is gone: a window this page opened is gone only when its handle says so; it may
 // still be loading its page, which takes its lock only then (Alvin, 2026-12-01: windows "close themselves").
@@ -2149,7 +2370,9 @@ function closeRetis(){
 // is offered Save, Don't Save or Cancel. Each view says for itself what is unsaved and how to save it; this only gathers.
 let lastUnsaved='';
 unsavedWork=createUnsavedWork({
-  titleOf:root=>{const node=root.closest?.('[data-browser]'),b=node?ui.browsers.find(x=>x.id===node.dataset.browser):RETIS?ui.browsers[0]:null;return b?windowName(b):'';},
+  titleOf:root=>{const node=root.closest?.('[data-browser]'),b=node?ui.browsers.find(x=>x.id===node.dataset.browser):RETIS?ui.browsers[0]:null;if(!b)return '';
+    // Words, not a message to draw: the close prompt and close_window's answer show it as it is.
+    const name=windowName(b);return scopedTranslate(node||root,name.uiMessage,...name.args);},
   // Only the Terminal page saves the workspace.
   workspace:()=>{
     if(RETIS||windowHandedOver())return null;
@@ -2158,17 +2381,23 @@ unsavedWork=createUnsavedWork({
     return null;
   },
   // A Retis Window tells the Terminal page what it holds, whenever that changes.
-  onChange:()=>{if(!RETIS)return;const items=unsavedWork.local(),text=JSON.stringify(items);if(text===lastUnsaved)return;lastUnsaved=text;bus.send('unsaved',{key:retisKey,items});},
+  // What its views keep goes with it, apart: the Terminal page asks about it before a close removes this Phema.
+  onChange:()=>{if(!RETIS)return;const items=unsavedWork.local(),keeps=unsavedWork.kept(),text=JSON.stringify([items,keeps]);if(text===lastUnsaved)return;lastUnsaved=text;bus.send('unsaved',{key:retisKey,items,keeps});},
   ignore:dialog=>dialog.hasAttribute('data-unsaved-ignore'),
   // A popped-out Phema's own window is open while its placement says so; with every Phema in a window, the lock says.
-  stillOpen:key=>!!ownBrowser(key)&&(!SEPARATE()||retisOpen.has(key)),
+  stillOpen:key=>!!poppedTab(key)||!!ownBrowser(key)&&(!SEPARATE()||retisOpen.has(key)),
 });
 // In a browser, leaving the page with unsaved work asks first (the browser's own box); the app asks with Save instead.
 guardLeaving(unsavedWork,{host:HOST,skip:()=>windowHandedOver()});
+/** What closing one Browser removes: what its views here keep in their window, or what its Retis Window reported. */
+function browserKeeps(b){
+  const node=document.querySelector(`[data-browser="${CSS.escape(b.id)}"]`);
+  return [...(node?unsavedWork.kept({within:node}):[]),...(ownWindow(b)?unsavedWork.remoteKeepsOf(b.previewId):[])];
+}
 /** The unsaved work of one Browser: its views here, or what its Retis Window reported. */
 function browserUnsaved(b){
   const node=document.querySelector(`[data-browser="${CSS.escape(b.id)}"]`);
-  return [...(node?unsavedWork.local({within:node}):[]),...(ownWindow(b)?unsavedWork.remoteOf(b.previewId):[])];
+  return [...(node?unsavedWork.local({within:node}):[]),...(ownWindow(b)?unsavedWork.remoteOf(b.previewId):[]),...Object.values(b.poppedTabs||{}).flatMap(key=>unsavedWork.remoteOf(key))];
 }
 // The Retis Terminal app asks before it closes a window or quits (retisHost v2, RetisTerminal.swift): what is unsaved
 // (this window's own, or every window's from the Terminal page), then Save for the ones the person chose.
@@ -2177,7 +2406,12 @@ if(HOST&&typeof HOST.closing==='function')HOST.closing(async request=>{
   if(step==='list'){
     // A workspace save on its way usually lands in a moment; wait for it before asking about it.
     if(workspaceSave)await Promise.race([workspaceSave.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,5000))]);
-    return {items:request.scope==='self'||RETIS?unsavedWork.local():unsavedWork.items()};
+    const items=request.scope==='self'||RETIS?unsavedWork.local():unsavedWork.items();
+    // What its views keep, when closing this window takes its Phema out of the workspace: a Phema's own window in
+    // Separate windows (in One window it goes back onto the canvas). Quitting keeps every window, so it asks nothing
+    // about it. An app from before this leaves the 'keeps' items out.
+    const removes=RETIS&&!PANEL&&request.scope==='self'&&request.quitting!==true&&layoutMode()==='separate'&&!ui.browsers[0]?.soloTab;
+    return {items:removes?[...items,...unsavedWork.kept()]:items};
   }
   if(step==='save')return {results:await unsavedWork.save((Array.isArray(request.ids)?request.ids:[]).map(String).slice(0,100),{saveRemote:saveInWindow})};
   // "Open it": the window that holds the item comes forward.
@@ -2193,6 +2427,8 @@ if(RETIS){
     bus.send('unsaved-saved',{id,results:results.map(({id,saved,reason})=>({id,saved:saved===true,reason:String(reason||'')}))});
   });
   const hello=()=>{const b=ui.browsers[0];sentRemote=b?remoteIdOf(b.id):null;bus.send('hello',{key:retisKey,remoteId:sentRemote});};
+  // A tab in a window of its own follows the instance the Terminal page has for its Browser now (a new one after it reloads).
+  bus.on('tab-instance',({key,remoteId})=>{const b=ui.browsers[0];if(key!==retisKey||!b?.soloTab||typeof remoteId!=='string')return;if(b.follows!==remoteId){b.follows=remoteId;syncHere(ui.browsers);}hello();});
   bus.on('close',({key,keep})=>{if(key!==retisKey)return;if(keep&&ui.browsers[0])releaseBrowser(ui.browsers[0].id);closeRetis();});
   const toFront=()=>{if(HOST)HOST.raise();else window.focus();};
   bus.on('raise',({key})=>{if(key===retisKey)toFront();});
@@ -2208,7 +2444,16 @@ if(RETIS){
     else if(kind==='help')openModal('help');
   });
   // Tile windows: a Retis Window places itself (a page may move the window a script opened for it, P0).
-  bus.on('place',({key,rect})=>{if(key!==retisKey||!rect)return;if(HOST){HOST.place(rect);return;}try{moveTo(rect.x,rect.y);resizeTo(rect.width,rect.height);}catch{}});
+  // An AI app's place (`id`) hears back where the window is a moment later, since a browser may ignore the move
+  // without a word.
+  bus.on('place',({key,rect,id})=>{
+    if(key!==retisKey||!rect)return;
+    if(HOST)HOST.place(rect);else try{moveTo(rect.x,rect.y);resizeTo(rect.width,rect.height);}catch{}
+    if(typeof id==='string')setTimeout(()=>{
+      const at=outerFrame();
+      reportPlace().catch(()=>{}).finally(()=>bus.send('placed',{id,key:retisKey,at:{x:at.x,y:at.y,width:at.width,height:at.height}}));
+    },400);
+  });
   bus.on('adopted',({key})=>{if(key===retisKey)adopted=true;});
   // Where this window is and on which screen, for the Terminal page to keep as its Browser's place (P3, P4).
   let lastPlace='',details=null;
@@ -2239,6 +2484,15 @@ if(RETIS){
   document.addEventListener('connected:settings',saved);
   document.addEventListener('submit',event=>{if(event.target.closest?.('dialog'))setTimeout(saved,800);});
   new MutationObserver(saved).observe(document.documentElement,{attributes:true,attributeFilter:['lang','data-theme','data-theme-preference','data-theme-palette','style']});
+  // A language picked while the window is open renames it at once, as its header does.
+  document.addEventListener('ui-language:changed',()=>applyRetisTitle());
+  // The Terminal window's name is in this window's title: a name saved here (Settings in a window of its own) reaches the
+  // Terminal page, and one saved there reaches this window.
+  document.addEventListener('session-name:saved',()=>{applyRetisTitle();saved();});
+  bus.on('window-name',({name})=>{
+    if(typeof name!=='string'||!runtime.settings||name===sessionName())return;
+    runtime.settings.preferences={...runtime.settings.preferences,sessionName:name};applyRetisTitle();
+  });
   bus.on('command',async({id,key,kind,args,by})=>{
     if(key!==retisKey||typeof id!=='string')return;
     let answer;
@@ -2263,7 +2517,7 @@ if(RETIS){
   }
 }else{
   // What each Retis Window reports it holds unsaved, and Save there when the person chooses it.
-  bus.on('unsaved',({key,items})=>{if(!windowHandedOver()&&ownBrowser(key))unsavedWork.setRemote(key,items);});
+  bus.on('unsaved',({key,items,keeps})=>{if(!windowHandedOver()&&(ownBrowser(key)||poppedTab(key)))unsavedWork.setRemote(key,items,keeps);});
   saveInWindow=(key,ids)=>new Promise(resolve=>{
     const id=crypto.randomUUID();let stop=()=>{};
     // A view's own save may take a while (its own 60 s limit); a window that doesn't answer saved nothing.
@@ -2272,11 +2526,15 @@ if(RETIS){
     bus.send('save-unsaved',{id,key,ids});
   });
   bus.on('want',({key})=>{
+    // A tab in a window of its own: its Browser as this page has it, the tab, and the instance to follow.
+    const popped=windowHandedOver()?null:poppedTab(key);
+    if(popped){captureWorkspace();const w=currentWorkspace();bus.send('browser',{key,workspaceId:w.id,snapshot:workspaceSnapshot(w).browsers[ui.browsers.indexOf(popped.b)],remoteId:remoteIdOf(popped.b.id),tab:popped.tab});return;}
     const b=windowHandedOver()?null:ownBrowser(key);if(!b)return;
     captureWorkspace();const w=currentWorkspace();
     bus.send('browser',{key,workspaceId:w.id,snapshot:workspaceSnapshot(w).browsers[ui.browsers.indexOf(b)],remoteId:handoff.get(key)||null});
   });
   bus.on('hello',({key,remoteId})=>{
+    if(poppedTab(key)){tabRemote.set(key,remoteId);return;}
     if(!ownBrowser(key)||typeof remoteId!=='string')return;
     retisRemote.set(key,remoteId);
     // The window took the instance handed to it, or started its own: then the one handed over stops.
@@ -2290,11 +2548,19 @@ if(RETIS){
     const b=ownBrowser(key),next=b?normalizedBrowser(snapshot):null;if(!next)return;
     if(typeof remoteId==='string')retisRemote.set(key,remoteId);
     const fresh=workspaceFromSaved({id:ui.workspaceId,name:'',browsers:[next],activeIndex:0}).browsers[0];
-    const shown=b.design?.title+'|'+b.ticker;
-    Object.assign(b,fresh,{id:b.id,frame:b.frame,z:b.z,placement:b.placement,previewId:b.previewId});
-    if(b.design?.title+'|'+b.ticker!==shown)render();else persist();
+    const named=()=>b.design?.title+'|'+browserSymbol(b),shown=named();
+    Object.assign(b,fresh,{id:b.id,frame:b.frame,z:b.z,placement:b.placement,previewId:b.previewId});b.ticker=browserSymbol(b);
+    if(named()!==shown)render();else persist();
   });
-  bus.on('bring-back',({key})=>{const b=ownBrowser(key);if(b)bringBack(b);});
+  bus.on('bring-back',({key})=>{const b=ownBrowser(key);if(b){bringBack(b);return;}const popped=poppedTab(key);if(popped)dockTab(popped.b,popped.tab);});
+  // The page values a tab in a window of its own sets: this page alone writes its Browser's, merging them with the
+  // others, and answers once they are saved. A change sent just before the tab came back still lands.
+  bus.on('tab-values',async({id,key,values})=>{
+    if(typeof id!=='string'||!values||typeof values!=='object'||Array.isArray(values)||windowHandedOver())return;
+    const b=poppedTab(key)?.b||ui.browsers.find(x=>x.id===dockedTabs.get(key));
+    try{setBrowserParameters(b?.id,values);await browserSaved(b.id);bus.send('tab-values-taken',{id,ok:true,values:b.parameterValues||{}});}
+    catch(error){bus.send('tab-values-taken',{id,ok:false,error:String(error?.message||error)});}
+  });
   // A role workspace chosen in a Retis Window opens here, as a new workspace; checked again as the chooser checked it.
   bus.on('open-template',({id,template,bundles})=>{
     if(windowHandedOver()||typeof id!=='string'||id.length>64)return;
@@ -2303,10 +2569,10 @@ if(RETIS){
     const valid=(Array.isArray(bundles)?bundles:[]).slice(0,1).flatMap(bundle=>{try{return [validateUIBundle(bundle)];}catch{return [];}});
     openTemplateWorkspace({template:checked,bundles:valid}).catch(error=>toast(t('The role workspace could not open: {0}',String(error?.message||error))));
   });
-  // The Retis Window's own Close: the Phema closes, as Close does on the canvas.
+  // The Retis Window's own Close: the Phema closes, as Close does on the canvas, into Recently closed.
   bus.on('close-phema',({key})=>{
     const b=ownBrowser(key);if(!b)return;
-    ui.browsers=ui.browsers.filter(x=>x!==b);if(ui.activeId===b.id)ui.activeId=ui.browsers[0]?.id;if(!ui.browsers.length)ui.focus=false;
+    closeToRecent(b);
     render();
   });
   bus.send('leader-here');
@@ -2357,6 +2623,8 @@ if(RETIS){
     // The Retis Window that saved the change already shows it.
     bus.send('settings-changed',settingsOrigin&&Date.now()<settingsOrigin.until?{except:settingsOrigin.key}:{});}},300);};
   drawnWith=drawing();
+  let named=sessionName();
+  document.addEventListener('session-name:applied',()=>{const name=sessionName();if(name!==named){named=name;bus.send('window-name',{name});}});
   new MutationObserver(settingsChanged).observe(document.documentElement,{attributes:true,attributeFilter:['lang','data-theme','data-theme-preference','data-theme-palette','style']});
   document.addEventListener('connected:settings',settingsChanged);
   setInterval(()=>{watchRetisWindows().catch(error=>console.warn('Retis Windows:',error));},1000);
@@ -2402,15 +2670,18 @@ function feedbackFacts(){
 // where workspaces are opened. Opening one makes a new workspace the person owns: the template's pages open through the
 // App Consultant's own selection, as Open in New Data Browser would, and the pages of one tab share one link group.
 // The Terminal chooses no role or page itself; it keeps the list only while this page is open.
-const roleWorkspaces={state:'idle',items:[],error:'',started:0,loadedAt:0,timer:null};
+const roleWorkspaces={state:'idle',items:[],error:'',started:0,loadedAt:0,timer:null,read:null};
 const ROLE_LIST_SECONDS=60;
+// How long the list is waited for before it says it could not load, with Retry (walk 6d, 2026-12-15: a read that never
+// ended counted 「正在載入角色工作區… 12 秒」 on, and no new read could start).
+const ROLE_LIST_WAIT_SECONDS=20;
 // The App Consultant's workspace entry on this Plaza, resolved: its selector is where the templates are listed and opened.
-async function appConsultantEntry(){
-  const value=await api('/api/agent-workspaces');
+async function appConsultantEntry(request=api){
+  const value=await request('/api/agent-workspaces');
   if(!Array.isArray(value?.entries))throw new Error(t('Workspace discovery returned an invalid response.'));
   const matches=value.entries.filter(e=>typeof e?.name==='string'&&e.name.trim().toLocaleLowerCase()==='app consultant'&&e.source_mode==='parameters'&&e.phema);
   if(matches.length!==1)throw new Error(matches.length?t('More than one matching owner entry is available. Choose it in Agent workspaces.'):'App Consultant: '+t('No accessible owner entry is available.'));
-  return resolveWorkspaceEntry({entry:matches[0],request:api,toEntry:phemaToEntry,workspaceId:currentWorkspace().id});
+  return resolveWorkspaceEntry({entry:matches[0],request,toEntry:phemaToEntry,workspaceId:currentWorkspace().id});
 }
 const roleText=(item,text)=>resolveUIMessage(item.bundles||[],currentLocale(),text,(_locale,key)=>key);
 function roleWorkspacesHTML(){
@@ -2423,19 +2694,39 @@ function roleWorkspacesHTML(){
     return uiHTML`<div class="workspace-entry role-workspace-entry"><button class="workspace-load" data-action="open-role-workspace" data-template-key="${esc(item.key)}" ${attribute('aria-label','Open the {0} workspace',name)} title="${esc(roleText(item,item.description))}">${icon('layers')}<span class="workspace-entry-text"><strong>${esc(name)}</strong><small>${esc(tabs)}</small></span>${icon('plus')}</button></div>`;}).join('')}</div>`;
 }
 function drawRoleWorkspaces(){const node=document.getElementById('role-workspaces');if(node)node.innerHTML=roleWorkspacesHTML();}
-// Read again each time Workspaces opens (at most once a minute); the last list stays shown while it is read.
+// Closing Workspaces stops its read and its seconds; opening it again reads anew.
+function stopRoleWorkspaces(){
+  clearInterval(roleWorkspaces.timer);roleWorkspaces.timer=null;
+  const read=roleWorkspaces.read;if(!read)return;
+  roleWorkspaces.read=null;read.abort();
+  if(roleWorkspaces.state==='loading')roleWorkspaces.state=roleWorkspaces.loadedAt?'ready':'idle';
+}
+// Read again each time Workspaces opens (at most once a minute); the last list stays shown while it is read. A read
+// that takes longer than ROLE_LIST_WAIT_SECONDS ends with the could-not-load line and Retry.
 async function loadRoleWorkspaces({force=false}={}){
   if(roleWorkspaces.state==='loading'||(!force&&roleWorkspaces.state==='ready'&&Date.now()-roleWorkspaces.loadedAt<ROLE_LIST_SECONDS*1000))return;
-  Object.assign(roleWorkspaces,{state:'loading',error:'',started:Date.now()});drawRoleWorkspaces();
-  clearInterval(roleWorkspaces.timer);
+  stopRoleWorkspaces();
+  const read=new AbortController(),request=(path,options={})=>api(path,{...options,signal:read.signal});
+  Object.assign(roleWorkspaces,{state:'loading',error:'',started:Date.now(),read});drawRoleWorkspaces();
   roleWorkspaces.timer=setInterval(()=>{const node=document.querySelector('[data-role-elapsed]');
     if(node)node.innerHTML=label('{0} s',String(Math.round((Date.now()-roleWorkspaces.started)/1000)));},1000);
+  let late;
+  const deadline=new Promise((_,reject)=>{late=setTimeout(()=>{reject(new Error(t('The App Consultant did not answer within {0} s.',String(ROLE_LIST_WAIT_SECONDS))));read.abort();},ROLE_LIST_WAIT_SECONDS*1000);});
   try{
-    const detail=await appConsultantEntry();
-    roleWorkspaces.items=await readWorkspaceTemplates({phema:detail.phema,request:api,toEntry:phemaToEntry,workspaceId:currentWorkspace().id,locale:currentLocale()});
-    Object.assign(roleWorkspaces,{state:'ready',loadedAt:Date.now()});
-  }catch(error){Object.assign(roleWorkspaces,{state:'error',error:String(error.message||error)});console.warn('Role workspaces:',error.message);}
-  finally{clearInterval(roleWorkspaces.timer);drawRoleWorkspaces();}
+    const items=await Promise.race([(async()=>{
+      const detail=await appConsultantEntry(request);
+      return readWorkspaceTemplates({phema:detail.phema,request,toEntry:phemaToEntry,workspaceId:currentWorkspace().id,locale:currentLocale()});
+    })(),deadline]);
+    if(roleWorkspaces.read!==read)return;  // closed meanwhile: what it read is not shown
+    Object.assign(roleWorkspaces,{items,state:'ready',loadedAt:Date.now()});
+  }catch(error){
+    if(roleWorkspaces.read!==read)return;
+    Object.assign(roleWorkspaces,{state:'error',error:String(error.message||error)});console.warn('Role workspaces:',error.message);
+  }
+  finally{
+    clearTimeout(late);
+    if(roleWorkspaces.read===read){roleWorkspaces.read=null;clearInterval(roleWorkspaces.timer);roleWorkspaces.timer=null;drawRoleWorkspaces();}
+  }
 }
 // New Data Browser: a chosen workspace template opens as a new workspace; any other Phema opens as before. A Retis
 // Window shows one Phema, so there the Terminal page opens the workspace and the window closes (12-09: in Separate
@@ -2529,7 +2820,9 @@ async function openSelectedPhema({phema,sourceMode,target,snapshotId=null,select
   // Separate windows: it opens in a Retis Window of its own once drawn (openPendingWindows).
   if(SEPARATE())browser.openWindow=true;
  }
- ui.activeId=browser.id;ui.focus=RETIS||kept?.maximized===true;render();if(!await persist())toast(ui.storageError);
+ // A workspace showing one window maximized keeps doing so, with the new one in front: turning that view off would show
+ // every other window again at its own size, which looks like the open windows were resized (Claude Test, 2026-12-11).
+ ui.activeId=browser.id;ui.focus=RETIS||ui.focus||kept?.maximized===true;render();if(!await persist())toast(ui.storageError);
 }
 // A viewer panel asks for a Phema to copy (its Phema choice): New Data Browser opens to choose one, and the chosen
 // Phema, with this Terminal's last screenshot of it, goes back to the panel, which keeps it as its page setting.
@@ -2598,7 +2891,7 @@ async function openPhemaFrom(origin,{phema,parameters={},where='newPanel',link='
 // The side rail (Favourites, Recent, My Files) and saved page groups (side-rail.js): what it may use of this page.
 function installSideRail(){
  sideRail.install({api,toast,render,persist,user:()=>runtime.user,workspaces:()=>ui.workspaces,current:currentWorkspace,
-  activeId:()=>ui.activeId,separate:SEPARATE,loadWorkspace,chooser:()=>phemaSelector.open({target:'new'}),
+  activeId:()=>ui.activeId,maximized:()=>!SEPARATE()&&ui.focus===true,separate:SEPARATE,loadWorkspace,chooser:()=>phemaSelector.open({target:'new'}),
   snapshot:list=>workspaceSnapshot({id:'',name:'',browsers:list,activeId:null}).browsers,
   hydrate:pages=>workspaceFromSaved({id:'group',name:'',updatedAt:Date.now(),browsers:pages,activeIndex:0,focus:false}).browsers,
   openPhema:(phema,selectionKey)=>openSelectedPhema({phema,sourceMode:'parameters',target:'new',selectionKey}),
@@ -2606,8 +2899,9 @@ function installSideRail(){
   openKey:async key=>{const at=key.indexOf(':');
    if(at<1||!await phemaSelector.openByKey({key:key.slice(at+1),prefixes:[key.slice(0,at+1)],parameters:{},options:{arrange:false}}))
     throw new Error(t('That page is no longer in its library; search again.'));},
-  // A saved group's pages join this workspace, or a new one named after the group, as they were left.
-  async addPages(browsers,{workspaceName}={}){
+  // A saved group's pages join this workspace, or a new one named after the group, as they were left: `maximized` is
+  // the place in the group of the page that filled the workspace, or null.
+  async addPages(browsers,{workspaceName,maximized=null}={}){
    if(workspaceName){
     if(ui.workspaces.length>=32)throw new Error(t('This Terminal supports up to 32 workspaces.'));
     captureWorkspace();let name=workspaceName.slice(0,56);
@@ -2616,7 +2910,8 @@ function installSideRail(){
     ui.workspaces.push(w);selectWorkspace(w);
    }
    for(const b of browsers){b.z=++topZ;if(SEPARATE())b.openWindow=true;ui.browsers.push(b);}
-   ui.activeId=browsers.at(-1)?.id||ui.activeId;ui.focus=false;
+   const filling=SEPARATE()?null:browsers[maximized]||null;if(filling)filling.z=++topZ;
+   ui.activeId=(filling||browsers.at(-1))?.id||ui.activeId;ui.focus=!!filling;
    render();await persist();
   }});
 }

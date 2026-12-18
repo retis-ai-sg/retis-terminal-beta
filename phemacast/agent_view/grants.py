@@ -97,19 +97,3 @@ class VerifiedOperationGrantIssuer:
         return self.validate_response(response.json(),actor=actor,audience=audience,operation_ref=operation_ref,
             request_binding=operation_binding(wire['method'],wire['path'],wire['body'],wire['query']),
             operation=context.get('contract_operation'),service_actor=self.service_actor_id)
-
-    async def continuation(self,*,actor,receipt):
-        """Trusted host/status adapter only; no frame renew/mutation endpoint.
-
-        Receipt metadata comes from the encrypted host journal, never an owner
-        view message. Renewal changes only transport lifetime; it cannot select
-        a new body, intent, recipient, resource, point ceiling or field policy.
-        """
-        if not isinstance(receipt,dict) or receipt.get('user_id')!=actor:
-            raise PermissionError('Continuation requires the original host receipt.')
-        response=await self.client.post('/api/operation-grants/continuations',headers=await self.headers(actor),
-            json={'grant_id':receipt['id']},follow_redirects=False)
-        if response.status_code!=200:raise PermissionError('Current user/resource authority denied continuation.')
-        return self.validate_response(response.json(),actor=actor,audience=receipt['audience'],
-            operation_ref=receipt['operation_ref'],request_binding=receipt['request_binding'],
-            operation=receipt['operation'],service_actor=receipt['service_actor_id'],continuation=receipt['id'])

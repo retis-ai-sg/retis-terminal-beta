@@ -6,6 +6,7 @@ authorizes a remote connection; no local or per-agent allowlist is required.
 import asyncio
 import copy
 import hashlib
+import json
 import time
 from urllib.parse import urlsplit
 
@@ -126,8 +127,18 @@ class PlazaDirectoryTrust:
         rows = []
         for start in range(0, len(wanted), directory_search.LIMIT):
             chunk = wanted[start:start + directory_search.LIMIT]
-            rows.extend(row for row in await self.fetch(token, ids=chunk) if row['id'] in chunk)
+            rows.extend(row for row in await self.several(token, chunk) if row['id'] in chunk)
         return [decision(row) for row in rows]
+
+    async def several(self, token, ids):
+        """One trust-view search for these agents. With `ttl`, shared per account and set of agents, as one agent's is.
+
+        A panel whose Phema calls three agents asked Plaza for the same three at every read (walk of 2026-12-10: 74 of
+        the account's 600 calls a minute while a role workspace opened)."""
+        if not self.ttl:
+            return await self.fetch(token, ids=ids)
+        return await self.shared((hashlib.sha256(token.encode()).hexdigest(), tuple(ids)),
+                                 lambda: self.fetch(token, ids=ids))
 
     @staticmethod
     def check(token):
@@ -141,14 +152,17 @@ class PlazaDirectoryTrust:
             raise HTTPException(403, 'An exact registered agent identity is required.')
         if not self.ttl:
             return await self.fetch(token, agent_id)
-        key = (hashlib.sha256(token.encode()).hexdigest(), agent_id)
+        return await self.shared((hashlib.sha256(token.encode()).hexdigest(), agent_id), lambda: self.fetch(token, agent_id))
+
+    async def shared(self, key, ask):
+        """With `ttl`: one answer per key, reused for `ttl` seconds and shared by every check made while it is on its way."""
         hit = self.cached.get(key)
         if hit and hit[0] > time.monotonic():
             return hit[1]
         loop = asyncio.get_running_loop()
         task = self.pending.get((key, id(loop)))
         if task is None:
-            task = self.pending[(key, id(loop))] = loop.create_task(self.fetch(token, agent_id))
+            task = self.pending[(key, id(loop))] = loop.create_task(ask())
             task.add_done_callback(lambda done, key=key, loop=loop: self.settle(key, loop, done))
         return await asyncio.shield(task)
 
@@ -186,24 +200,23 @@ class PlazaDirectoryTrust:
     async def owner(self, token, record):
         """Plaza's current answer for a content owner record: genuine, and whether this account trusts its owner.
 
-        Reused for `ttl` seconds per account and record, like the directory; failures are never reused.
+        Reused for `ttl` seconds per account and record, like the directory, and shared by the checks made while it is
+        on its way (walk of 2026-12-10: a role workspace's panels opening together asked 76 times in a minute); failures
+        are never reused. The key is the whole record, never its signature alone: a record changed under a genuine
+        signature is asked about on its own, and Plaza says it is not genuine.
         """
         self.check(token)
-        signature = record.get('signature') if isinstance(record, dict) else ''
-        key = ('owner', hashlib.sha256(token.encode()).hexdigest(), str(signature))
-        now = time.monotonic()
-        hit = self.cached.get(key)
-        if self.ttl and hit and hit[0] > now:
-            return dict(hit[1])
+        if not self.ttl:
+            return await self.verify_owner(token, record)
+        whole = hashlib.sha256(json.dumps(record, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
+        key = ('owner', hashlib.sha256(token.encode()).hexdigest(), whole)
+        return dict(await self.shared(key, lambda: self.verify_owner(token, record)))
+
+    async def verify_owner(self, token, record):
         response = await self.client.post(self.plaza + '/api/owner-records/verify', headers={'Authorization': 'Bearer ' + token},
                                           json={'record': record}, timeout=httpx.Timeout(20, connect=5), follow_redirects=False)
         response.raise_for_status()
-        value = response.json()
-        if self.ttl:
-            if len(self.cached) >= 256:
-                self.cached = {k: v for k, v in self.cached.items() if v[0] > now}
-            self.cached[key] = (now + self.ttl, dict(value))
-        return value
+        return dict(response.json())
 
     async def require(self, agent, token):
         identity, address = agent.get('id'), agent.get('address')

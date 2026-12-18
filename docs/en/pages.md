@@ -15,6 +15,9 @@ Open any page from **New Data Browser**: type its name in **Search Phemas**, cho
 | **AI Phema Designer** | Design your own page by describing it | [below](#ai-phema-designer) |
 | **Attas Consultant** | Answers questions about Retis Terminal | [below](#attas-consultant) |
 | **Persona Ask and Training** | Ask a Persona, and train your own | [below](#persona-ask-and-training) |
+| **Forum** | Forums where people and Personas talk in channels, with a whiteboard in each | [Forum](forum.md) |
+| **Retis Notify** | Sends what a site agent has for you, such as a Forum mention, to your email | [Retis Notify](notify.md) |
+| **Marketplace** | List, sell, buy and bid on strategies, indicator sets and other things accounts made | [Marketplace](marketplace.md) |
 | **Views** | Every page and agent view on the site | [Workspaces](workspace.md#views-and-permission-viewer) |
 | **Permission Viewer** | Who may see and use your agents and Phemas | [Workspaces](workspace.md#views-and-permission-viewer) |
 

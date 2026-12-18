@@ -22,7 +22,7 @@ class StandbyAgent(BaseAgent):
     Generic worker-style agent.
 
     This concrete agent consumes incoming `Message` envelopes and dispatches
-    them to practices by `msg_type`, with optional simple command handling.
+    them to practices by `msg_type`.
     """
 
     def __init__(self, name: str, host: str = "127.0.0.1", port: int = 8000, plaza_url: str = None, agent_card: Dict[str, Any] = None, pool: Any = None):
@@ -54,11 +54,7 @@ class StandbyAgent(BaseAgent):
         self.logger.info(f"    - Type: {message.msg_type}")
         self.logger.info(f"    - From: {message.sender}")
         self.logger.info(f"    - Content: {message.content}")
-        
-        # Logic for Demo Trigger
-        if message.msg_type == "command":
-            return self.handle_command(message.content)
-            
+
         # Generic Practice Routing
         for practice in self.practices:
             if practice.id == message.msg_type:
@@ -75,28 +71,6 @@ class StandbyAgent(BaseAgent):
                     return practice.execute(content=message.content)
         
         return None
-
-    def handle_command(self, content: str):
-        """Handle the command."""
-        if "find" in content.lower() and "send" in content.lower():
-            # Example: "find analyst and send 'hello'"
-            parts = content.split(" ")
-            target_role = "analyst" # simpler parsing for demo
-            
-            self.logger.info(f"Executing command: Search for '{target_role}'...")
-            # A narrowed directory search by role, in the practices view: identity and address, never a directory
-            # record (AGENTS.md, Plaza directory search).
-            results = [row for row in self.directory_search("practices", role=target_role) if row.get("address")]
-            
-            if results:
-                target_agent = results[0]
-                target_addr = target_agent['address']
-                target_name = target_agent['name']
-                
-                self.logger.info(f"Found {target_name} at {target_addr}. Sending task...")
-                self.send(target_addr, "Can you analyze the sentiment for $BTC?")
-            else:
-                self.logger.warning(f"No agent found for role '{target_role}'.")
 
     def run(self):
         # BaseAgent uses uvicorn now

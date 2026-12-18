@@ -88,7 +88,7 @@ def refresh_catalog(shipped, copy):
 
 
 def build(config):
-    from attas.data_agent_network.scaffold.sources import YFinanceDataSource
+    from attas.data_agent_network.scaffold.yfinance_source import YFinanceDataSource
     from attas.data_agent_network.local_resources import source_local
     catalog = Path(config['stateDir'])/'catalogs'
     refresh_catalog(SHIPPED_CATALOG, catalog/'yfinance')

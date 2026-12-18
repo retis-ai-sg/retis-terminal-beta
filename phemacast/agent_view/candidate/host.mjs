@@ -1,9 +1,11 @@
 /* Isolated adoption candidate. Generic mounting only; never imported by Terminal. */
 import {previewLimits,checkedPreview} from '../confined/preview.mjs';
+import {CallSession,callDeclaration,callWord} from './call.mjs';
+import {fileOffer,saveBlob,saveCard,saveWord} from './save_file.mjs';
 const PROTOCOL='phemacast:agent-view-message/1';
 const MAX=300000;
 const INSTANCE_CALLS={'parameters':'parameters','set-parameters':'setParameters','save-snapshot':'saveSnapshot','snapshots':'snapshots','read-snapshot':'readSnapshot',
- 'schedule':'schedule','runs':'runs','run-now':'runNow','stop-run':'stopRun','kept-read':'keptRead','kept-write':'keptWrite','kept-drop':'keptDrop',
+ 'schedule':'schedule','runs':'runs','run-now':'runNow','stop-run':'stopRun','notify-destinations':'notifyDestinations','kept-read':'keptRead','kept-write':'keptWrite','kept-drop':'keptDrop',
  'panels':'panels','panel-parameters':'panelParameters','set-panel-parameters':'setPanelParameters'};
 // Some embedded browsers never load an opaque-origin sandboxed frame; say so instead of leaving a blank view.
 const START_FAILED='The view did not start. This browser may block sandboxed frames.';
@@ -52,7 +54,8 @@ export function pageKey(value){
  * {key, name, where, via, current}: the key the container keeps it under (`local:<id>`, `local:<computer>:<id>`), the
  * program's and the computer's names, how the container reaches it (`here`, `network`, `plaza`) and whether it is the
  * view's own. At most 50; anything else from the container is left out. `openPlace(key)` opens one in a new window,
- * from the person's own click, as the container opens a kept page. */
+ * from the person's own click, as the container opens a kept page. `invokeAt(key, request)` (T-CC2, Alvin, 2026-12-14)
+ * sends one of the view's own references to the program at that place, as that place's page sends it (place-calls.mjs). */
 export const PLACE_KEY=/^local:(?:[A-Za-z0-9_.-]{1,128}:)?[a-z0-9][a-z0-9-]{0,63}$/;
 export function placeKey(value){
  const key=typeof value?.key==='string'?value.key:'';
@@ -65,6 +68,56 @@ export function viewPlaces(value){
  return rows.filter(row=>row&&typeof row==='object'&&PLACE_KEY.test(row.key||'')&&['here','network','plaza'].includes(row.via))
   .slice(0,50).map(row=>({key:row.key,name:placeText(row.name,120),where:placeText(row.where,80),via:row.via,current:row.current===true}));
 }
+/** Points a view asks its container to hold (`holdPoints`) for one resource its own agent keeps, such as a bid: the
+ * agent's id, the resource (an id of up to 200 letters, digits or ._:/@+-), a whole number of points from 1 to
+ * 1,000,000 and an ISO time when the hold ends, at most 15 days ahead. The container asks the person first; its server
+ * holds the points on its Plaza for the mounted view's own agent, and refuses any other agent. */
+const HOLD_RESOURCE=/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/,HOLD_DAYS=15;
+export function pointHold(value,now=Date.now()){
+ const refuse=()=>{throw Error('Send the agent, the resource, whole points and an end time within 15 days.');};
+ if(!value||typeof value!=='object'||Array.isArray(value))refuse();
+ const {agentId,resource,points,until}=value;
+ if(typeof agentId!=='string'||!agentId||agentId.length>200||typeof resource!=='string'||!HOLD_RESOURCE.test(resource)
+  ||!Number.isInteger(points)||points<1||points>1000000||typeof until!=='string'||until.length>40)refuse();
+ const end=Date.parse(until);
+ if(!Number.isFinite(end)||end<=now||end>now+HOLD_DAYS*86400000)refuse();
+ return {agentId,resource,points,until};
+}
+// The container's own words for a hold, in the person's language.
+const HOLD_WORDS={
+ en:{ask:'Hold {points} points for {view} until {until}? They come back to you by then unless the agent uses them.',hold:'Hold points',cancel:'Cancel',declined:'Points not held.'},
+ 'zh-Hant':{ask:'要為「{view}」保留 {points} 點，直到 {until} 嗎？若未被使用，點數會在那之前退回給你。',hold:'保留點數',cancel:'取消',declined:'未保留點數。'},
+ 'zh-Hans':{ask:'要为“{view}”保留 {points} 点，直到 {until} 吗？若未被使用，点数会在那之前退回给你。',hold:'保留点数',cancel:'取消',declined:'未保留点数。'},
+ ja:{ask:'「{view}」のために {points} ポイントを {until} まで確保しますか？使われなかったポイントはそれまでに戻ります。',hold:'ポイントを確保',cancel:'キャンセル',declined:'ポイントは確保されませんでした。'},
+ es:{ask:'¿Reservar {points} puntos para {view} hasta el {until}? Si el agente no los usa, vuelven a ti antes de esa hora.',hold:'Reservar puntos',cancel:'Cancelar',declined:'No se reservaron puntos.'},
+ fr:{ask:'Réserver {points} points pour {view} jusqu’au {until} ? Si l’agent ne les utilise pas, ils vous reviennent d’ici là.',hold:'Réserver les points',cancel:'Annuler',declined:'Aucun point réservé.'}};
+export function holdWords(locale){
+ const code=String(locale||'en');
+ return HOLD_WORDS[/^zh[-_](hant|tw|hk|mo)/i.test(code)?'zh-Hant':/^zh/i.test(code)?'zh-Hans':code.slice(0,2).toLowerCase()]||HOLD_WORDS.en;
+}
+/** The question the container asks before it holds points, with the points and the end time in the person's format. */
+export function holdQuestion(hold,{locale='en',timezone,title}={}){
+ const until=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',...(timezone?{timeZone:timezone}:{})}).format(new Date(hold.until));
+ const view=String(title||'').replace(UNSAFE_ALL,'').trim().slice(0,200)||hold.agentId;
+ return holdWords(locale).ask.replace('{points}',new Intl.NumberFormat(locale).format(hold.points)).replace('{view}',view).replace('{until}',until);
+}
+/** The container's dialog for a hold (marked data-point-hold-request), drawn in the colors the container gives its
+ * views (host-surface, host-text, host-accent): true only on the person's Hold; Cancel has focus. */
+export function holdDialog(question,words,colors={}){return new Promise(resolve=>{
+ const color=(name,fallback)=>/^#[0-9a-f]{3,8}$/i.test(colors?.[name]||'')?colors[name]:fallback;
+ const surface=color('host-surface','Canvas'),text=color('host-text','CanvasText'),accent=color('host-accent','AccentColor');
+ const dialog=document.createElement('dialog');dialog.setAttribute('data-point-hold-request','');
+ Object.assign(dialog.style,{maxWidth:'420px',padding:'14px 16px',border:'1px solid '+text,borderRadius:'8px',background:surface,color:text,font:'13px/1.5 system-ui,sans-serif'});
+ const message=document.createElement('p');message.textContent=question;Object.assign(message.style,{margin:'0 0 12px'});
+ const row=document.createElement('div');Object.assign(row.style,{display:'flex',justifyContent:'flex-end',gap:'8px'});
+ const yes=document.createElement('button'),no=document.createElement('button');yes.type='button';no.type='button';
+ yes.textContent=words.hold;no.textContent=words.cancel;
+ const button={font:'inherit',padding:'4px 12px',borderRadius:'4px',cursor:'pointer',border:'1px solid '+accent};
+ Object.assign(yes.style,button,{background:accent,color:surface});Object.assign(no.style,button,{background:'transparent',color:text,borderColor:text});
+ const done=value=>{dialog.close();dialog.remove();resolve(value);};
+ yes.onclick=()=>done(true);no.onclick=()=>done(false);dialog.oncancel=event=>{event.preventDefault();done(false);};
+ row.append(no,yes);dialog.append(message,row);document.body.append(dialog);dialog.showModal();no.focus();
+});}
 /** What a view may say about itself in its container: its title, and a short status (work under way or a
  * warning) the container shows in the panel heading while it is set; `status: null` clears it. Plain text only. */
 export function viewPresentation(value){
@@ -100,6 +153,16 @@ export function unsavedState(value){
  const what=typeof value.what==='string'?value.what.replace(/\s+/g,' ').trim():'';
  if(!what||what.length>120||UNSAFE_TEXT.test(what)||typeof value.canSave!=='boolean')throw Error('Say what is unsaved in a few words');
  return {what,canSave:value.canSave};
+}
+/** What a view says closing it removes (`phemacastAgentView.keeps.set`): null when it keeps nothing a close would
+ * take, else a short plain-text label of what goes, in the view's own words (at most 120 characters). Saved content
+ * the view keeps in its window (its Phema's parameters) goes with the window; the container asks before it closes. */
+export function keepsState(value){
+ if(value===null||value===undefined)return null;
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>key!=='what'))throw Error('Say what closing removes in a few words');
+ const what=typeof value.what==='string'?value.what.replace(/\s+/g,' ').trim():'';
+ if(!what||what.length>120||UNSAFE_TEXT.test(what))throw Error('Say what closing removes in a few words');
+ return {what};
 }
 /** A view's answer to Save: {saved: true}, or {saved: false, reason} with a short plain-text reason. */
 export function saveAnswer(value){
@@ -141,9 +204,11 @@ export function presentationContext(value={}){
 }
 export async function sha256(value){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,'0')).join('');}
 const sdk=`(()=>{
- const decode=${decode};let port=null,sequence=0,context=null,unsaved=null,saver=null;const pending=new Map(),actions=new Map();
+ const decode=${decode};let port=null,sequence=0,context=null,unsaved=null,saver=null,keeps=null;const pending=new Map(),actions=new Map();
  // Unsaved work: the view says what, and gives its own save step; the container asks before it closes.
  const tellUnsaved=()=>{if(port)send('unsaved',unsaved?{what:unsaved,canSave:!!saver}:null).catch(()=>{});};
+ // What closing removes: content the view keeps in its window, which goes with it; the container asks before it closes.
+ const tellKeeps=()=>{if(port)send('keeps',keeps?{what:keeps}:null).catch(()=>{});};
  async function save(data){
   if(typeof data.id!=='string'||!/^save-[0-9]+$/.test(data.id))return;let reply;
   try{if(!saver)throw Error("${SAVE_WORDS.cannot}");const result=await saver();
@@ -175,17 +240,19 @@ const sdk=`(()=>{
   panels:()=>send('panels',{}),panelParameters:panel=>send('panel-parameters',{panel}),setPanelParameters:(panel,values)=>send('set-panel-parameters',{panel,values}),
   saveSnapshot:value=>send('save-snapshot',value),snapshots:()=>send('snapshots',{}),readSnapshot:id=>send('read-snapshot',{id}),
   schedule:value=>send('schedule',value),runs:()=>send('runs',{}),runNow:value=>send('run-now',value),stopRun:value=>send('stop-run',value),
+  notify:Object.freeze({destinations:()=>send('notify-destinations',{})}),
   kept:Object.freeze({read:key=>send('kept-read',{key}),write:(key,value)=>send('kept-write',{key,value}),drop:key=>send('kept-drop',{key})}),
   actions:Object.freeze({handle:(name,fn)=>{if(typeof name!=='string'||!/^[a-z][a-z0-9_]{0,63}$/.test(name)||typeof fn!=='function')throw Error('Name the action and give it a function');actions.set(name,fn);}}),
   unsaved:Object.freeze({set:value=>{const what=value&&typeof value==='object'?String(value.what??'').replace(/\\s+/g,' ').trim().slice(0,120):'';unsaved=value&&what?what:null;tellUnsaved();},
    onSave:fn=>{if(fn!==null&&typeof fn!=='function')throw Error('Give onSave a function');saver=fn;if(unsaved)tellUnsaved();}}),
+  keeps:Object.freeze({set:value=>{const what=value&&typeof value==='object'?String(value.what??'').replace(/\\s+/g,' ').trim().slice(0,120):'';keeps=value&&what?what:null;tellKeeps();}}),
   get context(){return context;}}),writable:false});
  addEventListener('message',function connect(event){if(event.source!==parent||event.data?.schema!=='${PROTOCOL}'||event.data.type!=='connect'||event.ports.length!==1||port)return;
   port=event.ports[0];apply(event.data.context);
   port.onmessage=message=>{const data=message.data;if(data?.schema!=='${PROTOCOL}')return;if(data.type==='event'){dispatchEvent(new CustomEvent('phemacast:event',{detail:data.value}));return;}
    if(data.type==='context'){apply(data.context);document.dispatchEvent(new CustomEvent('phemacast:context',{detail:context}));return;}
    if(data.type==='action'){answer(data);return;}if(data.type==='save'){save(data);return;}const wait=pending.get(data.id);if(!wait)return;pending.delete(data.id);clearTimeout(wait.timer);data.ok?wait.resolve(data.value):wait.reject(Error(data.error||'Operation failed'));};port.start();
-  if(unsaved)tellUnsaved();dispatchEvent(new CustomEvent('phemacast:ready',{detail:context}));
+  if(unsaved)tellUnsaved();if(keeps)tellKeeps();dispatchEvent(new CustomEvent('phemacast:ready',{detail:context}));
   (0,eval)(decode('__OWNER_SCRIPT__'));
  });
  parent.postMessage({schema:'${PROTOCOL}',type:'ready'},'*');
@@ -197,7 +264,13 @@ function renderReview(value,root){
  }root.append(list);
 }
 export class AgentView {
- constructor(root,{transport,context,confirm,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},onSettled=()=>{},onUnsaved=()=>{},openPhema=null,places=null,openPlace=null,startTimeoutMs=20000,previewTimeoutMs=10000}){this.places=places;this.openPlace=openPlace;this.onUnsaved=onUnsaved;this.unsaved=null;this.saves=new Map();this.saveSequence=0;this.root=root;this.openPhema=openPhema;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.onSettled=onSettled;this.startTimeoutMs=startTimeoutMs;this.previewTimeoutMs=previewTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
+ constructor(root,{transport,context,confirm,confirmHold=holdDialog,compositionChannel=null,onMode=()=>{},onStatus=()=>{},onPresentation=()=>{},onSettled=()=>{},onUnsaved=()=>{},onKeeps=()=>{},openPhema=null,places=null,openPlace=null,invokeAt=null,call=null,saveFile=null,viewTitle=null,startTimeoutMs=20000,previewTimeoutMs=10000}){this.places=places;this.openPlace=openPlace;this.invokeAt=invokeAt;this.onUnsaved=onUnsaved;this.onKeeps=onKeeps;this.keeps=null;
+  // A file a view offers (save_file.mjs): `saveFile` may ask in the container's own way; by default, the container's card.
+  // `viewTitle()` names the view as its container shows it (the window's title, in the viewer's language); the save
+  // card names the view by it, else by the view's own title.
+  this.saveFile=saveFile;this.viewTitle=viewTitle;this.offering=false;
+  // Calls (call.mjs): `call` is {client, consent?}; a container without it answers that it can't make calls.
+  this.callAdapter=call;this.callSession=null;this.unsaved=null;this.saves=new Map();this.saveSequence=0;this.root=root;this.openPhema=openPhema;this.confirmHold=confirmHold;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.onSettled=onSettled;this.startTimeoutMs=startTimeoutMs;this.previewTimeoutMs=previewTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
   this.spec=null;this.sourceMode=null;this.running=null;this.actionSequence=0;this.previews=new Map();this.previewSequence=0;}
  async mount(spec){
   const epoch=++this.epoch;
@@ -218,7 +291,7 @@ export class AgentView {
   const frame=document.createElement('iframe');frame.title=spec.title||'Agent view';frame.setAttribute('sandbox','allow-scripts allow-forms');frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('credentialless','');frame.style.cssText='display:block;border:0;width:100%;height:100%;min-height:0;background:transparent';
   if(runtimeText)frame.src=spec.runtime.path.replace(/\/frame\.js$/,'/frame');
   else frame.srcdoc='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+escape(csp)+'">'+(runtimeText?'<main></main>':'<style nonce="'+nonce+'">'+(spec.assets.style?.text||'').replace(/<\/style/gi,'<\\/style')+'</style>'+spec.html)+'<script nonce="'+nonce+'">'+bootstrap.replace(/<\/script/gi,'<\\/script')+'<\/script>';
-  const previous=this.frame,previousMount=this.mountId;this.cleanup?.();this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.endSaves();this.setUnsaved(null);
+  const previous=this.frame,previousMount=this.mountId;this.cleanup?.();this.endCall('closed');this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.endSaves();this.setUnsaved(null);this.setKeeps(null);
   // The verified mount spec, kept for its declared AI actions (spec.aiActions) and source mode.
   this.spec=spec;this.sourceMode=spec.sourceMode;this.mountId=spec.mountId;this.port?.close();this.port=null;this.frame=frame;
   if(previousMount)this.transport('close',{},previousMount).catch(()=>this.onStatus('Previous view close pending'));
@@ -233,7 +306,9 @@ export class AgentView {
     if(data?.schema===PROTOCOL&&data.type==='preview-reply'){if(this.frame===frame&&epoch===this.epoch)this.previewReply(data,frame);return;}
     // And a save's (save-N).
     if(data?.schema===PROTOCOL&&data.type==='save-reply'){if(this.frame===frame&&epoch===this.epoch)this.saveReply(data,frame);return;}
-    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','places','open-place','unsaved',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
+    // Where the view marked its call tiles, as the confined frame measured it; it answers nothing.
+    if(data?.schema===PROTOCOL&&data.type==='call-surface'){if(this.frame===frame&&epoch===this.epoch&&spec.runtime)this.callSession?.place(data.value);return;}
+    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
     try{
@@ -249,6 +324,13 @@ export class AgentView {
       // What the view says is unsaved; the container asks the person about it before it closes the view.
       const state=unsavedState(value);this.setUnsaved(state);
       response={schema:PROTOCOL,id:data.id,ok:true,value:{unsaved:!!state}};
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
+     if(data.type==='keeps'){
+      // What closing removes; the container asks the person before it closes the view.
+      const state=keepsState(value);this.setKeeps(state);
+      response={schema:PROTOCOL,id:data.id,ok:true,value:{keeps:!!state}};
       if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
       return;
      }
@@ -269,6 +351,19 @@ export class AgentView {
       if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
       return;
      }
+     if(data.type==='hold-points'){
+      // Points the person holds for one resource the view's own agent keeps (a bid). Only a confined view asks, never
+      // while an AI app's action runs, and only after the person's yes in the container's own dialog. The server holds
+      // them on its Plaza for this mount's agent and refuses any other.
+      if(!spec.runtime)throw Error('Only a confined view may hold points.');
+      if(this.running)throw Error(ACTION_WORDS.fenced);
+      const hold=pointHold(value),words=holdWords(this.context.locale);
+      if(!await this.confirmHold(holdQuestion(hold,{...this.context,title:frame.title||spec.title}),words,this.context.colors))throw Error(words.declined);
+      const result=await this.transport('hold-points',{requestId:'view:'+crypto.randomUUID(),...hold},spec.mountId);
+      response={schema:PROTOCOL,id:data.id,ok:true,value:result};
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
      if(data.type==='places'||data.type==='open-place'){
       // The same page elsewhere (`places()`), and opening one of them (`openPlace(key)`, from the person's click,
       // which only the confined runtime checks): the container lists and opens them, and each program decides who may
@@ -282,6 +377,45 @@ export class AgentView {
        if(typeof this.openPlace!=='function'||!await this.openPlace(key))throw Error("This page isn't available here.");
        response={schema:PROTOCOL,id:data.id,ok:true,value:{opened:true}};
       }
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
+     if(data.type==='invoke-at'){
+      // One of this view's own references sent to the same program at another of its places (`invokeAt(key,
+      // request)`; T-CC2, Alvin, 2026-12-14), as that place's own page sends it. The view names the place by a key
+      // `places()` gave it; the container reads its places again and refuses any other, and the program there decides.
+      if(!spec.runtime)throw Error('Only a confined view may send calls to its places.');
+      const key=placeKey(value),request=value?.request;
+      if(!this.compositionChannel)throw Error('This view has no mounted composition channel.');
+      // The references this view's own release declares, and its source mode, as its own invoke takes them.
+      if(!request||typeof request!=='object'||Array.isArray(request)||!(this.compositionChannel.bindings instanceof Map)
+       ||!this.compositionChannel.bindings.has(request.compositionReference)||request.sourceMode!==this.compositionChannel.reference?.sourceMode)
+       throw Error('Undeclared composition interaction.');
+      if(typeof this.invokeAt!=='function')throw Error("This page can't send calls to its other places here.");
+      const result=await this.invokeAt(key,request);
+      response={schema:PROTOCOL,id:data.id,ok:true,value:result};
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
+     if(data.type==='save-file'){
+      // A file the view hands the person (save_file.mjs): the container asks on its own card and saves it only on their
+      // click. The view hears only that it was offered; one card shows at a time.
+      const locale=this.context?.locale;
+      if(!spec.runtime)throw Error(saveWord('confined',locale));
+      const offer=fileOffer(value,locale);
+      if(this.offering)throw Error(saveWord('busy',locale));
+      this.offering=true;
+      let named='';try{named=typeof this.viewTitle==='function'?String(this.viewTitle()??'').trim():'';}catch{named='';}
+      Promise.resolve((this.saveFile||saveCard)({view:named||frame.title||spec.title||'',name:offer.name,size:offer.size,locale}))
+       .then(yes=>{if(yes===true)saveBlob(offer);}).catch(()=>{}).finally(()=>{this.offering=false;});
+      response={schema:PROTOCOL,id:data.id,ok:true,value:{offered:true}};
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
+     if(data.type.startsWith('call-')){
+      // A call: the container asks the person and holds the media; the view gets the call's state only (call.mjs).
+      const result=await this.callRequest(data.type,value,spec,frame);
+      response={schema:PROTOCOL,id:data.id,ok:true,value:result};
       if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
       return;
      }
@@ -302,11 +436,11 @@ export class AgentView {
      }
      if(data.type==='invoke'){
       const proposal=await this.transport('propose',value,spec.mountId);
-      if(proposal.requiresConfirmation){if(!await this.confirm(proposal))throw Error('Action declined');const id=await this.transport('confirm',value,spec.mountId);value={...value,confirmationId:id.confirmationId};}
+      if(proposal.requiresConfirmation){if(!await this.confirm(proposal,this.context))throw Error('Action declined');const id=await this.transport('confirm',value,spec.mountId);value={...value,confirmationId:id.confirmationId};}
      }
      if(data.type==='set-mode'){
       const proposal=await this.transport('mode-propose',value,spec.mountId);let confirmationId;
-      if(proposal.requiresConfirmation){if(!await this.confirm(proposal))throw Error('Mode change declined');confirmationId=(await this.transport('mode-confirm',value,spec.mountId)).confirmationId;}
+      if(proposal.requiresConfirmation){if(!await this.confirm(proposal,this.context))throw Error('Mode change declined');confirmationId=(await this.transport('mode-confirm',value,spec.mountId)).confirmationId;}
       value={mode:value,...(confirmationId?{confirmationId}:{})};
      }
      const result=await this.transport(data.type,value,spec.mountId);
@@ -390,6 +524,7 @@ export class AgentView {
   wait.reject(Error(text||PREVIEW_WORDS.failed));
  }
  setUnsaved(state){const before=JSON.stringify(this.unsaved);this.unsaved=state;if(JSON.stringify(state)!==before)try{this.onUnsaved(state);}catch{}}
+ setKeeps(state){const before=JSON.stringify(this.keeps);this.keeps=state;if(JSON.stringify(state)!==before)try{this.onKeeps(state);}catch{}}
  /** Ask the open view to save its unsaved work with its own save step, before its container closes it. Answers
   * {saved: true} or {saved: false, reason}; it never rejects. A view that said nothing is unsaved answers saved at once.
   * An answer that doesn't come within `timeoutMs` (60 s) counts as not saved. */
@@ -414,14 +549,84 @@ export class AgentView {
  }
  endSaves(){for(const wait of this.saves.values()){clearTimeout(wait.timer);wait.resolve({saved:false,reason:SAVE_WORDS.gone});}this.saves.clear();}
  endPreviews(){for(const wait of this.previews.values()){clearTimeout(wait.timer);wait.reject(Error(PREVIEW_WORDS.gone));}this.previews.clear();}
+ /** A call request from the confined frame: join, change, its pictures, or leave. Only a confined view that declares calls
+  * (`spec.calls`, from its reviewed manifest's `phemacast:calls`) may join, and only the servers and media it declares. */
+ async callRequest(type,value,spec,frame){
+  const locale=this.context?.locale;
+  if(type==='call-leave'){if(!this.callSession?.room)throw Error(callWord('none',locale));this.callSession.leave('left');return this.callSession.state();}
+  // Call speech (W1): only in this view's own call; listening starts only after the person's own press (frame.mjs).
+  if(type==='call-listen'||type==='call-say'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));
+   return type==='call-listen'?this.callSession.listen(value):this.callSession.say(value);}
+  if(!spec.runtime)throw Error(callWord('confined',locale));
+  const declaration=callDeclaration(spec.calls);
+  if(!declaration)throw Error(callWord('undeclared',locale));
+  if(!this.callAdapter||typeof this.callAdapter.client!=='function')throw Error(callWord('unavailable',locale));
+  if(!this.callSession||this.callSession.frame!==frame){
+   this.callSession=new CallSession({root:this.root,frame,client:this.callAdapter.client,...(this.callAdapter.consent?{consent:this.callAdapter.consent}:{}),...(this.callAdapter.speech?{speech:this.callAdapter.speech}:{}),
+    locale:()=>this.context?.locale||'en',title:()=>frame.title||spec.title||'',
+    onState:state=>{if(this.frame===frame&&this.port&&this.callSession?.frame===frame)this.port.postMessage({schema:PROTOCOL,type:'call',value:state});}});
+  }
+  return type==='call-join'?this.callSession.join(value,declaration):type==='call-video'?this.callSession.video(value,declaration):this.callSession.set(value,declaration);
+ }
+ /** The call ends when its view closes or reloads. */
+ endCall(reason){const session=this.callSession;this.callSession=null;if(session?.room)session.leave(reason);}
+ /** The open view's call, for its container: its state, or null when it has none. */
+ call(){return this.callSession?this.callSession.state():null;}
  pushEvent(value){if(this.port&&JSON.stringify(value).length<=MAX&&value?.schema==='phemacast:agent-event/1')this.port.postMessage({schema:PROTOCOL,type:'event',value});}
  // A new theme (or other presentation field) reaches the open view without remounting it.
  updateContext(value){const context=presentationContext(value);this.context={...this.context,...context};this.port?.postMessage({schema:PROTOCOL,type:'context',context});}
- dispose(){this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.endSaves();this.setUnsaved(null);this.spec=null;this.compositionChannel?.close();if(this.mountId)this.transport('close',{},this.mountId).catch(()=>{});this.epoch++;this.cleanup?.();this.port?.close();this.port=null;this.frame?.remove();this.frame=null;this.pending.clear();}
+ dispose(){this.endCall('closed');this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.endSaves();this.setUnsaved(null);this.setKeeps(null);this.spec=null;this.compositionChannel?.close();if(this.mountId)this.transport('close',{},this.mountId).catch(()=>{});this.epoch++;this.cleanup?.();this.port?.close();this.port=null;this.frame?.remove();this.frame=null;this.pending.clear();}
 }
-export function confirmationDialog(proposal){return new Promise(resolve=>{
- const dialog=document.createElement('dialog');const title=document.createElement('strong');title.textContent='Approve '+(proposal.label||proposal.operationId);
- const fields=document.createElement('section');renderReview(proposal.input,fields);
- const yes=document.createElement('button');yes.textContent='Approve';const no=document.createElement('button');no.textContent='Cancel';
- yes.onclick=()=>{dialog.close();dialog.remove();resolve(true);};no.onclick=()=>{dialog.close();dialog.remove();resolve(false);};dialog.oncancel=event=>{event.preventDefault();no.click();};dialog.append(title,fields,yes,no);document.body.append(dialog);dialog.showModal();
+// The confirmation's own words, in the person's language. A field's words come with the operation (`phemacast:review`).
+const CONFIRM_WORDS={
+ en:{approve:'Approve',cancel:'Cancel',all:'Everything this sends',yes:'Yes',no:'No',none:'None'},
+ 'zh-Hant':{approve:'同意',cancel:'取消',all:'送出的完整內容',yes:'是',no:'否',none:'無'},
+ 'zh-Hans':{approve:'同意',cancel:'取消',all:'发送的完整内容',yes:'是',no:'否',none:'无'},
+ ja:{approve:'承認',cancel:'キャンセル',all:'送信する内容のすべて',yes:'はい',no:'いいえ',none:'なし'},
+ es:{approve:'Aprobar',cancel:'Cancelar',all:'Todo lo que se envía',yes:'Sí',no:'No',none:'Ninguno'},
+ fr:{approve:'Approuver',cancel:'Annuler',all:'Tout ce qui est envoyé',yes:'Oui',no:'Non',none:'Aucun'}};
+const languageOf=locale=>{const code=String(locale||'en');return /^zh[-_](hant|tw|hk|mo)/i.test(code)?'zh-Hant':/^zh/i.test(code)?'zh-Hans':code.slice(0,2).toLowerCase();};
+/** The fields the operation's publisher labelled, in its order. A name a person typed is never translated: only a value
+ * the publisher listed has words of its own. A field without a label is in the full list under these. */
+function labelledReview(value,review,say,words,root){
+ const list=document.createElement('dl');Object.assign(list.style,{display:'grid',gridTemplateColumns:'max-content minmax(0,1fr)',gap:'3px 12px',margin:'0 0 10px'});
+ for(const [name,label] of Object.entries(review.labels)){
+  if(!Object.hasOwn(value,name))continue;
+  const item=value[name],known=review.values?.[name]||{},key=document.createElement('dt'),detail=document.createElement('dd');
+  key.textContent=say(label);key.style.opacity='.72';Object.assign(detail.style,{margin:'0',overflowWrap:'anywhere'});
+  const nested=one=>one!==null&&typeof one==='object',show=one=>{
+   if(nested(one)){const block=document.createElement('div');if(Array.isArray(one))renderReview(one,block);else labelledReview(one,review,say,words,block);detail.append(block);}
+   else{const line=document.createElement('div');line.textContent=text(one);detail.append(line);}};
+  const text=one=>one==null?'—':Object.hasOwn(known,String(one))?say(known[String(one)]):typeof one==='boolean'?(one?words.yes:words.no):String(one);
+  if(Array.isArray(item)&&!item.length)detail.textContent=words.none;
+  else if(Array.isArray(item)&&!item.some(nested))detail.textContent=item.map(text).join(', ');
+  else for(const one of Array.isArray(item)?item:[item])show(one);
+  list.append(key,detail);
+ }
+ root.append(list);
+}
+/** The container's question before a declared effect runs. An operation that published words for its fields
+ * (`phemacast:review`) shows those, in the person's language and the container's colors, with everything it sends folded
+ * under them; any other shows its whole input by field name. Only the person's own click approves. */
+export function confirmationDialog(proposal,{locale='en',colors={}}={}){return new Promise(resolve=>{
+ const language=languageOf(locale),words=CONFIRM_WORDS[language]||CONFIRM_WORDS.en,review=proposal.review,messages=review?.messages||{};
+ const say=text=>(Object.hasOwn(messages,text)&&messages[text][language])||text;
+ const dialog=document.createElement('dialog');const title=document.createElement('strong');const label=proposal.label||proposal.operationId;title.textContent=review?say(label):'Approve '+label;
+ const fields=document.createElement('section'),row=document.createElement('div');
+ const yes=document.createElement('button');yes.textContent=words.approve;const no=document.createElement('button');no.textContent=words.cancel;
+ if(review){
+  // The fields scroll; the question and its buttons stay in view however many there are.
+  const color=(name,fallback)=>/^#[0-9a-f]{3,8}$/i.test(colors?.[name]||'')?colors[name]:fallback;
+  const surface=color('host-surface','Canvas'),text=color('host-text','CanvasText'),accent=color('host-accent','AccentColor');
+  dialog.setAttribute('data-operation-review','');
+  Object.assign(dialog.style,{width:'min(460px,calc(100vw - 32px))',maxWidth:'none',maxHeight:'calc(100dvh - 40px)',boxSizing:'border-box',overflow:'hidden',padding:'14px 16px',border:'1px solid '+text,borderRadius:'8px',background:surface,color:text,font:'13px/1.5 system-ui,sans-serif',display:'flex',flexDirection:'column'});
+  Object.assign(title.style,{fontSize:'15px',margin:'0 0 10px',flex:'none'});Object.assign(fields.style,{flex:'1 1 auto',minHeight:'0',overflow:'auto'});
+  Object.assign(row.style,{display:'flex',gap:'8px',flex:'none',margin:'12px 0 0'});
+  const button={padding:'5px 12px',borderRadius:'5px',border:'1px solid transparent',font:'inherit',cursor:'pointer'};
+  Object.assign(yes.style,button,{background:accent,color:surface});Object.assign(no.style,button,{background:'transparent',color:text,borderColor:text});
+  labelledReview(review.value,review,say,words,fields);
+  const all=document.createElement('details'),summary=document.createElement('summary');summary.textContent=words.all;summary.style.cursor='pointer';all.append(summary);renderReview(proposal.input,all);fields.append(all);
+ }else renderReview(proposal.input,fields);
+ row.append(yes,no);
+ yes.onclick=()=>{dialog.close();dialog.remove();resolve(true);};no.onclick=()=>{dialog.close();dialog.remove();resolve(false);};dialog.oncancel=event=>{event.preventDefault();no.click();};dialog.append(title,fields,row);document.body.append(dialog);dialog.showModal();yes.focus();
 });}

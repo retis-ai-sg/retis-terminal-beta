@@ -8,9 +8,11 @@ the user's Terminal data, vendor keys or Plaza sign-in.
 from __future__ import annotations
 
 import base64
+import functools
 import json
 import logging
 import platform
+import re
 import sys
 import threading
 import time
@@ -18,9 +20,12 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from phemacast.agents.pulser import Pulser
+from phemacast.core.notices import DEFAULT_STYLE, DESTINATION_ID, OFF_COMPUTER, chosen
+from phemacast.network import paired
 from prompits.components.installer import https_opener
 from prompits.components.manager import ComponentManager, ManagerError
 from prompits.components.notify import show as show_notification
+from . import child_agents
 from . import devices as D
 from .contracts import DEVICE_OPERATIONS, ENVELOPE, LOCAL_OPERATIONS, NAME, OWNER_OPERATIONS, RELAY_OPERATIONS, SCHEMAS, check, definition
 from .control import expect_key, terminal_report
@@ -40,6 +45,37 @@ JOB_DONE = {'install': 'installed', 'update': 'updated'}
 # and Local yfinance's notices are about 650 KB, so they go to the page in parts of at most this many JSON characters.
 NOTICES_PAGE = 100_000
 NOTIFY_LIMIT = 20  # desktop notifications a minute, from every program on this computer together
+# Calls to the owner's other computers running at once, for every program here together (`mas_remote_components`,
+# `mas_remote_call`): beyond them a call is refused as busy, so they never hold all of this Manager's own slots (four,
+# phemacast.network.service) and its page keeps answering while another computer stalls (P4 security review, finding 5).
+REMOTE_AT_ONCE = 2
+REMOTE_BUSY = 'This Manager is busy with calls to your other computers; try again in a moment.'
+
+
+# This MAS Manager's own version, which its page shows beside its name (Alvin, 2026-12-15: "Label
+# plus version"). Its package (`manager/`, the folder holding `attas/`) sits in the folder its build laid out, beside
+# that build's record: the kit's and the desktop app's sealed package-manifest.json (build_user_terminal_package
+# and build_desktop_app seal), or build.json of one laid out from a checkout (scripts/run_local_mas_manager.py). Run
+# straight from a checkout, it has none and shows none.
+PACKAGE = Path(__file__).resolve().parents[2]
+BUILD_RECORDS = ('package-manifest.json', 'build.json')
+VERSION_TEXT = re.compile(r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,79}')
+
+
+@functools.cache
+def own_version(package: Path = PACKAGE) -> str:
+    """The version of the build this MAS Manager's package came with, such as 0.2.3-beta; '' when none says."""
+    package = Path(package)
+    if package.name != 'manager':
+        return ''
+    for name in BUILD_RECORDS:
+        try:
+            value = json.loads((package.parent / name).read_text(encoding='utf-8')).get('version')
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(value, str) and VERSION_TEXT.fullmatch(value.strip()):
+            return value.strip()
+    return ''
 
 
 def notices_page(component: str, text: str, offset: int = 0) -> dict:
@@ -127,8 +163,15 @@ class MasManager(Pulser):
         self.door = None
         # This computer on a Plaza (plaza_link.py), once `__main__.serve` sets it up.
         self.plaza_link = None
-        # The owner's other computers this Manager pairs with on this network (computers.py), once it runs.
+        # A component's setting that chooses one of the sites this computer is linked to lists them from its links now
+        # (`options_from: sites`), never from a list of its own.
+        try:
+            self.manager.site_options = self.linked_sites
+        except AttributeError:  # a stand-in manager without the hook
+            pass
+        # The owner's other computers this Manager pairs with, on this network or through Plaza (computers.py), once it runs.
         self.computers = None
+        self.remote_slots = threading.BoundedSemaphore(REMOTE_AT_ONCE)
 
     # ----- background work
     def run_background(self):
@@ -156,6 +199,17 @@ class MasManager(Pulser):
                 except Exception as error:  # one bad tick never stops the supervisor
                     self.manager.state.record_event('tick_failed', None, reason=str(error)[:300])
             self._stop.wait(TICK_SECONDS)
+
+    def linked_sites(self) -> list[dict]:
+        """The sites this computer is linked to now, in its links' order, each by its address and named by its host: what
+        a component's site setting offers (Alvin, 2026-12-17: "the site list should come from plaza, not predefined")."""
+        from urllib.parse import urlsplit
+        links = self.plaza_link
+        if links is None:
+            return []
+        with links.lock:
+            sites = [str(site) for site in links.state.get('sites') or [] if site]
+        return [{'value': site, 'name': urlsplit(site).netloc or site} for site in sites]
 
     def check_updates(self) -> dict:
         if not self.parts_source:
@@ -194,6 +248,9 @@ class MasManager(Pulser):
             job = self.jobs[component_id] = {'kind': kind, 'state': 'running', 'started_at': time.time(), 'error': ''}
 
         def run():
+            # Its start is an event too (install_started, update_started), so Recent events shows when it began as well as
+            # when it ended (before, Recent events showed only 安裝完成).
+            self.manager.state.record_event(f'{kind}_started', component_id)
             try:
                 work()
                 job['state'] = 'done'
@@ -254,16 +311,20 @@ class MasManager(Pulser):
         return self._answer(operation, receipt, lambda: self.dispatch(operation, parameters))
 
     # ----- paired devices
-    def device_dispatch(self, device: str, input_data, door) -> dict:
+    def device_dispatch(self, device: str, input_data, door,
+                        ) -> dict:
         """One call of the Manager's page from a paired device (through the door): only DEVICE_OPERATIONS, and only for
         components the owner switched on for devices. A device sees them; managing them (start, stop, logs, settings,
         updates, installs) is this computer's (Alvin, 2026-12-06, P2)."""
         operation, parameters, receipt = self._envelope(input_data)
         if operation not in DEVICE_OPERATIONS:
             return {'operation': operation, 'error': 'Only the owner can do that, on this computer.', **receipt}
-        return self._answer(operation, receipt, lambda: self._device_operation(device, operation, parameters, door))
+        extra = {}
+        return self._answer(operation, receipt,
+                            lambda: self._device_operation(device, operation, parameters, door, **extra))
 
-    def _device_operation(self, device, operation, parameters, door):
+    def _device_operation(self, device, operation, parameters, door,
+                          ):
         devices, component = self.devices, parameters.get('component')
         if operation == 'mas_device_push':
             on = parameters['on'] and parameters.get('token') and parameters.get('grant')
@@ -293,7 +354,25 @@ class MasManager(Pulser):
             raise ManagerError('Paired devices are not available in this Manager.')
         try:
             if operation == 'mas_device_approve':
-                devices.approve(parameters['device'])
+                both = parameters.get('both') is True
+                own = (paired.b64(paired.public_raw(self.computers.pairings.key()))
+                       if both and self.computers is not None else None)
+                devices.approve(parameters['device'], both=both, files=parameters.get('files') is True, own_key=own)
+                if both:
+                    self.pair_back(parameters['device'])
+            elif operation == 'mas_device_pair_back':
+                if devices.back(parameters['device']) is None:
+                    raise ManagerError('That device is not paired both ways.')
+                self.pair_back(parameters['device'])
+            elif operation == 'mas_device_files':
+                devices.set_files(parameters['device'], parameters['on'])
+            elif operation == 'mas_files_to':
+                component = parameters['component']
+                if component is not None:
+                    door.describe_now(component)
+                    if component not in door.asset_storages():
+                        raise ManagerError('Choose an AssetStorage that runs on this computer.')
+                devices.set_files_to(component)
             elif operation == 'mas_device_deny':
                 devices.deny(parameters['device'])
             elif operation == 'mas_notice_seen':
@@ -305,6 +384,9 @@ class MasManager(Pulser):
             elif operation == 'mas_sharing':
                 devices.set_sharing(parameters['on'])
                 door.follow_sharing()
+                # This computer on the LAN at once, or off it (lan.py).
+                from . import lan
+                lan.follow(self, self.devices.manager_id)
             elif operation == 'mas_component_share':
                 component = parameters['component']
                 if component in door.never_shared() or component not in door._installed():
@@ -333,13 +415,20 @@ class MasManager(Pulser):
 
     def relay_devices(self, operation: str, parameters: dict) -> dict:
         """The Sharing tab's devices on Plaza: those that use this computer through the relay on one site, and the
-        owner's decisions about them. Plaza decides and keeps them (docs/spec/pipeline-access.md); the Manager asks as
+        owner's decisions about them; and the Plaza agents the owner lets use a component (B1). Plaza decides and keeps them (docs/spec/pipeline-access.md); the Manager asks as
         the owner, through the site's link, and answers Plaza's list as it is after each decision."""
         link = self.plaza_link
         if link is None:
             raise ManagerError('Plaza is not available in this Manager.')
         site = parameters['site']
         try:
+            if operation == 'mas_relay_agent_find':
+                return link.owner_step(site, lambda plaza: plaza.find_agents(parameters['text']))
+            if operation == 'mas_relay_agent':
+                return link.owner_step(site, lambda plaza: plaza.let_agent_use(parameters['component'], parameters['agent'],
+                                                                                parameters['on']))
+            if operation == 'mas_relay_agents':
+                return link.owner_step(site, lambda plaza: plaza.agents_let_in())
             if operation == 'mas_relay_limit':
                 return link.relay_devices(site, 'PUT', body={'limit': parameters['limit']})
             if operation == 'mas_relay_device':
@@ -356,10 +445,17 @@ class MasManager(Pulser):
         devices, door = self.devices, self.door
         components = []
         for cid in door._installed():
-            components.append({'component': cid, 'shared': devices.shared(cid),
-                               'on_plaza': bool(self.plaza_link and self.plaza_link.is_shared(cid))})
+            on_plaza = bool(self.plaza_link and self.plaza_link.is_shared(cid))
+            components.append({'component': cid, 'shared': devices.shared(cid), 'on_plaza': on_plaza,
+                               # What it runs for itself that this computer's Plazas know as its child agents.
+                               'children': child_agents.names(self.plaza_link, cid) if on_plaza else []})
         plaza = self.plaza_link.status() if self.plaza_link else None
-        view = {**devices.listing(), 'door': door.summary(), 'components': components, 'plaza': plaza}
+        # The AssetStorages here that can keep the files your other computers send (files.py), as each said last.
+        stores = [{'component': cid, 'name': door.component_name(cid)} for cid in getattr(door, 'asset_storages', list)()]
+        view = {**devices.listing(), 'door': door.summary(), 'components': components, 'plaza': plaza,
+                'fileStores': stores,
+                # Where Windows may ask about its firewall once sharing opens the door.
+                **({'firewall': 'windows'} if sys.platform == 'win32' else {})}
         return view
 
 
@@ -382,10 +478,19 @@ class MasManager(Pulser):
         component = parameters.get('component')
         if operation in RELAY_OPERATIONS:
             return self.relay_devices(operation, parameters)
-        if operation in ('mas_computers', 'mas_computer_pair', 'mas_computer_forget'):
+        if operation in ('mas_computers', 'mas_computer_pair', 'mas_computer_forget', 'mas_computer_confirm',
+                         'mas_computer_send_file'):
             return self.other_computers(operation, parameters)
         if operation == 'mas_manager_name':
             return self.rename(parameters['name'])
+        if operation == 'mas_folders':
+            # The owner's settings form browses this computer's folders; it never types a path (Alvin, 2026-12-14).
+            return self.manager.folders(parameters.get('path'), files=parameters.get('files') is True,
+                                        hidden=parameters.get('hidden') is True)
+        if operation == 'mas_setting_options':
+            return self.manager.setting_options(component, parameters['field'], parameters.get('values') or {},
+                                                language=parameters.get('language', 'en'), item=parameters.get('item'),
+                                                refresh=parameters.get('refresh') is True)
         if operation in OWNER_OPERATIONS:
             return self.devices_view() if operation == 'mas_devices' and self.devices and self.door else \
                 self.owner_devices(operation, parameters)
@@ -443,7 +548,18 @@ class MasManager(Pulser):
             finally:
                 self.operations.pop(component, None)
         if operation == 'mas_notify':
-            return self.notify(parameters['title'], parameters.get('body', ''), sender=parameters['sender'])
+            return self.notify(parameters['title'], parameters.get('body', ''), sender=parameters['sender'],
+                               destinations=parameters.get('destinations'), style=parameters.get('style', DEFAULT_STYLE),
+                               brief=parameters.get('brief'), cap=parameters.get('cap', 'none'),
+                               account=parameters.get('account', ''), site=parameters.get('site', ''))
+        if operation == 'mas_notify_destinations':
+            link = self.plaza_link
+            if link is None or not hasattr(link, 'linked_destinations'):
+                raise ManagerError('Plaza is not available in this Manager.')
+            try:
+                return {'destinations': link.linked_destinations()}
+            except ValueError as error:
+                raise ManagerError(str(error)) from error
         if operation == 'mas_terminal_key':
             # Its key goes only to its own Terminal, which reads it from this MAS Manager's folder (binding.py); a
             # Terminal from before that asked here.
@@ -453,8 +569,10 @@ class MasManager(Pulser):
         if operation == 'mas_read_plaza':
             return self.read_plaza(parameters['read'], parameters.get('refs') or [], parameters.get('request'),
                                    sender=parameters['sender'])
-        if operation in ('mas_remote_components', 'mas_remote_call'):
+        if operation in ('mas_remote_components', 'mas_remote_call', 'mas_file_send'):
             return self.remote(operation, parameters)
+        if operation == child_agents.NAME:
+            return child_agents.call(self, parameters)
         if operation in RUN_OPERATIONS:
             kind = operation.removeprefix('mas_')
             if component in self.operations:
@@ -463,28 +581,62 @@ class MasManager(Pulser):
             try:
                 with self.lock:
                     if operation == 'mas_remove':
-                        return self.manager.remove(component, keep_data=parameters.get('keep_data', True))
+                        removed = self.manager.remove(component, keep_data=parameters.get('keep_data', True))
+                        child_agents.removed(self.plaza_link)
+                        return removed
                     return getattr(self.manager, kind)(component)
             finally:
                 self.operations.pop(component, None)
         raise ManagerError('Unknown operation ' + operation)
 
-    def notify(self, title: str, body: str, *, sender: str = '') -> dict:
-        """A desktop notification for a program on this computer (`mas_notify`), at most NOTIFY_LIMIT a minute from
-        every program together. Nothing of it is kept.
+    def notify(self, title: str, body: str, *, sender: str = '', destinations=None, style: str = DEFAULT_STYLE,
+               brief=None, cap: str = 'none', account: str = '', site: str = '') -> dict:
+        """A notification for a program on this computer (`mas_notify`), at most NOTIFY_LIMIT a minute from every
+        program together. Nothing of it is kept.
 
-        Each paired phone that turned pushes on and sees the sender also gets Plaza's fixed push, through this
-        computer's Plaza link: nothing of the title or body goes with it; the phone reads them from this computer."""
+        - `desktop`: shown here with its full text, which stays on this computer.
+        - `phone`: each paired phone that turned pushes on and sees the sender gets Plaza's fixed push, through this
+          computer's Plaza link: nothing of the title or body goes with it; the phone reads them from this computer.
+        - `telegram`, `line`, `email`, or the delivery agent's ids for the owner's linked ones: through the link to the
+          site's delivery agent, carrying the lower of `style` and `cap` (phemacast/core/notices.py `chosen`), so text
+          the notice's sources keep on the computer never reaches the link.
+
+        Without `destinations`: the desktop and the phones, as before release 0.3. The answer says each destination's
+        state when the caller named them."""
+        named = destinations is not None
+        asked = list(dict.fromkeys(destinations or ('desktop', 'phone')))
+        off = [item for item in asked if item in OFF_COMPUTER or DESTINATION_ID.fullmatch(str(item))]
         with self.notify_lock:
             now = time.time()
             self.notified = [at for at in self.notified if now - at < 60]
             if len(self.notified) >= NOTIFY_LIMIT:
                 raise ManagerError('Too many notifications this minute; try again shortly.')
-            if not self.show_notification(title, body, 'Retis MAS Manager'):
+            shown = 'desktop' in asked and bool(self.show_notification(title, body, 'Retis MAS Manager'))
+            if 'desktop' in asked and not shown and not off:
                 raise ManagerError('This computer has no notifier the Manager can use.')
             self.notified.append(now)
-        pushed = self.push_devices(sender) if sender else 0
-        return {'status': 'shown', **({'pushed': pushed} if pushed else {})}
+        states: dict[str, str] = {}
+        if 'desktop' in asked:
+            states['desktop'] = 'shown' if shown else 'failed'
+        pushed = self.push_devices(sender) if sender and 'phone' in asked else 0
+        if 'phone' in asked:
+            states['phone'] = 'pushed' if pushed else 'not-linked'
+        if off:
+            states.update(self.deliver_off(off, sender, style, cap, title, body, brief, account=account, site=site))
+        answer = {'status': 'shown' if shown else 'passed on', **({'pushed': pushed} if pushed else {})}
+        return {**answer, 'destinations': states} if named else answer
+
+    def deliver_off(self, off, sender, style, cap, title, body, brief, *, account='', site='') -> dict:
+        """The off-computer part of `notify`: what may leave, handed to the link. 'offline' without a link."""
+        link = self.plaza_link
+        if link is None or not hasattr(link, 'deliver'):
+            return {key: 'offline' for key in off}
+        used, title, body = chosen(style, cap, title, body, brief)
+        name = 'Retis Terminal' if sender == 'terminal' else ' '.join(part.capitalize() for part in sender.split('-'))
+        message = {'destinations': off, 'style': used, 'from': name[:60]}
+        if used != 'none':
+            message.update(title=title, body=body)
+        return link.deliver(message, account=account, site=site)
 
     def push_devices(self, sender: str) -> int:
         """Start the fixed push to each paired device that asked for them and sees `sender`; how many were started.
@@ -522,15 +674,32 @@ class MasManager(Pulser):
     def remote(self, operation: str, parameters: dict) -> dict:
         """For a program on this computer: every agent the owner's other computers, paired with this Manager, share with
         it (`mas_remote_components`), or one operation an agent there lists for its peers, sent through the pairing
-        (`mas_remote_call`, computers.py), whichever agent it is (docs/plans/agents-across-computers.md, P1). That
-        computer's door decides again (D1: no roles on the same network in the open version, its roles in enterprise);
-        nothing is kept here."""
+        (`mas_remote_call`, computers.py), whichever agent it is (docs/plans/agents-across-computers.md, P1), on this
+        network or through Pipeline (P3). That computer's door decides again (D1: no roles on the same network in the
+        open version, its roles with roles on; through Pipeline, Plaza's grant by role in either edition); nothing is
+        kept here."""
         computers = self.computers
         if computers is None:
             raise ManagerError('This Manager pairs with no other computers.')
+        if operation == 'mas_remote_call':
+            # Only an operation the sender declares it calls there (`meta.remote_calls`), as `mas_site_call` checks.
+            sender = parameters['sender']
+            if parameters['operation'] not in D.remote_calls(self._served(sender)):
+                raise ManagerError(f"{sender} does not declare {parameters['operation']} among the calls it makes on "
+                                   'your other computers.')
+        if operation == 'mas_file_send':
+            # Files too: only a program that declares it sends them (`meta.sends_files`; files.py).
+            sender = parameters['sender']
+            if not D.sends_files(self._served(sender)):
+                raise ManagerError(f'{sender} does not declare that it sends files to your other computers.')
+        if not self.remote_slots.acquire(blocking=False):
+            raise ManagerError(REMOTE_BUSY)
         try:
             if operation == 'mas_remote_components':
                 return {'components': computers.components(parameters.get('components') or [])}
+            if operation == 'mas_file_send':
+                LOG.info('%s sends a file to another computer', parameters['sender'])
+                return computers.send_file(parameters['computer'], parameters['path'], parameters.get('note') or '')
             LOG.info('%s calls %s on another computer: %s', parameters['sender'], parameters['component'], parameters['operation'])
             return computers.call(parameters['computer'], parameters['component'], parameters['operation'],
                                   parameters.get('parameters') or {})
@@ -538,10 +707,42 @@ class MasManager(Pulser):
             raise ManagerError("That computer didn't answer in time.") from None
         except (ValueError, RuntimeError) as error:
             raise ManagerError(str(error)) from error
+        finally:
+            self.remote_slots.release()
+
+    def _served(self, sender: str) -> dict:
+        """The descriptor a program on this computer serves it, read through the door now (`door.describe`)."""
+        import asyncio
+        door = self.door
+        if door is None or door.loop is None or not door.loop.is_running():
+            raise ManagerError('The Manager is starting; try again in a moment.')
+        try:
+            return asyncio.run_coroutine_threadsafe(door.describe(sender), door.loop).result(6)[1]
+        except Exception as error:  # not running, or not answering
+            raise ManagerError(f'{sender} is not answering on this computer.') from error
+
+    def pair_back(self, device: str):
+        """Pair with a computer the owner approved here both ways, in the background: that computer approves it by
+        itself once its owner confirms the first pairing there. Why it didn't go shows on the device's row, with Try
+        again (`mas_device_pair_back`)."""
+        back, computers = self.devices.back(device), self.computers
+        if back is None:
+            return
+
+        def run():
+            try:
+                if computers is None:
+                    raise ManagerError('This Manager pairs with no other computers.')
+                computers.pair_back(back['manager'], back['pin'])
+                self.devices.back_result(device, None)
+            except Exception as error:  # the owner's page says why, and offers to try again
+                self.devices.back_result(device, str(error) or 'That computer did not answer.')
+        threading.Thread(target=run, name='mas-pair-back', daemon=True).start()
 
     def other_computers(self, operation: str, parameters: dict) -> dict:
-        """The owner's page: the Managers on this network and the computers asked or paired (`mas_computers`), asking
-        one to pair (`mas_computer_pair`; its owner approves the code there) and forgetting one."""
+        """The owner's page: the Managers on this network or through Plaza, and the computers asked or paired (`mas_computers`), asking
+        one to pair (`mas_computer_pair`; its owner approves the code there), confirming it here (`mas_computer_confirm`)
+        and forgetting one."""
         computers = self.computers
         if computers is None:
             raise ManagerError('This Manager pairs with no other computers.')
@@ -550,6 +751,10 @@ class MasManager(Pulser):
                 return computers.listing()
             if operation == 'mas_computer_pair':
                 return computers.pair(parameters['manager'])
+            if operation == 'mas_computer_confirm':
+                return computers.confirm(parameters['manager'])
+            if operation == 'mas_computer_send_file':
+                return computers.start_sending(parameters['manager'], parameters['path'])
             return computers.forget(parameters['manager'])
         except TimeoutError:
             raise ManagerError("That computer didn't answer in time.") from None
@@ -573,6 +778,8 @@ class MasManager(Pulser):
                      'platform': self.manager.platform},
             # This MAS Manager's own name, when it has one (`rename`).
             'manager': self.manager_name(),
+            # Its own version, from the build it came with ('' run from a checkout).
+            'version': own_version(),
             'parts_list': {'sequence': parts.get('sequence'), 'issued_at': parts.get('issued_at'),
                            'publisher': parts.get('publisher'), 'signed_level': parts.get('signed_level') or '',
                            'required_level': self.parts_list_level(), **self.parts_check,

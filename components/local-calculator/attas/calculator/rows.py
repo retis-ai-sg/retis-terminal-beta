@@ -27,6 +27,14 @@ variant over named row fields, computed with the same engine over the whole hist
 rows_derive, rows_rank and rows_stats (LSEG Workspace gaps 1 and 4, 2026-12-08) serve the screener and the peers
 page: a derived column such as market cap (shares × close), a percentile score over several fields, and an industry's
 medians with where one listing stands among them. Each is a fixed operation on named fields, never an expression.
+
+rows_volume_curve (release 0.3 T14, D44) works out a market's usual intraday volume curve from intraday bars, as a VWAP
+order follows it: the Strategy Producer has it made from the 5-minute bars of the last 20 trading days the person's
+Terminal supplied (Alvin, 2026-12-12: "Strategy Producer", "20 days"), and the curve goes with the order, since the
+Order Processor fetches no data.
+
+rows_pair_stats (ADS plan A5c, 2026-12-12) gives every pair of a set its correlation, covariance and hedge statistics
+over pushed daily returns, folded on the days both instruments have (pair_stats.py).
 """
 import bisect
 import copy
@@ -36,6 +44,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from jsonschema import Draft202012Validator
 from .catalog import CALCULATIONS, resolve_parameters as study_parameters
+from .pair_stats import DEFAULT_WINDOWS as PAIR_WINDOWS, MAX_CALENDAR, MAX_PAIRS, rows_pair_stats
 
 PULSE = 'calculate_rows'
 MAX_ROWS = 5000
@@ -97,6 +106,9 @@ def calculation(name, title, parameters, required, output, description, rows=MAX
 UNITS = {'minute': 1440, 'hour': 24, 'day': 1, 'week': 52, 'month': 12}
 MONTH_SIZES = (1, 2, 3, 4, 6, 12)
 CLOCK = r'^([01][0-9]|2[0-3]):[0-5][0-9]$'
+# A volume curve's buckets divide the day evenly; its days are at most a quarter's trading days.
+CURVE_BUCKETS = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60]
+CURVE_MOST_DAYS = 60
 
 
 # Every calculate variant over row fields: the sentiment ones need event metadata a row study does not carry.
@@ -188,6 +200,25 @@ ROW_CALCULATIONS = {c['name']: c for c in [
         'from (a time) keeps only the rows at or after it. Times are ISO 8601 with a UTC offset, epoch seconds or a date '
         '(that day\'s UTC midnight); rows without one are skipped and a repeated time fails. Each instrument is computed '
         'apart when instrument names its field. Values match calculate exactly: the same engine.', RESAMPLE_MAX_ROWS),
+    calculation('rows_volume_curve', 'Volume curve', {
+        'timestamp': {**FIELD, 'default': 'timestamp'}, 'volume': {**FIELD, 'default': 'volume'}, 'instrument': FIELD,
+        'timezone': {'type': 'string', 'minLength': 1, 'maxLength': 64, 'default': 'UTC'},
+        'session_start': {'type': 'string', 'pattern': CLOCK, 'default': '00:00'},
+        'bucket_minutes': {'enum': CURVE_BUCKETS, 'default': 5},
+        'days': {'type': 'integer', 'minimum': 1, 'maximum': CURVE_MOST_DAYS, 'default': 20},
+        'until': ROWS_TIME}, [],
+        'One row per bucket that traded, in clock order from session_start: instrument (when named), time (the bucket\'s '
+        'start, HH:MM in timezone) and weight (its share of a day\'s volume, the mean over the days used, to 8 places; '
+        'each instrument\'s weights add up to 1). details: input_count, skipped (rows without a time or a volume), later '
+        '(rows of days that had not ended by until) and curves, one per instrument: days used, first_day and last_day.',
+        'The day\'s usual volume curve, as a VWAP order follows it. Intraday bars, each with its own volume (not the '
+        'session\'s running total), fall in bucket_minutes buckets counted in timezone from session_start; a trading day '
+        'runs from one session_start to the next. The newest days trading days that traded at all are used, and with '
+        'until (a time) only those that had ended by then, so a session still trading is left out. Each day\'s buckets '
+        'become shares of that day\'s volume, and a bucket\'s weight is the mean of its shares over those days, so a busy '
+        'day counts as much as a quiet one. A bucket with no volume on any of them is left out. Times are ISO 8601 with a '
+        'UTC offset or epoch seconds; a date has no time of day and fails. Each instrument is worked out apart when '
+        'instrument names its field.', RESAMPLE_MAX_ROWS),
     calculation('rows_derive', 'Derive columns', {
         'columns': {'type': 'array', 'minItems': 1, 'maxItems': MAX_DERIVED, 'items': DERIVED},
         'fields': fields(MAX_FIELDS + MAX_DERIVED)}, ['columns'],
@@ -219,8 +250,33 @@ ROW_CALCULATIONS = {c['name']: c for c in [
         'numbers gives null. focus names one row (the first whose field equals value): only its group is returned, with '
         'its own value, how far it is from the group median in percent of the median, and its percentile in the group '
         '(the share of the group\'s numbers at or below it). Groups keep first-seen order unless sorted; limit after.'),
+    calculation('rows_pair_stats', 'Pair statistics', {
+        'instrument': {**FIELD, 'default': 'instrument'}, 'time': {**FIELD, 'default': 'time'},
+        'value': {**FIELD, 'default': 'value'}, 'since': FIELD,
+        'returns': {'enum': ['simple', 'log'], 'default': 'simple'},
+        'windows': {'type': 'array', 'minItems': 1, 'maxItems': 8, 'uniqueItems': True,
+                    'items': {'type': 'integer', 'minimum': 3, 'maximum': 1000}, 'default': list(PAIR_WINDOWS)},
+        'pairs': {'type': 'array', 'minItems': 1, 'maxItems': MAX_PAIRS,
+                  'items': {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': {'type': 'string', 'minLength': 1, 'maxLength': 64}}},
+        'calendar': {'type': 'array', 'minItems': 1, 'maxItems': MAX_CALENDAR,
+                     'items': {'type': 'string', 'pattern': r'^[0-9]{4}-[0-9]{2}-[0-9]{2}'}},
+        'hedge_min_days': {'type': 'integer', 'minimum': 20, 'maximum': 1000, 'default': 60}}, [],
+        'One row per pair, the instruments in alphabetical order: instrument_a, instrument_b, as_of (the calendar\'s last '
+        'day), status (ready, skipped when every window is short, no_returns), then correlation_<N>, covariance_<N> and '
+        'days_<N> for each window, then hedge_days, beta, alpha, spread_z, half_life, adf_pvalue and r_squared. details: '
+        'input_count, instruments, pairs, as_of, calendar_days, the count of each status and each window\'s days needed.',
+        'Correlation and covariance (sample) of two instruments\' daily returns over each window (default 20, 60, 90 and '
+        '252 days), for every pair of the instruments in the rows or the pairs named (at most 5,000; 120 instruments). '
+        'Each row is one instrument\'s return (value, simple or log) to a day (time), optionally from a day (since). A day '
+        'one instrument has no return for is folded into the next day both have, each side compounded; a return whose since '
+        'is not its instrument\'s previous row breaks its chain, and no observation spans a break. A window is the last N '
+        'days of calendar (default every day in the rows) and needs two thirds of its days as observations, else it is '
+        'null. The hedge is fitted by least squares on log prices built from the folded returns, the first instrument on '
+        'the second, over the longest window that counts and has at least hedge_min_days days (default 60): beta, alpha, '
+        'the spread\'s last value over its deviation (spread_z), its half-life in days, the ADF p-value and r².',
+        RESAMPLE_MAX_ROWS),
 ]}
-LONG_ROW_CALCULATIONS = ('rows_resample', 'rows_studies')
+LONG_ROW_CALCULATIONS = ('rows_resample', 'rows_studies', 'rows_volume_curve', 'rows_pair_stats')
 ROW_CALCULATION_NAMES = list(ROW_CALCULATIONS)
 
 
@@ -361,6 +417,22 @@ def resolve_parameters(name, parameters):
             raise ValueError('Invalid rows_resample parameters: each field needs a name of its own.')
     if name == 'rows_studies':
         result['studies'] = checked_studies(result)
+    if name == 'rows_volume_curve':
+        try:
+            ZoneInfo(result['timezone'])
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError('Invalid rows_volume_curve parameters: timezone must be an IANA timezone.') from None
+        named = [result['timestamp'], result['volume']] + ([result['instrument']] if 'instrument' in result else [])
+        if len(set(named)) != len(named) or set(named[2:]) & {'time', 'weight'}:
+            raise ValueError('Invalid rows_volume_curve parameters: each field needs a name of its own, and the '
+                             'instrument field is not time or weight.')
+        if 'until' in result:
+            from .pushed import row_time
+            try:
+                row_time(result['until'])
+            except (ValueError, TypeError, OverflowError):
+                raise ValueError('Invalid rows_volume_curve parameters: until is ' + text(result['until']) + '; send '
+                                 'ISO 8601 with a UTC offset, a date or epoch seconds.') from None
     return result
 
 
@@ -967,9 +1039,64 @@ def rows_stats(rows, p):
     return result, columns, details
 
 
+def rows_volume_curve(rows, p):
+    from .pushed import row_time
+    zone = ZoneInfo(p['timezone'])
+    hours, minutes = map(int, p['session_start'].split(':'))
+    opening, size, group = timedelta(hours=hours, minutes=minutes), p['bucket_minutes'], p.get('instrument')
+    until = row_time(p['until']) if 'until' in p else None
+    days, skipped, later = {}, 0, 0
+    for index, row in enumerate(rows):
+        moment, day = instant(row.get(p['timestamp']), zone)
+        volume = number_of(row, p['volume'], index, 'volume curves')
+        if moment is None and day is None or volume is None:
+            skipped += 1
+            continue
+        if moment is None:
+            raise ValueError('Row ' + str(index) + ': ' + text(row.get(p['timestamp'])) + ' is a date; a volume curve '
+                             'needs intraday bars, each with its time of day.')
+        if volume < 0:
+            raise ValueError('Row ' + str(index) + ': ' + p['volume'] + ' is below 0.')
+        who = row.get(group) if group else None
+        if group and not blank(who) and kind(who) is None:
+            raise ValueError('Row ' + str(index) + ': ' + group + ' holds an object or list; name the instrument field.')
+        wall = moment.astimezone(zone).replace(tzinfo=None) - opening
+        trading = wall.date()
+        if until is not None:
+            ends = (datetime.combine(trading + timedelta(days=1), time()) + opening).replace(tzinfo=zone)
+            if ends.timestamp() > until:
+                later += 1
+                continue
+        bucket = (wall.hour * 60 + wall.minute) // size
+        buckets = days.setdefault(None if blank(who) else (kind(who), who), {}).setdefault(trading, {})
+        buckets[bucket] = buckets.get(bucket, 0) + volume
+    start = hours * 60 + minutes
+    result, curves = [], []
+    for who, by_day in days.items():
+        used = sorted(day for day, buckets in by_day.items() if sum(buckets.values()) > 0)[-p['days']:]
+        if not used:
+            continue
+        shares = {}
+        for day in used:
+            total = math.fsum(by_day[day].values())
+            for bucket, volume in by_day[day].items():
+                shares.setdefault(bucket, []).append(volume / total)
+        for bucket in sorted(shares):
+            weight = round(math.fsum(shares[bucket]) / len(used), 8)
+            if weight > 0:
+                clock = (start + bucket * size) % 1440
+                result.append({**({group: who[1] if who else None} if group else {}),
+                               'time': f'{clock // 60:02d}:{clock % 60:02d}', 'weight': weight})
+        curves.append({**({'instrument': who[1] if who else None} if group else {}), 'days': len(used),
+                       'first_day': used[0].isoformat(), 'last_day': used[-1].isoformat()})
+    columns = ([group] if group else []) + ['time', 'weight']
+    return result, columns, {'input_count': len(rows), 'skipped': skipped, 'later': later, 'curves': curves}
+
+
 RUNNERS = {'rows_filter': rows_filter, 'rows_pivot': rows_pivot, 'rows_totals': rows_totals, 'rows_window': rows_window,
            'rows_resample': rows_resample, 'rows_studies': rows_studies,
-           'rows_derive': rows_derive, 'rows_rank': rows_rank, 'rows_stats': rows_stats}
+           'rows_derive': rows_derive, 'rows_rank': rows_rank, 'rows_stats': rows_stats,
+           'rows_volume_curve': rows_volume_curve, 'rows_pair_stats': rows_pair_stats}
 
 
 def calculate(name, rows, parameters):

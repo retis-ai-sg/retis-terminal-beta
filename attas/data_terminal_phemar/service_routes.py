@@ -106,7 +106,7 @@ def named_route(store, user, agent, pulse):
 async def source_routes(network, store, user, agent, pulse, parameters, *, named=True):
     """Every place to ask for one data source request, in order. `named`: the agent the request names first;
     otherwise (a data panel left on automatic) place order from the start, that agent first within its place."""
-    from .local_sources import serves
+    from .local_sources import serves, serves_model
     from .source_keys import route as own_key, source_of
     first = named_route(store, user, agent, pulse)
     source = source_of(agent).get('source_id')
@@ -115,25 +115,35 @@ async def source_routes(network, store, user, agent, pulse, parameters, *, named
         return [first]
     others, own_found = [], first['connection'] == 'own'
     local = bool(getattr(network, 'local_clients', None))
-    # The agents Plaza trusts for this account that offer this pulse (only they can answer), with each one's source,
-    # and this computer's programs that offer it.
-    for entry in await directory(user['token'], pulse=pulse, trusted=True, view='pulse', keys=('data_source',)):
-        if entry.get('id') == agent.get('id') or source_of(entry).get('source_id') != source or not serves(entry, pulse, parameters):
+    # The agents Plaza trusts for this account that offer this pulse, with each one's source, and this computer's
+    # programs that offer it. For a data_fetch, also the trusted sources that publish only their definitions, as the
+    # source list finds them (network.data_sources, its two narrowed searches): such a source answers nothing itself, but
+    # the person's own key reads its vendor, so it is asked only that way (a local copy that holds no key, such as Local
+    # Fugle, never reached FugleDataSource on the person's own key; Alvin: "Approve it", 2026-12-14).
+    listing = getattr(network, 'data_sources', None)
+    if pulse == 'data_fetch' and listing is not None:
+        entries = await listing(user['token'])
+    else:
+        entries = await directory(user['token'], pulse=pulse, trusted=True, view='pulse', keys=('data_source',))
+    for entry in entries:
+        if entry.get('id') == agent.get('id') or source_of(entry).get('source_id') != source:
             continue
+        fetches = serves(entry, pulse, parameters)
         if entry.get('localId'):
-            if local:  # programs are listed only where this Terminal finds them
+            if local and fetches:  # programs are listed only where this Terminal finds them
                 others.append(route(entry, 'local'))
             continue
         # A source on Plaza: the person's own key when their setting for this source says so (one key, asked once),
-        # else that agent. A source that needs a key no one saved is left out, as it is asked nothing without one.
+        # else that agent, when it answers this pulse itself. A source that needs a key no one saved is left out, as it
+        # is asked nothing without one.
         try:
             own = own_key(store, user, entry) if pulse == 'data_fetch' else None
         except HTTPException:
             continue
-        if own and not own_found:
+        if own and not own_found and serves_model(entry, parameters):
             own_found = True
             others.append(route(entry, 'own', own=own))
-        elif not own:
+        elif not own and fetches:
             others.append(route(entry, 'source'))
     others = in_order(network, others)[:MAX_PLACES]
     if named:

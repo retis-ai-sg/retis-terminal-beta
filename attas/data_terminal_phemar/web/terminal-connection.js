@@ -1,5 +1,5 @@
 import {terminalHeaders} from './terminal-session.js';
-import {t,setUIText,currentLocale} from './i18n.js';
+import {t,label,setUIText,currentLocale} from './i18n.js';
 import {activateWindowSession,addNextStep} from './window-signin.js';
 import {passwordForm} from './password-signin.js';
 import {signedOutNote} from './window-signed-out.js';
@@ -52,6 +52,9 @@ function plazaHost(){
 }
 let shown=null;  // the access step on screen, redrawn in a language chosen later
 let refusedHere=null;  // Plaza's reason for refusing this window's latest sign-in (password-signin.js)
+// A window whose account was deleted on Plaza (account_deletion.DELETED_REASON) says so in its title, and points to
+// another account rather than to the Plaza owner (Alvin, 2026-12-16, "Say it was deleted").
+const DELETED_REASON='This account was deleted on Plaza, so this Terminal removed its data here.';
 function render(state,panel,status,button){
   shown=state;
   // A signed-in window that loaded before its account's approval came back: it catches up now (connected.js), and
@@ -69,6 +72,7 @@ function render(state,panel,status,button){
   // Plaza refused this window's latest sign-in, or signed the window out, for a reason of its own (an account the
   // Plaza owner blocked): that reason leads the panel in place of this Terminal's own access step.
   const refused=panel.matches('[data-plaza-access]')&&!state.blocked&&(refusedHere?{title:'Plaza refused this sign-in',reason:refusedHere}
+    :state.refused===DELETED_REASON?{title:'This account was deleted',reason:state.refused,next:'Sign in with another account.'}
     :state.refused?{title:'Plaza signed this window out',reason:state.refused}:null);
   panel.classList.toggle('is-refused',!!refused);
   // This window was signed in until the Terminal signed it out (its sign-in ended, or another tab signed it out): it
@@ -78,7 +82,7 @@ function render(state,panel,status,button){
   if(step)step.textContent=refused||ended?'':stage.step?t(stage.step):'';
   if(title)title.textContent=refused?t(refused.title):ended?t('This window was signed out'):t(stage.title,plazaHost());
   const parts=[];
-  if(refused)parts.push(t(refused.reason),t('Use another account, or ask the Plaza owner.'));
+  if(refused)parts.push(t(refused.reason),t(refused.next||'Use another account, or ask the Plaza owner.'));
   else if(ended)parts.push(t(ended.elsewhere?'It was signed out in another tab.':'Its Plaza sign-in ended.'),
     t('Sign in again; its data browsers and strategies come back.'));
   else{
@@ -205,7 +209,7 @@ async function initialize(){
   if(connect){connect.dataset.loaded='true';clearTimeout(timer);check();}
   const checkbox=document.querySelector('[data-network-local]:not([data-loaded])');if(!checkbox)return;
   checkbox.dataset.loaded='true';
-  try{const state=await api('/api/network',undefined,'GET');checkbox.checked=state.preferLocal;const text=state.routes.map(route=>route.route==='lan'?'Local network':route.route==='local'?'This computer':'Internet');const status=document.querySelector('[data-network-status]');if(status)status.textContent='Direct HTTPS · '+[...new Set(text)].join(', ');}
+  try{const state=await api('/api/network',undefined,'GET');checkbox.checked=state.preferLocal;const text=state.routes.map(route=>route.route==='lan'?'Local network':route.route==='local'?'This computer':'Internet');const status=document.querySelector('[data-network-status]');if(status)status.innerHTML=label('Direct HTTPS')+' · '+[...new Set(text)].map(name=>label(name)).join(', ');}
   catch{}
 }
 const observer=new MutationObserver(initialize);

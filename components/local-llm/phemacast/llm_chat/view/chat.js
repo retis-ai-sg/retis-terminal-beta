@@ -27,7 +27,7 @@ const bridge=globalThis.phemacastAgentView;
 const root=document.querySelector('#local-chat');
 if(!bridge||!root)return;
 const kit=globalThis.phemacastListDetail;
-if(!kit||typeof kit.mountListDetail!=='function'){root.textContent='This view release lacks its list-detail kit.';return;}
+if(!kit||typeof kit.mountListDetail!=='function'){root.textContent=String(bridge.context?.locale||'').startsWith('zh')?'這個檢視版本缺少清單元件。':'This view release lacks its list-detail kit.';return;}
 const REF='local-chat',POLL_MS=400,CALL_SECONDS=60,FILE_SECONDS=120,ACTIVE=['waiting','writing'];
 const ZH={'Something went wrong.':'發生錯誤。','Local Chat':'本機對話','Chat':'對話','Admin':'管理','New conversation':'新對話','How to Use':'使用說明','Conversations':'對話',
  'Conversation':'對話','Changed':'更新','Search conversations':'搜尋對話','No conversations yet.':'還沒有對話。','answering':'回答中',

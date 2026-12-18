@@ -353,7 +353,8 @@ def manager_state():
 
 def manager_command():
     # No --port: the manager keeps its last port while free, else takes one the system has free. The app reaches it
-    # through its private channel (control.json in its state folder) and the Terminal finds it by Bonjour.
+    # through its private channel (control.json in its state folder) and the Terminal finds it from its record
+    # (phemacast/network/records.py).
     command = [sys.executable, '-m', 'attas.mas_manager', '--state', str(manager_state()), '--terminal-runtime', str(RUNTIME)]
     if COMPONENTS.is_dir():
         command += ['--included-components', str(COMPONENTS)]
@@ -696,12 +697,19 @@ def report(folder=None):
     return {'report': str(output)}
 
 
+# The app's Python on Windows runs under Retis names (scripts/build_desktop_app.py WINDOWS_RUNTIME): the
+# console one and the one with no window. A kit run with another Python has pythonw.exe beside python.exe.
+WINDOWLESS = ('RetisRuntimeW.exe', 'pythonw.exe')
+
+
 def background_python(system=None):
-    """The app's Python for work with no window: pythonw.exe on Windows, so no console opens at login."""
+    """The app's Python for work with no window on Windows (RetisRuntimeW.exe, or pythonw.exe beside another Python),
+    so no console opens at login."""
     if (system or os.name) == 'nt':
-        windowless = Path(sys.executable).with_name('pythonw.exe')
-        if windowless.is_file():
-            return str(windowless)
+        for name in WINDOWLESS:
+            windowless = Path(sys.executable).with_name(name)
+            if windowless.is_file():
+                return str(windowless)
     return sys.executable
 
 
@@ -712,7 +720,8 @@ def login_item():
         return Path.home() / 'Library' / 'LaunchAgents' / (LOGIN_LABEL + '.plist'), command
     if os.name == 'nt':
         # The installed app starts it through RetisMASManager.exe beside RetisTerminal.exe, which runs the same command:
-        # Windows' startup list then names Retis MAS Manager and its publisher, where it named pythonw.exe with none.
+        # Windows' startup list then names Retis MAS Manager and its publisher, where it named pythonw.exe with none; the
+        # manager itself then runs as RetisRuntimeW.exe, which Task Manager names Retis Terminal.
         launcher = Path(__file__).resolve().parents[1] / 'RetisMASManager.exe'
         if launcher.is_file():
             return None, [str(launcher)]

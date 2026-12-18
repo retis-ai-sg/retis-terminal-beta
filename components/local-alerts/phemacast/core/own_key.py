@@ -733,6 +733,11 @@ async def fetch_plan(network, agent, user, inputs, own, model, records, source_i
     arguments = query.get('arguments') if isinstance(query.get('arguments'), dict) else {}
     if not arguments.get('start') or not arguments.get('end'):
         return None
+    # The Consultant's plan (data_call_plan) answers a bar series only. A dated request naming no bar size, such as a
+    # listing's institutional trading over 45 days, takes the mapped path: planned, it got candle calls no mapping of
+    # its model reads (a walk on tw-001, 2026-12-13; Alvin: "Plan bar sizes only").
+    if not arguments.get('interval'):
+        return None
     mappings = await model_mappings(network, user['token'])
     projections = plan_projections(mappings, source_id, inputs['target_model'])
     if not projections:

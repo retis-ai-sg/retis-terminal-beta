@@ -22,6 +22,7 @@ MODES = ('own', 'source')
 HOST = re.compile(r'[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?')
 # An LLM provider an agent publishes (meta.llm_providers) is kept like a source, as `llm.<provider id>`.
 LLM = 'llm.'
+LANGUAGE_TAG = re.compile(r'[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}')
 PROVIDER_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 
 
@@ -191,6 +192,20 @@ def own_llm_key_ready(store, user, agent, provider_id):
     return True
 
 
+def key_note(info):
+    """What a source tells people about its key, such as the vendor plan it must come from (its card's `key_note`), and
+    that sentence in other languages ({language tag: text}, from its `translations`), bounded. The key row draws it
+    under the key field in the window's language; the Terminal reads none of it."""
+    def text(value):
+        return ' '.join(value.split())[:400] if isinstance(value, str) and value.strip() else ''
+    note = text(info.get('key_note'))
+    if not note:
+        return {}
+    languages = {tag: words for tag, fields in (list(info['translations'].items())[:8] if isinstance(info.get('translations'), dict) else ())
+                 if isinstance(tag, str) and LANGUAGE_TAG.fullmatch(tag) and isinstance(fields, dict) and (words := text(fields.get('key_note')))}
+    return {'keyNote': note, **({'keyNoteTranslations': languages} if languages else {})}
+
+
 def row(store, user, source, agents, policy):
     info = info_of(agents[0], source) if agents else {}
     access = direct(info)
@@ -218,7 +233,7 @@ def row(store, user, source, agents, policy):
             'maskedKey': (record or {}).get('masked', ''), 'vendorHosts': pinned or access['hosts'], 'pinned': bool(pinned),
             'ownKeySupported': bool(access['hosts']) and access['credential'] != 'none',
             'sourceKeySupported': info.get('operatorOwnedData') is True, 'streams': access['streams'],
-            'accessible': not reason, 'reason': reason}
+            'accessible': not reason, 'reason': reason, **key_note(info)}
 
 
 def save_source(store, user, source, body, agents):

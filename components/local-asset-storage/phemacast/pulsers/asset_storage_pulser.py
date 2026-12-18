@@ -49,7 +49,8 @@ from prompits.core.asset_collections import COLLECTIONS
 from prompits.core.asset_store import (PART_BYTES, TYPES, AssetError, AssetStore, Limits, Owner, Principal, decode,
                                        encode, public_view)
 from prompits.core.asset_stores import BACKEND_NAMES, BACKENDS, KINDS, AssetStores, backend_ready
-from prompits.core.deleted_accounts import DeletedAccounts, agent_owner, agent_request
+from prompits.core.deleted_accounts import agent_request
+from prompits.core.deleted_accounts_sync import SyncDeletedAccounts, agent_owner
 
 FILE_PULSES = ('asset_put', 'asset_put_part', 'asset_get', 'asset_list', 'asset_update', 'asset_delete', 'asset_usage')
 COLLECTION_PULSES = ('asset_rows_put', 'asset_rows_query', 'asset_vectors_put', 'asset_vectors_search', 'asset_graph_put',
@@ -107,7 +108,7 @@ class AssetStoragePulser(Pulser):
         self._accounts: Dict[str, tuple] = {}
         self._accounts_lock = threading.Lock()
         self.phema_library = None
-        self.deleted_accounts: Optional[DeletedAccounts] = None
+        self.deleted_accounts: Optional[SyncDeletedAccounts] = None
         for key in ('name', 'host', 'port', 'plaza_url'):
             if key in settings and key not in kwargs:
                 kwargs[key] = settings[key]
@@ -218,6 +219,8 @@ class AssetStoragePulser(Pulser):
             if isinstance(item, dict) and isinstance(item.get('_caller'), dict):
                 item['_caller']['_asset_verified'] = self._asset_marker
                 item['_caller']['_asset_delegation'] = copy.deepcopy(verified.get('delegation') or {})
+                # The name Plaza gave the caller, never the request's sender (a named agent's quota, recognize).
+                item['_caller']['_asset_agent_name'] = str(verified.get('agent_name') or '')
         return result
 
     def _owner_account(self) -> str:
@@ -271,7 +274,12 @@ class AssetStoragePulser(Pulser):
         if not account and user_id:
             account = user_id
         site_owner = bool(owner) and (account == owner or user_id == owner) or caller.get('auth_mode') == 'direct'
-        return Principal(agent_id=agent_id, user_id=user_id, account=account, site_owner=site_owner)
+        principal = Principal(agent_id=agent_id, user_id=user_id, account=account, site_owner=site_owner,
+                              agent_name=str(caller.get('_asset_agent_name') or '')[:80] if agent_id else '')
+        recognize = getattr(self.asset_store, 'recognize', None)
+        if callable(recognize):
+            recognize(principal)
+        return principal
 
     # ---- pulses ----------------------------------------------------------------------------------------------
 
@@ -564,7 +572,7 @@ class AssetStoragePulser(Pulser):
         if self.asset_mode != 'site':
             return []
         if self.deleted_accounts is None:
-            self.deleted_accounts = DeletedAccounts(agent_request(self), self._held_accounts, self._forget_account,
+            self.deleted_accounts = SyncDeletedAccounts(agent_request(self), self._held_accounts, self._forget_account,
                                                     keep=lambda: agent_owner(self))
         return self.deleted_accounts.maybe_forget()
 

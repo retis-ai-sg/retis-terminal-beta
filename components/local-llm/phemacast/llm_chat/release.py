@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from phemacast.agent_view import list_detail
+from phemacast.agent_view import list_detail_script
 from phemacast.agent_view.contracts import CAPABILITY
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY as PERMISSIONS
@@ -220,7 +221,7 @@ class PlainRelease(ViewRelease):
 
     def build(self, dependencies, directory):
         files = [Path(self.sources) / name for name in SCRIPTS]
-        text = '\n'.join([list_detail.plain_script(), *(path.read_text(encoding='utf-8') for path in files)])
+        text = '\n'.join([list_detail_script.plain_script(), *(path.read_text(encoding='utf-8') for path in files)])
         return text.encode('utf-8'), [list_detail.SCRIPT, *files]
 
 

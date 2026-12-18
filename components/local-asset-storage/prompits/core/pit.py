@@ -16,11 +16,7 @@ import copy
 from dataclasses import dataclass, field
 import os
 from typing import Any, Dict, List
-import requests
 import uuid
-
-
-PIT_REGISTER_TIMEOUT_SEC = 240
 
 
 @dataclass
@@ -37,23 +33,6 @@ class PitAddress:
         normalized = plaza_url.rstrip("/")
         if normalized not in self.plazas:
             self.plazas.append(normalized)
-
-    def to_ref(self, reference_plaza: str | None = None) -> str:
-        """Convert the value to ref."""
-        normalized_reference = str(reference_plaza).rstrip("/") if reference_plaza else ""
-        plazas = [str(item).rstrip("/") for item in self.plazas if item]
-        if normalized_reference and normalized_reference in plazas:
-            return str(self.pit_id)
-        if plazas:
-            return f"{self.pit_id}@{plazas[0]}"
-        return str(self.pit_id)
-
-    def matches(self, other: Any) -> bool:
-        """Return whether the value matches value."""
-        candidate = self.from_value(other)
-        if self.pit_id and candidate.pit_id:
-            return str(self.pit_id) == str(candidate.pit_id)
-        return self.to_ref() == candidate.to_ref()
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert the value to dict."""
@@ -179,33 +158,3 @@ class Pit(ABC):
             payload["agent_id"] = str(pit_id)
             payload["api_key"] = str(api_key)
         return payload
-
-    def register(
-        self,
-        plaza_url: str,
-        card: Dict[str, Any] | None = None,
-        address: str | None = None,
-        expires_in: int = 3600,
-        pit_type: str | None = None,
-        pit_id: str | None = None,
-        api_key: str | None = None,
-        accepts_inbound_from_plaza: bool | None = None,
-        timeout: int = PIT_REGISTER_TIMEOUT_SEC,
-    ) -> requests.Response:
-        """Register the value."""
-        payload = self.build_register_payload(
-            plaza_url=plaza_url,
-            card=card,
-            address=address,
-            expires_in=expires_in,
-            pit_type=pit_type,
-            pit_id=pit_id,
-            api_key=api_key,
-            accepts_inbound_from_plaza=accepts_inbound_from_plaza,
-        )
-        url = f"{plaza_url.rstrip('/')}/register"
-        if not url.startswith("https:"):
-            return requests.post(url, json=payload, timeout=timeout)  # tls: loopback (plain HTTP, no handshake)
-        from . import tls
-        with tls.requests_session() as session:  # Plaza is one of our own parts: the current link level
-            return session.post(url, json=payload, timeout=timeout)

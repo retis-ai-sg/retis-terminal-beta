@@ -1,6 +1,24 @@
 /** Versioned generic host. Application content still comes from its publisher. */
 import {AgentViewNode} from './node.mjs';
 import {CompositionViewChannel} from './composition-channel.mjs';
+// The media client calls use (call-client.mjs), captured with this host release: its size and digest are set at capture
+// (host_releases.py, esbuild --define), so the host loads only those exact bytes, and only when a call starts.
+const CALL_CLIENT=typeof PHEMACAST_CALL_CLIENT==='undefined'?null:PHEMACAST_CALL_CLIENT;
+export function callClientLoader(hostRelease,client=CALL_CLIENT){
+ if(!client||!/^[a-f0-9]{64}$/.test(hostRelease||'')||!/^[a-f0-9]{64}$/.test(client.digest||''))return null;
+ let loading=null;
+ return ()=>loading??=(async()=>{
+  const path='/api/agent-view-host-releases/'+hostRelease+'/call-client.mjs';
+  const response=await fetch(path,{credentials:'omit',redirect:'error',cache:'force-cache'});if(!response.ok)throw Error('The call client is unavailable.');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('');
+  if(bytes.length!==client.bytes||hash!==client.digest)throw Error('The call client changed.');
+  // The same content-addressed route checks the file again on every read, as it does for host.mjs. A page shown under a
+  // proxy's path imported this host under it, and a module import is not rewritten as a fetch is: use the same path.
+  const own=new URL(import.meta.url),host='/api/agent-view-host-releases/'+hostRelease+'/host.mjs';
+  return import(own.pathname.endsWith(host)?own.origin+own.pathname.slice(0,-host.length)+path:path);
+ })().catch(error=>{loading=null;throw error;});
+}
 // The host's own words, in the viewer's language (walk of 2026-11-18: a Chinese Terminal showed them in English).
 const WORDS={lost:{en:'This view lost its Phema connection.','zh-Hant':'此畫面與 Phema 的連線已中斷。','zh-Hans':'此画面与 Phema 的连接已中断。',
   ja:'このビューは Phema との接続を失いました。',es:'Esta vista perdió su conexión con el Phema.',fr:'Cette vue a perdu sa connexion au Phema.'},
@@ -32,8 +50,16 @@ export const VIEW_SETTLED='phemacast:agent-view-settled';
 /** The root of an open view announces this (bubbling) when what the view says is unsaved changes; `detail` is
  * {what, canSave} or null. The container asks the handle's `unsaved()` and `save()` before it closes the view. */
 export const VIEW_UNSAVED='phemacast:agent-view-unsaved';
+/** The root of an open view announces this (bubbling) when what the view says closing it removes changes; `detail` is
+ * {what} or null. The container asks the handle's `keeps()` before it closes the view, and asks the person first. */
+export const VIEW_KEEPS='phemacast:agent-view-keeps';
 
-export function mountAgentView(root,reference,context,{request,presentation,compositionContext,onPresentation,openPhema,places,openPlace,hostRelease,runtimeDigest,startTimeoutMs}){
+// `viewTitle()` names the view as the container shows it (its window's title, in the viewer's language), for the
+// container's own cards about the view, such as the save card.
+// `placeInstance(key)`: the container's instance of the same page at another of the view's places, for a call sent there
+// (`invokeAt`, place-calls.mjs); the view's composition channel is made over it as over the view's own instance.
+// `speech`: the container's speech-to-text adapter for call speech ({transcribe}), when this computer has one (W1).
+export function mountAgentView(root,reference,context,{request,presentation,compositionContext,onPresentation,openPhema,places,openPlace,placeInstance,hostRelease,runtimeDigest,startTimeoutMs,call,viewTitle,speech}){
  Object.assign(root.style,{display:'flex',flexDirection:'column',flex:'1',minHeight:'0',overflow:'hidden'});
  const target=root.querySelector('[data-agent-view-host]');
  Object.assign(target.style,{height:'100%',flex:'1',minHeight:'0'});
@@ -48,9 +74,18 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  label();reload.type='button';
  Object.assign(reload.style,{font:'inherit',color:'inherit',background:'transparent',border:'1px solid currentColor',borderRadius:'4px',padding:'2px 8px',cursor:'pointer'});
  stale.append(note,reload);target.parentNode.insertBefore(stale,target);
+ // Calls: the container's own adapter, else the media client captured with this host release; none, and a view's call is refused.
+ const client=call?.client||callClientLoader(hostRelease);
  const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,openPhema,places,openPlace,startTimeoutMs,onSettled:settled,
+  ...(typeof viewTitle==='function'?{viewTitle}:{}),
+  call:client?{client,...(call?.consent?{consent:call.consent}:{}),...(call?.speech||speech?{speech:call?.speech||speech}:{})}:null,
   onUnsaved:state=>{if(!closed&&root.isConnected)root.dispatchEvent(new CustomEvent(VIEW_UNSAVED,{bubbles:true,detail:state?{...state}:null}));},
+  onKeeps:state=>{if(!closed&&root.isConnected)root.dispatchEvent(new CustomEvent(VIEW_KEEPS,{bubbles:true,detail:state?{...state}:null}));},
   ...(compositionContext?{compositionChannel:value=>new CompositionViewChannel({...compositionContext(root,value),reference:value,onStale:()=>{if(!closed)stale.style.display='flex';}})}:{}),
+  // A place's channel: the same request adapter and place in the page, over that place's instance; it reads none of
+  // this window's page values or other panels.
+  ...(compositionContext&&typeof placeInstance==='function'?{placeInstance,placeChannel:(value,instance)=>{const {request,prefix}=compositionContext(root,value);
+   return new CompositionViewChannel({request,prefix,reference:value,instance:()=>instance});}}:{}),
   // Mounting replaces the target's children; bring the status back when it has something to say.
   onStatus:value=>{status.textContent=value;status.hidden=value==='Mounted';if(!status.hidden&&!status.isConnected)target.prepend(status);if(status.hidden)settled();}});
  const mount=()=>node.reload(reference).catch(error=>{if(closed)return;target.replaceChildren(status);status.hidden=false;status.textContent=say(error.message,presentation(root,context).locale);});
@@ -67,5 +102,8 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  const dispose=()=>{closed=true;clearTimeout(settling);removeEventListener('phemacast:presentation-changed',follow);stale.remove();node.dispose();};
  // Unsaved work the view reports (`unsaved()`: {what, canSave} or null) and its own save step (`save()`: never rejects).
  const unsaved=()=>closed?null:node.unsaved,save=options=>closed?Promise.resolve({saved:false,reason:'The view closed before it saved.'}):node.save(options);
- return Object.assign(dispose,{action:(name,input,options)=>node.action(name,input,options),actions:()=>node.actions,mountId:()=>node.mountId,preview,unsaved,save});
+ // What the view says closing it removes (`keeps()`: {what} or null; null once closed).
+ const keeps=()=>closed?null:node.keeps;
+ // The view's call, as the container sees it (`call()`: its state or null); the container may show it beside the view.
+ return Object.assign(dispose,{action:(name,input,options)=>node.action(name,input,options),actions:()=>node.actions,mountId:()=>node.mountId,preview,unsaved,save,keeps,call:()=>closed?null:node.call()});
 }

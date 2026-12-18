@@ -16,7 +16,6 @@ You need Retis Terminal 0.1.5-beta or later and an internet connection. You do t
 3. On the **Local yfinance** row, choose **Install**.
 4. Read the note below. If you agree, choose **Accept and install**.
 5. Wait until the row says **Running**. The download takes a few minutes, depending on your connection.
-6. On Windows, if Windows asks about network access, see [Windows firewall](#windows-firewall).
 
 Then [check it](#check-it).
 
@@ -35,12 +34,6 @@ Before it installs anything, Retis MAS Manager shows **Accept these terms first:
 - After that, Local yfinance reads Yahoo Finance from your computer.
 
 If your network blocks PyPI (for example a company proxy), Install fails. Try another network, or use [your own key](#without-local-yfinance).
-
-## Windows firewall
-
-The first time Retis Terminal opens, or the first time Local yfinance starts, Windows may show a **Windows Security Alert** naming **Python**. It's the Python that comes with Retis Terminal (in `%LOCALAPPDATA%\Programs\Retis Terminal\python`): Retis Terminal, Retis MAS Manager and Local yfinance all run with it, so Windows usually asks only once.
-
-Tick **Private networks**, untick **Public networks**, and choose **Allow access**. Local yfinance answers only programs on this computer; Windows asks because of the way your Terminal finds it on this computer.
 
 ## Check it
 

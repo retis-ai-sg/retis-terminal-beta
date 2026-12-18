@@ -20,7 +20,8 @@ What the app carries, so a user installs with a double-click and never needs a c
   pip/       pip, from the pip wheel python-build-standalone carries (its archive's pinned SHA-256 covers it), kept
              outside the Python's site-packages: only the manager runs it, to install a component's hashed lock
   python/    a relocatable CPython 3.13 (python-build-standalone, pinned in config/releases/desktop-python.json) with
-             only the libraries the Terminal imports, installed from config/releases/user-terminal-requirements.lock
+             only the libraries the Terminal imports, installed from config/releases/user-terminal-requirements.lock;
+             on Windows its two programs carry Retis names, icon and version information (WINDOWS_RUNTIME)
   a native shell: a Dock app with a menu-bar item on macOS (packaging/desktop/mac), a tray app on Windows (packaging/desktop/windows)
 
 macOS: one universal .app (arm64 + x86_64) in a .dmg, and the same app in an installer package (.pkg) whose
@@ -51,6 +52,7 @@ import re
 import shutil
 import ssl
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -91,7 +93,7 @@ PUBLIC_VERSION = re.compile(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')
 # build_user_terminal_package.NEVER_SHIP, since this script also builds from the public repository, which has no
 # builder (tests/test_relay_never_ships.py keeps the two equal).
 NEVER_SHIP = ('prompits/agents/pipeline.py', 'prompits/core/pipeline_plaza.py', 'prompits/core/pipeline_access.py',
-              'prompits/core/enterprise_roles.py')
+              'prompits/core/enterprise_roles.py', 'prompits/core/remote_mcp.py')
 # The enterprise edition's marker, which the app never carries: a copy of build_user_terminal_package.EDITION_MARKER
 # (tests/test_open_edition.py keeps the two equal). Without it the app is the open version (prompits/edition.py).
 EDITION_MARKER = 'prompits/enterprise-edition.json'
@@ -297,17 +299,35 @@ def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None):
 # Components the app ships for the MAS Manager to install (D3, D9): their code only, versioned as the app, each with the
 # notices of the libraries Install downloads. Local AssetStorage, Local RSS with its RSS Viewer, Local LLM and Local
 # Analyst joined Local yfinance and Local OpenStreetMap on 2026-11-27 (Alvin). Local Calculator joined on 2026-12-03,
-# and Local Alerts on 2026-12-09 (LSEG Workspace gaps doc rank 3), walked before it shipped. Local QuantLib stays out
-# of the 2026-12-09 release (Alvin: "Leave it out today").
+# and Local QuantLib on 2026-12-08 (Alvin: "Yes, ship it").
+# Local Alerts is prepared to join them (LSEG Workspace gaps doc rank 3, 2026-12-08); it ships with the next release
+# Alvin approves.
 # Local Trader stays out until a site the app reaches offers Trader View (Alvin, 2026-12-04).
+# Local Virtual Data joins them in release 0.3 (T12, D36-D40: "app and kit, open edition"); it ships with the release
+# Alvin approves.
+# This release (0.2.3) ships the same components as the other kit's latest update, each at main's version: Local
+# QuantLib, Local Virtual Data and Local Virtual Venue wait for release 0.3. Local Fugle was retired before it shipped
+# (Alvin, 2026-12-16: "Build P4"). Local Voice (docs/plans/forum-agent.md, P6) waits for faster-whisper's libraries in
+# its lock (build_components.VOICE_OPTIONAL) and for Alvin's yes to ship it.
 INCLUDED_COMPONENTS = ('local-yfinance', 'local-openstreetmap', 'local-asset-storage', 'local-rss', 'local-llm',
-                       'local-analyst', 'local-calculator', 'local-alerts')
+                       'local-analyst', 'local-calculator', 'local-alerts',
+                       'local-graph',  # Graph View, as in the kit (Alvin, 2026-12-14: "Ship Local Graph")
+                       'local-voice')  # asking a Persona by voice in a Forum room (Alvin, 2026-12-18: "Ship Local Voice")
 # The other kit ships the same components (Alvin, 2026-11-27), and the coding consultant, which this app and the
 # public package never carry (Alvin, 2026-12-13: "prepare release Claude and Codex consultant to kit"). Local Coding
 # Consultant replaces Local Claude Consultant and Local Codex Consultant there (plan coding-consultant-environments.md,
 # D3; Alvin, 2026-12-13: "add coding consultant phema to the kit"). This file is published with the app, so it names
 # no audience.
-TESTER_COMPONENTS = INCLUDED_COMPONENTS + ('local-coding-consultant',)
+# The kit ships its own components, each at main's version, and no more (Alvin, 2026-12-14: "make sure all component
+# in kit is the latest version from main", then "Whole kit from main"), with Local Graph ("Ship Local Graph"); release
+# 0.3's components wait for their own releases, and no Local Fugle ("No, I mean no Local Fugle should exist"). The kit
+# took this list on 2026-12-14; main takes it back on 2026-12-15 (Alvin: "Restore kit list"), so a kit built from main
+# ships no more than the last one did.
+TESTER_COMPONENTS = ('local-yfinance', 'local-openstreetmap', 'local-asset-storage', 'local-rss', 'local-llm',
+                     'local-analyst', 'local-calculator', 'local-alerts',
+                     'local-graph',  # Graph View (Alvin, 2026-12-14: "Ship Local Graph")
+                     'local-voice',  # Alvin, 2026-12-18: "Ship Local Voice"
+                     'local-coding-consultant')
 
 
 def add_manager(kit, version, included=INCLUDED_COMPONENTS):
@@ -548,9 +568,10 @@ def pip_folder(key, target, cache):
     return target
 
 
-def notices(python, key, target, extra=()):
+def notices(python, key, target, extra=(), kit=None):
     """THIRD_PARTY_NOTICES: each bundled library's name, version, license and license text (the Python's libraries,
-    then `extra` folders such as pip's); then Python's."""
+    then `extra` folders such as pip's); then Python's; then the call client's, which the kit's prebuilt host release
+    carries (phemacast/agent_view/host_releases.py, call-client-notices.txt)."""
     sections = [f'{PRODUCT} includes the following third-party software, unmodified, under their own licenses.\n']
     for info in [*sorted(site_packages(python, key).glob('*.dist-info')), *(i for folder in extra for i in sorted(Path(folder).glob('*.dist-info')))]:
         meta = (info / 'METADATA').read_text(encoding='utf-8', errors='replace')
@@ -567,6 +588,8 @@ def notices(python, key, target, extra=()):
                                      python / 'LICENSE.txt') if p.is_file()), None)
     sections.append('=' * 78 + '\nPython 3.13 (python-build-standalone) — PSF-2.0\n' +
                     (license_file.read_text(encoding='utf-8', errors='replace') if license_file else 'https://docs.python.org/3/license.html') + '\n')
+    for text in sorted(Path(kit).glob('prebuilt/**/call-client-notices.txt')) if kit else ():
+        sections.append('=' * 78 + '\n' + text.read_text(encoding='utf-8'))
     target.write_text('\n'.join(sections), encoding='utf-8', newline='\n')
     return target
 
@@ -648,6 +671,27 @@ def mac_icon(resources, work):
     run('iconutil', '-c', 'icns', iconset, '-o', resources / 'AppIcon.icns')
 
 
+# What macOS shows when the app first asks for the microphone and camera (calls, Forum V8). Info.plist carries the
+# development region's (zh_TW); each other language's InfoPlist.strings carries its own (mac_usage_strings).
+USAGE = {
+    'NSMicrophoneUsageDescription': {'zh_TW': '在您加入的通話中說話時使用麥克風。只有在您按下「允許」後才會開啟。',
+                                     'zh-Hans': '在您加入的通话中说话时使用麦克风。只有在您按下“允许”后才会开启。',
+                                     'en': 'Retis Terminal uses the microphone when you talk in a call you join. It turns on only after you press Allow.'},
+    'NSCameraUsageDescription': {'zh_TW': '在您加入的通話中顯示您的相機畫面。只有在您按下「允許」後才會開啟。',
+                                 'zh-Hans': '在您加入的通话中显示您的相机画面。只有在您按下“允许”后才会开启。',
+                                 'en': 'Retis Terminal shows your camera in a call you join. It turns on only after you press Allow.'},
+}
+
+
+def mac_usage_strings(resources):
+    """Each other language's InfoPlist.strings with the usage strings, beside the development region's in Info.plist."""
+    for language in ('zh-Hans', 'en'):
+        folder = resources / f'{language}.lproj'
+        folder.mkdir(exist_ok=True)
+        lines = [f'{key} = {json.dumps(words[language], ensure_ascii=False)};' for key, words in USAGE.items()]
+        (folder / 'InfoPlist.strings').write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+
+
 def info_plist(version):
     numeric = version.split('-')[0]
     entries = {'CFBundleName': PRODUCT, 'CFBundleDisplayName': PRODUCT, 'CFBundleIdentifier': BUNDLE_ID,
@@ -656,7 +700,8 @@ def info_plist(version):
                'LSMinimumSystemVersion': MAC_MINIMUM, 'NSHighResolutionCapable': True,
                'LSApplicationCategoryType': 'public.app-category.finance',
                'CFBundleDevelopmentRegion': 'zh_TW', 'CFBundleLocalizations': ['zh_TW', 'zh-Hans', 'en'],
-               'NSHumanReadableCopyright': 'Copyright © 2026 Retis. MIT License.'}
+               'NSHumanReadableCopyright': 'Copyright © 2026 Retis. MIT License.',
+               **{key: words['zh_TW'] for key, words in USAGE.items()}}
     import plistlib
     return plistlib.dumps(entries)
 
@@ -752,7 +797,8 @@ def build_mac(kit, out, *, version, cache, identity=None, notary_profile=None, i
     host_python = trees[native] / 'bin' / 'python3'
     compile_bytecode(host_python, resources / 'kit', resources / 'python' / 'lib' / 'python3.13')
     smoke_imports(resources / 'python' / 'bin' / 'python3', resources / 'kit', resources / 'pip')
-    notices(resources / 'python', 'mac', resources / 'THIRD_PARTY_NOTICES.txt', extra=(resources / 'pip',))
+    notices(resources / 'python', 'mac', resources / 'THIRD_PARTY_NOTICES.txt', extra=(resources / 'pip',), kit=resources / 'kit')
+    mac_usage_strings(resources)
     shutil.copyfile(LICENSE, resources / 'LICENSE.txt')
     # The menu-bar shell, for both architectures.
     slices = []
@@ -818,6 +864,193 @@ def smoke_imports(python, kit, pip=None):
 def windows_icon(target):
     from PIL import Image
     Image.open(ICON).convert('RGBA').save(target, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+
+
+# The bundled Python's two programs under Retis names. Windows names a program by its file's
+# version information wherever it asks or lists: the firewall's "allow this app" prompt (when sharing turns Bonjour
+# on), Task Manager and the startup list. python-build-standalone's say Python / Python Software Foundation. Python
+# finds its library from the folder its program is in, whatever the program is called; every program the app starts
+# runs sys.executable, so the MAS Manager and its components run under these names too. Firewall rules a person made
+# for an older install name python.exe or pythonw.exe in this folder: an update deletes those files, so the rules match
+# nothing; removing them needs administrator rights, which the per-user installer doesn't have (the install guide says
+# how).
+WINDOWS_RUNTIME = {'python.exe': 'RetisRuntime.exe', 'pythonw.exe': 'RetisRuntimeW.exe'}
+PUBLISHER = 'Retis AI Pte Ltd'
+RT_ICON, RT_GROUP_ICON, RT_VERSION = 3, 14, 16
+US_ENGLISH, UNICODE = 0x0409, 1200
+
+
+def rename_runtime(python):
+    """The Windows Python's programs under their Retis names. A ._pth file would hold the search path for the old
+    program's name and stop applying, so the build stops if the archive ever carries one."""
+    if any(python.glob('*._pth')):
+        raise SystemExit("The Windows Python carries a ._pth file; renaming its programs would change Python's path.")
+    for old, new in WINDOWS_RUNTIME.items():
+        (python / old).rename(python / new)
+
+
+def version_numbers(version):
+    """The app's version as Windows' four numbers: 0.1.9-beta is 0, 1, 9, 0."""
+    if not re.fullmatch(r'[0-9A-Za-z.+-]{1,40}', version):
+        raise SystemExit(f'Unexpected app version {version!r}.')
+    numbers = tuple(int(n) for n in (re.findall(r'\d+', version.split('-')[0].split('+')[0]) + ['0'] * 4)[:4])
+    if max(numbers) > 65534:
+        raise SystemExit(f'App version {version!r} does not fit Windows version numbers.')
+    return numbers
+
+
+def _padded(data):
+    return data + b'\0' * (-len(data) % 4)
+
+
+def _version_node(key, value=b'', children=(), text=False):
+    """One node of a Windows version resource: its length, its value's length (characters for text), whether it is
+    text, its key, its value and its children, each starting on a 4-byte boundary (VS_VERSIONINFO's layout)."""
+    data = _padded(b'\0' * 6 + key.encode('utf-16-le') + b'\0\0')
+    if value:
+        data = _padded(data) + value
+    for child in children:
+        data = _padded(data) + child
+    return struct.pack('<HHH', len(data), len(value) // 2 if text else len(value), 1 if text else 0) + data[6:]
+
+
+def version_resource(version, program, python):
+    """The version information for one of the Windows Python's programs: Retis Terminal, published by Retis AI, at
+    the app's version, keeping Python's copyright notice (the PSF License asks that it be kept) and saying which
+    Python it is. `python` is the program's own strings (Python's version and copyright)."""
+    numbers = version_numbers(version)
+    high, low = numbers[0] << 16 | numbers[1], numbers[2] << 16 | numbers[3]
+    # VS_FIXEDFILEINFO: signature, structure version, file and product versions, flags mask and flags, Windows NT,
+    # an application, no date.
+    fixed = struct.pack('<13I', 0xFEEF04BD, 0x00010000, high, low, high, low, 0x3F, 0, 0x00040004, 1, 0, 0, 0)
+    strings = {
+        'CompanyName': PUBLISHER,
+        'FileDescription': PRODUCT,
+        'FileVersion': '.'.join(map(str, numbers)),
+        'InternalName': Path(program).stem,
+        'LegalCopyright': python['LegalCopyright'],
+        'OriginalFilename': program,
+        'ProductName': PRODUCT,
+        'ProductVersion': version,
+        'Comments': f"Python {python['FileVersion']} from the Python Software Foundation (PSF License), as {PRODUCT}'s "
+                    'runtime.',
+    }
+    table = [_version_node(key, (text + '\0').encode('utf-16-le'), text=True) for key, text in strings.items()]
+    return _version_node('VS_VERSION_INFO', fixed, [
+        _version_node('StringFileInfo', children=[_version_node(f'{US_ENGLISH:04X}{UNICODE:04X}', children=table, text=True)], text=True),
+        _version_node('VarFileInfo', children=[_version_node('Translation', struct.pack('<HH', US_ENGLISH, UNICODE))], text=True),
+    ])
+
+
+def icon_resources(ico):
+    """An .ico file as a program's resources: each picture (RT_ICON 1, 2, ...) and the group naming them
+    (RT_GROUP_ICON 1), which Windows shows for the program."""
+    data = Path(ico).read_bytes()
+    reserved, kind, count = struct.unpack_from('<HHH', data)
+    if reserved or kind != 1 or not count:
+        raise SystemExit(f'{ico} is not an icon file.')
+    group, pictures = struct.pack('<HHH', 0, 1, count), {}
+    for index in range(count):
+        width, height, colours, _, planes, bits, size, offset = struct.unpack_from('<BBBBHHII', data, 6 + 16 * index)
+        if offset + size > len(data):
+            raise SystemExit(f'{ico} is cut short.')
+        pictures[(RT_ICON, index + 1)] = data[offset:offset + size]
+        group += struct.pack('<BBBBHHIH', width, height, colours, 0, planes, bits, size, index + 1)
+    return {(RT_GROUP_ICON, 1): group, **pictures}
+
+
+def _windows_version_strings(path, keys):
+    """A program's own version strings (Windows only)."""
+    import ctypes
+    from ctypes import wintypes
+    version = ctypes.WinDLL('version', use_last_error=True)
+    version.GetFileVersionInfoSizeW.argtypes = (wintypes.LPCWSTR, ctypes.c_void_p)
+    version.GetFileVersionInfoW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p)
+    version.VerQueryValueW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.UINT))
+    size = version.GetFileVersionInfoSizeW(str(path), None)
+    block = ctypes.create_string_buffer(size or 1)
+    if not size or not version.GetFileVersionInfoW(str(path), 0, size, block):
+        raise SystemExit(f'{path} carries no version information.')
+    pointer, length = ctypes.c_void_p(), wintypes.UINT()
+    if not version.VerQueryValueW(block, '\\VarFileInfo\\Translation', ctypes.byref(pointer), ctypes.byref(length)) or length.value < 4:
+        raise SystemExit(f'{path} names no language for its version information.')
+    language, codepage = struct.unpack('<HH', ctypes.string_at(pointer.value, 4))
+    found = {}
+    for key in keys:
+        if version.VerQueryValueW(block, f'\\StringFileInfo\\{language:04x}{codepage:04x}\\{key}', ctypes.byref(pointer),
+                                  ctypes.byref(length)) and length.value:
+            found[key] = ctypes.wstring_at(pointer.value, length.value).rstrip('\0')
+    missing = [key for key in keys if not found.get(key)]
+    if missing:
+        raise SystemExit(f"{path}'s version information has no {', '.join(missing)}.")
+    return found
+
+
+def _windows_resource_update(path, resources):
+    """Replace every resource of the given types in a program with `resources`, {(type, id): bytes} in US English
+    (Windows only: kernel32's resource update, on a program that isn't running and isn't signed yet)."""
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    names_found = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMODULE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    languages_found = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMODULE, ctypes.c_void_p, ctypes.c_void_p, wintypes.WORD, ctypes.c_void_p)
+    kernel32.LoadLibraryExW.restype = wintypes.HMODULE
+    kernel32.LoadLibraryExW.argtypes = (wintypes.LPCWSTR, wintypes.HANDLE, wintypes.DWORD)
+    kernel32.FreeLibrary.argtypes = (wintypes.HMODULE,)
+    kernel32.EnumResourceNamesW.argtypes = (wintypes.HMODULE, ctypes.c_void_p, names_found, ctypes.c_void_p)
+    kernel32.EnumResourceLanguagesW.argtypes = (wintypes.HMODULE, ctypes.c_void_p, ctypes.c_void_p, languages_found, ctypes.c_void_p)
+    kernel32.BeginUpdateResourceW.restype = wintypes.HANDLE
+    kernel32.BeginUpdateResourceW.argtypes = (wintypes.LPCWSTR, wintypes.BOOL)
+    kernel32.UpdateResourceW.argtypes = (wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, wintypes.WORD, ctypes.c_void_p, wintypes.DWORD)
+    kernel32.EndUpdateResourceW.argtypes = (wintypes.HANDLE, wintypes.BOOL)
+
+    def failed():
+        return ctypes.WinError(ctypes.get_last_error())
+
+    # What the program carries now, by type, id (or name) and language: loaded as data, never run.
+    module = kernel32.LoadLibraryExW(str(path), None, 0x2 | 0x20)  # LOAD_LIBRARY_AS_DATAFILE | AS_IMAGE_RESOURCE
+    if not module:
+        raise failed()
+    old = []
+    try:
+        for kind in sorted({kind for kind, _ in resources}):
+            names = []
+            name_callback = names_found(lambda _module, _kind, name, _param: names.append(
+                name if name <= 0xFFFF else ctypes.wstring_at(name)) or True)
+            kernel32.EnumResourceNamesW(module, kind, name_callback, None)  # none of this type: nothing to remove
+            for name in names:
+                language_callback = languages_found(lambda _module, _kind, _name, language, _param: old.append(
+                    (kind, name, language)) or True)
+                kernel32.EnumResourceLanguagesW(module, kind, name, language_callback, None)
+    finally:
+        kernel32.FreeLibrary(module)
+    update = kernel32.BeginUpdateResourceW(str(path), False)
+    if not update:
+        raise failed()
+    try:
+        for kind, name, language in old:
+            if not kernel32.UpdateResourceW(update, kind, name, language, None, 0):
+                raise failed()
+        for (kind, name), data in resources.items():
+            if not kernel32.UpdateResourceW(update, kind, name, US_ENGLISH, data, len(data)):
+                raise failed()
+    except BaseException:
+        kernel32.EndUpdateResourceW(update, True)  # leave the program as it was
+        raise
+    if not kernel32.EndUpdateResourceW(update, False):
+        raise failed()
+
+
+def stamp_runtime(python, version, icon):
+    """On Windows: each of the bundled Python's programs gets the app's icon and Retis version information, before
+    it is signed. The build checks what Windows then reads from each."""
+    for program in WINDOWS_RUNTIME.values():
+        path = python / program
+        own = _windows_version_strings(path, ('FileVersion', 'LegalCopyright'))
+        _windows_resource_update(path, {**icon_resources(icon), (RT_VERSION, 1): version_resource(version, program, own)})
+        stamped = _windows_version_strings(path, ('FileDescription', 'ProductName', 'CompanyName'))
+        if stamped != {'FileDescription': PRODUCT, 'ProductName': PRODUCT, 'CompanyName': PUBLISHER}:
+            raise SystemExit(f'{program} does not carry its Retis version information: {stamped}')
 
 
 # The installer's translations besides English (Inno Setup's own Default.isl, which has to match the compiler):
@@ -891,9 +1124,7 @@ def sign_windows(command, *paths):
 def launcher_version(version):
     """RetisMASManager.exe's version attributes, from the app's version (0.1.9-beta: file version 0.1.9.0, and
     0.1.9-beta as the product version). Its name and publisher are in its own source."""
-    if not re.fullmatch(r'[0-9A-Za-z.+-]{1,40}', version):
-        raise SystemExit(f'Unexpected app version {version!r}.')
-    numbers = '.'.join((re.findall(r'\d+', version.split('-')[0].split('+')[0]) + ['0'] * 4)[:4])
+    numbers = '.'.join(map(str, version_numbers(version)))
     return ('using System.Reflection;\n'
             f'[assembly: AssemblyVersion("{numbers}")]\n'
             f'[assembly: AssemblyFileVersion("{numbers}")]\n'
@@ -905,14 +1136,15 @@ def build_windows(kit, out, *, version, cache, sign_command=None):
     remove(stage.parent)
     stage.mkdir(parents=True)
     python = python_tree('windows-x86_64', stage / 'python', kit / 'requirements.lock', cache)
+    rename_runtime(python)
     pip = pip_folder('windows-x86_64', stage / 'pip', cache)
     shutil.copytree(kit, stage / 'kit', ignore=shutil.ignore_patterns(PROVENANCE))
     # Bytecode for 3.13 is the same on every platform: the bundled Python compiles it on Windows, a 3.13 elsewhere.
-    compiler = (python / 'python.exe' if os.name == 'nt' else None) or shutil.which('python3.13') or \
+    compiler = (python / WINDOWS_RUNTIME['python.exe'] if os.name == 'nt' else None) or shutil.which('python3.13') or \
         (sys.executable if sys.version_info[:2] == (3, 13) else None)
     if compiler:
         compile_bytecode(compiler, stage / 'kit', python / 'Lib')
-    notices(python, 'windows', stage / 'THIRD_PARTY_NOTICES.txt', extra=(pip,))
+    notices(python, 'windows', stage / 'THIRD_PARTY_NOTICES.txt', extra=(pip,), kit=stage / 'kit')
     shutil.copyfile(LICENSE, stage / 'LICENSE.txt')
     windows_icon(stage / 'RetisTerminal.ico')
     source = out / 'windows' / 'shell'
@@ -923,9 +1155,11 @@ def build_windows(kit, out, *, version, cache, sign_command=None):
     result = {'staging': str(stage), 'installer': None, 'installerMessages': installer_messages(source, cache)}
     csc, iscc = find_csc(), find_iscc()
     if not (csc and iscc):
-        result['next'] = ('Compile on Windows: csc for the tray app and iscc for the installer '
-                          '(.github/workflows/retis-terminal-desktop.yml does both).')
+        result['next'] = ('Compile on Windows: csc for the tray app, the Retis icon and version information for '
+                          f"{' and '.join(WINDOWS_RUNTIME.values())}, and iscc for the installer "
+                          '(.github/workflows/retis-terminal-desktop.yml does all three).')
         return result
+    stamp_runtime(python, version, stage / 'RetisTerminal.ico')
     run(csc, '/nologo', '/optimize+', '/target:winexe', f'/win32icon:{stage / "RetisTerminal.ico"}',
         f'/win32manifest:{source / "RetisTerminal.manifest"}', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
         '/r:System.Security.dll', '/r:System.Web.Extensions.dll', f'/out:{stage / "RetisTerminal.exe"}', source / 'RetisTerminal.cs')

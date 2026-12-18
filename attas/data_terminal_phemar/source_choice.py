@@ -202,19 +202,6 @@ def block_choices(overrides, path, ref):
     return {k: v for k, v in sources.items() if k in wanted and isinstance(v, str)}
 
 
-def effective_sources(overrides, path, ref):
-    """{schema: {'agentId', 'from': 'block'|'phema'}} this block reads from; a schema not named is automatic."""
-    defaults, _ = phema_defaults(overrides)
-    own = block_choices(overrides, path, ref)
-    result = {}
-    for schema in schemas_of(ref):
-        if schema['id'] in own:
-            result[schema['id']] = {'agentId': own[schema['id']], 'from': 'block'}
-        elif schema['id'] in defaults:
-            result[schema['id']] = {'agentId': defaults[schema['id']], 'from': 'phema'}
-    return result
-
-
 def schema_rows(directory, refs, overrides):
     """Every schema this Phema's blocks read, each with the sources serving it and its Phema default."""
     defaults, show = phema_defaults(overrides)
@@ -229,10 +216,16 @@ def schema_rows(directory, refs, overrides):
     return {'schemas': rows, 'showSource': show}
 
 
+# Short English words a schema name may hold that are not abbreviations.
+PLAIN_WORDS = frozenset({'a', 'an', 'and', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'per', 'the', 'to'})
+
+
 def label_of(schema_id):
-    """A readable name for a schema id such as market.order_book.v1 ("Order book")."""
+    """A readable name for a schema id such as market.order_book.v1 ("Order book"); a short name reads in capitals,
+    as company.esg.v1 ("ESG") and market.fx-forwards.v1 ("FX forwards") do."""
     parts = [p for p in str(schema_id).split('.') if p and not (p[0] == 'v' and p[1:].isdigit())]
-    text = (parts[-1] if parts else str(schema_id)).replace('_', ' ').replace('-', ' ')
+    words = (parts[-1] if parts else str(schema_id)).replace('_', ' ').replace('-', ' ').split(' ')
+    text = ' '.join(w.upper() if w.isalpha() and len(w) <= 3 and w.lower() not in PLAIN_WORDS else w for w in words)
     return text[:1].upper() + text[1:]
 
 

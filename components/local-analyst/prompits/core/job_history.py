@@ -1,4 +1,8 @@
-"""Scoped work history, independent of the smaller trace display buffer."""
+"""Scoped work history, independent of the smaller trace display buffer.
+
+Plaza's side, which takes in agents' reports and answers queries, is PlazaJobHistory in
+prompits/core/plaza_observability.py.
+"""
 import hashlib
 import json
 import math
@@ -100,13 +104,6 @@ class JobHistory:
         db.execute('INSERT OR REPLACE INTO job_history VALUES(?,?,?,?,?)',
                    (identity, agent, category(safe), at, json.dumps(safe)))
 
-    def ingest(self, db, agent, instance, jobs, events, received, *, prune=True):
-        active = {str(j.get('id')): j for j in jobs if j.get('id')}
-        for event in events:
-            self.capture(db, agent, instance, event, active, received)
-        if prune:  # the caller may apply the limits once for a whole batch instead (ObservationStore.ingest_many)
-            self.prune(db, agent)
-
     def prune_expired(self, db):
         cutoff = self.store.clock() - RETENTION_SEC
         db.execute('DELETE FROM job_history WHERE at<?', (cutoff,))
@@ -123,47 +120,3 @@ class JobHistory:
                            (identity, kind, LIMIT_PER_CATEGORY))
             db.execute('''DELETE FROM job_links WHERE key IN (SELECT key FROM job_links
                 WHERE agent=? ORDER BY at DESC,key DESC LIMIT -1 OFFSET 10000)''', (identity,))
-
-    def query(self, agent, active, *, state='all', activity='work', status='all', search='',
-              since=None, cursor='', limit=50, peer_id='', peer_origins=(), direction='outbound', strict_peer=False):
-        now = self.store.clock()
-        with self.store.connect() as db:
-            finished = [json.loads(r['payload']) for r in db.execute(
-                'SELECT payload FROM job_history WHERE agent=? AND at>=? ORDER BY at DESC,key DESC',
-                (agent, max(since or 0, now - RETENTION_SEC)))]
-            links = db.execute('SELECT * FROM job_links WHERE agent=? AND at>=?', (agent, now - RETENTION_SEC)).fetchall() if peer_id or peer_origins else []
-            trace_by_job = {r['job']: r['trace'] for r in links if r['job'] and r['trace']}
-        def peer_match(peer, origin):
-            return bool(peer_id and peer == peer_id and (not peer_origins and not strict_peer or
-                        not origin and not strict_peer or origin in peer_origins)
-                        or not peer and origin and origin in peer_origins)
-        related = [r for r in links if r['direction'] == direction and peer_match(r['peer'], r['origin'])]
-        related_jobs = {r['job'] for r in related if r['job']}
-        related_traces = {r['trace'] for r in related if r['trace']}
-        def matches(job):
-            if activity != 'all' and category(job) != activity:
-                return False
-            if status != 'all' and outcome(job.get('status')) != status:
-                return False
-            if search and search.casefold() not in ' '.join(str(job.get(k) or '') for k in ('id', 'label', 'kind', 'detail')).casefold():
-                return False
-            if peer_id or peer_origins:
-                return ((job.get('trace_id') in related_traces if job.get('trace_id') else job['id'] in related_jobs) or
-                        direction == 'outbound' and peer_match(job.get('peer_agent_id'), job.get('peer_origin', '').rstrip('/')))
-            return True
-        live = [{**j, 'state': 'active', 'status': outcome(j.get('status')), 'key': 'active:' + str(j.get('id')),
-                 'trace_id': j.get('trace_id') or trace_by_job.get(str(j.get('id')), '')} for j in active if j.get('id')]
-        active_items, finished_items = [j for j in live if matches(j)], [j for j in finished if matches(j)]
-        total = len(finished_items)
-        if cursor:
-            index = next((i for i, j in enumerate(finished_items) if j['key'] == cursor), None)
-            if index is None:
-                raise ValueError('Job history changed. Refresh the list.')
-            finished_items = finished_items[index + 1:]
-        page = finished_items[:limit] if state != 'active' else []
-        return {'active': active_items if state != 'finished' else [], 'finished': page,
-                'active_count': len(active_items), 'finished_count': total,
-                'next_cursor': page[-1]['key'] if page and len(finished_items) > limit else '',
-                'requests_hidden': sum(category(j) == 'requests' for j in live) if activity == 'work' else 0,
-                'retention_sec': RETENTION_SEC, 'history_limit_per_category': LIMIT_PER_CATEGORY,
-                'generated_at': now}

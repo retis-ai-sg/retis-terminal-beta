@@ -22,6 +22,7 @@ import logging
 import time
 
 from phemacast.core import model_plans as plans
+from phemacast.network.own_programs import own_programs
 
 LOG = logging.getLogger('local_alerts')
 HISTORY = 'market.history.v1'
@@ -129,7 +130,7 @@ class Indicators:
         failed = self.failed.get(symbol)
         if failed and failed[0] > now:
             raise Unavailable(failed[1])
-        reason = 'No source on this computer gives daily bars now (Local yfinance does).'
+        reason = 'No source on this computer gives daily bars now.'
         for row in await self._sources():
             try:
                 rows = await self._read(row, symbol)
@@ -148,13 +149,14 @@ class Indicators:
         raise Unavailable(reason)
 
     async def _sources(self):
-        """Running sources on this computer that publish a data source the Data Consultant can plan for."""
+        """Running sources on this computer that publish a data source the Data Consultant can plan for: those Local
+        Alerts may use, its own MAS Manager's first."""
         try:
             described = await self.clients.all_described()
         except Exception:
             return []
         found = []
-        for row in described:
+        for row in own_programs(described):
             if row.get('paired') or row.get('relay'):
                 continue
             named = plans.published_source(row.get('resource') or {})

@@ -1834,6 +1834,13 @@ export const MESSAGES = {
     "es": "Saldo inicial",
     "fr": "Solde d’ouverture"
   },
+  "Previous balance {0}": {
+    "zh-Hant": "前餘額 {0}",
+    "zh-Hans": "前余额 {0}",
+    "ja": "変更前の残高 {0}",
+    "es": "Saldo anterior {0}",
+    "fr": "Solde précédent {0}"
+  },
   "Count": {
     "zh-Hant": "筆數",
     "zh-Hans": "笔数",
@@ -4017,6 +4024,83 @@ export const MESSAGES = {
     "ja": "ワークスペースをアカウントに保存しました。",
     "es": "Espacio guardado en tu cuenta.",
     "fr": "Espace enregistré dans votre compte."
+  },
+  "{0} saved to your account.": {
+    "zh-Hant": "已將「{0}」儲存至帳戶。",
+    "zh-Hans": "已将“{0}”保存到账户。",
+    "ja": "「{0}」をアカウントに保存しました。",
+    "es": "{0} se guardó en tu cuenta.",
+    "fr": "{0} a été enregistré dans votre compte."
+  },
+  "{0} created. Choose New Data Browser to add its first page.": {
+    "zh-Hant": "已建立「{0}」。請按「新增資料瀏覽器」加入第一個頁面。",
+    "zh-Hans": "已创建“{0}”。请点“新建数据浏览器”添加第一个页面。",
+    "ja": "「{0}」を作成しました。「新規データブラウザー」で最初のページを追加してください。",
+    "es": "Se creó {0}. Elige Nuevo explorador de datos para añadir su primera página.",
+    "fr": "{0} a été créé. Choisissez Nouveau navigateur de données pour ajouter sa première page."
+  },
+  "{0} loaded.": {
+    "zh-Hant": "已載入「{0}」。",
+    "zh-Hans": "已加载“{0}”。",
+    "ja": "「{0}」を読み込みました。",
+    "es": "Se cargó {0}.",
+    "fr": "{0} a été chargé."
+  },
+  "{0} loaded. Changes remain in this session.": {
+    "zh-Hant": "已載入「{0}」。變更只保留在本次使用中。",
+    "zh-Hans": "已加载“{0}”。更改只保留在本次使用中。",
+    "ja": "「{0}」を読み込みました。変更は今回のセッションにのみ残ります。",
+    "es": "Se cargó {0}. Los cambios se quedan solo en esta sesión.",
+    "fr": "{0} a été chargé. Les modifications restent dans cette session uniquement."
+  },
+  "Close a browser before opening another. The preview supports 12.": {
+    "zh-Hant": "請先關閉一個瀏覽器再開啟新的。預覽最多支援 12 個。",
+    "zh-Hans": "请先关闭一个浏览器再打开新的。预览最多支持 12 个。",
+    "ja": "別のブラウザーを開く前に 1 つ閉じてください。プレビューで使えるのは 12 個までです。",
+    "es": "Cierra un explorador antes de abrir otro. La vista previa admite hasta 12.",
+    "fr": "Fermez un navigateur avant d’en ouvrir un autre. L’aperçu en accepte jusqu’à 12."
+  },
+  "This Terminal supports up to 12 browsers.": {
+    "zh-Hant": "此 Terminal 最多支援 12 個瀏覽器。",
+    "zh-Hans": "此 Terminal 最多支持 12 个浏览器。",
+    "ja": "この Terminal で使えるブラウザーは 12 個までです。",
+    "es": "Este Terminal admite hasta 12 exploradores.",
+    "fr": "Ce Terminal prend en charge jusqu’à 12 navigateurs."
+  },
+  "Independent browser copy opened.": {
+    "zh-Hant": "已開啟獨立的瀏覽器副本。",
+    "zh-Hans": "已打开独立的浏览器副本。",
+    "ja": "独立したブラウザーのコピーを開きました。",
+    "es": "Se abrió una copia independiente del explorador.",
+    "fr": "Copie indépendante du navigateur ouverte."
+  },
+  "1 layout updated from App Consultant.": {
+    "zh-Hant": "已從 App Consultant 更新 1 個版面配置。",
+    "zh-Hans": "已从 App Consultant 更新 1 个布局。",
+    "ja": "App Consultant から 1 件のレイアウトを更新しました。",
+    "es": "Se actualizó 1 diseño desde App Consultant.",
+    "fr": "1 disposition mise à jour depuis App Consultant."
+  },
+  "{0} layouts updated from App Consultant.": {
+    "zh-Hant": "已從 App Consultant 更新 {0} 個版面配置。",
+    "zh-Hans": "已从 App Consultant 更新 {0} 个布局。",
+    "ja": "App Consultant から {0} 件のレイアウトを更新しました。",
+    "es": "Se actualizaron {0} diseños desde App Consultant.",
+    "fr": "{0} dispositions mises à jour depuis App Consultant."
+  },
+  "Workspace limit reached.": {
+    "zh-Hant": "已達工作區數量上限。",
+    "zh-Hans": "已达工作区数量上限。",
+    "ja": "ワークスペースの上限に達しました。",
+    "es": "Se alcanzó el límite de espacios de trabajo.",
+    "fr": "Limite d’espaces de travail atteinte."
+  },
+  "Legacy workspaces copied into this account.": {
+    "zh-Hant": "已將舊版工作區複製到此帳戶。",
+    "zh-Hans": "已将旧版工作区复制到此账户。",
+    "ja": "旧ワークスペースをこのアカウントにコピーしました。",
+    "es": "Se copiaron los espacios anteriores a esta cuenta.",
+    "fr": "Les anciens espaces ont été copiés dans ce compte."
   },
   "Review saved drafts": {
     "zh-Hant": "檢視已儲存草稿",
@@ -7154,6 +7238,27 @@ export const MESSAGES = {
     "es": "Eliminar clave guardada",
     "fr": "Supprimer la clé enregistrée"
   },
+  "Paste your key, then save.": {
+    "zh-Hant": "請先貼上金鑰，再儲存。",
+    "zh-Hans": "请先粘贴密钥，再保存。",
+    "ja": "キーを貼り付けてから保存してください。",
+    "es": "Pegue su clave y luego guarde.",
+    "fr": "Collez votre clé, puis enregistrez."
+  },
+  "Key removed.": {
+    "zh-Hant": "已移除金鑰。",
+    "zh-Hans": "已移除密钥。",
+    "ja": "キーを削除しました。",
+    "es": "Clave eliminada.",
+    "fr": "Clé supprimée."
+  },
+  "The Terminal did not confirm the save. Refresh the list and try again.": {
+    "zh-Hant": "終端未確認已儲存。請重新整理清單後再試一次。",
+    "zh-Hans": "终端未确认已保存。请刷新列表后重试。",
+    "ja": "ターミナルが保存を確認できませんでした。一覧を更新して、もう一度お試しください。",
+    "es": "El terminal no confirmó el guardado. Actualice la lista e inténtelo de nuevo.",
+    "fr": "Le terminal n’a pas confirmé l’enregistrement. Actualisez la liste et réessayez."
+  },
   "This source requires its own licensed connection. Select Use source key.": {
     "zh-Hant": "此來源需要其自有授權連線。請選擇「使用資料來源金鑰」。",
     "zh-Hans": "此来源需要其自有授权连接。请选择「使用数据源密钥」。",
@@ -7699,6 +7804,13 @@ export const MESSAGES = {
     "ja": "サイトが混み合っています。少し待ってから ↻ を押してください。",
     "es": "El sitio está ocupado. Vuelve a pulsar ↻ en un momento.",
     "fr": "Le site est occupé. Réessayez ↻ dans un instant."
+  },
+  "This step would pass the points AI apps may spend today in this Terminal window. Raise the limit in Settings → AI apps, or allow more points when the AI app asks.": {
+    "zh-Hant": "這一步會超過 AI 應用程式今天在此終端視窗可花費的點數。請在「設定 → AI 應用程式」提高上限，或在 AI 應用程式要求時允許更多點數。",
+    "zh-Hans": "这一步会超过 AI 应用今天在此终端窗口可花费的点数。请在“设置 → AI 应用”提高上限，或在 AI 应用请求时允许更多点数。",
+    "ja": "この操作は、このターミナルウィンドウでAIアプリが今日使えるポイントを超えます。「設定 → AIアプリ」で上限を上げるか、AIアプリに求められたときに追加のポイントを許可してください。",
+    "es": "Este paso superaría los puntos que las aplicaciones de IA pueden gastar hoy en esta ventana del Terminal. Sube el límite en Configuración → Aplicaciones de IA, o permite más puntos cuando la aplicación de IA lo pida.",
+    "fr": "Cette étape dépasserait les points que les applications d’IA peuvent dépenser aujourd’hui dans cette fenêtre du Terminal. Relevez la limite dans Paramètres → Applications d’IA, ou autorisez plus de points quand l’application d’IA le demande."
   },
   "The data source does not offer this data.": {
     "zh-Hant": "資料來源沒有提供這項資料。",
@@ -9611,13 +9723,6 @@ export const MESSAGES = {
     "es": "Se muestra en la barra de título y en la pestaña del navegador.",
     "fr": "Affiché dans la barre de titre et l’onglet du navigateur."
   },
-  "{0} · Retis Terminal": {
-    "zh-Hant": "{0} · Retis Terminal",
-    "zh-Hans": "{0} · Retis Terminal",
-    "ja": "{0} · Retis Terminal",
-    "es": "{0} · Retis Terminal",
-    "fr": "{0} · Retis Terminal"
-  },
   "Reopen Terminal window": {
     "zh-Hant": "重新開啟終端視窗",
     "zh-Hans": "重新打开终端窗口",
@@ -10815,12 +10920,12 @@ export const MESSAGES = {
     "es": "Escribe tu cuenta y contraseña de Plaza.",
     "fr": "Saisissez votre compte et votre mot de passe Plaza."
   },
-  "We sent a confirmation email to {0}. Open its link, then sign in here.": {
-    "zh-Hant": "確認信已寄到 {0}。請開啟信中的連結，再回到這裡登入。",
-    "zh-Hans": "确认邮件已发送至 {0}。请打开邮件中的链接，再回到这里登录。",
-    "ja": "{0} に確認メールを送信しました。メールのリンクを開いてから、ここでログインしてください。",
-    "es": "Enviamos un correo de confirmación a {0}. Abre su enlace y luego inicia sesión aquí.",
-    "fr": "Un e-mail de confirmation a été envoyé à {0}. Ouvrez son lien, puis connectez-vous ici."
+  "We sent an email to {0}. Open it for the next step, then sign in here.": {
+    "zh-Hant": "我們已寄信到 {0}。請開啟信件依指示操作，再回到這裡登入。",
+    "zh-Hans": "我们已发送邮件至 {0}。请打开邮件按说明操作，再回到这里登录。",
+    "ja": "{0} にメールを送信しました。メールを開いて案内に従ってから、ここでログインしてください。",
+    "es": "Enviamos un correo a {0}. Ábrelo y sigue sus indicaciones; luego inicia sesión aquí.",
+    "fr": "Un e-mail a été envoyé à {0}. Ouvrez-le et suivez ses indications, puis connectez-vous ici."
   },
   "Account created, but the confirmation email could not be sent. Try again later, or ask the Plaza owner.": {
     "zh-Hant": "帳戶已建立，但無法寄出確認信。請稍後再試，或聯絡 Plaza 擁有者。",
@@ -11326,6 +11431,20 @@ export const MESSAGES = {
     "es": "Se cerró la sesión de esta ventana",
     "fr": "Cette fenêtre a été déconnectée"
   },
+  "This account was deleted": {
+    "zh-Hant": "這個帳戶已刪除",
+    "zh-Hans": "这个账户已删除",
+    "ja": "このアカウントは削除されました",
+    "es": "Esta cuenta se eliminó",
+    "fr": "Ce compte a été supprimé"
+  },
+  "Sign in with another account.": {
+    "zh-Hant": "請改用其他帳戶登入。",
+    "zh-Hans": "请改用其他账户登录。",
+    "ja": "別のアカウントでログインしてください。",
+    "es": "Inicia sesión con otra cuenta.",
+    "fr": "Connectez-vous avec un autre compte."
+  },
   "Its Plaza sign-in ended.": {
     "zh-Hant": "這個視窗的 Plaza 登入已結束。",
     "zh-Hans": "这个窗口的 Plaza 登录已结束。",
@@ -11410,6 +11529,13 @@ export const MESSAGES = {
     "es": "Organizar todos los exploradores de datos al abrir",
     "fr": "Disposer tous les navigateurs de données après l’ouverture"
   },
+  "In single-page view they are tiled out of sight; Tile all browsers shows them side by side.": {
+    "zh-Hant": "單頁顯示時會在後方排列，看不到；按「並排所有瀏覽器」即可並排顯示。",
+    "zh-Hans": "单页显示时会在后方排列，看不到；按“平铺所有浏览器”即可并排显示。",
+    "ja": "1ページ表示では見えない後ろで並べます。「ブラウザーを並べる」で並べて表示できます。",
+    "es": "En vista de una sola página se organizan fuera de la vista; Organizar exploradores los muestra uno al lado del otro.",
+    "fr": "En vue d’une seule page, elles sont disposées hors de vue ; Disposer les navigateurs les affiche côte à côte."
+  },
   "Choose where to search.": {
     "zh-Hant": "請選擇搜尋範圍。",
     "zh-Hans": "请选择搜索范围。",
@@ -11437,6 +11563,20 @@ export const MESSAGES = {
     "ja": "ほかの Phema の保存先を一覧できませんでした: {0}",
     "es": "No se pudieron listar los demás lugares con Phemas: {0}",
     "fr": "Impossible de lister les autres emplacements de Phemas : {0}"
+  },
+  "No matching Phemas in the places that answered.": {
+    "zh-Hant": "已回應的位置中找不到符合的 Phema。",
+    "zh-Hans": "已回应的位置中找不到匹配的 Phema。",
+    "ja": "応答した保存先には一致する Phema はありません。",
+    "es": "No hay Phemas que coincidan en los lugares que respondieron.",
+    "fr": "Aucun Phema correspondant dans les emplacements qui ont répondu."
+  },
+  "Could not ask {0}: {1}": {
+    "zh-Hant": "無法詢問 {0}：{1}",
+    "zh-Hans": "无法询问 {0}：{1}",
+    "ja": "{0} に問い合わせできませんでした: {1}",
+    "es": "No se pudo consultar {0}: {1}",
+    "fr": "Impossible d’interroger {0} : {1}"
   },
   "Search Phemas": {
     "zh-Hant": "搜尋 Phema",
@@ -11486,6 +11626,20 @@ export const MESSAGES = {
     "ja": "このページはターミナルウィンドウから開いてください。",
     "es": "Abre esta página desde la ventana de Terminal.",
     "fr": "Ouvrez cette page depuis la fenêtre du Terminal."
+  },
+  "This page isn't offered at that place now.": {
+    "zh-Hant": "那個地點目前未提供這個頁面。",
+    "zh-Hans": "那个地点目前未提供这个页面。",
+    "ja": "このページは現在その場所では提供されていません。",
+    "es": "Esta página no se ofrece ahora en ese lugar.",
+    "fr": "Cette page n’est pas proposée à cet endroit pour le moment."
+  },
+  "Only a program's own page sends calls to its other places.": {
+    "zh-Hant": "只有程式自己的頁面能把呼叫送到它的其他地點。",
+    "zh-Hans": "只有程序自己的页面能把调用发送到它的其他地点。",
+    "ja": "ほかの場所へ呼び出しを送れるのは、そのプログラム自身のページだけです。",
+    "es": "Solo la página propia de un programa envía llamadas a sus otros lugares.",
+    "fr": "Seule la page propre d’un programme envoie des appels à ses autres emplacements."
   },
   "Phemas": {
     "zh-Hant": "Phema",
@@ -12327,6 +12481,13 @@ export const MESSAGES = {
     "es": "El programa de este equipo que muestra esta vista no responde. Reinícialo en Retis MAS Manager.",
     "fr": "Le programme de cet ordinateur qui affiche cette vue ne répond pas. Redémarrez-le dans Retis MAS Manager."
   },
+  "The program that shows this view is not running for this Terminal. Check in Retis MAS Manager that it is installed and running, then open the page again from New Data Browser.": {
+    "zh-Hant": "這個 Terminal 沒有執行顯示此畫面的程式。請在 Retis MAS 管理員確認它已安裝並在執行中，再從「新增資料瀏覽器」重新開啟這個頁面。",
+    "zh-Hans": "这个 Terminal 没有运行显示此画面的程序。请在 Retis MAS 管理器确认它已安装并在运行，再从「新建数据浏览器」重新打开这个页面。",
+    "ja": "この Terminal では、このビューを表示するプログラムが実行されていません。Retis MAS Manager でインストール済みで実行中か確認してから、「新規データブラウザー」からこのページを開き直してください。",
+    "es": "El programa que muestra esta vista no se está ejecutando para este Terminal. Compruebe en Retis MAS Manager que está instalado y en ejecución, y vuelva a abrir la página desde Nuevo explorador de datos.",
+    "fr": "Le programme qui affiche cette vue ne s’exécute pas pour ce Terminal. Vérifiez dans Retis MAS Manager qu’il est installé et en cours d’exécution, puis rouvrez la page depuis Nouveau navigateur de données."
+  },
   "Retis MAS Manager is not answering on this computer. Try again in a few minutes; if it still does not answer, restart the computer.": {
     "zh-Hant": "這台電腦上的 Retis MAS 管理員沒有回應。請過幾分鐘再試；如果仍然沒有回應，請重新啟動電腦。",
     "zh-Hans": "这台电脑上的 Retis MAS 管理器没有响应。请过几分钟再试；如果仍然没有响应，请重新启动电脑。",
@@ -12753,6 +12914,13 @@ export const MESSAGES = {
     "ja": "このネットワークで共有しているコンピューターはありません。",
     "es": "Ningún otro equipo comparte en esta red.",
     "fr": "Aucun autre ordinateur ne partage sur ce réseau."
+  },
+  "Choose Discover to look for other computers on this network.": {
+    "zh-Hant": "選擇「探索」尋找這個網路上的其他電腦。",
+    "zh-Hans": "选择“发现”查找这个网络上的其他电脑。",
+    "ja": "「探索」を選ぶと、このネットワーク上の他のコンピューターを探します。",
+    "es": "Elija Descubrir para buscar otros equipos en esta red.",
+    "fr": "Choisissez Découvrir pour chercher d’autres ordinateurs sur ce réseau."
   },
   "Asking {0}… {1} s": {
     "zh-Hant": "正在詢問 {0}… {1} 秒",
@@ -13230,13 +13398,6 @@ export const MESSAGES = {
     "es": "Ventana Retis",
     "fr": "Fenêtre Retis"
   },
-  "{0} — Retis Window": {
-    "zh-Hant": "{0} — Retis 視窗",
-    "zh-Hans": "{0} — Retis 窗口",
-    "ja": "{0} — Retis ウィンドウ",
-    "es": "{0} — Ventana Retis",
-    "fr": "{0} — Fenêtre Retis"
-  },
   "This Phema is no longer open in its Terminal window.": {
     "zh-Hant": "這個 Phema 已不在它的終端視窗中開啟。",
     "zh-Hans": "这个 Phema 已不在其终端窗口中打开。",
@@ -13292,6 +13453,13 @@ export const MESSAGES = {
     "ja": "別の Retis ウィンドウに表示中です。",
     "es": "Se muestra en su propia ventana Retis.",
     "fr": "Affiché dans sa propre fenêtre Retis."
+  },
+  "Its Terminal window did not take the change. Try again.": {
+    "zh-Hant": "它的終端視窗未接受此變更。請再試一次。",
+    "zh-Hans": "它的终端窗口未接受此更改。请重试。",
+    "ja": "ターミナルウィンドウが変更を受け付けませんでした。もう一度お試しください。",
+    "es": "Su ventana del Terminal no aceptó el cambio. Inténtelo de nuevo.",
+    "fr": "Sa fenêtre Terminal n’a pas pris la modification. Réessayez."
   },
   "Show window": {
     "zh-Hant": "顯示視窗",
@@ -15050,6 +15218,41 @@ export const MESSAGES = {
     "es": "La ventana no se guardó: {0}",
     "fr": "La fenêtre n’a pas été enregistrée : {0}"
   },
+  "Saved as a snapshot of this page. Copying the picture…": {
+    "zh-Hant": "已儲存為此頁的快照，正在複製圖片…",
+    "zh-Hans": "已保存为此页的快照，正在复制图片…",
+    "ja": "このページのスナップショットとして保存しました。画像をコピーしています…",
+    "es": "Guardado como instantánea de esta página. Copiando la imagen…",
+    "fr": "Enregistré comme instantané de cette page. Copie de l’image…"
+  },
+  "Saved. Copying the picture… {0} s": {
+    "zh-Hant": "已儲存。正在複製圖片… {0} 秒",
+    "zh-Hans": "已保存。正在复制图片… {0} 秒",
+    "ja": "保存しました。画像をコピー中… {0} 秒",
+    "es": "Guardado. Copiando la imagen… {0} s",
+    "fr": "Enregistré. Copie de l’image… {0} s"
+  },
+  "The picture is copied.": {
+    "zh-Hant": "圖片已複製。",
+    "zh-Hans": "图片已复制。",
+    "ja": "画像をコピーしました。",
+    "es": "La imagen está copiada.",
+    "fr": "L’image est copiée."
+  },
+  "The picture wasn’t copied: {0}": {
+    "zh-Hant": "圖片未複製：{0}",
+    "zh-Hans": "图片未复制：{0}",
+    "ja": "画像はコピーされませんでした：{0}",
+    "es": "La imagen no se copió: {0}",
+    "fr": "L’image n’a pas été copiée : {0}"
+  },
+  "The copy took too long. Press the camera button again to copy the picture.": {
+    "zh-Hant": "複製圖片等太久沒有回應。請再按一次相機按鈕複製圖片。",
+    "zh-Hans": "复制图片等待太久没有回应。请再按一次相机按钮复制图片。",
+    "ja": "画像のコピーに時間がかかりすぎました。もう一度カメラボタンを押してコピーしてください。",
+    "es": "La copia tardó demasiado. Pulse de nuevo el botón de la cámara para copiar la imagen.",
+    "fr": "La copie a pris trop de temps. Appuyez de nouveau sur le bouton de l’appareil photo pour copier l’image."
+  },
   "ROLE WORKSPACES": {
     "zh-Hant": "角色工作區",
     "zh-Hans": "角色工作区",
@@ -15287,5 +15490,656 @@ export const MESSAGES = {
     "ja": "配信されませんでした。",
     "es": "No se entregó.",
     "fr": "Non remis."
+  },
+  "{0} asks you to confirm": {
+    "zh-Hant": "{0} 請您確認",
+    "zh-Hans": "{0} 请您确认",
+    "ja": "{0} が確認を求めています",
+    "es": "{0} le pide que confirme",
+    "fr": "{0} vous demande de confirmer"
+  },
+  "Decline": {
+    "zh-Hant": "拒絕",
+    "zh-Hans": "拒绝",
+    "ja": "却下",
+    "es": "Rechazar",
+    "fr": "Refuser"
+  },
+  "Stop all": {
+    "zh-Hant": "全部停止",
+    "zh-Hans": "全部停止",
+    "ja": "すべて停止",
+    "es": "Detener todo",
+    "fr": "Tout arrêter"
+  },
+  "Resume": {
+    "zh-Hant": "恢復",
+    "zh-Hans": "恢复",
+    "ja": "再開",
+    "es": "Reanudar",
+    "fr": "Reprendre"
+  },
+  "Close {0}?": {
+    "zh-Hant": "要關閉 {0} 嗎？",
+    "zh-Hans": "要关闭 {0} 吗？",
+    "ja": "{0} を閉じますか？",
+    "es": "¿Cerrar {0}?",
+    "fr": "Fermer {0} ?"
+  },
+  "Close these Phemas?": {
+    "zh-Hant": "要關閉這些 Phema 嗎？",
+    "zh-Hans": "要关闭这些 Phema 吗？",
+    "ja": "これらの Phema を閉じますか？",
+    "es": "¿Cerrar estos Phemas?",
+    "fr": "Fermer ces Phemas ?"
+  },
+  "Closing removes what it keeps:": {
+    "zh-Hant": "關閉會移除它保存的內容：",
+    "zh-Hans": "关闭会移除它保存的内容：",
+    "ja": "閉じると、保存している内容が削除されます：",
+    "es": "Al cerrarlo se quita lo que guarda:",
+    "fr": "La fermeture retire ce qu’il conserve :"
+  },
+  "It goes to Recently closed, where you can reopen it as it was for 7 days.": {
+    "zh-Hant": "它會移到「最近關閉」，7 天內可原樣重新開啟。",
+    "zh-Hans": "它会移到“最近关闭”，7 天内可原样重新打开。",
+    "ja": "「最近閉じたもの」に移り、7 日間はそのまま開き直せます。",
+    "es": "Pasa a Cerradas recientemente, donde puede volver a abrirlo tal como estaba durante 7 días.",
+    "fr": "Il passe dans Fermées récemment, où vous pouvez le rouvrir tel quel pendant 7 jours."
+  },
+  "{0} could not reopen: {1}": {
+    "zh-Hant": "{0} 無法重新開啟：{1}",
+    "zh-Hans": "{0} 无法重新打开：{1}",
+    "ja": "{0} を開き直せませんでした：{1}",
+    "es": "No se pudo volver a abrir {0}: {1}",
+    "fr": "Impossible de rouvrir {0} : {1}"
+  },
+  "Opens once {0} answers… {1} s": {
+    "zh-Hant": "{0} 回覆後即開啟… {1} 秒",
+    "zh-Hans": "{0} 回复后即打开… {1} 秒",
+    "ja": "{0} の応答後に開きます… {1} 秒",
+    "es": "Se abrirá cuando {0} responda… {1} s",
+    "fr": "S’ouvrira dès que {0} répondra… {1} s"
+  },
+  "That Phema is no longer in its library; search again.": {
+    "zh-Hant": "這個 Phema 已不在其資料庫中；請重新搜尋。",
+    "zh-Hans": "这个 Phema 已不在其资料库中；请重新搜索。",
+    "ja": "この Phema はライブラリにありません。もう一度検索してください。",
+    "es": "Ese Phema ya no está en su biblioteca; busque de nuevo.",
+    "fr": "Ce Phema n’est plus dans sa bibliothèque ; cherchez à nouveau."
+  },
+  "That library is not available now; search again.": {
+    "zh-Hant": "目前無法使用這個資料庫；請重新搜尋。",
+    "zh-Hans": "目前无法使用这个资料库；请重新搜索。",
+    "ja": "このライブラリは現在使用できません。もう一度検索してください。",
+    "es": "Esa biblioteca no está disponible ahora; busque de nuevo.",
+    "fr": "Cette bibliothèque n’est pas disponible pour le moment ; cherchez à nouveau."
+  },
+  "This window moved to its small toolbar. Continue there; you can close this tab. To come back here, close the small toolbar, then reload this tab.": {
+    "zh-Hant": "這個視窗已改由小工具列使用。請在小工具列繼續，此分頁可以關閉。要回到這個分頁，請先關閉小工具列，再重新載入此分頁。",
+    "zh-Hans": "这个窗口已改由小工具栏使用。请在小工具栏继续，此标签页可以关闭。要回到这个标签页，请先关闭小工具栏，再重新加载此标签页。",
+    "ja": "このウィンドウは小さいツールバーに移りました。そちらで続けてください。このタブは閉じてかまいません。ここに戻るには、小さいツールバーを閉じてから、このタブを再読み込みしてください。",
+    "es": "Esta ventana pasó a su barra de herramientas reducida. Continúa allí; puedes cerrar esta pestaña. Para volver aquí, cierra la barra reducida y vuelve a cargar esta pestaña.",
+    "fr": "Cette fenêtre est passée dans sa barre d’outils réduite. Continuez-y ; vous pouvez fermer cet onglet. Pour revenir ici, fermez la barre réduite, puis rechargez cet onglet."
+  },
+  "Return to this tab": {
+    "zh-Hant": "回到這個分頁",
+    "zh-Hans": "回到这个标签页",
+    "ja": "このタブに戻す",
+    "es": "Volver a esta pestaña",
+    "fr": "Revenir à cet onglet"
+  },
+  "The small toolbar didn't answer. Close it, then reload this tab.": {
+    "zh-Hant": "小工具列沒有回應。請先關閉它，再重新載入此分頁。",
+    "zh-Hans": "小工具栏没有响应。请先关闭它，再重新加载此标签页。",
+    "ja": "小さいツールバーが応答しませんでした。閉じてから、このタブを再読み込みしてください。",
+    "es": "La barra reducida no respondió. Ciérrala y vuelve a cargar esta pestaña.",
+    "fr": "La barre réduite n’a pas répondu. Fermez-la, puis rechargez cet onglet."
+  },
+  "This window went back to the tab it came from. You can close this one.": {
+    "zh-Hant": "這個視窗已回到原來的分頁。此視窗可以關閉。",
+    "zh-Hans": "这个窗口已回到原来的标签页。此窗口可以关闭。",
+    "ja": "このウィンドウは元のタブに戻りました。このウィンドウは閉じてかまいません。",
+    "es": "Esta ventana volvió a la pestaña de la que vino. Puedes cerrar esta.",
+    "fr": "Cette fenêtre est revenue dans l’onglet d’origine. Vous pouvez fermer celle-ci."
+  },
+  "Workspace renamed for this session.": {
+    "zh-Hant": "工作區已重新命名，只保留在本次使用中。",
+    "zh-Hans": "工作区已重命名，只保留在本次使用中。",
+    "ja": "ワークスペース名を変更しました。今回のセッションにのみ残ります。",
+    "es": "Espacio renombrado. El cambio se queda solo en esta sesión.",
+    "fr": "Espace renommé. La modification reste dans cette session uniquement."
+  },
+  "{0} renamed and saved.": {
+    "zh-Hant": "已將工作區重新命名為「{0}」並儲存。",
+    "zh-Hans": "已将工作区重命名为“{0}”并保存。",
+    "ja": "ワークスペース名を「{0}」に変更して保存しました。",
+    "es": "Espacio renombrado a {0} y guardado.",
+    "fr": "Espace renommé en {0} et enregistré."
+  },
+  "No legacy workspace found.": {
+    "zh-Hant": "找不到舊版工作區。",
+    "zh-Hans": "找不到旧版工作区。",
+    "ja": "旧ワークスペースが見つかりません。",
+    "es": "No se encontraron espacios anteriores.",
+    "fr": "Aucun ancien espace trouvé."
+  },
+  "Workspace storage is unavailable on this device.": {
+    "zh-Hant": "此裝置無法使用工作區儲存空間。",
+    "zh-Hans": "此设备无法使用工作区存储空间。",
+    "ja": "このデバイスではワークスペースの保存領域を使えません。",
+    "es": "El almacenamiento de espacios no está disponible en este dispositivo.",
+    "fr": "Le stockage des espaces n’est pas disponible sur cet appareil."
+  },
+  "Saved workspace data is invalid. It was left unchanged.": {
+    "zh-Hant": "已儲存的工作區資料無效，未做任何變更。",
+    "zh-Hans": "已保存的工作区数据无效，未做任何更改。",
+    "ja": "保存済みのワークスペースデータが無効です。変更していません。",
+    "es": "Los datos guardados del espacio no son válidos. No se modificaron.",
+    "fr": "Les données d’espace enregistrées ne sont pas valides. Elles n’ont pas été modifiées."
+  },
+  "The previous workspace could not be read. It was left unchanged.": {
+    "zh-Hant": "無法讀取先前的工作區，未做任何變更。",
+    "zh-Hans": "无法读取先前的工作区，未做任何更改。",
+    "ja": "以前のワークスペースを読み込めませんでした。変更していません。",
+    "es": "No se pudo leer el espacio anterior. No se modificó.",
+    "fr": "L’espace précédent n’a pas pu être lu. Il n’a pas été modifié."
+  },
+  "Workspace changes are invalid and could not be saved.": {
+    "zh-Hant": "工作區變更無效，無法儲存。",
+    "zh-Hans": "工作区更改无效，无法保存。",
+    "ja": "ワークスペースの変更が無効なため保存できませんでした。",
+    "es": "Los cambios del espacio no son válidos y no se pudieron guardar.",
+    "fr": "Les modifications de l’espace ne sont pas valides et n’ont pas pu être enregistrées."
+  },
+  "Workspaces could not be saved on this device. Storage may be full or unavailable.": {
+    "zh-Hant": "無法在此裝置儲存工作區，儲存空間可能已滿或無法使用。",
+    "zh-Hans": "无法在此设备保存工作区，存储空间可能已满或无法使用。",
+    "ja": "このデバイスにワークスペースを保存できませんでした。保存領域がいっぱいか、使えない可能性があります。",
+    "es": "No se pudieron guardar los espacios en este dispositivo. El almacenamiento puede estar lleno o no disponible.",
+    "fr": "Impossible d’enregistrer les espaces sur cet appareil. Le stockage est peut-être plein ou indisponible."
+  },
+  "Open in this session": {
+    "zh-Hant": "僅在本次使用中",
+    "zh-Hans": "仅在本次使用中",
+    "ja": "今回のセッションのみ",
+    "es": "Solo en esta sesión",
+    "fr": "Dans cette session uniquement"
+  },
+  "Saved {0}": {
+    "zh-Hant": "儲存於 {0}",
+    "zh-Hans": "保存于 {0}",
+    "ja": "{0} に保存",
+    "es": "Guardado el {0}",
+    "fr": "Enregistré le {0}"
+  },
+  "Not Found": {
+    "zh-Hant": "找不到要求的項目。",
+    "zh-Hans": "找不到请求的项目。",
+    "ja": "要求された項目が見つかりません。",
+    "es": "No se encontró lo solicitado.",
+    "fr": "L’élément demandé est introuvable."
+  },
+  "Quotes": {
+    "zh-Hant": "即時報價",
+    "zh-Hans": "实时报价",
+    "ja": "リアルタイム相場",
+    "es": "Cotizaciones",
+    "fr": "Cotations"
+  },
+  "Revenue monthly": {
+    "zh-Hant": "月營收",
+    "zh-Hans": "月营收",
+    "ja": "月次売上高",
+    "es": "Ingresos mensuales",
+    "fr": "Chiffre d’affaires mensuel"
+  },
+  "Earnings": {
+    "zh-Hant": "盈餘",
+    "zh-Hans": "盈余",
+    "ja": "利益",
+    "es": "Beneficios",
+    "fr": "Résultats"
+  },
+  "Margin": {
+    "zh-Hant": "融資融券",
+    "zh-Hans": "融资融券",
+    "ja": "信用取引",
+    "es": "Operaciones con margen",
+    "fr": "Achats sur marge"
+  },
+  "Announcements": {
+    "zh-Hant": "重大訊息",
+    "zh-Hans": "重大信息",
+    "ja": "適時開示",
+    "es": "Anuncios",
+    "fr": "Annonces"
+  },
+  "This computer": {
+    "zh-Hant": "這台電腦",
+    "zh-Hans": "这台电脑",
+    "ja": "このコンピューター",
+    "es": "Este equipo",
+    "fr": "Cet ordinateur"
+  },
+  "Another computer": {
+    "zh-Hant": "另一台電腦",
+    "zh-Hans": "另一台电脑",
+    "ja": "別のコンピューター",
+    "es": "Otro equipo",
+    "fr": "Un autre ordinateur"
+  },
+  "Snap to grid": {
+    "zh-Hant": "對齊格線",
+    "zh-Hans": "对齐网格",
+    "ja": "グリッドに合わせる",
+    "es": "Ajustar a la cuadrícula",
+    "fr": "Aligner sur la grille"
+  },
+  "The browser didn’t allow the copy. Click inside the window, then press the camera button again.": {
+    "zh-Hant": "瀏覽器不允許複製。請先點一下視窗，再按一次相機按鈕。",
+    "zh-Hans": "浏览器不允许复制。请先点一下窗口，再按一次相机按钮。",
+    "ja": "ブラウザーがコピーを許可しませんでした。ウィンドウ内をクリックしてから、もう一度カメラボタンを押してください。",
+    "es": "El navegador no permitió copiar. Haz clic en la ventana y vuelve a pulsar el botón de la cámara.",
+    "fr": "Le navigateur n’a pas autorisé la copie. Cliquez dans la fenêtre, puis appuyez de nouveau sur le bouton de l’appareil photo."
+  },
+  "Terminal": {
+    "zh-Hant": "終端",
+    "zh-Hans": "终端",
+    "ja": "ターミナル",
+    "es": "Terminal",
+    "fr": "Terminal"
+  },
+  "Direct HTTPS": {
+    "zh-Hant": "直接 HTTPS",
+    "zh-Hans": "直接 HTTPS",
+    "ja": "直接 HTTPS",
+    "es": "HTTPS directo",
+    "fr": "HTTPS direct"
+  },
+  "Local network": {
+    "zh-Hant": "區域網路",
+    "zh-Hans": "局域网",
+    "ja": "ローカルネットワーク",
+    "es": "Red local",
+    "fr": "Réseau local"
+  },
+  "Internet": {
+    "zh-Hant": "網際網路",
+    "zh-Hans": "互联网",
+    "ja": "インターネット",
+    "es": "Internet",
+    "fr": "Internet"
+  },
+  "Open which window?": {
+    "zh-Hant": "要開啟哪個視窗？",
+    "zh-Hans": "要打开哪个窗口？",
+    "ja": "どのウィンドウを開きますか？",
+    "es": "¿Qué ventana quieres abrir?",
+    "fr": "Quelle fenêtre ouvrir ?"
+  },
+  "More than one account is signed in to this browser. Choose a window, or open a new one for an account.": {
+    "zh-Hant": "這個瀏覽器登入了多個帳戶。請選擇要開啟的視窗，或為其中一個帳戶開新視窗。",
+    "zh-Hans": "这个浏览器登录了多个账户。请选择要打开的窗口，或为其中一个账户打开新窗口。",
+    "ja": "このブラウザーには複数のアカウントがサインインしています。開くウィンドウを選ぶか、いずれかのアカウントで新しいウィンドウを開いてください。",
+    "es": "Hay más de una cuenta con sesión iniciada en este navegador. Elige una ventana o abre una nueva para una cuenta.",
+    "fr": "Plusieurs comptes sont connectés dans ce navigateur. Choisissez une fenêtre, ou ouvrez-en une nouvelle pour un compte."
+  },
+  "No idle windows.": {
+    "zh-Hant": "沒有閒置的視窗。",
+    "zh-Hans": "没有闲置的窗口。",
+    "ja": "空いているウィンドウはありません。",
+    "es": "No hay ventanas libres.",
+    "fr": "Aucune fenêtre libre."
+  },
+  "That window just opened in another tab. Choose again.": {
+    "zh-Hant": "那個視窗剛在另一個分頁開啟。請重新選擇。",
+    "zh-Hans": "那个窗口刚在另一个标签页打开。请重新选择。",
+    "ja": "そのウィンドウは別のタブで開かれたところです。もう一度選んでください。",
+    "es": "Esa ventana acaba de abrirse en otra pestaña. Elige de nuevo.",
+    "fr": "Cette fenêtre vient de s’ouvrir dans un autre onglet. Choisissez à nouveau."
+  },
+  "Open Plaza's own deletion page": {
+    "zh-Hant": "開啟 Plaza 自己的刪除頁面",
+    "zh-Hans": "打开 Plaza 自己的删除页面",
+    "ja": "Plaza 自身の削除ページを開く",
+    "es": "Abrir la página de eliminación de Plaza",
+    "fr": "Ouvrir la page de suppression de Plaza"
+  },
+  "The component that shows this view is not installed on this computer. Install it in Retis MAS Manager if it is listed there, or remove this page in New Data Browser.": {
+    "zh-Hant": "這台電腦沒有安裝顯示此畫面的元件。若 Retis MAS 管理員列出它，請在那裡安裝；否則請在「新增資料瀏覽器」中移除這個頁面。",
+    "zh-Hans": "这台电脑没有安装显示此画面的组件。若 Retis MAS 管理器列出它，请在那里安装；否则请在「新建数据浏览器」中移除这个页面。",
+    "ja": "このビューを表示するコンポーネントは、このコンピューターにインストールされていません。Retis MAS Manager に表示されていればそこでインストールし、なければ「新規データブラウザー」でこのページを削除してください。",
+    "es": "El componente que muestra esta vista no está instalado en este equipo. Instálelo en Retis MAS Manager si aparece allí, o quite esta página en Nuevo explorador de datos.",
+    "fr": "Le composant qui affiche cette vue n’est pas installé sur cet ordinateur. Installez-le dans Retis MAS Manager s’il y figure, ou retirez cette page dans Nouveau navigateur de données."
+  },
+  "Not installed": {
+    "zh-Hant": "未安裝",
+    "zh-Hans": "未安装",
+    "ja": "未インストール",
+    "es": "No instalado",
+    "fr": "Non installé"
+  },
+  "Its component is not installed on this computer. Install it in Retis MAS Manager if it is listed there, or remove this page.": {
+    "zh-Hant": "這台電腦沒有安裝它的元件。若 Retis MAS 管理員列出它，請在那裡安裝；否則請移除這個頁面。",
+    "zh-Hans": "这台电脑没有安装它的组件。若 Retis MAS 管理器列出它，请在那里安装；否则请移除这个页面。",
+    "ja": "このコンピューターには、そのコンポーネントがインストールされていません。Retis MAS Manager に表示されていればそこでインストールし、なければこのページを削除してください。",
+    "es": "Su componente no está instalado en este equipo. Instálelo en Retis MAS Manager si aparece allí, o quite esta página.",
+    "fr": "Son composant n’est pas installé sur cet ordinateur. Installez-le dans Retis MAS Manager s’il y figure, ou retirez cette page."
+  },
+  "The App Consultant did not answer within {0} s.": {
+    "zh-Hant": "App Consultant 在 {0} 秒內沒有回應。",
+    "zh-Hans": "App Consultant 在 {0} 秒内没有响应。",
+    "ja": "App Consultant が {0} 秒以内に応答しませんでした。",
+    "es": "App Consultant no respondió en {0} s.",
+    "fr": "App Consultant n’a pas répondu en {0} s."
+  },
+  "Type the account and password there. Once Plaza confirms the deletion, this Terminal removes what it keeps for the account; it asks at each sign-in and every hour.": {
+    "zh-Hant": "請在該頁面輸入帳戶與密碼。Plaza 確認刪除後，這個 Terminal 會移除它為這個帳戶保留的資料；它會在每次登入時及每小時詢問一次。",
+    "zh-Hans": "请在该页面输入账户与密码。Plaza 确认删除后，这个 Terminal 会移除它为这个账户保留的数据；它会在每次登录时及每小时询问一次。",
+    "ja": "そのページでアカウントとパスワードを入力してください。Plaza が削除を確認すると、このターミナルはこのアカウントのために保存しているデータを削除します。ログインのたびと 1 時間ごとに確認します。",
+    "es": "Escribe allí la cuenta y la contraseña. Cuando Plaza confirme la eliminación, este Terminal quitará lo que guarda de la cuenta; lo consulta en cada inicio de sesión y cada hora.",
+    "fr": "Saisissez-y le compte et le mot de passe. Dès que Plaza confirme la suppression, ce Terminal retire ce qu’il conserve pour le compte ; il le vérifie à chaque connexion et toutes les heures."
+  },
+  "This account was deleted on Plaza, so this Terminal removed its data here.": {
+    "zh-Hant": "這個帳戶已在 Plaza 刪除，因此這個 Terminal 已移除它在這裡的資料。",
+    "zh-Hans": "这个账户已在 Plaza 删除，因此这个 Terminal 已移除它在这里的数据。",
+    "ja": "このアカウントは Plaza で削除されたため、このターミナルはここにあるデータを削除しました。",
+    "es": "Esta cuenta se eliminó en Plaza, así que este Terminal quitó sus datos de aquí.",
+    "fr": "Ce compte a été supprimé sur Plaza ; ce Terminal a donc retiré ses données ici."
+  },
+  "1 page": {
+    "zh-Hant": "1 個頁面",
+    "zh-Hans": "1 个页面",
+    "ja": "1 ページ",
+    "es": "1 página",
+    "fr": "1 page"
+  },
+  "{0} pages": {
+    "zh-Hant": "{0} 個頁面",
+    "zh-Hans": "{0} 个页面",
+    "ja": "{0} ページ",
+    "es": "{0} páginas",
+    "fr": "{0} pages"
+  },
+  "The layout owner did not answer in time. Try again.": {
+    "zh-Hant": "版面擁有者太久沒有回應，請再試一次。",
+    "zh-Hans": "布局所有者太久没有响应，请重试。",
+    "ja": "レイアウトの所有者が時間内に応答しませんでした。もう一度お試しください。",
+    "es": "El propietario del diseño no respondió a tiempo. Inténtalo de nuevo.",
+    "fr": "Le propriétaire de la disposition n’a pas répondu à temps. Réessayez."
+  },
+  "The layout owner cannot be found or reached now. Try again later.": {
+    "zh-Hant": "目前找不到或連不上版面擁有者，請稍後再試。",
+    "zh-Hans": "目前找不到或连不上布局所有者，请稍后再试。",
+    "ja": "レイアウトの所有者が見つからないか、接続できません。しばらくしてからもう一度お試しください。",
+    "es": "Ahora no se puede encontrar ni contactar al propietario del diseño. Inténtalo más tarde.",
+    "fr": "Le propriétaire de la disposition est introuvable ou injoignable pour le moment. Réessayez plus tard."
+  },
+  "Plaza or the layout owner did not allow this account to open it.": {
+    "zh-Hant": "Plaza 或版面擁有者不允許這個帳戶開啟這個版面。",
+    "zh-Hans": "Plaza 或布局所有者不允许此账户打开此布局。",
+    "ja": "Plaza またはレイアウトの所有者が、このアカウントで開くことを許可しませんでした。",
+    "es": "Plaza o el propietario del diseño no permitió que esta cuenta lo abriera.",
+    "fr": "Plaza ou le propriétaire de la disposition n’a pas autorisé ce compte à l’ouvrir."
+  },
+  "The site is busy. Try again in a moment.": {
+    "zh-Hant": "網站忙碌中，請稍後再試。",
+    "zh-Hans": "网站繁忙，请稍后再试。",
+    "ja": "サイトが混み合っています。しばらくしてからもう一度お試しください。",
+    "es": "El sitio está ocupado. Inténtalo de nuevo en un momento.",
+    "fr": "Le site est occupé. Réessayez dans un instant."
+  },
+  "The layout owner had a server error. Try again.": {
+    "zh-Hant": "版面擁有者的伺服器發生錯誤，請再試一次。",
+    "zh-Hans": "布局所有者的服务器发生错误，请重试。",
+    "ja": "レイアウトの所有者でサーバーエラーが発生しました。もう一度お試しください。",
+    "es": "El propietario del diseño tuvo un error del servidor. Inténtalo de nuevo.",
+    "fr": "Le propriétaire de la disposition a rencontré une erreur serveur. Réessayez."
+  },
+  "The layout owner sent an answer that cannot be used. Try again.": {
+    "zh-Hant": "版面擁有者回傳的內容無法使用，請再試一次。",
+    "zh-Hans": "布局所有者返回的内容无法使用，请重试。",
+    "ja": "レイアウトの所有者から使用できない応答が返されました。もう一度お試しください。",
+    "es": "El propietario del diseño envió una respuesta que no se puede usar. Inténtalo de nuevo.",
+    "fr": "Le propriétaire de la disposition a envoyé une réponse inutilisable. Réessayez."
+  },
+  "Outside this computer": {
+    "zh-Hant": "在這台電腦以外",
+    "zh-Hans": "在这台电脑以外",
+    "ja": "このコンピューターの外",
+    "es": "Fuera de este ordenador",
+    "fr": "Hors de cet ordinateur"
+  },
+  "AI apps outside this computer can use this account's Terminal windows": {
+    "zh-Hant": "允許這台電腦以外的 AI 應用程式使用此帳戶的終端視窗",
+    "zh-Hans": "允许这台电脑以外的 AI 应用使用此账户的终端窗口",
+    "ja": "このコンピューターの外の AI アプリに、このアカウントのターミナルウィンドウの使用を認める",
+    "es": "Las apps de IA de fuera de este ordenador pueden usar las ventanas de Terminal de esta cuenta",
+    "fr": "Les apps d’IA hors de cet ordinateur peuvent utiliser les fenêtres du Terminal de ce compte"
+  },
+  "Each app needs your Allow here, and can't trade, paper trading included. Retis's servers carry the apps' requests and answers.": {
+    "zh-Hant": "每個應用程式都需要你在此允許，且不能交易，模擬交易也不行。應用程式的請求與回覆會經過 Retis 的伺服器。",
+    "zh-Hans": "每个应用都需要你在此允许，且不能交易，模拟交易也不行。应用的请求与答复会经过 Retis 的服务器。",
+    "ja": "各アプリはここでの許可が必要で、取引はできません（模擬取引も含む）。アプリの要求と応答は Retis のサーバーを経由します。",
+    "es": "Cada app necesita que la permitas aquí y no puede operar, tampoco en simulado. Los servidores de Retis transmiten las solicitudes y respuestas de las apps.",
+    "fr": "Chaque app doit être autorisée ici et ne peut pas passer d’ordres, même fictifs. Les serveurs de Retis acheminent les demandes et les réponses des apps."
+  },
+  "Connecting… {0} s": {
+    "zh-Hant": "連線中… {0} 秒",
+    "zh-Hans": "连接中… {0} 秒",
+    "ja": "接続中… {0} 秒",
+    "es": "Conectando… {0} s",
+    "fr": "Connexion… {0} s"
+  },
+  "Turning off… {0} s": {
+    "zh-Hant": "關閉中… {0} 秒",
+    "zh-Hans": "关闭中… {0} 秒",
+    "ja": "オフにしています… {0} 秒",
+    "es": "Desactivando… {0} s",
+    "fr": "Désactivation… {0} s"
+  },
+  "Replacing… {0} s": {
+    "zh-Hant": "替換中… {0} 秒",
+    "zh-Hans": "替换中… {0} 秒",
+    "ja": "置換中… {0} 秒",
+    "es": "Reemplazando… {0} s",
+    "fr": "Remplacement… {0} s"
+  },
+  "Address for this account": {
+    "zh-Hant": "此帳戶的位址",
+    "zh-Hans": "此账户的地址",
+    "ja": "このアカウントのアドレス",
+    "es": "Dirección de esta cuenta",
+    "fr": "Adresse de ce compte"
+  },
+  "Copy": {
+    "zh-Hant": "複製",
+    "zh-Hans": "复制",
+    "ja": "コピー",
+    "es": "Copiar",
+    "fr": "Copier"
+  },
+  "Copied": {
+    "zh-Hant": "已複製",
+    "zh-Hans": "已复制",
+    "ja": "コピーしました",
+    "es": "Copiada",
+    "fr": "Copiée"
+  },
+  "Replace address": {
+    "zh-Hant": "替換位址",
+    "zh-Hans": "替换地址",
+    "ja": "アドレスを置換",
+    "es": "Reemplazar dirección",
+    "fr": "Remplacer l’adresse"
+  },
+  "The address above stops, and every app below must be allowed again.": {
+    "zh-Hant": "上方的位址會停用，下方每個應用程式都必須重新允許。",
+    "zh-Hans": "上方的地址会停用，下方每个应用都必须重新允许。",
+    "ja": "上のアドレスは使えなくなり、下の各アプリをもう一度許可する必要があります。",
+    "es": "La dirección de arriba deja de funcionar y habrá que volver a permitir cada app de abajo.",
+    "fr": "L’adresse ci-dessus cesse de fonctionner et chaque app ci-dessous devra être autorisée à nouveau."
+  },
+  "Give an app this address as its MCP server. It asks you here when it signs in.": {
+    "zh-Hant": "在應用程式中將此位址設為 MCP 伺服器。它登入時會在這裡詢問你。",
+    "zh-Hans": "在应用中将此地址设为 MCP 服务器。它登录时会在这里询问你。",
+    "ja": "アプリの MCP サーバーにこのアドレスを設定します。サインイン時にここで確認します。",
+    "es": "Indica esta dirección en la app como su servidor MCP. Te preguntará aquí cuando inicie sesión.",
+    "fr": "Indiquez cette adresse dans l’app comme serveur MCP. Elle vous demandera ici lorsqu’elle se connectera."
+  },
+  "No app outside this computer is allowed yet.": {
+    "zh-Hant": "尚未允許這台電腦以外的應用程式。",
+    "zh-Hans": "尚未允许这台电脑以外的应用。",
+    "ja": "このコンピューターの外のアプリはまだ許可されていません。",
+    "es": "Aún no se ha permitido ninguna app de fuera de este ordenador.",
+    "fr": "Aucune app hors de cet ordinateur n’est encore autorisée."
+  },
+  "What they used": {
+    "zh-Hant": "使用紀錄",
+    "zh-Hans": "使用记录",
+    "ja": "使用の記録",
+    "es": "Qué han usado",
+    "fr": "Ce qu’elles ont utilisé"
+  },
+  "Kept on this computer for 30 days, without what the app asked or got.": {
+    "zh-Hant": "在這台電腦上保留 30 天，不含應用程式的請求與取得的內容。",
+    "zh-Hans": "在这台电脑上保留 30 天，不含应用的请求与取得的内容。",
+    "ja": "このコンピューターに 30 日間保存します。アプリの要求や受け取った内容は含みません。",
+    "es": "Se guarda en este ordenador 30 días, sin lo que la app pidió ni recibió.",
+    "fr": "Conservé 30 jours sur cet ordinateur, sans ce que l’app a demandé ni reçu."
+  },
+  "The latest {0} of {1} uses.": {
+    "zh-Hant": "顯示最近 {0} 次，共 {1} 次。",
+    "zh-Hans": "显示最近 {0} 次，共 {1} 次。",
+    "ja": "{1} 件中、最新の {0} 件。",
+    "es": "Los últimos {0} de {1} usos.",
+    "fr": "Les {0} dernières utilisations sur {1}."
+  },
+  "Nothing in the last 30 days.": {
+    "zh-Hant": "最近 30 天沒有紀錄。",
+    "zh-Hans": "最近 30 天没有记录。",
+    "ja": "過去 30 日間の記録はありません。",
+    "es": "Nada en los últimos 30 días.",
+    "fr": "Rien au cours des 30 derniers jours."
+  },
+  "Tool": {
+    "zh-Hant": "工具",
+    "zh-Hans": "工具",
+    "ja": "ツール",
+    "es": "Herramienta",
+    "fr": "Outil"
+  },
+  "Result": {
+    "zh-Hant": "結果",
+    "zh-Hans": "结果",
+    "ja": "結果",
+    "es": "Resultado",
+    "fr": "Résultat"
+  },
+  "Refused": {
+    "zh-Hant": "已拒絕",
+    "zh-Hans": "已拒绝",
+    "ja": "拒否",
+    "es": "Rechazado",
+    "fr": "Refusé"
+  },
+  "{0} wants to control this account's Terminal windows from outside this computer.": {
+    "zh-Hant": "{0} 想要從這台電腦以外操作此帳戶的終端視窗。",
+    "zh-Hans": "{0} 想要从这台电脑以外操作此账户的终端窗口。",
+    "ja": "{0} がこのコンピューターの外から、このアカウントのターミナルウィンドウの操作を求めています。",
+    "es": "{0} quiere controlar las ventanas de Terminal de esta cuenta desde fuera de este ordenador.",
+    "fr": "{0} veut contrôler les fenêtres du Terminal de ce compte depuis l’extérieur de cet ordinateur."
+  },
+  "Allow it only if you just started this sign-in. It goes back to {0}.": {
+    "zh-Hant": "只有在你剛才自己開始這次登入時才允許。登入後會返回 {0}。",
+    "zh-Hans": "只有在你刚才自己开始这次登录时才允许。登录后会返回 {0}。",
+    "ja": "自分で始めたサインインの場合だけ許可してください。完了後は {0} に戻ります。",
+    "es": "Permítela solo si acabas de iniciar tú este inicio de sesión. Después vuelve a {0}.",
+    "fr": "Ne l’autorisez que si vous venez de lancer cette connexion. Elle renvoie ensuite à {0}."
+  },
+  "Retis's servers carry this app's requests and answers.": {
+    "zh-Hant": "此應用程式的請求與回覆會經過 Retis 的伺服器。",
+    "zh-Hans": "此应用的请求与答复会经过 Retis 的服务器。",
+    "ja": "このアプリの要求と応答は Retis のサーバーを経由します。",
+    "es": "Los servidores de Retis transmiten las solicitudes y respuestas de esta app.",
+    "fr": "Les serveurs de Retis acheminent les demandes et les réponses de cette app."
+  },
+  "This account already allows as many apps outside its computers as it may. Revoke one in Settings, AI apps.": {
+    "zh-Hant": "此帳戶允許的電腦以外應用程式已達上限。請在設定的 AI 應用程式中撤銷一個。",
+    "zh-Hans": "此账户允许的电脑以外应用已达上限。请在设置的 AI 应用中撤销一个。",
+    "ja": "このアカウントで許可できる外部アプリの上限に達しています。設定の AI アプリで 1 つ取り消してください。",
+    "es": "Esta cuenta ya permite el máximo de apps de fuera de sus ordenadores. Revoca una en Ajustes, Apps de IA.",
+    "fr": "Ce compte autorise déjà le nombre maximal d’apps hors de ses ordinateurs. Révoquez-en une dans Réglages, Apps d’IA."
+  },
+  "AI apps outside this computer can't use this Terminal: it isn't connected to a Plaza that relays them.": {
+    "zh-Hant": "這台電腦以外的 AI 應用程式無法使用此終端：它未連接到可轉送的 Plaza。",
+    "zh-Hans": "这台电脑以外的 AI 应用无法使用此终端：它未连接到可转送的 Plaza。",
+    "ja": "このコンピューターの外の AI アプリはこのターミナルを使えません。中継する Plaza に接続していません。",
+    "es": "Las apps de IA de fuera de este ordenador no pueden usar este Terminal: no está conectado a un Plaza que las transmita.",
+    "fr": "Les apps d’IA hors de cet ordinateur ne peuvent pas utiliser ce Terminal : il n’est pas connecté à un Plaza qui les relaie."
+  },
+  "This account has not approved this Terminal yet. Choose Request access in Plaza account first.": {
+    "zh-Hant": "此帳戶尚未核准此終端。請先在 Plaza 帳戶中選擇「申請存取」。",
+    "zh-Hans": "此账户尚未批准此终端。请先在 Plaza 账户中选择“申请访问”。",
+    "ja": "このアカウントはまだこのターミナルを承認していません。先に Plaza アカウントでアクセスを申請してください。",
+    "es": "Esta cuenta aún no ha aprobado este Terminal. Elige primero Solicitar acceso en Cuenta de Plaza.",
+    "fr": "Ce compte n’a pas encore approuvé ce Terminal. Choisissez d’abord Demander l’accès dans Compte Plaza."
+  },
+  "This Plaza doesn't offer remote use of AI apps yet.": {
+    "zh-Hant": "此 Plaza 尚未提供 AI 應用程式的遠端使用。",
+    "zh-Hans": "此 Plaza 尚未提供 AI 应用的远程使用。",
+    "ja": "この Plaza はまだ AI アプリのリモート利用に対応していません。",
+    "es": "Este Plaza aún no ofrece el uso remoto de apps de IA.",
+    "fr": "Ce Plaza ne propose pas encore l’utilisation à distance des apps d’IA."
+  },
+  "Plaza is not answering. Trying again.": {
+    "zh-Hant": "Plaza 沒有回應。正在重試。",
+    "zh-Hans": "Plaza 没有响应。正在重试。",
+    "ja": "Plaza が応答しません。再試行しています。",
+    "es": "Plaza no responde. Reintentando.",
+    "fr": "Plaza ne répond pas. Nouvelle tentative."
+  },
+  "Plaza could not do that now. Try again in a moment.": {
+    "zh-Hant": "Plaza 目前無法完成。請稍後再試。",
+    "zh-Hans": "Plaza 目前无法完成。请稍后再试。",
+    "ja": "Plaza は今これを実行できません。少し待って再試行してください。",
+    "es": "Plaza no pudo hacerlo ahora. Inténtalo en un momento.",
+    "fr": "Plaza n’a pas pu le faire. Réessayez dans un instant."
+  },
+  "The address can be replaced once this Terminal is connected.": {
+    "zh-Hant": "此終端連線後才能替換位址。",
+    "zh-Hans": "此终端连接后才能替换地址。",
+    "ja": "このターミナルが接続してからアドレスを置換できます。",
+    "es": "La dirección se puede reemplazar cuando este Terminal esté conectado.",
+    "fr": "L’adresse peut être remplacée une fois ce Terminal connecté."
+  },
+  "This Terminal refuses that app from now on. Plaza didn't answer and is told the next time this list opens.": {
+    "zh-Hant": "此終端從現在起拒絕該應用程式。Plaza 沒有回應，下次開啟此清單時會通知它。",
+    "zh-Hans": "此终端从现在起拒绝该应用。Plaza 没有响应，下次打开此列表时会通知它。",
+    "ja": "このターミナルは今後そのアプリを拒否します。Plaza が応答しなかったため、次にこの一覧を開いたときに伝えます。",
+    "es": "Este Terminal rechaza esa app desde ahora. Plaza no respondió y se le avisará la próxima vez que abras esta lista.",
+    "fr": "Ce Terminal refuse désormais cette app. Plaza n’a pas répondu et en sera informé à la prochaine ouverture de cette liste."
+  },
+  "Sign in to Plaza in this window first.": {
+    "zh-Hant": "請先在此視窗登入 Plaza。",
+    "zh-Hans": "请先在此窗口登录 Plaza。",
+    "ja": "先にこのウィンドウで Plaza にサインインしてください。",
+    "es": "Inicia sesión en Plaza en esta ventana primero.",
+    "fr": "Connectez-vous d’abord à Plaza dans cette fenêtre."
+  },
+  "No such AI app for this account.": {
+    "zh-Hant": "此帳戶沒有這個 AI 應用程式。",
+    "zh-Hans": "此账户没有这个 AI 应用。",
+    "ja": "このアカウントにその AI アプリはありません。",
+    "es": "Esta cuenta no tiene esa app de IA.",
+    "fr": "Ce compte n’a pas cette app d’IA."
+  },
+  "Open this from a signed-in Terminal window.": {
+    "zh-Hant": "請從已登入的終端視窗開啟。",
+    "zh-Hans": "请从已登录的终端窗口打开。",
+    "ja": "サインイン済みのターミナルウィンドウから開いてください。",
+    "es": "Ábrelo desde una ventana de Terminal con sesión iniciada.",
+    "fr": "Ouvrez ceci depuis une fenêtre du Terminal connectée."
   }
 };

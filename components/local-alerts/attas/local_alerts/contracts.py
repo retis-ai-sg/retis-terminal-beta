@@ -35,6 +35,8 @@ import re
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from phemacast.core import notices
+
 NAME = 'Local Alerts'
 PULSE = 'alerts_local'
 REFERENCE = 'alerts-local'
@@ -114,8 +116,11 @@ CONDITION = {
                    'words': {'type': 'string', 'minLength': 1, 'maxLength': 120, 'pattern': '\\S'}}, ['kind']),
          'anyOf': [{'required': ['tag']}, {'required': ['words']}]},
     ]}
-# Which running source on this computer gives the prices; none means the first one that streams quotes.
-SOURCE = record({'resource': RESOURCE, 'name': NAME_TEXT}, ['resource'])
+# Which source gives the prices: a running source on this computer, or the source the owner's key is for (KEYED, here or
+# on a linked Plaza, whichever the key's source names now); none means the first one that streams quotes. Each alert
+# chooses its own (Alvin, 2026-12-12: "each alert can set it's own source").
+KEYED = 'keyed'
+SOURCE = record({'resource': {'anyOf': [RESOURCE, {'const': KEYED}]}, 'name': NAME_TEXT}, ['resource'])
 # Where an alert was made: the Alerts view, a chart (P4 chart step) or an AI app through the view.
 ORIGIN = record({'kind': {'enum': ['view', 'chart', 'ai']}, 'title': NAME_TEXT})
 # A tag alert may watch every stock (no symbol); every other alert watches one.
@@ -123,7 +128,15 @@ NEEDS_SYMBOL = {'if': {'properties': {'condition': {'properties': {'kind': {'enu
                 'else': {'required': ['symbol']}}
 # The language its notification is written in: the Terminal's, when the alert was made (English unless Chinese).
 LANGUAGE = {'type': 'string', 'maxLength': 16, 'pattern': '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$'}
-FIELDS = {'symbol': SYMBOL, 'condition': CONDITION, 'repeat': {'enum': ['once', 'every']},
+# Where a firing goes (release 0.3 #2, docs/plans/release-0.3-2-delivery.md): this computer's desktop, the owner's
+# phones, and the Telegram chats, LINE users and email addresses the owner linked at the site's delivery agent (a kind,
+# or its id for one of them; never an address), with the style off the computer. The person sets them; an AI app never
+# does, so an alert it adds uses the defaults.
+DELIVER = {'type': 'array', 'minItems': 1, 'maxItems': 12, 'uniqueItems': True,
+           'items': {'anyOf': [{'enum': list(notices.DESTINATIONS)}, {'type': 'string', 'pattern': notices.DESTINATION_ID.pattern}]}}
+DEFAULT_DELIVER = ('desktop', 'phone')
+FIELDS = {'deliver': DELIVER, 'style': {'enum': list(notices.STYLES)},
+          'symbol': SYMBOL, 'condition': CONDITION, 'repeat': {'enum': ['once', 'every']},
           'cooldown_minutes': {'enum': COOLDOWNS}, 'name': NAME_TEXT, 'note': TEXT, 'expires_at': {'oneOf': [INSTANT, {'type': 'null'}]},
           'source': {'oneOf': [SOURCE, {'type': 'null'}]}, 'language': LANGUAGE}
 CHANGES = {key: value for key, value in FIELDS.items() if key != 'symbol'}
@@ -131,6 +144,9 @@ CHANGES = {key: value for key, value in FIELDS.items() if key != 'symbol'}
 _OPERATIONS = {
     # Everything the view shows: the alerts, the sources streaming quotes, what fired lately and how many are unread.
     'alerts_list': record({'language': LANGUAGE}),
+    # The Telegram chats, LINE accounts and email addresses the owner linked in Retis Notify, for the form's Send to
+    # (kind, label and state; never an address), read through Retis MAS Manager's link.
+    'alerts_destinations': record({}),
     'alerts_add': {**record({**FIELDS, 'origin': ORIGIN}, ['condition']), **NEEDS_SYMBOL},
     # Only what is named changes; a changed condition starts watching afresh.
     'alerts_change': record({'id': ALERT_ID, 'fields': {**record(CHANGES), 'minProperties': 1}}, ['id', 'fields']),
@@ -153,7 +169,7 @@ _OPERATIONS = {
                               'unread': {'type': 'boolean'}, 'language': LANGUAGE}),
 }
 OPERATIONS = frozenset(_OPERATIONS)
-READS = ['alerts_list', 'alerts_fired', 'alerts_notices']
+READS = ['alerts_list', 'alerts_destinations', 'alerts_fired', 'alerts_notices']
 WRITES = ['alerts_add', 'alerts_change', 'alerts_pause', 'alerts_resume', 'alerts_remove', 'alerts_read', 'alerts_test']
 ENVELOPE = record({'operation': {'type': 'string', 'pattern': '^alerts_[a-z_]{1,32}$'}, 'parameters': {'type': 'object'},
                    'request_key': ID}, ['operation', 'parameters', 'request_key'])
@@ -165,10 +181,6 @@ PERMISSION_GROUPS = [
     {'name': 'Manage alerts', 'level': 'write', 'description': 'Add, change, pause, resume and remove alerts, and mark what fired as read.',
      'operations': [f'{PULSE}:{name}' for name in WRITES]},
 ]
-
-
-def schema(operation):
-    return deepcopy(_OPERATIONS[operation])
 
 
 def check(schema_value, value):

@@ -4,7 +4,7 @@ AGENTS.md "Lists are list and detail" (Alvin, 2026-11-27): every list of items a
 item's detail, with a filter, sorting, a dragged bar kept in the Terminal, and panes that stack in a narrow window. The
 kit (kit/list-detail.mjs and kit/list-detail.css) draws it. A view bundled by `ViewRelease` imports the module and adds
 `STYLE` to its styles; a view whose release ships one hand-written script puts
-`plain_script()` before its own, and reads the kit from `globalThis.phemacastListDetail`.
+`list_detail_script.plain_script()` before its own, and reads the kit from `globalThis.phemacastListDetail`.
 """
 from copy import deepcopy
 from pathlib import Path
@@ -14,20 +14,7 @@ import re
 # (scripts/build_user_terminal_package.py missing_references), and nothing else of the kit.
 SCRIPT = Path(__file__).resolve().parent / 'kit' / 'list-detail.mjs'
 STYLE = Path(__file__).resolve().parent / 'kit' / 'list-detail.css'
-GLOBAL = 'phemacastListDetail'
-EXPORTED = re.compile(r'^export (?=(?:async )?(?:function|const|let|class) )', re.M)
-EXPORT_NAME = re.compile(r'^export (?:async )?(?:function|const|let|class) ([A-Za-z_$][\w$]*)', re.M)
 NAME = re.compile(r'[a-z][a-z0-9_]{0,40}')
-
-
-def plain_script():
-    """The kit as one plain script: its exports become the frozen `globalThis.phemacastListDetail`."""
-    text = SCRIPT.read_text(encoding='utf-8')
-    names = EXPORT_NAME.findall(text)
-    body = EXPORTED.sub('', text)
-    if re.search(r'^\s*(?:import|export)\b', body, re.M):
-        raise ValueError('The list-detail kit stays one file without imports or other exports.')
-    return ('(()=>{\n' + body + '\nglobalThis.' + GLOBAL + '=Object.freeze({' + ','.join(names) + '});\n})();\n')
 
 
 def ai_actions(name, items, *, sorts=()):

@@ -127,6 +127,35 @@ html,body{height:100%;overflow:hidden}
 .arrange-panel{position:absolute;top:calc(100% + 4px);right:0;z-index:20;display:flex;flex-direction:column;min-width:190px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 8px 24px #0006}
 .arrange-panel button{text-align:left;padding:7px 10px;font-size:12px;border-radius:4px}
 .arrange-panel button:hover{background:var(--raised)}
+/* Recently closed in the sidebar (One window): the entry, and its Phemas listed under it when open. */
+.recent-closed-menu{margin-top:12px}
+.recent-closed-list{display:flex;flex-direction:column;gap:2px;padding:0 0 4px 12px}
+.recent-closed-list button{text-align:left;padding:6px 8px;font-size:11px;color:#95a3b4;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent-closed-list button:hover{background:var(--raised);color:var(--text)}
+.sidebar-collapsed .recent-closed-list{display:none}
+/* Save changes before closing? and Close …? (unsaved-prompt.js) on the Terminal's own pages, which do not load
+   config-dialog.css: compact, one row a Phema, the safe button first. Matches Workspace history's dialog. */
+dialog.unsaved-dialog{width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 40px);margin:auto;padding:0;overflow:hidden;border:1px solid var(--line,#344150);border-radius:8px;background:var(--surface,#121820);color:var(--text,#dce3ec);box-shadow:0 24px 80px #000a}
+dialog.unsaved-dialog[open]{display:flex;flex-direction:column}
+dialog.unsaved-dialog::backdrop{background:#050a10a6}
+dialog.unsaved-dialog>form{display:flex;flex-direction:column;min-height:0}
+.unsaved-dialog .config-dialog-header{padding:12px 18px 10px;border-bottom:1px solid var(--line,#344150)}
+.unsaved-dialog .config-dialog-header strong{font-size:15px;font-weight:600}
+.unsaved-dialog .config-dialog-body{min-height:0;overflow:auto;padding:12px 18px;font-size:13px}
+.unsaved-dialog .config-dialog-body>p{margin:0 0 8px}
+.unsaved-dialog .unsaved-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.unsaved-dialog .unsaved-list li{display:grid;gap:2px;min-width:0}
+.unsaved-dialog .unsaved-list li>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.unsaved-dialog .unsaved-list :is(span,small){color:var(--muted,#91a6b8);font-size:12px}
+.unsaved-dialog .unsaved-list [role="alert"]:empty{display:none}
+.unsaved-dialog .unsaved-list [role="alert"]{color:var(--red,#ff8a80);white-space:normal}
+.unsaved-dialog [data-wait]{margin:10px 0 0;font-size:12px}
+.keeps-dialog .unsaved-list li>span{white-space:normal}
+.keeps-dialog .config-dialog-body>p.keeps-note{margin:10px 0 0;color:var(--muted,#91a6b8);font-size:12px}
+.unsaved-dialog .config-dialog-footer{display:flex;justify-content:flex-end;gap:8px;padding:10px 18px;border-top:1px solid var(--line,#344150)}
+.unsaved-dialog .config-dialog-footer>button{min-height:32px;padding:6px 14px;font-size:12px;border-radius:5px}
+.unsaved-dialog .config-dialog-footer>button:not(.button){border:1px solid var(--line,#344150);background:var(--raised,#1b2430);color:var(--text,#dce3ec)}
+.unsaved-dialog .config-dialog-footer>button:not(.button):hover{background:var(--hover,#243041)}
 .retis-toolbar .local-status{padding:0 2px}
 .retis-toolbar-body{flex:1;min-height:0;overflow:auto;padding:10px 14px;display:flex;flex-direction:column;gap:6px}
 .retis-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px}
@@ -201,6 +230,8 @@ html,body{height:100%;overflow:hidden}
 .retis-strip-note{display:none}
 @media(min-height:161px){:root[data-toolbar-strip]:not([data-host-toolbar]) .retis-strip-note{display:block;margin:18px auto 0;padding:8px 14px;max-width:min(560px,calc(100vw - 32px));font-size:12px;color:var(--muted,#8b98a6);background:none;border:1px dashed var(--line,#2a3442);border-radius:8px;cursor:pointer;text-align:center}}
 :root[data-toolbar-strip] #app:has(.retis-toolbar :is(.arrange-panel,details[open],[data-window-menu-list]:not([hidden]))) .retis-strip-note{display:none}
+/* An AI app's card grows the strip just enough for itself (app.js AI_CARDS): no note behind it. */
+:root[data-toolbar-strip]:has(body>:is([data-ai-app-request],[data-ai-spend-request],[data-ai-action-request])) .retis-strip-note{display:none}
 /* Chrome won't make a window shorter than about 100 pt, so an installed app's toolbar window can't be a 60 pt strip
    (Alvin, 2026-12-03: "the toolbar still have a large blank area below"). There the toolbar is one row of taller
    buttons, each word under its icon, that fills the window (app.js syncStripFloor); without room for the words the

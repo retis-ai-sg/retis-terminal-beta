@@ -2,7 +2,7 @@
 
 Saved page groups (LSEG gaps doc, gap 5, decided 2026-12-08): the person puts a set of open pages (Phema windows) into a
 group and saves it under a name. A group keeps each page as a workspace keeps it, with its place, its page values and
-its link group, so it reopens together with its pages still linked. The pages are checked and kept exactly as a saved
+its link group, so it reopens together with its pages still linked, and which page filled the workspace, if one did. The pages are checked and kept exactly as a saved
 workspace's are (workspace_state.canonical_document): the Phema itself, secured, never a reference that could change.
 
 The side rail (gap 7): Favourites (items the person starred), Recent (items opened lately) and My Files (saved pages,
@@ -79,7 +79,7 @@ def _titles(pages):
 def group_summary(row):
     pages = row.get('pages') or []
     return {'id': row['id'], 'name': row.get('name'), 'linkGroup': row.get('linkGroup'), 'pages': len(pages),
-            'titles': _titles(pages), 'savedAt': row.get('savedAt'), 'updatedAt': row.get('updatedAt')}
+            'titles': _titles(pages), 'maximized': row.get('maximized'), 'savedAt': row.get('savedAt'), 'updatedAt': row.get('updatedAt')}
 
 
 def list_groups(store, owner):
@@ -97,9 +97,10 @@ def read_group(store, owner, identity):
 
 
 async def save_group(store, owner, identity, body):
-    """Save a new group (`identity` None) or rename one: {name, pages?, linkGroup?}. A new group needs its pages."""
+    """Save a new group (`identity` None) or rename one: {name, pages?, linkGroup?, maximized?}. A new group needs its pages;
+    `maximized` is the place among them of the page that filled the workspace, or null."""
     from .workspace_state import canonical_document
-    if not isinstance(body, dict) or set(body) - {'name', 'pages', 'linkGroup'}:
+    if not isinstance(body, dict) or set(body) - {'name', 'pages', 'linkGroup', 'maximized'}:
         raise HTTPException(422, 'Send the group name, and its pages and link group when saving it.')
     name = _name(body.get('name'))
     current = None
@@ -121,6 +122,10 @@ async def save_group(store, owner, identity, body):
                 raise HTTPException(422, 'Choose one of the link groups.')
         document = await canonical_document({'version': 2, 'workspaces': [{'id': 'group', 'name': name, 'browsers': pages}]})
         pages = document['workspaces'][0]['browsers']
+    kept = pages if pages is not None else current['pages']
+    maximized = body.get('maximized', None if pages is not None else current.get('maximized'))
+    if maximized is not None and (type(maximized) is not int or not 0 <= maximized < len(kept)):
+        raise HTTPException(422, 'Name the maximized page by its place in the group.')
     others = [row for row in store.list(owner, GROUP) if row['id'] != identity]
     if any(str(row.get('name') or '').lower() == name.lower() for row in others):
         raise HTTPException(409, 'A group with this name is already saved.')
@@ -129,7 +134,7 @@ async def save_group(store, owner, identity, body):
     now = int(time.time() * 1000)
     identity = identity or 'g-' + secrets.token_hex(12)
     record = {'name': name, 'linkGroup': _link(body.get('linkGroup', (current or {}).get('linkGroup'))),
-              'pages': pages if pages is not None else current['pages'],
+              'pages': kept, 'maximized': maximized,
               'savedAt': (current or {}).get('savedAt') or now, 'updatedAt': now}
     store.put(owner, GROUP, identity, record)
     rename(store, owner, 'group', identity, name)
@@ -183,7 +188,10 @@ def opened(store, owner, value):
     item = _item(value)
     kept = items(store, owner)
     recent = [item, *[r for r in kept['recent'] if (r['kind'], r['key']) != (item['kind'], item['key'])]]
-    return _write(store, owner, kept['stars'], recent)
+    # A starred item takes the name it was opened under now: a page starred under its Phema's own English name reads in
+    # the window's language once it opens again.
+    stars = [{**s, 'name': item['name']} if (s['kind'], s['key']) == (item['kind'], item['key']) else s for s in kept['stars']]
+    return _write(store, owner, stars, recent)
 
 
 def remove_recent(store, owner, value):

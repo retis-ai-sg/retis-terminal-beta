@@ -11,6 +11,10 @@ from phemacast.core.composition_media import validate_media
 
 async def resolve_reference(network, store, user, ref, inputs):
     validate_reference(ref)
+    from phemacast.core.data_requests import CONFIRMED
+    if isinstance(inputs, dict) and CONFIRMED in inputs:
+        # Only this Terminal marks a call as confirmed, on the person's click on its own card (data_requests.py).
+        raise HTTPException(403, 'Only the Terminal marks a call as confirmed.')
     target, kind = ref['target'], ref['kind']
     if kind == 'api' and target.get('agentId') == 'plaza':
         raise HTTPException(410, 'Open this content through its owning agent workspace. Internal Plaza operations are not container content sources.')
@@ -114,7 +118,7 @@ async def resolve_reference(network, store, user, ref, inputs):
             extra = {'agentId': entry['id']}
         drawn = []
         result = await run_escrow.run(user, work, drawn)
-        if not isinstance(result, dict) or result.get('status') in {'failed','error','unavailable','auth_required','credential_required'}:
+        if not isinstance(result, dict) or result.get('status') in run_escrow.FAILED:
             raise HTTPException(502, 'Registered source did not provide the requested content.')
         # The sources it drew from, so a reader can honour their terms (data_requests via run_escrow).
         return result, {**extra, **({'drawnFrom': drawn} if drawn else {})}

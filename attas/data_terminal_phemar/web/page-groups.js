@@ -16,6 +16,14 @@ const DROPPED=['previewId','terminalDocumentId','opened','messages','discussionD
 export function groupPages(snapshots){
  return (snapshots||[]).slice(0,MAX_PAGES).map(page=>Object.fromEntries(Object.entries(page||{}).filter(([key])=>!DROPPED.includes(key))));
 }
+/** Which of a group's pages fills the workspace, by its place in the group, when the workspace shows one page maximized:
+ * the active page, else the chosen page nearest the front; null when the workspace shows its pages as windows. */
+export function maximizedPage(chosen,{maximized=false,activeId=null}={}){
+ const list=(chosen||[]).slice(0,MAX_PAGES);
+ if(!maximized||!list.length)return null;
+ const active=list.findIndex(b=>b.id===activeId);
+ return active>=0?active:list.reduce((best,b,index)=>(b.z||0)>(list[best].z||0)?index:best,0);
+}
 /** The link group every page shares, or null. */
 export function commonLink(pages){
  const groups=new Set((pages||[]).map(page=>LINK_COLOURS.includes(page?.linkGroup)?page.linkGroup:null));
@@ -63,16 +71,19 @@ export function keptFor(browser,kept){
   ||(kept||[]).find(row=>name&&row.name===name&&!key)||null;
 }
 /** The item a newly opened page is, for Recent: the kept Phema when there is one; else the library page it came from
- * by its catalog key (`catalog:<key>`), so Recent opens it again from that library; else the Phema by its own id. */
-export function openedItem(browser,kept){
+ * by its catalog key (`catalog:<key>`), so Recent opens it again from that library; else the Phema by its own id.
+ * `shown(title)` names a page as the window shows it (its Phema's own catalog in the window's language), so Favourites
+ * and Recent read 個股頁 where the Phema's own name is Stock page. A page this Terminal keeps keeps
+ * the name it was kept under. */
+export function openedItem(browser,kept,shown=title=>title){
  const row=keptFor(browser,kept);
  if(row)return {kind:'page',key:row.id,name:String(row.name||browser.customLayout?.name||'Page').slice(0,60)};
+ const title=browser?.customLayout?.name||browser?.design?.title||'Page',name=String(shown(title)||title).slice(0,60);
  const selection=String(browser?.selectionKey||'');
- if(/^[a-z][a-z-]{0,30}:[A-Za-z0-9_.:-]{1,150}$/.test(selection))
-  return {kind:'page',key:'catalog:'+selection,name:String(browser.customLayout?.name||browser.design?.title||'Page').slice(0,60)};
+ if(/^[a-z][a-z-]{0,30}:[A-Za-z0-9_.:-]{1,150}$/.test(selection))return {kind:'page',key:'catalog:'+selection,name};
  const id=String(browser?.customLayout?.id||'').replace(/[^A-Za-z0-9_.:-]/g,'-').slice(0,190);
  if(!id)return null;
- return {kind:'page',key:'phema:'+id,name:String(browser.customLayout?.name||browser.design?.title||'Page').slice(0,60)};
+ return {kind:'page',key:'phema:'+id,name};
 }
 /** Every item the rail can show now, by its kind and key: saved pages, saved groups, this window's workspaces. */
 export function fileRows({kept=[],groups=[],workspaces=[],currentWorkspace=null,stars=[]}={}){

@@ -98,25 +98,6 @@ def parse(expression):
     return tree
 
 
-def calculation_order(calculations):
-    """JSON objects have no durable order; infer the expression dependency DAG."""
-    if 'null' in calculations:
-        raise ValueError("The calculation name null is reserved for missing values.")
-    remaining = {name: {node.id for node in ast.walk(parse(expression))
-                       if isinstance(node, ast.Name) and node.id in calculations}
-                 for name, expression in calculations.items()}
-    ordered = []
-    while remaining:
-        ready = sorted(name for name, dependencies in remaining.items() if not dependencies)
-        if not ready:
-            raise ValueError("Formula calculations contain a dependency cycle.")
-        for name in ready:
-            ordered.append(name)
-            del remaining[name]
-        for dependencies in remaining.values(): dependencies.difference_update(ready)
-    return ordered
-
-
 def evaluate(expression, context):
     tree = parse(expression)
     def visit(node):

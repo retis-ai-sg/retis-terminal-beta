@@ -142,6 +142,13 @@
 .agent-tabs>.layout-tab-content>.agent-tab-waiting,.agent-tabs>.layout-tab-content>[data-panel-id="agent-tab-failed"]{grid-column:1/-1;margin:8px}
 .layout-tab-content{display:grid;flex:1;min-height:0;min-width:0;overflow:auto;gap:0;grid-auto-rows:minmax(0,1fr)}
 .layout-tab-content>.template-panel{min-height:0;min-width:0}
+/* A tab in a Retis Window of its own (layout-tabs.js): its tool beside the chosen tab, its mark in the strip, the note in
+   its place, and in that window its panels filling the window. */
+.layout-tabs>nav>.layout-tab-popout{align-self:center;width:20px;height:20px;min-width:0;padding:2px}
+.layout-tabs>nav>.layout-tab-popout .icon{width:12px;height:12px}
+.layout-tabs [role="tab"][data-tab-popped]{font-style:italic}
+.layout-tab-content>.own-window-note{grid-column:1/-1;grid-row:1/-1}
+.layout-tabs.solo-tab{grid-column:1/-1;grid-row:1/-1}
 @container(max-width:600px){
  .layout-tabs>nav{overflow-x:auto;white-space:nowrap}
  .nested-phema-layout,.layout-tab-content{display:flex!important;flex-direction:column}
@@ -534,3 +541,30 @@ dialog.relay-devices-dialog{width:min(1180px,calc(100vw - 32px));height:min(760p
 .relay-confirm{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;padding:6px 8px;border-radius:4px;background:color-mix(in srgb,var(--red,#e5484d) 10%,transparent);font-size:12px}
 .relay-confirm span{flex:1 1 200px}
 .relay-note{margin:4px 0;color:var(--muted,#83909d);font-size:12px}
+/* Which window a bare Terminal address opens, when more than one account is signed in to this browser (window-chooser.js). */
+dialog.window-chooser {width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 40px);padding:0;overflow:hidden;border:1px solid var(--line,#344150);border-radius:8px;background:var(--surface,#121820);color:var(--text,#dce3ec);font-size:13px;}
+dialog.window-chooser[open] {display:flex;flex-direction:column;}
+dialog.window-chooser::backdrop {background:#050a10a6;}
+.window-chooser-header {display:grid;gap:2px;padding:12px 16px 9px;border-bottom:1px solid var(--line,#344150);}
+.window-chooser-header h2 {margin:0;font-size:15px;font-weight:600;}
+.window-chooser-header small,.window-chooser-empty,.window-chooser-window small {color:var(--muted,#83909d);font-size:11px;}
+.window-chooser-note {margin:0;padding:7px 16px;background:color-mix(in srgb,var(--accent,#e0b577) 12%,transparent);font-size:12px;}
+.window-chooser-body {display:grid;gap:12px;min-height:0;padding:10px 16px 14px;overflow:auto;}
+.window-chooser-account {display:grid;gap:6px;}
+.window-chooser-account h3 {margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--accent,#e0b577);}
+.window-chooser-list {display:grid;gap:5px;margin:0;padding:0;list-style:none;}
+.window-chooser-window {display:grid;gap:2px;width:100%;min-width:0;padding:7px 10px;border:1px solid var(--line,#344150);border-radius:5px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
+.window-chooser-window:hover,.window-chooser-window:focus-visible {border-color:var(--accent,#e0b577);outline:none;}
+.window-chooser-window strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
+.window-chooser-window small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.window-chooser-empty {margin:0;}
+.window-chooser-new {justify-self:start;padding:5px 10px;border:1px dashed var(--line,#344150);border-radius:5px;background:transparent;color:var(--accent,#e0b577);font:inherit;font-size:12px;cursor:pointer;}
+.window-chooser-new:hover,.window-chooser-new:focus-visible {border-style:solid;border-color:var(--accent,#e0b577);outline:none;}
+/* Delete account…: the link to Plaza's deletion page reads as a link. */
+[data-account-delete-status] a {color:var(--accent,#e0b577);text-decoration:underline;text-underline-offset:2px;}
+/* Settings → AI apps: apps outside this computer (ai-apps.js) */
+.ai-remote{display:grid;gap:8px;min-width:0}.ai-remote [role=alert]{color:var(--red)}
+.ai-remote-address,.ai-remote-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ai-remote-address input{flex:1 1 260px;font-family:var(--mono);font-size:11px}.ai-remote-confirm p{flex:1 1 260px}
+.ai-remote summary{cursor:pointer;font-size:12px;padding:4px 0}.ai-remote details>p{margin:0 0 6px!important}
+.scheduled-runs.ai-remote-log td:last-child{text-align:left}.ai-remote-log td{overflow-wrap:anywhere}

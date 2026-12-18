@@ -53,18 +53,19 @@ def key_record(private_key) -> dict:
     return {"keyId": key_id_for(public), "publicKey": service_tickets.key_text(public)}
 
 
-def use_pipeline(agent, *, psk_lookup=None) -> Optional["AgentPipeline"]:
+def use_pipeline(agent, *, psk_lookup=None, app=None, paused: bool = False) -> Optional["AgentPipeline"]:
     """Let `agent` be called through Pipeline while it takes no inbound connections; None when
     PROMPITS_PIPELINE=off.
 
     Adds BaseAgent hooks: its card carries the identity key and endpoint, and its heartbeat answers bring
-    Plaza's offer. `psk_lookup` is passed over: this copy has no device keys.
+    Plaza's offer. `psk_lookup` is passed over: this copy has no device keys. `app`, when given, is what
+    the attachment serves instead of the agent's own app; `paused` starts it without attaching.
     """
     if not enabled():
         return None
     helper = getattr(agent, "_pipeline_helper", None)
     if helper is None:
-        helper = agent._pipeline_helper = AgentPipeline(agent)
+        helper = agent._pipeline_helper = AgentPipeline(agent, app=app, paused=paused)
         agent.card_meta_hooks = [*(getattr(agent, "card_meta_hooks", None) or ()), helper.sync_card]
         agent.heartbeat_answer_hooks = [*(getattr(agent, "heartbeat_answer_hooks", None) or ()),
                                         lambda answer: helper.apply(answer.get("pipeline"))]
@@ -77,11 +78,12 @@ def use_pipeline(agent, *, psk_lookup=None) -> Optional["AgentPipeline"]:
 
 
 class AgentPipeline:
-    def __init__(self, agent):
+    def __init__(self, agent, *, app=None, paused: bool = False):
         self.agent = agent
         self.identity = _new_key()
         self.feed = RevocationFeed()
         self.keys: Dict[str, bytes] = {}
+        self.app, self.paused = app, bool(paused)
         self.offer: dict = {}
         self.endpoint: Optional[dict] = None
         self.attachment = None
@@ -123,7 +125,20 @@ class AgentPipeline:
         if not self.feed.apply(offer.get("revocations") or {}):
             self.feed.heard()
         self.offer = offer
-        if offer.get("role") == "agent":
+        if offer.get("role") == "agent" and not self.paused:
+            self.ensure_attached()
+
+    def pause(self, paused: bool) -> None:
+        """Stop attaching (and detach) while `paused`; attach again at the next offer once it isn't. A host that is
+        reached through Pipeline only while its person wants it (remote use switched on) calls this."""
+        paused = bool(paused)
+        if paused == self.paused:
+            return
+        self.paused = paused
+        if paused:
+            self.stop()
+            self._endpoint_changed(None)
+        elif self.offer.get("role") == "agent":
             self.ensure_attached()
 
     def ensure_attached(self) -> bool:
@@ -131,13 +146,13 @@ class AgentPipeline:
         from .pipeline_client import PipelineAttachment
         loop = getattr(self.agent, "_serving_loop", None)
         agent_id = str(getattr(self.agent, "agent_id", "") or "")
-        if loop is None or loop.is_closed() or not agent_id or not self.offer.get("nodes"):
+        if self.paused or loop is None or loop.is_closed() or not agent_id or not self.offer.get("nodes"):
             return False
         with self.lock:
             if self.running is not None and not self.running.done():
                 return True
             self.attachment = PipelineAttachment(
-                agent_id=agent_id, app=self.agent.app, identity_key=self.identity,
+                agent_id=agent_id, app=self.app or self.agent.app, identity_key=self.identity,
                 verifier=GrantVerifier(agent_id, lambda: self.keys, self.feed),
                 nodes=lambda: list(self.offer.get("nodes") or ()), ticket_for=self._ticket,
                 on_endpoint=self._endpoint_changed, plaza_url=str(getattr(self.agent, "plaza_url", "") or ""))

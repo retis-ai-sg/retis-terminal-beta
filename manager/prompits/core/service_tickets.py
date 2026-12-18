@@ -131,12 +131,6 @@ def decode(value) -> dict:
     return data
 
 
-def public_key_record(private_key) -> dict:
-    """What Plaza publishes so services can check its tickets: `{keyId, publicKey}`."""
-    public = public_key_bytes(private_key)
-    return {"keyId": key_id_for(public), "publicKey": base64.b64encode(public).decode()}
-
-
 def read_public_key(record) -> tuple:
     """`(keyId, public key bytes)` from Plaza's published record; raises ValueError unless the two agree."""
     if not isinstance(record, dict) or set(record) != {"keyId", "publicKey"}:
@@ -163,10 +157,3 @@ def raw_public_key(value) -> bytes:
 
 def key_text(public: bytes) -> str:
     return base64.b64encode(public).decode()
-
-
-def key_set_records(private_key, *more_keys) -> list:
-    """Plaza's published key list: its Ed25519 record. This copy publishes no other key."""
-    if any(key is not None for key in more_keys):
-        raise ValueError("This copy publishes Plaza's Ed25519 key alone.")
-    return [public_key_record(private_key)]

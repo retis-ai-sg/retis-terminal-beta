@@ -176,17 +176,6 @@ def describe(name):
     return {**copy.deepcopy(spec),'parameters':parameter_schema(name)}
 
 
-def advertised_calculations(pulses, pulse_name='calculate'):
-    """Read calculation descriptors from a Pulser schema: calculate, or calculate_rows for row-set calculations."""
-    pulse=next((p for p in pulses if (p.get('pulse_name') or p.get('name'))==pulse_name),{})
-    schema=pulse.get('input_schema') or pulse.get('interface',{}).get('request_schema',{})
-    result=[]
-    for variant in schema.get('oneOf',[]):
-        detail=variant.get('x-attas-calculation')
-        if isinstance(detail,dict):result.append(copy.deepcopy(detail))
-    return result
-
-
 INTEGRATION_DOCUMENTATION = """
 Option strategies are published in the options category: covered_call, protective_put,
 collar, bull_call_spread, bear_put_spread, bull_put_spread, bear_call_spread,
@@ -366,7 +355,13 @@ each one fixed operation on two numbers (add, subtract, multiply, divide, change
 ratio_percent; right is a field or a constant value). rows_rank scores rows on up to 8
 fields by percentile (prefer high or low, weights) and ranks them best first. rows_stats
 gives count, min, max, mean, median, p25 and p75 per group; focus keeps one row's group
-and says where that row stands against the median. At most 5000 rows
-(rows_resample and rows_studies take 20000). Results are {result_type: rows, result: [row objects], columns, shape, status,
+and says where that row stands against the median. rows_volume_curve averages intraday bars'
+shares of each day's volume over the newest days trading days (only those ended by until),
+in bucket_minutes buckets from session_start in an IANA timezone: one {time HH:MM, weight}
+row per bucket, weights adding up to 1, as a VWAP order's volume curve. rows_pair_stats gives
+every pair of instruments (or the pairs named) its correlation and covariance over 20, 60, 90
+and 252 days of daily returns, folded on the days both have, and its hedge (beta, spread
+z-score, half-life, ADF p-value). At most 5000 rows (rows_resample, rows_studies,
+rows_volume_curve and rows_pair_stats take 20000). Results are {result_type: rows, result: [row objects], columns, shape, status,
 details, lineage}. Chain them for layouts: filter first, then pivot, total or window.
 """

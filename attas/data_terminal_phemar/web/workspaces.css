@@ -97,6 +97,10 @@ dialog.workspace-history-dialog::backdrop{background:#050a10a6}
 .workspace-history-entry{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line,#344150);border-radius:6px;padding:6px;background:var(--surface-2,#18202a)}
 .workspace-history-picture{margin:0;aspect-ratio:16/10;display:grid;place-items:center;background:var(--canvas,#0d1117);border-radius:4px;overflow:hidden;color:var(--muted,#83909d);font-size:12px}
 .workspace-history-picture img{width:100%;height:100%;object-fit:cover;display:block}
+/* The workspace's name (one line, cut with an ellipsis) and its page count, when the version recorded them (#805). */
+.workspace-history-about{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:12px}
+.workspace-history-about b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.workspace-history-about span{flex:none;color:var(--muted,#83909d)}
 .workspace-history-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;font-size:12px}
 .workspace-history-meta time{color:var(--muted,#83909d)}
 .workspace-history-meta strong{font-weight:600;color:var(--accent,#d8b27a)}

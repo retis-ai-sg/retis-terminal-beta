@@ -32,6 +32,7 @@ SCHEMA = "prompits.component-health/1"
 
 
 MAX_DETAILS = 32 * 1024
+REFRESH_SECONDS = 20.0  # how long a component may take to read again what its settings form lists
 MAX_REASONS = 8
 MAX_REASON = 600
 LANGUAGE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")
@@ -98,10 +99,14 @@ def port_open(port: int, *, host: str = "127.0.0.1", timeout: float = 0.5) -> bo
 _LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def probe(port: int, path: str = "/health", *, timeout: float = 2.0) -> HealthReport:
-    """Ask the component on 127.0.0.1:`port` how it is. A closed port or a bad answer is a report, not an error."""
+def probe(port: int, path: str = "/health", *, timeout: float = 2.0, refresh: bool = False) -> HealthReport:
+    """Ask the component on 127.0.0.1:`port` how it is. A closed port or a bad answer is a report, not an error.
+    `refresh` asks it to read again now what its settings form lists (`?refresh=1`), such as a forum's channels just
+    added, which may take it a while."""
     if not port_open(port, timeout=min(timeout, 0.5)):
         return HealthReport(reachable=False, reason="port closed")
+    if refresh:
+        path, timeout = path + "?refresh=1", max(timeout, REFRESH_SECONDS)
     try:
         with _LOCAL.open(f"http://127.0.0.1:{port}{path}", timeout=timeout) as response:
             body = json.loads(response.read(64 * 1024).decode("utf-8"))
@@ -120,8 +125,15 @@ async def serve_health(port: int, report: Callable[[], dict], *, path: str = "/h
     """Answer `GET <path>` on 127.0.0.1:`port` with `report()` (a `health_payload`); return the asyncio server.
 
     It reads one request line and its headers, runs `report` off the event loop, answers and closes.
-    Anything else gets 404. It listens on loopback only, for the manager on this computer.
+    `<path>?refresh=1` calls `report(refresh=True)` when `report` takes it: the manager asks the component to read again
+    now what its settings form lists. Anything else gets 404. It listens on loopback only, for the manager on this
+    computer.
     """
+    import inspect
+    try:
+        takes_refresh = "refresh" in inspect.signature(report).parameters
+    except (TypeError, ValueError):
+        takes_refresh = False
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         try:
             line = await asyncio.wait_for(reader.readline(), 5)
@@ -130,9 +142,12 @@ async def serve_health(port: int, report: Callable[[], dict], *, path: str = "/h
                 if header in (b"\r\n", b"\n", b""):
                     break
             parts = line.decode("latin-1").split()
-            if len(parts) >= 2 and parts[0] == "GET" and parts[1] == path:
+            target = parts[1] if len(parts) >= 2 else ""
+            if len(parts) >= 2 and parts[0] == "GET" and target in (path, path + "?refresh=1"):
+                again = target != path and takes_refresh
                 try:
-                    body, status = json.dumps(await asyncio.to_thread(report)).encode(), "200 OK"
+                    answer = await (asyncio.to_thread(report, refresh=True) if again else asyncio.to_thread(report))
+                    body, status = json.dumps(answer).encode(), "200 OK"
                 except Exception as error:  # a failing report is itself the health answer
                     body, status = json.dumps(health_payload(ready=False, version="", up=False, reason=type(error).__name__)).encode(), "200 OK"
             else:

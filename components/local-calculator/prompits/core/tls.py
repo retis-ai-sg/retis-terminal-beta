@@ -5,13 +5,13 @@ through Pipeline) takes its TLS context from here. This copy makes each one at t
 X25519 key exchange only. `LEVELS` are the level names of the protocol: a site's answer may set a floor
 above classical (`Link.from_answer`), and a link held to it is refused ("this computer needs a newer
 app"). The link of the work in hand is the window's in a Terminal (`window_link`, set for each request
-by the Terminal's window sign-in) and the process's elsewhere (`set_process_link`).
+by the Terminal's window sign-in) and the process's elsewhere.
 
 Vendor and LLM-provider links never come here: they keep their library's default, and the inventory check
 wants them marked `# tls: third-party (<who>)`.
 
 Each request through the helper says which level its client used (`X-Prompits-Link`), and a service with a
-floor above classical refuses the others with 426 (`LinkFloor`).
+floor above classical refuses the others with 426 (`link_floor.LinkFloor`).
 
 `client_context()` also keeps the certificate trust it had before: the public roots (certifi) plus the authorities
 SSL_CERT_FILE and SSL_CERT_DIR name, so a client made with `trust_env=False` trusts a public site and a local
@@ -70,20 +70,6 @@ def stricter(*values) -> str:
     return max((level_id(v) for v in values if v is not None), key=LEVELS.index, default=CLASSICAL)
 
 
-def service_levels(enterprise: bool) -> tuple:
-    """The levels a screen may offer for a service's level or a user's choice: classical only."""
-    return (CLASSICAL,)
-
-
-def service_level(service: Optional[str] = None, *, site: Optional[str] = None, user: Optional[str] = None,
-                  enterprise: bool = False) -> str:
-    """The level a service runs at for one caller: classical, once the levels given are known ones."""
-    for value in (service, site, user):
-        if value is not None:
-            level_id(value)
-    return CLASSICAL
-
-
 @dataclass(frozen=True)
 class Link:
     """A link's choice: the floor that applies to it. `enterprise` is a field of the protocol and always
@@ -116,16 +102,6 @@ class Link:
 OPEN = Link()
 _process = OPEN
 _window: contextvars.ContextVar[Optional[Link]] = contextvars.ContextVar('prompits_tls_window_link', default=None)
-
-
-def set_process_link(link: Link) -> None:
-    """This process's link, for links no window started (the MAS Manager's, from Plaza's answer)."""
-    global _process
-    _process = link if isinstance(link, Link) else OPEN
-
-
-def process_link() -> Link:
-    return _process
 
 
 def window_link(link: Optional[Link]):
@@ -230,24 +206,6 @@ def server_context(certfile: str, keyfile: str, *, alpn=None, minimum=ssl.TLSVer
     return context
 
 
-# -- device keys -----------------------------------------------------------------------------------------------
-
-def psk_capable() -> bool:
-    """Always False: this copy pairs devices the old way, with no device key."""
-    return False
-
-
-def psk_client_context(identity: str, key: bytes, level: Optional[str] = None, *, alpn=None) -> ssl.SSLContext:
-    """A client context on a device key: this copy makes none."""
-    raise LinkUnavailable(NEWER_APP)
-
-
-def psk_server_context(certfile: str, keyfile: str, lookup, *, alpn=None,
-                       minimum=ssl.TLSVersion.TLSv1_2) -> ssl.SSLContext:
-    """A server context that takes device keys: this copy makes none."""
-    raise LinkUnavailable(CANT_SERVE)
-
-
 # -- httpx ------------------------------------------------------------------------------------------------------------
 
 class LinkTransport:
@@ -328,94 +286,3 @@ def _environment_proxies() -> dict:
 def link_headers(level: Optional[str] = None) -> dict:
     """The header that says a link's level, for a client that takes `verify=client_context()` itself."""
     return {HEADER: current_level() if level is None else tls_level_id(level)}
-
-
-def sync_client(level: Optional[str] = None, **options):
-    """An `httpx.Client` for one link to our own parts, at `level` (the current edition's when None)."""
-    import httpx
-    level = current_level() if level is None else tls_level_id(level)
-    options.setdefault('trust_env', False)
-    headers = dict(options.pop('headers', None) or {})
-    headers[HEADER] = level
-    return httpx.Client(verify=client_context(level), headers=headers, **options)
-
-
-def requests_session(level: Optional[str] = None):
-    """A `requests.Session` whose HTTPS links to our own parts use `client_context(level)`."""
-    import requests
-    from requests.adapters import HTTPAdapter
-    level = current_level() if level is None else tls_level_id(level)
-    context = client_context(level)
-
-    class _Adapter(HTTPAdapter):
-        def init_poolmanager(self, *args, **kwargs):
-            kwargs['ssl_context'] = context
-            return super().init_poolmanager(*args, **kwargs)
-
-        def proxy_manager_for(self, *args, **kwargs):
-            kwargs['ssl_context'] = context
-            return super().proxy_manager_for(*args, **kwargs)
-
-    session = requests.Session()
-    session.mount('https://', _Adapter())
-    session.headers[HEADER] = level
-    return session
-
-
-# -- servers ----------------------------------------------------------------------------------------------------------
-
-def refusal(headers, floor: Optional[str], *, terminates_tls: bool = False, over_tls: bool = True,
-            browser: bool = False) -> Optional[str]:
-    """Why a request must be refused under `floor`, or None. `headers` is any mapping with case-insensitive `get`.
-
-    `terminates_tls`: this process makes the handshake itself, so it can't serve a floor above classical.
-    `over_tls`: the request came over TLS (here, or at the web server in front); plain HTTP on this computer carries
-    no link to hold to a floor. `browser`: a browser sent it, whose TLS is the browser's own; the app check is for
-    our apps, which say their level in `X-Prompits-Link`."""
-    if stricter(floor) != HYBRID or not over_tls:
-        return None
-    if terminates_tls and not hybrid_capable():
-        return CANT_SERVE
-    if browser:
-        return None
-    said = headers.get(HEADER) if headers is not None else None
-    return None if said == HYBRID else NEEDS_HYBRID
-
-
-class LinkFloor:
-    """ASGI middleware: refuse requests below the service's floor (a callable, read for each request) with 426 and
-    `X-Prompits-Link-Floor`, before the service sees them. WebSocket traffic is checked as HTTP requests are.
-
-    Only requests that came over TLS are held to the floor: `https`/`wss` here, or `X-Forwarded-Proto: https` from the
-    web server in front (Caddy sets it and replaces a client's own). A browser's request (`Sec-Fetch-Mode`) passes the
-    app check, since the browser makes its own handshake, but not a server here that can't meet the floor."""
-
-    def __init__(self, app, *, floor, terminates_tls: bool = False):
-        self.app, self.floor, self.terminates_tls = app, floor, terminates_tls
-
-    async def __call__(self, scope, receive, send):
-        if scope.get('type') not in ('http', 'websocket'):
-            return await self.app(scope, receive, send)
-        floor = self.floor() if callable(self.floor) else self.floor
-        if stricter(floor) != HYBRID:
-            return await self.app(scope, receive, send)
-        headers = _Lower({k.decode('latin-1').lower(): v.decode('latin-1') for k, v in scope.get('headers') or ()})
-        forwarded = (headers.get('x-forwarded-proto') or '').split(',')[0].strip().lower()
-        over_tls = scope.get('scheme') in ('https', 'wss') or forwarded in ('https', 'wss')
-        reason = refusal(headers, floor, terminates_tls=self.terminates_tls, over_tls=over_tls,
-                         browser=headers.get('sec-fetch-mode') is not None)
-        if reason is None:
-            return await self.app(scope, receive, send)
-        if scope['type'] == 'websocket':
-            return await send({'type': 'websocket.close', 'code': 1008, 'reason': reason[:120]})
-        import json
-        body = json.dumps({'detail': reason}).encode()
-        await send({'type': 'http.response.start', 'status': 426 if reason == NEEDS_HYBRID else 503,
-                    'headers': [(b'content-type', b'application/json'), (b'content-length', str(len(body)).encode()),
-                                (FLOOR_HEADER.lower().encode(), HYBRID.encode()), (b'cache-control', b'no-store')]})
-        await send({'type': 'http.response.body', 'body': body})
-
-
-class _Lower(dict):
-    def get(self, key, default=None):
-        return super().get(key.lower(), default)

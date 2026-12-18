@@ -13,9 +13,10 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from phemacast.agents.pulser import Pulser
+from phemacast.core.notices import DESTINATION_ID, OFF_COMPUTER
 
 from . import words
-from .contracts import (ENVELOPE, MAX_ALERTS, MAX_ANALYST_ALERTS, MAX_INDICATOR_ALERTS, MAX_SYMBOLS, NAME, ANALYST_KINDS, PERMISSION_GROUPS, PULSE,
+from .contracts import (ENVELOPE, KEYED, MAX_ALERTS, MAX_ANALYST_ALERTS, MAX_INDICATOR_ALERTS, MAX_SYMBOLS, NAME, ANALYST_KINDS, PERMISSION_GROUPS, PULSE,
                         check, check_operation, definition)
 from .indicators import OFFERED as INDICATORS_OFFERED
 from .notify import NO_MANAGER, SHOWN
@@ -25,7 +26,7 @@ LOG = logging.getLogger('local_alerts')
 WAIT = 15  # seconds a call waits for the watcher (a test notification)
 # What the view shows of an alert: everything but what it remembers between prices, which is the watcher's own.
 SHOWN_FIELDS = ('id', 'symbol', 'condition', 'repeat', 'cooldown_minutes', 'name', 'note', 'expires_at', 'source', 'language',
-                'origin', 'state', 'created_at', 'updated_at', 'fired_count', 'last_fired_at')
+                'origin', 'state', 'created_at', 'updated_at', 'fired_count', 'last_fired_at', 'deliver', 'style')
 
 
 class LocalAlerts(Pulser):
@@ -63,6 +64,8 @@ class LocalAlerts(Pulser):
         store = self.store
         if operation == 'alerts_list':
             return self.listing()
+        if operation == 'alerts_destinations':
+            return self.destinations()
         if operation == 'alerts_add':
             alert = store.add(parameters)
             self._resync(analyst=alert['condition']['kind'] in ANALYST_KINDS)
@@ -96,6 +99,21 @@ class LocalAlerts(Pulser):
             return {'delivered': delivered or NO_MANAGER, 'shown': delivered == SHOWN}
         raise ValueError('Choose a Local Alerts operation.')
 
+    def destinations(self) -> dict:
+        """The owner's linked destinations, for the form's Send to: id, kind, label and state of each, as Retis MAS
+        Manager reads them through its link ([] without the Manager or a link). Never an address."""
+        try:
+            rows = self.engine.soon(self.engine.notifier.destinations(), WAIT) if self.engine else None
+        except Exception:   # the Manager or the site took too long: the form keeps this computer and phones
+            rows = None
+        kept = []
+        for row in rows or []:
+            identity, kind = str(row.get('id') or ''), str(row.get('kind') or '')
+            if DESTINATION_ID.fullmatch(identity) and kind in OFF_COMPUTER:
+                kept.append({'id': identity, 'kind': kind, 'label': str(row.get('label') or '')[:60],
+                             'state': str(row.get('state') or 'active')[:20]})
+        return {'destinations': kept[:12]}
+
     def _resync(self, analyst=False):
         if self.engine:
             self.engine.soon(self.engine.sync())
@@ -114,8 +132,15 @@ class LocalAlerts(Pulser):
         alerts = []
         for alert in self.store.list():
             row = shown(alert)
+            standing = getattr(engine.feed, 'standing', None) if engine else None
+            waits = standing((alert.get('source') or {}).get('resource')) if standing else ''
+            if waits:  # why it waits for the source it names
+                row['source_waits'] = waits
             if alert['symbol'] in prices:
                 row['quote'] = prices[alert['symbol']]
+            quiet = engine.quiet_reason(alert) if engine else ''
+            if quiet:  # why its latest price could not be read while the stream brings none
+                row['price_reason'] = quiet
             indicators = getattr(engine, 'indicators', None) if engine else None
             if indicators is not None and alert['condition'].get('indicator'):
                 row['indicator'] = indicators.state(alert['symbol'], alert['condition']['indicator'])
@@ -125,8 +150,24 @@ class LocalAlerts(Pulser):
             alerts.append(row)
         analyst = engine.analyst.report() if engine and engine.analyst is not None else {'state': 'off', 'reason': '', 'source': '', 'alerts': 0}
         return {'alerts': alerts, 'recent': self.store.events(None, 20), 'unread': self.store.unread(),
-                'feed': feed, 'analyst': analyst, 'manager': manager, 'limits': {'alerts': MAX_ALERTS, 'symbols': MAX_SYMBOLS, 'indicators': MAX_INDICATOR_ALERTS, 'analyst': MAX_ANALYST_ALERTS},
+                'feed': feed, 'choices': choices(engine), 'analyst': analyst, 'manager': manager, 'limits': {'alerts': MAX_ALERTS, 'symbols': MAX_SYMBOLS, 'indicators': MAX_INDICATOR_ALERTS, 'analyst': MAX_ANALYST_ALERTS},
                 'offered': INDICATORS_OFFERED}
+
+
+def choices(engine):
+    """The sources an alert may choose, for the forms' Source menus: the key's source first (wherever it is now), then
+    each source running on this computer that streams quotes and Local Alerts may use (feed.py: never another MAS
+    Manager's), no two with one name. An alert that names none takes the first one running."""
+    if engine is None:
+        return []
+    feed, rows = engine.feed, []
+    keyed = getattr(feed, 'keyed', None)
+    if keyed is not None:
+        name = (keyed.source or {}).get('name') or keyed.named or ''
+        rows.append({'resource': KEYED, 'name': str(name)[:80], 'keyed': True, 'state': keyed.state})
+    for row in getattr(feed, 'known', None) or []:
+        rows.append({'resource': row['resource'], 'name': str(row.get('name') or 'Source')[:80]})
+    return rows[:16]
 
 
 def shown(alert):
@@ -165,28 +206,39 @@ def notices(store):
     return answer
 
 
-def build(network, state, *, clients=None, key='', connect=None):
+def build(network, state, *, clients=None, key='', source='', leaves=False, connect=None):
     """The pulser for this computer, its watcher and its local resource, serving the Alerts view and Phema. `state` is
     the component's state folder: the alerts, what fired and the view release are kept there. `key` is the owner's
-    Fugle key from this component's settings in Retis MAS Manager (keyed.py); it stays in memory."""
+    data-provider key from this component's settings in Retis MAS Manager, `source` the source it is for, here or on a
+    linked Plaza, and `leaves` the owner's switch beside it (keyed.py); the key stays in memory. While it holds one,
+    Local Alerts offers what it reads with it to the other components on this computer as a `quotes` stream
+    (share.py)."""
     from phemacast.network.client import LocalClients
     from phemacast.network.pulser import install_pulser_local
     from phemacast.network.service import endpoint
     from .engine import AlertEngine
     from .feed import QuoteFeed
     from .indicators import Indicators
-    from .keyed import KeyedSource, ManagerPlaza
+    from .latest import LatestPrices
+    from .keyed import KeyedSource, ManagerPlaza, key_choices
     from .analyst import AnalystWatcher
     from .notify import ManagerNotifier
     from .release import VIEW, shipped
+    from .share import SharedRows
+    from .contracts import QUOTE_STREAM
     state = Path(state)
     store = AlertStore(state)
     clients = clients or LocalClients()
-    keyed = KeyedSource(clients, key, state, connect=connect) if key else None
-    indicators = Indicators(clients, ManagerPlaza(clients))
-    engine = AlertEngine(store, lambda observe: QuoteFeed(clients, observe, keyed=keyed), ManagerNotifier(clients), indicators,
-                         lambda fire: AnalystWatcher(clients, store, fire))
+    plaza = ManagerPlaza(clients)
+    keyed = KeyedSource(clients, key, state, source=source, leaves=leaves, network=plaza, connect=connect) if key else None
+    shared = SharedRows() if keyed is not None else None
+    indicators = Indicators(clients, plaza)
+    engine = AlertEngine(store, lambda observe: QuoteFeed(clients, observe, keyed=keyed, shared=shared,
+                                                          own=network.get('resourceId')),
+                         ManagerNotifier(clients), indicators,
+                         lambda fire: AnalystWatcher(clients, store, fire), LatestPrices(clients, plaza))
     engine.clients = clients
+    engine.list_choices = lambda: key_choices(clients, plaza)
     pulser = LocalAlerts({'name': NAME, 'host': '127.0.0.1', 'port': network['port'], 'plaza_url': '',
                           'description': 'Keeps your price and analyst alerts on this computer, watches the prices a source '
                                          'here streams and the sentiment and tags Local Analyst keeps, and shows a notification '
@@ -196,5 +248,7 @@ def build(network, state, *, clients=None, key='', connect=None):
     directory, manifest = VIEW.capture(publisher, endpoint(network)['url'].rstrip('/'), state / 'releases', dependencies=None)
     VIEW.advertise(pulser.agent_card, manifest)
     from phemacast.core.notices import OPERATION as NOTICES
+    pulser.shared = shared
     return pulser, install_pulser_local(pulser, views={manifest['release']: directory}, phemas=shipped(publisher),
-                                        handlers={NOTICES: notices(store)})
+                                        handlers={NOTICES: notices(store)},
+                                        streams={QUOTE_STREAM: shared.stream} if shared is not None else None)

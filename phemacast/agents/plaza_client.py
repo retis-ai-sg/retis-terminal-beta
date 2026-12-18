@@ -118,6 +118,8 @@ class PlazaClient:
     """
 
     default_agent_name = AGENT_NAME
+    # Each is called with every accepted heartbeat's answer, as BaseAgent's are (Plaza's Pipeline offer comes in it).
+    heartbeat_answer_hooks: list[Callable[[dict], None]] | tuple = ()
 
     def __init__(
         self,
@@ -169,6 +171,11 @@ class PlazaClient:
     @property
     def state(self) -> str:
         return "registered" if self.registered else self._last_result
+
+    def address_holder(self) -> tuple:
+        """What Plaza's address check needs from this registration (prompits.core.address_proof.mount): its current
+        Plaza token (None until registered), its agent id and its registered address. Never sent anywhere."""
+        return (self._token if self.registered else None, self._agent_id, self.public_url)
 
     async def start(self) -> None:
         if self._task is not None:
@@ -390,51 +397,9 @@ class PlazaClient:
         if body.get("needs_register") is True:
             self._token = None
             return "reregister"
+        for hook in self.heartbeat_answer_hooks:
+            hook(body)
         return "success"
-
-    async def list_active_personas(self) -> list[dict[str, Any]]:
-        """Read the public live Persona catalog without coupling it to registration state.
-
-        Narrowed searches, never Plaza's whole directory (AGENTS.md, Plaza directory search): the live Personas that
-        offer `conversation`, at most 50, read in three views of the same search: that pulse (each one's address), the
-        pulse names they list, and their `persona` meta section. Each row comes back as
-        {agent_id, name, pit_type, address, availability, meta: {persona, supported_pulses}}."""
-        from prompits.core import directory_search
-
-        narrowing = {"pit_type": "Persona", "pulse": "conversation", "live_only": True}
-        views = (("pulse", {}), ("pulses", {}), ("meta", {"key": "persona"}))
-        client = self._client
-        owns_client = client is None
-        if client is None:
-            client = self._client_factory()
-        try:
-            answers = []
-            for view, extra in views:
-                response = await client.get(directory_search.PATH,
-                                            params=directory_search.params(view=view, **narrowing, **extra))
-                response.raise_for_status()
-                answers.append(response.json())
-        finally:
-            if owns_client:
-                await client.aclose()
-        if any(not isinstance(answer, dict) or not isinstance(answer.get("agents"), list) for answer in answers):
-            raise ValueError("Plaza returned an invalid live Persona catalog.")
-        found = [agent for agent in answers[0]["agents"] if isinstance(agent, dict) and isinstance(agent.get("agent_id"), str)]
-        pulses = {agent.get("agent_id"): agent.get("pulses") for agent in answers[1]["agents"] if isinstance(agent, dict)}
-        sections = {agent.get("agent_id"): agent.get("meta") for agent in answers[2]["agents"] if isinstance(agent, dict)}
-        rows: list[dict[str, Any]] = []
-        for agent in found:
-            identity = agent["agent_id"]
-            listed = [record for record in pulses.get(identity) or [] if isinstance(record, dict)]
-            if not listed and isinstance(agent.get("pulse"), dict):
-                listed = [agent["pulse"]]
-            section = sections.get(identity) if isinstance(sections.get(identity), dict) else {}
-            meta: dict[str, Any] = {"supported_pulses": listed}
-            if isinstance(section.get("persona"), dict):
-                meta["persona"] = section["persona"]
-            rows.append({"agent_id": identity, "name": agent.get("name"), "pit_type": agent.get("pit_type"),
-                         "address": agent.get("address"), "availability": agent.get("availability"), "meta": meta})
-        return rows
 
     async def _sleep_backoff(self, failures: int, *, slow: bool = False) -> None:
         base = 30 if slow else BACKOFF_SECONDS[min(failures, len(BACKOFF_SECONDS) - 1)]

@@ -8,16 +8,16 @@ data for that account, and an agent may be offline when it happens. So each such
 - Plaza answers which of those ids were deleted ({"deleted": [...]}). It never names any other account, and it
   refuses a caller that is not a registered agent.
 - The agent forgets each deleted account with its own function: what it keeps for that account is removed for good.
-  Its own owner's account is never asked about or forgotten this way (`keep`, `agent_owner`).
+  Its own owner's account is never asked about or forgotten this way (`keep`).
 - A Plaza that cannot be reached, or does not answer, leaves everything in place; the next check, an hour later,
   asks again. An account the agent could not forget is still kept, so it is asked about and forgotten again then.
 
-`DeletedAccounts` runs the check; `agent_request(agent)` sends its requests for an agent with prompits' Plaza client,
-and `agent_owner(agent)` names the account that owns it.
+`DeletedAccounts` runs the check; an agent runs it at most once an hour through `deleted_accounts_sync` (which also
+names the account that owns the agent, `agent_owner`) or `deleted_accounts_async`. `agent_request(agent)` sends its
+requests for an agent with prompits' Plaza client.
 """
 from __future__ import annotations
 
-import inspect
 import logging
 import threading
 import time
@@ -48,15 +48,6 @@ def agent_request(agent, *, timeout: float = 10) -> Callable[[str, str, dict], A
     return request
 
 
-def agent_owner(agent) -> List[str]:
-    """The account that owns an agent, from its own configuration, as a list (empty when it names none)."""
-    try:
-        owner = agent._configuration_owner_id() if agent is not None else ''
-    except Exception:  # noqa: BLE001 - an agent that can't say keeps nothing back
-        owner = ''
-    return [str(owner)] if owner else []
-
-
 def deleted_in(response, asked: Iterable[str]) -> Optional[List[str]]:
     """The deleted ids in Plaza's answer, only among those asked; None when Plaza did not answer."""
     if response is None or getattr(response, 'status_code', None) != 200:
@@ -75,10 +66,9 @@ class DeletedAccounts:
     """One agent's check (see the module docstring).
 
     `request(method, path, body)` sends one request to the agent's Plaza with the agent's own token and returns the
-    response (`status_code`, `json()`), or None when it cannot be sent; for an agent that runs on an event loop it may
-    return an awaitable, and the agent calls `maybe_forget_async`. `held()` returns the ids of the accounts the agent
-    keeps data for now. `forget(account)` removes what the agent keeps for one account. `keep()` names accounts that
-    are never asked about or forgotten, such as the agent's own owner (`agent_owner`).
+    response (`status_code`, `json()`), or None when it cannot be sent (an agent that runs on an event loop uses
+    `prompits.core.deleted_accounts_async`). `held()` returns the ids of the accounts the agent keeps data for now. `forget(account)` removes what the agent keeps for one account. `keep()` names accounts that
+    are never asked about or forgotten, such as the agent's own owner (`deleted_accounts_sync.agent_owner`).
     """
 
     def __init__(self, request, held: Callable[[], Iterable[str]], forget: Callable[[str], Any], *,
@@ -140,40 +130,3 @@ class DeletedAccounts:
                 break
             forgotten += self.forget_all(found)
         return forgotten
-
-    async def check_async(self) -> List[str]:
-        """`check` for an agent whose `request` returns an awaitable."""
-        forgotten: List[str] = []
-        for batch in self.batches(self.accounts()):
-            try:
-                response = self.request('POST', PATH, {'accounts': batch})
-                if inspect.isawaitable(response):
-                    response = await response
-            except Exception:  # noqa: BLE001 - asked again at the next check
-                response = None
-            found = deleted_in(response, batch)
-            if found is None:
-                logger.debug('Plaza did not say which accounts were deleted; asked again at the next check')
-                break
-            forgotten += self.forget_all(found)
-        return forgotten
-
-    def maybe_forget(self, now: Optional[float] = None) -> List[str]:
-        """Check at most once an hour; never fails the agent's own call."""
-        if not self.due(now):
-            return []
-        try:
-            return self.check()
-        except Exception:  # noqa: BLE001 - housekeeping must not break the caller's call
-            logger.exception('Checking for deleted accounts failed')
-            return []
-
-    async def maybe_forget_async(self, now: Optional[float] = None) -> List[str]:
-        """`maybe_forget` for an agent whose `request` returns an awaitable."""
-        if not self.due(now):
-            return []
-        try:
-            return await self.check_async()
-        except Exception:  # noqa: BLE001 - housekeeping must not break the caller's call
-            logger.exception('Checking for deleted accounts failed')
-            return []

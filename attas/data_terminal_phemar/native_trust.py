@@ -11,6 +11,8 @@ OWNER='phemacast:owner'
 UNCONFIRMED_GRACE=120
 # A layout's requests wait for its trust check; one that takes this long is written to terminal.log.
 SLOW_CHECK=1.0
+# How long a check waits for this computer's programs to say which pages they ship (current_page).
+CURRENT_PAGE_WAIT=3.0
 
 
 def unanswered(check,exc=None):
@@ -88,6 +90,39 @@ def stopped_local(network,agents):
     running=local_agents(network)
     return {agent:not_answering(network,agent) for agent in sorted(agents)
             if isinstance(agent,str) and agent.startswith(LOCAL_RESOURCE) and agent not in running}
+
+
+async def current_page(network,phema):
+    """The page a program on this computer that this Terminal sees ships now under this Phema's id, as the window offers
+    it ({'name', 'key' (its key in this Terminal's Phema library), 'revision'}), or None. Read from each program's
+    description (its Phemas' summaries), never its Phemas.
+
+    A page kept earlier can name a program this Terminal can't see: one installed again since, or one another
+    MAS Manager runs. Its panels then offer the current page instead of saying to start the
+    program again. Another computer's program is left out: a page from this computer is kept as 'local:<id>'
+    (phema_library.local_offers), and that is the key the window updates.
+    """
+    clients=getattr(network,'local_clients',None)
+    phema_id=phema.get('id') if isinstance(phema,dict) else None
+    if not clients or not isinstance(phema_id,str) or not phema_id:return None
+    rows=[row for row in clients.discovery.resources() if not (row.get('paired') or row.get('relay') or row.get('foreign'))]
+    if not rows:return None
+    # Descriptions are kept for a minute (LocalClients.describe); one program slow to answer holds the check no longer
+    # than CURRENT_PAGE_WAIT, and is left out.
+    tasks=[asyncio.ensure_future(clients.describe(row['id'])) for row in rows]
+    done,pending=await asyncio.wait(tasks,timeout=CURRENT_PAGE_WAIT)
+    for task in pending:task.cancel()
+    for row,task in zip(rows,tasks):
+        if task not in done or task.exception() is not None:continue
+        value=task.result()
+        if not isinstance(value,dict):continue
+        for item in value.get('phemas') or []:
+            if not isinstance(item,dict) or item.get('id')!=phema_id:continue
+            try:revision=max(1,int(item.get('revision') or 1))
+            except (TypeError,ValueError):revision=1
+            name=value.get('name') or row.get('name')
+            return {'name':name.strip()[:80] if isinstance(name,str) else '','key':'local:'+phema_id,'revision':revision}
+    return None
 
 
 def behaviour(phema):
@@ -272,6 +307,16 @@ class NativeTrust:
             refs.extend(reference_paths(current).values())
         # A panel calling a program on this computer that stopped says so, also in a layout the viewer approved.
         stopped=stopped_local(self.network,{a for r in refs if isinstance(a:=r['target'].get('agentId'),str)})
+        # A page kept earlier that names a program this Terminal can't see, while a program it sees ships the same page:
+        # its panels offer that page instead of saying to start the program again. A program last
+        # seen on another computer keeps its own advice.
+        newer=await current_page(self.network,phema) if stopped else None
+        if newer:
+            from .local_resources import newer_page
+            last=self.network.local_clients.last_known
+            stopped={agent:said if (last(agent.removeprefix('local-')) or {}).get('computer') else newer_page(newer)
+                     for agent,said in stopped.items()}
+            user['_nativeTrustNewer']=newer
         if stopped:user['_nativeTrustNotAnswering']=stopped
         # Plaza's current decision covers every pulse call, operation-bound or ordinary.
         if not refs or any(r.get('kind')!='pulse' for r in refs):return user
@@ -280,7 +325,9 @@ class NativeTrust:
             # after the program answers again decides as usual.
             self.declined.pop(key,None);self.waiting.pop(key,None);self.newer.pop(key,None)
             self.log(key,phema,'not-answering','the program on this computer it calls is not answering ('+', '.join(stopped)
-                     +'); its panels say to start it again in Retis MAS Manager. Plaza is not asked: it never lists programs on this computer.')
+                     +('); '+(newer['name'] or 'a program on this computer')+' ships the current version of the page, which its'
+                       ' panels offer.' if newer else '); its panels say to start it again in Retis MAS Manager.')
+                     +' Plaza is not asked: it never lists programs on this computer.')
             return user
         from prompits.core.plaza_directory_trust import PlazaDirectoryTrust
         # The Terminal's shared lookup reuses each account's Plaza answer for 10 seconds. Every answer is about one agent.

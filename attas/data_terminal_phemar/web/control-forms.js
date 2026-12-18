@@ -27,12 +27,14 @@ export function effective(doc,scope,changed={}){
  return out;
 }
 
-/** The choices of a list control: {value, text}, from `items` or a bound `dataSource`, at most LIMITS.items. */
+/** The choices of a list control: {value, text}, from `items` or a bound `dataSource`, at most LIMITS.items, with
+ * `group`, the heading a dropdown's choice sits under, when an item names one (as the agent-view kit's itemsOf). */
 export function itemsOf(doc,scope){
  const source=doc.items!==undefined?resolve(doc.items,scope):resolve(doc.dataSource,scope);
  let rows=Array.isArray(source)?source:Array.isArray(source?.rows)?source.rows:Array.isArray(source?.items)?source.items:[];
  rows=rows.slice(0,LIMITS.items).map(item=>item&&typeof item==='object'&&!Array.isArray(item)
-  ?{value:doc.valueMember?item[doc.valueMember]:item.value??item.id??item.agentId??item.text,text:String((doc.displayMember?item[doc.displayMember]:item.text??item.name??item.value)??'')}
+  ?{value:doc.valueMember?item[doc.valueMember]:item.value??item.id??item.agentId??item.text,text:String((doc.displayMember?item[doc.displayMember]:item.text??item.name??item.value)??''),
+    ...(typeof item.group==='string'&&item.group?{group:item.group.slice(0,200)}:{})}
   :{value:item,text:String(item??'')});
  if(doc.sorted===true)rows.sort((a,b)=>a.text.localeCompare(b.text,undefined,{numeric:true}));
  return rows;
@@ -84,17 +86,31 @@ export function controlHTML(raw,ctx,env,path='0'){
     const list=`list-${env.id}-${name}`;
     return `<div ${a}><input type="text" data-input list="${esc(list)}"${off(doc)} value="${esc(state.draft??(index>=0?items[index].text:value.value??''))}"${invalid}><datalist id="${esc(list)}">${items.map(item=>`<option value="${esc(item.text)}"></option>`).join('')}</datalist></div>`;
    }
-   return `<div ${a}><select data-input${off(doc)}${invalid}>${index<0?'<option value="-1" selected></option>':''}${items.map((item,i)=>`<option value="${i}"${i===index?' selected':''}>${esc(item.text)}</option>`).join('')}</select></div>`;
+   // A choice reads in the window's language when the Phema's messages name it (as captions and placeholders do);
+   // other text, such as a symbol or an agent's name, matches no message and shows as it is.
+   const option=(item,i)=>`<option value="${i}"${i===index?' selected':''}>${say(item.text)}</option>`;
+   // Choices that name their groups make one dropdown in two layers (AGENTS.md, pickers choose the place first): one
+   // heading for each group, in the order the groups first come, with all its choices under it, even when an agent's
+   // list mixes the places; a choice with no group (such as "Don't save") comes first, under no heading. Each option
+   // keeps its choice's index, so the value read back is the same whatever the order drawn.
+   let options=items.map(option).join('');
+   if(items.some(item=>item.group)){
+    const groups=new Map();let loose='';
+    items.forEach((item,i)=>{if(!item.group){loose+=option(item,i);return;}
+     groups.set(item.group,(groups.get(item.group)||'')+option(item,i));});
+    options=loose+[...groups].map(([group,inner])=>`<optgroup label="${say(group)}">${inner}</optgroup>`).join('');
+   }
+   return `<div ${a}><select data-input${off(doc)}${invalid}>${index<0?'<option value="-1" selected></option>':''}${options}</select></div>`;
   }
   case 'listBox':{
    const items=itemsOf(doc,scope),chosen=Array.isArray(value.value)?value.value:[];
    env.items.set(name,items);
-   return `<div ${a}><select data-input${doc.selectionMode&&doc.selectionMode!=='one'?' multiple':''} size="${Math.max(2,Math.min(items.length||2,8))}"${off(doc)}${invalid}>${items.map((item,i)=>`<option value="${i}"${chosen.some(v=>same(v,item.value))?' selected':''}>${esc(item.text)}</option>`).join('')}</select></div>`;
+   return `<div ${a}><select data-input${doc.selectionMode&&doc.selectionMode!=='one'?' multiple':''} size="${Math.max(2,Math.min(items.length||2,8))}"${off(doc)}${invalid}>${items.map((item,i)=>`<option value="${i}"${chosen.some(v=>same(v,item.value))?' selected':''}>${say(item.text)}</option>`).join('')}</select></div>`;
   }
   case 'checkedListBox':{
    const items=itemsOf(doc,scope),checked=Array.isArray(value.value)?value.value:[];
    env.items.set(name,items);
-   return `<div ${a} role="group">${items.map((item,i)=>`<label class="ctl-check"><input type="checkbox" data-item="${i}"${checked.some(v=>same(v,item.value))?' checked':''}${off(doc)}> ${esc(item.text)}</label>`).join('')}</div>`;
+   return `<div ${a} role="group">${items.map((item,i)=>`<label class="ctl-check"><input type="checkbox" data-item="${i}"${checked.some(v=>same(v,item.value))?' checked':''}${off(doc)}> ${say(item.text)}</label>`).join('')}</div>`;
   }
   case 'checkBox':{
    const state3=doc.threeState&&value.value===null?'indeterminate':value.value===true?'checked':'unchecked';
@@ -293,7 +309,7 @@ function mountForm(host,value,context){
    return {control:name,kind,...(typeof doc.text==='string'&&kind!=='textBox'?{text:doc.text.slice(0,200)}:{}),
     ...(VALUE[kind]&&!hidden?{value:readState(entry,VALUE[kind])}:{}),enabled:doc.enabled!==false,readOnly:doc.readOnly===true,
     settable:SETTABLE.has(kind)&&doc.enabled!==false&&doc.readOnly!==true&&!hidden,
-    events:Object.keys(doc.events||{}),...(items.length?{items:items.slice(0,50).map(item=>({text:item.text,value:item.value}))}:{})};
+    events:Object.keys(doc.events||{}),...(items.length?{items:items.slice(0,50).map(item=>({text:item.text,value:item.value,...(item.group?{group:item.group}:{})}))}:{})};
   }),
   use:(name,op,arg)=>{
    const found=env.controls.get(name);if(!found)throw Error('This panel has no control by that name; controls lists them.');

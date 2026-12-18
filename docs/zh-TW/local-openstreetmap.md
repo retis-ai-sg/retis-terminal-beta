@@ -16,7 +16,6 @@
 3. 在 **本機 OpenStreetMap** 那一列按 **安裝**。
 4. 閱讀下方的說明。同意的話，按 **同意並安裝**。
 5. 等這一列顯示 **執行中**。通常不到一分鐘。
-6. 在 Windows 上，如果 Windows 詢問網路存取權限，請看 [Windows 防火牆](#windows-防火牆)。
 
 接著 [確認安裝結果](#確認安裝結果)，再 [在地球檢視加入地圖](#在地球檢視加入地圖)。
 
@@ -35,12 +34,6 @@ Retis MAS 管理員在安裝前會顯示 **請先同意以下條款：**，以�
 - 之後，地圖圖磚從 OpenStreetMap 與 OpenTopoMap 的圖磚伺服器送到您的電腦。
 
 如果您的網路擋住 PyPI（例如公司的 Proxy），安裝會失敗。請換一個網路，或看 [沒有本機 OpenStreetMap 時](#沒有本機-openstreetmap-時)。
-
-## Windows 防火牆
-
-第一次開啟 Retis Terminal，或本機 OpenStreetMap 第一次啟動時，Windows 可能會顯示「Windows 安全性警訊」，上面寫著 **Python**。這是 Retis Terminal 附帶的 Python（在 `%LOCALAPPDATA%\Programs\Retis Terminal\python`）：Retis Terminal、Retis MAS 管理員與本機 OpenStreetMap 都用它執行，所以 Windows 通常只會詢問一次。
-
-請勾選 **私人網路**、取消勾選 **公用網路**，再按 **允許存取**。本機 OpenStreetMap 只回應這台電腦上的程式；Windows 會詢問，是因為 Retis Terminal 在這台電腦上尋找它的方式。
 
 ## 確認安裝結果
 

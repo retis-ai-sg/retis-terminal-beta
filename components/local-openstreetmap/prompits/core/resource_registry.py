@@ -2,7 +2,9 @@
 
 Resource families install their own validators. No network access or executable
 code is derived from a published document. Every read, including dependency
-resolution, applies the caller's current audience permissions.
+resolution, applies the caller's current audience permissions. Plaza's own side
+(namespaces, delegates, search, proposals and evidence) is
+prompits/core/plaza_resource_registry.py.
 """
 from __future__ import annotations
 
@@ -116,40 +118,6 @@ class ResourceRegistry:
             raise PermissionError("Only the namespace owner or an active delegate may publish.")
         return row["owner"]
 
-    def claim(self, namespace, actor, *, admin=False):
-        if not actor or not isinstance(namespace, str) or len(namespace) > 128 or not NAMESPACE.fullmatch(namespace):
-            raise ValueError("An authenticated owner and qualified namespace are required.")
-        if any(namespace == n or namespace.startswith(n + ".") for n in self.reserved) and not admin:
-            raise PermissionError("Namespace is reserved.")
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            rows = list(db.execute("SELECT namespace,owner FROM resource_namespaces"))
-            related = [r for r in rows if r["namespace"] == namespace or r["namespace"].startswith(namespace + ".") or namespace.startswith(r["namespace"] + ".")]
-            if any(r["owner"] != actor for r in related):
-                raise PermissionError("This namespace hierarchy belongs to another owner.")
-            db.execute("INSERT OR IGNORE INTO resource_namespaces VALUES(?,?,?)", (namespace, actor, time.time()))
-            self._audit(db, actor, "claim", namespace)
-        return {"namespace": namespace, "owner": actor}
-
-    def namespaces(self):
-        with self.connect() as db:
-            return [dict(r) for r in db.execute("SELECT * FROM resource_namespaces ORDER BY namespace")]
-
-    def delegate(self, namespace, actor, delegate, *, enabled=True):
-        if not isinstance(delegate, str) or not delegate:
-            raise ValueError("Delegate identity is required.")
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT owner FROM resource_namespaces WHERE namespace=?", (namespace,)).fetchone()
-            if not row or row["owner"] != actor:
-                raise PermissionError("Only the namespace owner may manage delegates.")
-            if enabled:
-                db.execute("INSERT OR IGNORE INTO resource_delegates VALUES(?,?)", (namespace, delegate))
-            else:
-                db.execute("DELETE FROM resource_delegates WHERE namespace=? AND delegate=?", (namespace, delegate))
-            self._audit(db, actor, "delegate" if enabled else "revoke-delegate", namespace)
-        return {"namespace": namespace, "delegate": delegate, "enabled": enabled}
-
     @staticmethod
     def _readable(row, actor):
         return row["visibility"] == "public" or row["owner"] == actor or actor in json.loads(row["audience"])
@@ -252,93 +220,3 @@ class ResourceRegistry:
         with self.connect() as db:
             records = self._bundle(db, refs, actor)
         return {"schema": "resource-bundle/1", "roots": refs, "records": records, "digest": digest([r["ref"] for r in records])}
-
-    def search(self, actor="", *, query="", namespace="", family="", limit=50, offset=0, include_deprecated=True):
-        if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or offset < 0 or len(query) > 500:
-            raise ValueError("Invalid resource query or page.")
-        with self.connect() as db:
-            # Page before loading payloads into Python. A catalog can contain
-            # thousands of large schemas; search must not materialize them all.
-            # Keep Unicode matching equivalent to the original Python search.
-            needle = query.lower()
-            db.create_function('resource_matches', 1, lambda payload: needle in payload.lower(), deterministic=True)
-            where = """(?='' OR namespace=? OR substr(namespace,1,length(?)+1)=?||'.')
-                AND (?='' OR family=?) AND (? OR deprecated=0)
-                AND (visibility='public' OR owner=? OR EXISTS (
-                    SELECT 1 FROM json_each(resource_versions.audience) WHERE value=?))
-                AND (?='' OR resource_matches(payload))"""
-            values = (namespace, namespace, namespace, namespace, family, family,
-                      bool(include_deprecated), actor, actor, query)
-            db.execute('BEGIN')
-            total = db.execute('SELECT count(*) FROM resource_versions WHERE '+where, values).fetchone()[0]
-            rows = db.execute('SELECT * FROM resource_versions WHERE '+where+' ORDER BY id,version LIMIT ? OFFSET ?',
-                              (*values, limit, offset)).fetchall()
-        return {"records": [self._record(r) for r in rows], "total": total, "offset": offset}
-
-    def deprecate(self, id, ver, actor):
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM resource_versions WHERE id=? AND version=?", (id, ver)).fetchone()
-            if not row:
-                raise KeyError("Resource unavailable.")
-            self._authority(db, row["namespace"], actor)
-            db.execute("UPDATE resource_versions SET deprecated=1 WHERE id=? AND version=?", (id, ver))
-            self._audit(db, actor, "deprecate", id, ver)
-            return self._record(db.execute("SELECT * FROM resource_versions WHERE id=? AND version=?", (id, ver)).fetchone())
-
-    def propose(self, resource, actor):
-        value = self.validate(resource)
-        if not actor:
-            raise PermissionError("An authenticated proposer is required.")
-        key = digest({"owner": actor, "resource": value})
-        with self.connect() as db:
-            db.execute("INSERT OR IGNORE INTO resource_proposals VALUES(?,?,?,?)", (key, actor, canonical(value), time.time()))
-            self._audit(db, actor, "propose", value["id"], value["version"])
-        return {"id": key, "owner": actor, "resource": value, "status": "draft"}
-
-    def proposals(self, actor):
-        with self.connect() as db:
-            return [{"id": r["id"], "owner": r["owner"], "resource": json.loads(r["payload"]), "status": "draft"}
-                    for r in db.execute("SELECT * FROM resource_proposals WHERE owner=? ORDER BY created DESC", (actor,))]
-
-    def attest(self, value, actor, *, admin=False):
-        ref = validate_ref(value.get("ref"))
-        resource = self.get(ref["id"], ref["version"], actor, expected_digest=ref["digest"])
-        if resource["owner"] != actor and not admin:
-            raise PermissionError("Only the publisher or a verifier may attest evidence.")
-        level = value.get("level")
-        if level not in ("fixture-verified", "live-verified"):
-            raise ValueError("Evidence requires a fixture or live verification level.")
-        for key in ("implementationDigest", "reportDigest"):
-            if not HASH.fullmatch(str(value.get(key, ""))):
-                raise ValueError("Evidence must identify its implementation and report digests.")
-        cases = value.get("cases")
-        if not isinstance(cases, list) or not cases or len(cases) > 500 or any(not isinstance(c, dict) or not isinstance(c.get("name"), str) or type(c.get("passed")) is not bool for c in cases):
-            raise ValueError("Evidence requires named, explicit test results.")
-        payload = {key: copy.deepcopy(value[key]) for key in ("ref", "level", "implementationDigest", "reportDigest", "cases")}
-        payload.update(issuer=actor, trusted=bool(admin), passed=all(c["passed"] for c in cases))
-        if len(canonical(payload).encode()) > MAX_BYTES:
-            raise ValueError("Evidence exceeds 512 KB.")
-        key = digest(payload)
-        with self.connect() as db:
-            db.execute("INSERT OR IGNORE INTO resource_evidence VALUES(?,?,?,?,?,0)", (key, ref["id"], ref["version"], actor, canonical(payload)))
-            self._audit(db, actor, "attest", ref["id"], ref["version"])
-        return {"id": key, **payload, "revoked": False}
-
-    def evidence(self, id, ver, actor=""):
-        self.get(id, ver, actor)
-        with self.connect() as db:
-            return [{"id": r["id"], **json.loads(r["payload"]), "revoked": bool(r["revoked"])}
-                    for r in db.execute("SELECT * FROM resource_evidence WHERE resource_id=? AND version=?", (id, ver))]
-
-    def revoke_evidence(self, id, actor, *, admin=False):
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM resource_evidence WHERE id=?", (id,)).fetchone()
-            if not row:
-                raise KeyError("Evidence unavailable.")
-            if row["issuer"] != actor and not admin:
-                raise PermissionError("Only its issuer or an administrator may revoke evidence.")
-            db.execute("UPDATE resource_evidence SET revoked=1 WHERE id=?", (id,))
-            self._audit(db, actor, "revoke-evidence", row["resource_id"], row["version"])
-        return {"id": id, "revoked": True}

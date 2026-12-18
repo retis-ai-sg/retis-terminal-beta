@@ -12,7 +12,7 @@ const bridge=globalThis.phemacastAgentView;
 const root=document.querySelector('#asset-storage');
 if(!bridge||!root)return;
 const kit=globalThis.phemacastListDetail;
-if(!kit||typeof kit.mountListDetail!=='function'){root.textContent='This view release lacks its list-detail kit.';return;}
+if(!kit||typeof kit.mountListDetail!=='function'){root.textContent=String(bridge.context?.locale||'').startsWith('zh')?'這個檢視版本缺少清單元件。':'This view release lacks its list-detail kit.';return;}
 const REF='asset-console',PAGE=500,MOST=1000,ROWS=50;
 const KINDS=['files','media','database','vectors','graph'];
 const KIND_NAME={files:'Files',media:'Media',database:'Tables',vectors:'Vectors',graph:'Graphs'};
@@ -124,7 +124,9 @@ const storesList=kit.mountListDetail(storesBox,{name:'stores',label:t('Stores'),
   {key:'assets',label:t('Assets in it'),sort:'number',hidden:true,value:s=>s.assets??null},
   {key:'bytes',label:t('Size'),sort:'number',hidden:true,value:s=>s.bytes??null,text:s=>s.bytes===undefined?'':bytes(s.bytes)}],
  key:s=>s.id,itemName:s=>s.name,state:s=>s.state==='ready'?'':'stopped',sort:{key:'name',descending:false},
- search:s=>[s.name,t(KIND_NAME[s.kind]||s.kind),s.backend_name,s.location,s.connection].join(' '),redraw:'choice',
+ // The detail redraws when the chosen store changes too: Make default turns its Default to Yes at once (before, it read
+ // 「預設 否」 until another store was chosen).
+ search:s=>[s.name,t(KIND_NAME[s.kind]||s.kind),s.backend_name,s.location,s.connection].join(' '),
  detail:(s,pane)=>{state.adding=false;drawStore(s,pane);}});
 const addButton=btn('Add a store','as-chip',()=>{state.adding=true;drawAdd(storesList.panes.detail);});
 const limitsNote=el('p','as-note');

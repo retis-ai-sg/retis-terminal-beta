@@ -339,21 +339,24 @@ class Network:
                 raise HTTPException(503, 'Agent Plaza connection is unavailable for source discovery.')
         return token
 
-    async def trusted_agents(self, token='', *, view='trust', key=None, keys=(), also=(), local=True, **narrowing):
+    async def trusted_agents(self, token='', *, view='trust', key=None, keys=(), also=(), local=True, partial=True, **narrowing):
         """The agents Plaza trusts for this account now, narrowed further by what the caller needs (a pulse, a type, an
         owner, ids), at most 50, with this computer's own programs. Discovery caches never grant connection authority:
         execution performs a fresh Plaza lookup even when a caller holds an older row."""
         rows = await self.directory(token, True, view=view, key=key, keys=keys, also=('trust', *also), local=local,
-                                    trusted=True, **narrowing)
+                                    partial=partial, trusted=True, **narrowing)
         return [row for row in rows if row.get('_plazaTrusted') is True or row.get('localId')]
 
-    async def directory(self, token='', force=False, *, view='trust', key=None, keys=(), also=(), local=True, **narrowing):
+    async def directory(self, token='', force=False, *, view='trust', key=None, keys=(), also=(), local=True, partial=True, **narrowing):
         """The agents one need names, from one narrowed Plaza search in the view it reads, and this computer's programs
         that fit it. Plaza is never asked for every agent (AGENTS.md, Plaza directory search): narrow by id (one or a list),
         q, pit_type, pulse, owner, trusted, address, role, practice, party or has (a meta section the card carries). `keys`
         adds those meta sections of the agents found, and `also` other views of them ('trust', 'pulses', 'endpoints',
         'practices'), each asked by their ids.
-        Answers are kept per viewer and search for 15 seconds; a forced read takes one at most 10 seconds old."""
+        Answers are kept per viewer and search for 15 seconds; a forced read takes one at most 10 seconds old.
+        When Plaza can't be read, this computer's programs are still listed. A caller that shows the list as everything
+        there is (the Phema chooser's libraries) passes partial=False: Plaza's failure, the site gateway's refusal at one
+        of its limits included, then reaches it, so it can say why and when to try again."""
         token = self.viewer(token)
         narrowing = {name: value for name, value in narrowing.items() if value not in (None, False, '', (), [])}
         if not narrowing:
@@ -371,8 +374,8 @@ class Network:
                     asked = {**narrowing, **({'id': chunk} if chunk is not None else {})}
                     listed.extend(await self.looked_up(token, force, view, key, keys, also, asked))
             except httpx.HTTPError:
-                # Plaza is down: this computer's own resources still work.
-                if not (local and self.local_clients and self.local_clients.discovery.resources()):
+                # Plaza is down or the site gateway refused the search: this computer's own resources still work.
+                if not (partial and local and self.local_clients and self.local_clients.discovery.resources()):
                     raise
                 listed = []
         if local and self.local_clients:
@@ -479,8 +482,10 @@ class Network:
             return_exceptions=True)
         if isinstance(fetching, BaseException):
             raise fetching
-        if isinstance(defining, httpx.HTTPError):
-            defining = []  # Plaza is down or does not search by section: the sources that fetch still list
+        if isinstance(defining, (httpx.HTTPError, HTTPException)):
+            # Plaza is down or does not search by section, or the search was refused (a Browser process's broker, the
+            # site gateway): the sources that fetch still list.
+            defining = []
         elif isinstance(defining, BaseException):
             raise defining
         listed = {entry['id'] for entry in fetching}
@@ -782,14 +787,6 @@ class Network:
             response.raise_for_status()
             return unwrap(response.json())
 
-    async def execute_free(self, agent, name, parameters, user, store):
-        """Explicit free controls keep scoped authorization and avoid payment queues."""
-        await self.require_trusted(agent, user['token'])
-        self.remember_account(user['token'], user['id'])
-        from .billing import execute_free
-        return await execute_free(self, user, agent, name, parameters)
-
-
     async def execute(self, agent, name, parameters, user, store, *, _symbols_prepared=False):
         # Remote delegation needs the verified account identity.
         self.remember_account(user['token'],user['id'])
@@ -797,21 +794,26 @@ class Network:
             # A program on this computer: free, no quote and no Plaza payment.
             result = await self.local_call(agent, name, parameters, user['token'])
             return {**result, '_billing': {'points': 0, 'state': 'free'}} if isinstance(result, dict) else {'result': result}
-        from .billing import execute, budget_ceiling, PricedRequest
+        from .billing import execute, budget_ceiling
         from .window_sessions import preferences as window_preferences
         preferences = window_preferences(store,user)
-        # A published zero-cost operation does not need the account payment
-        # queue. The existing free transport still validates its current exact
-        # quote, trust, scoped authorization and zero-cost ceiling before use.
+        # A published zero-cost operation goes straight to the agent, with no quote first and outside the account's
+        # payment queue: it carries no payment scope, so no points can move. An agent that prices this one request
+        # (e.g. by strategy) refuses it with 402 before any work (prompits BaseAgent), and the read then pays through
+        # Plaza below, quote first. Trust and the call's own scoped grant are checked as for every call. (Walk of
+        # 2026-12-10: a quote's own call grant was half of the account's calls in the minute Wealth adviser opened.)
         try:
             listed = await self.listed_pulse(agent, name, user['token'])
         except httpx.HTTPError:
             listed = None  # Plaza could not say now: the priced path asks for its quote
         if isinstance(listed, dict) and type(listed.get('cost')) is int and listed['cost'] == 0:
             try:
-                return await self.execute_free(agent, name, parameters, user, store)
-            except PricedRequest:
-                pass  # Priced per request (e.g. by strategy): pay through Plaza below.
+                result = await self.pulse(agent, name, parameters, user['token'])
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code != 402 or not error.request.url.path.endswith('/use_practice/get_pulse_data'):
+                    raise
+            else:
+                return {**result, '_billing': {'points': 0, 'state': 'free'}} if isinstance(result, dict) else {'result': result}
         lock=self.payment_locks.setdefault(user['id'],asyncio.Lock())
         async with lock:
             # The Phema's per-call grant applies in execute; a daily limit applies only when turned on.

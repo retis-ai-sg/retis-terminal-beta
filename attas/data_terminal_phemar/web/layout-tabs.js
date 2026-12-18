@@ -3,6 +3,11 @@ import {ui as uiHTML,label,message,attribute,translate,resolvedLocale,currentLoc
 import {panelHTML,esc,browserState,agentTabsDeclaration,agentTabsOf,agentTabBrowser} from './connected.js';
 import {layoutStyle,templateStyle,layoutScope} from './layout-presentation.js';
 import {hiddenPanels,splittersHTML} from './layout-splitters.js';
+// A tab of a Browser's own tabbed view may show in a Retis Window of its own (app.js popOutTab), while the Terminal page
+// can show one (`tabWindows`). b.poppedTabs: those tabs (tab id → window key), each with a note in its place here;
+// b.soloTab: in that window, the one tab it shows, without the strip.
+let tabWindows=()=>false;
+const POPOUT='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
 export function renderBrowserPanels(b,design=b.design,path=''){
  const layout=design.layout,view=layout.tabbedView;
  // A Phema's split containers apply to its own page, not to Phemas nested in it.
@@ -11,8 +16,11 @@ export function renderBrowserPanels(b,design=b.design,path=''){
   const declared=!path&&agentTabsDeclaration(b);
   return layout.children.map(p=>declared&&p.id===declared.panel?agentTabsHTML(b,p,layout,hidden):renderPanel(p,b,layout,path,hidden)).join('')+borders;
  }
+ const solo=!path&&b.soloTab&&view.tabs.find(t=>t.id===b.soloTab);
+ if(solo){const scope=layoutScope(layout,solo.id);return uiHTML`<section data-panel-id="${esc(view.id)}" class="layout-tabs solo-tab"><nav hidden></nav><div data-tab-content class="layout-tab-content" style="${esc(layoutStyle(scope))}">${scope.children.map(p=>renderPanel(p,b,scope,path)).join('')}</div></section>`;}
  const tabKey=b.id+(path?'::'+path:''),active=view.tabs.find(t=>t.id===b.layoutTabs?.[path||'root'])||view.tabs[0],root=layoutScope(layout),scope=layoutScope(layout,active.id),prefix='layout-tab-'+tabKey;
- return borders+root.children.filter(n=>n.id!==view.id).map(p=>renderPanel(p,b,root,path,hidden)).join('')+uiHTML`<section data-panel-id="${esc(view.id)}" class="layout-tabs" style="${esc(templateStyle(view,root))}"><nav role="tablist" ${attribute('aria-label','{0} views',message(design.title))}>${view.tabs.map(t=>uiHTML`<button type="button" role="tab" id="${esc(prefix+'-'+t.id)}" data-layout-tab="${esc(t.id)}" data-tab-browser="${esc(tabKey)}" aria-selected="${t.id===active.id}" tabindex="${t.id===active.id?0:-1}" aria-controls="${esc(prefix+'-content')}">${label(t.title)}</button>`).join('')}</nav><div data-tab-content role="tabpanel" id="${esc(prefix+'-content')}" aria-labelledby="${esc(prefix+'-'+active.id)}" class="layout-tab-content" style="${esc(layoutStyle(scope))}">${scope.children.length?scope.children.map(p=>renderPanel(p,b,scope,path)).join(''):uiHTML`<p data-panel-id="empty" class="panel-note">No templates configured for this tab. Add them in App Consultant.</p>`}</div></section>`;
+ const popped=!path&&b.poppedTabs||{},offer=!path&&tabWindows(b);
+ return borders+root.children.filter(n=>n.id!==view.id).map(p=>renderPanel(p,b,root,path,hidden)).join('')+uiHTML`<section data-panel-id="${esc(view.id)}" class="layout-tabs" style="${esc(templateStyle(view,root))}"><nav role="tablist" ${attribute('aria-label','{0} views',message(design.title))}>${view.tabs.map(t=>uiHTML`<button type="button" role="tab" id="${esc(prefix+'-'+t.id)}" data-layout-tab="${esc(t.id)}" data-tab-browser="${esc(tabKey)}" aria-selected="${t.id===active.id}" tabindex="${t.id===active.id?0:-1}" aria-controls="${esc(prefix+'-content')}"${popped[t.id]?' data-tab-popped '+attribute('title','In its own window'):''}>${label(t.title)}</button>${offer&&t.id===active.id&&!popped[t.id]?uiHTML`<button type="button" class="icon-button layout-tab-popout" data-action="pop-out-tab" data-id="${esc(b.id)}" data-tab="${esc(t.id)}" ${attribute('aria-label','Open {0} in its own window',message(t.title))} title="Open in its own window">${POPOUT}</button>`:''}`).join('')}</nav><div data-tab-content role="tabpanel" id="${esc(prefix+'-content')}" aria-labelledby="${esc(prefix+'-'+active.id)}" class="layout-tab-content" style="${esc(layoutStyle(scope))}">${popped[active.id]?uiHTML`<div data-panel-id="own-window" class="own-window-note"><p>Shown in its own Retis Window.</p><div class="own-window-actions"><button type="button" class="button" data-action="show-tab-window" data-id="${esc(b.id)}" data-tab="${esc(active.id)}">Show window</button><button type="button" class="button" data-action="dock-tab" data-id="${esc(b.id)}" data-tab="${esc(active.id)}">Back into this window</button></div></div>`:scope.children.length?scope.children.map(p=>renderPanel(p,b,scope,path)).join(''):uiHTML`<p data-panel-id="empty" class="panel-note">No templates configured for this tab. Add them in App Consultant.</p>`}</div></section>`;
 }
 function renderPanel(p,b,layout=b.design.layout,path='',hidden=new Set()) {
   const style=templateStyle(p,layout)+(hidden.has(p.id)?';display:none':'');
@@ -65,7 +73,8 @@ function waitingHTML(since,id='agent-tab-waiting'){
  return uiHTML`<p data-panel-id="${esc(id)}" class="panel-note agent-tab-waiting" role="status" data-agent-tab-since="${esc(String(since))}">${label('Loading')} ${label('{0} s',Math.max(0,Math.floor((Date.now()-since)/1000)))}</p>`;
 }
 
-export function installLayoutTabs(onChange,findBrowser){
+export function installLayoutTabs(onChange,findBrowser,offerWindows){
+if(offerWindows)tabWindows=offerWindows;
 document.addEventListener('click',event=>{const button=event.target.closest('[data-layout-tab]');if(!button)return;const [id,path]=button.dataset.tabBrowser.split('::'),browser=findBrowser?.(id);if(!browser)return;browser.layoutTabs={...browser.layoutTabs,[path||'root']:button.dataset.layoutTab};onChange();});
 document.addEventListener('keydown',event=>{const button=event.target.closest('[data-layout-tab]');if(!button||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const buttons=[...button.parentElement.querySelectorAll('[data-layout-tab]')],index=buttons.indexOf(button),next=buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length];next.click();document.getElementById(next.id)?.focus();});
 

@@ -2,27 +2,27 @@
 
 The wire fields are an explicit vendor mapping. Sequence numbers count adapter
 events, not exchange ticks; Yahoo offers no replay or completeness guarantee.
+
+Local yfinance streams them to the Terminal on its own computer (local_resources.py). A site's stream route, behind a
+Plaza sign-in, and the source class that serves it are provider_runtime/yfinance_hosted.py's.
 """
 import asyncio
 import uuid
-import hashlib
 import json
 import math
 import re
 import ssl
-import time
 from datetime import datetime, timezone
 
 from attas.data_agent_network.canonical.stream import model_stream_event
 
-import httpx
-from fastapi import HTTPException, Request
-from fastapi.responses import StreamingResponse
-from attas.data_agent_network.scaffold.sources import YFinanceDataSource
-from .stream_hub import StreamHub
+from fastapi import HTTPException
 
 SCHEMA = 'market.quotes.v1'
 PATH = '/api/streams/yfinance/quotes'
+# What the rows are, on every event: Yahoo does not say how late a market's prices are, and Taiwan's come some 20 minutes
+# late, so this source never says live. A reader takes `data: live` as live and anything else as delayed.
+DATA_MODE = 'delayed'
 FIELDS = ['ticker', 'last', 'changePercent', 'volume', 'observedAt', 'currency']
 CAPABILITY = {'path': PATH, 'schemas': [SCHEMA], 'cost': 0, 'currency': 'plaza_point',
               'transport': 'sse', 'fields': FIELDS, 'replay': False,
@@ -90,7 +90,7 @@ async def yahoo_events(tickers, sequence=None, factory=None):
         # subscribed transport here so EOF/errors unwind and StreamHub creates
         # a fresh client. The library still owns subscription/protobuf decoding.
         count += 1
-        yield model_stream_event('yfinance', {'sequence': count, 'rows': list(rows.values()), 'status': 'waiting', 'snapshot': True}, SCHEMA, stream_id=stream_id)
+        yield model_stream_event('yfinance', {'sequence': count, 'rows': list(rows.values()), 'status': 'waiting', 'data': DATA_MODE, 'snapshot': True}, SCHEMA, stream_id=stream_id)
         async for raw in socket._ws:
             if len(raw) > 500_000:
                 raise ValueError('Oversized Yahoo message.')
@@ -104,91 +104,4 @@ async def yahoo_events(tickers, sequence=None, factory=None):
                 continue
             rows[row['ticker']] = row
             count += 1
-            yield model_stream_event('yfinance', {'sequence': count, 'rows': list(rows.values()), 'status': 'live', 'snapshot': True}, SCHEMA, stream_id=stream_id)
-
-
-def plaza_client(**options):
-    """A client for Plaza's sign-in check: one of our own parts, at this process's level (prompits.core.tls)."""
-    from prompits.core import tls
-    return tls.async_client(trust_env=True, **options)
-
-
-def install_stream_route(app, plaza_url, hub, connector=yahoo_events, client_factory=plaza_client, auth_interval=30, agent=None):
-    @app.get(PATH)
-    async def stream(request: Request, schema: str = '', symbols: str = ''):
-        if schema != SCHEMA:
-            raise HTTPException(422, 'Unsupported streaming schema.')
-        tickers = globals()['symbols'](symbols)
-        token = request.headers.get('authorization', '').removeprefix('Bearer ')
-        if not token:
-            raise HTTPException(401, 'Plaza login required.')
-        async def authorize():
-            from prompits.core.call_grants import PREFIX,stream_user
-            if token.startswith(PREFIX):
-                if not agent:raise HTTPException(403,'Scoped stream transport is not installed.')
-                return (await stream_user(agent,token))['id']
-            async with client_factory(timeout=15) as client:
-                response = await client.get(str(plaza_url).rstrip('/') + '/api/ui_auth/me', headers={'Authorization': 'Bearer ' + token})
-            if not response.is_success:
-                raise HTTPException(401, 'Plaza login expired.')
-            owner = response.json().get('user', {}).get('id')
-            if not owner:
-                raise HTTPException(401, 'Plaza login required.')
-            return owner
-        owner = await authorize()
-        entitlement = hashlib.sha256(token.encode()).hexdigest()
-        binding = tuple(tickers)
-        if (owner, entitlement, binding) not in hub.channels and len(hub.channels) >= 64:
-            raise HTTPException(429, 'Live subscription limit reached.')
-        async def events():
-            checked = time.monotonic()
-            async with hub.subscribe(owner, entitlement, binding, lambda last: connector(tickers, last)) as queue:
-                while True:
-                    if time.monotonic() - checked >= auth_interval:
-                        try:
-                            if await authorize() != owner:
-                                return
-                        except Exception:
-                            return
-                        checked = time.monotonic()
-                    try:
-                        event = await asyncio.wait_for(queue.get(), 10)
-                        yield 'data: ' + json.dumps(event, allow_nan=False) + '\n\n'
-                    except asyncio.TimeoutError:
-                        yield ': heartbeat\n\n'
-        return StreamingResponse(events(), media_type='text/event-stream', headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
-
-
-class StreamingYFinanceDataSource(YFinanceDataSource):
-    def additional_catalog_endpoints(self):
-        return [dict(SPEC)]
-
-    def source_profile(self):
-        return {**super().source_profile(), 'streaming': dict(CAPABILITY)}
-
-    def _setup_data_agent_routes(self):
-        super()._setup_data_agent_routes()
-        self.quote_streams = StreamHub(retry_seconds=3)
-        install_stream_route(self.app, self.plaza_url, self.quote_streams,agent=self)
-        self.app.router.add_event_handler('shutdown', self.quote_streams.close)
-
-    def data_spec(self, input_data):
-        if input_data.get('endpoint_id') == SPEC['endpoint_id']:
-            return {'endpoints':[dict(SPEC)],'count':1,'total':1}
-        # The base source returns only a limited first page. This source owns
-        # offset pagination over its complete catalog plus the live contract.
-        result = super().data_spec({**input_data, 'limit':500, 'offset':0})
-        while len(result['endpoints']) < result.get('total', 0):
-            page = super().data_spec({**input_data, 'limit':500, 'offset':len(result['endpoints'])})
-            if not page.get('endpoints'):break
-            result['endpoints'].extend(page['endpoints'])
-        offset = int(input_data.get('offset') or 0)
-        limit = max(1, min(int(input_data.get('limit') or 20),500))
-        query = str(input_data.get('query') or '').lower()
-        selected = input_data.get('endpoint_id')
-        if not selected and (not query or query in json.dumps(SPEC).lower()):
-            result['endpoints'] = [*result.get('endpoints', []), dict(SPEC)]
-        result['total'] = len(result['endpoints'])
-        result['endpoints'] = result['endpoints'][max(0,offset):max(0,offset)+limit]
-        result['count'] = len(result['endpoints'])
-        return result
+            yield model_stream_event('yfinance', {'sequence': count, 'rows': list(rows.values()), 'status': 'live', 'data': DATA_MODE, 'snapshot': True}, SCHEMA, stream_id=stream_id)

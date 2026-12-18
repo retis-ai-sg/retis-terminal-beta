@@ -41,6 +41,25 @@ async def advertises(network,peer,pulse,token):
     return published is not None and await published(peer,pulse,token) is not None
 
 
+async def plaza_hold(network,token,agent_id,hold):
+    """Points the window's account holds on its Plaza for one resource `agent_id` keeps, such as a bid, until
+    `hold['until']`: Plaza gives them back then unless that agent releases or settles the hold first. A program on this
+    computer keeps no Plaza points. Answers the hold's id, points, end and status; Plaza's reason when it refuses."""
+    if str(agent_id).startswith('local-'):raise PermissionError('A program on this computer cannot hold points.')
+    try:
+        response=await network.client.post(network.plaza+'/api/point-holds',headers={'Authorization':'Bearer '+token},
+            json={'request_id':hold['requestId'],'agent_id':agent_id,'resource':hold['resource'],'points':hold['points'],
+                'until':hold['until']},timeout=15)
+    except httpx.HTTPError:
+        raise PermissionError("Plaza didn't answer. If it held the points, they come back to you by the time shown.") from None
+    if not response.is_success:
+        try:detail=response.json().get('detail')
+        except (ValueError,AttributeError):detail=None
+        raise PermissionError(detail[:200] if isinstance(detail,str) and detail else 'Plaza did not hold the points.')
+    answer=response.json()
+    return {key:answer.get(key) for key in ('id','points','until','status')}
+
+
 def mount_container(app,*,principal,network,config_path,state_dir,window_context,missing_local=None):
     """`missing_local(publisher_agent_id)`, from the host, says what to do when a program on this computer that shows a
     view is not answering; without it the container says only that."""
@@ -164,7 +183,8 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
         issuer.service_actor_id=network.registration.agent_id
         return await issuer(**kwargs)
     host=AgentViewHost(principal=context_for,verify_csrf=csrf,recent_action=csrf,load_view=load_view,resolver=resolver,authorize=authorize,
-        issue_grant=issue,journal=ReceiptJournal(Path(state_dir)/'agent-view-receipts'),advertisement=advertisement,approval_seconds=3600,max_mounts=16)
+        issue_grant=issue,journal=ReceiptJournal(Path(state_dir)/'agent-view-receipts'),advertisement=advertisement,approval_seconds=3600,max_mounts=16,
+        hold_points=lambda context,agent_id,hold:plaza_hold(network,context['user']['token'],agent_id,hold))
     mount_agent_view_routes(app,host)
     @app.post('/api/agent-views/host-release')
     async def host_release(request:Request):
@@ -177,6 +197,17 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
         try:code=hosts.module(identity)
         except (PermissionError,ValueError,KeyError,OSError) as exc:raise HTTPException(404,'Approved host module unavailable.') from exc
         return Response(code,media_type='text/javascript',headers={'Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff'})
+    # The call client (and its notices) a host release carries; host.mjs loads it only when a view joins a call.
+    @app.get('/api/agent-view-host-releases/{identity}/call-client.mjs')
+    async def host_call_client(identity:str):
+        try:code=hosts.call_client(identity)
+        except (PermissionError,ValueError,KeyError,OSError) as exc:raise HTTPException(404,'Approved call client unavailable.') from exc
+        return Response(code,media_type='text/javascript',headers={'Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff'})
+    @app.get('/api/agent-view-host-releases/{identity}/call-client-notices.txt')
+    async def host_call_notices(identity:str):
+        try:text=hosts.call_client(identity,'call-client-notices.txt')
+        except (PermissionError,ValueError,KeyError,OSError) as exc:raise HTTPException(404,'Approved call client notices unavailable.') from exc
+        return Response(text,media_type='text/plain; charset=utf-8',headers={'Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff'})
     @app.get('/api/agent-view-host-releases/{identity}/{name}.css')
     async def host_style(identity:str,name:str):
         try:style=hosts.style(identity,name+'.css')

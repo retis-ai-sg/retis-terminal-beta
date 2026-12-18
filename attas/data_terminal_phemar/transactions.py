@@ -39,6 +39,8 @@ SOURCES = {
     'admin': 'Admin',
     'report_escrow': 'Reservation',
     'remote_practice': 'Agent call',
+    # Points this Terminal reserved for a run (billing.py); Alvin allowed this one entry on 2026-12-15.
+    'data_terminal': 'Terminal',
 }
 
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from prompits.core.capabilities import digest
 from phemacast.agent_view.contracts import CAPABILITY
 from phemacast.agent_view import ai_consent as consent_kit, list_detail
+from phemacast.agent_view import list_detail_script
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY
 from phemacast.core.layout import GRAMMAR, from_layout
@@ -35,23 +36,21 @@ RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
 # 6: translating a story with a Plaza model costs points: the `rss_local` reference may spend up to TRANSLATE_POINTS
 # on one call (one part of a story), which the viewer allows in the Phema's permission review (♧). Every other call is free.
 # 7: its name and description in Traditional Chinese (DOCUMENT_UI), so the Terminal's Phema chooser shows them.
-PHEMA_REVISION = 7
+# 8: its settings' titles in Traditional Chinese.
+PHEMA_REVISION = 8
 NAME = 'RSS Viewer'
 DESCRIPTION = 'Read the RSS and Atom feeds you subscribe to in Local RSS; browse and follow feed groups.'
 # The Phema's own name and description in the viewer's language (the chooser and the window title read them).
 DOCUMENT_UI = {'version': 1, 'defaultLocale': 'en', 'messages': {
     NAME: {'zh-Hant': 'RSS 閱讀器'},
-    DESCRIPTION: {'zh-Hant': '閱讀您在 Local RSS 訂閱的 RSS 與 Atom 新聞來源；瀏覽並追蹤訂閱群組。'}}}
+    DESCRIPTION: {'zh-Hant': '閱讀您在 Local RSS 訂閱的 RSS 與 Atom 新聞來源；瀏覽並追蹤訂閱群組。'},
+    'RSS source': {'zh-Hant': 'RSS 來源'}, 'Groups to follow': {'zh-Hant': '要追蹤的群組'},
+    'Feeds (before revision 5)': {'zh-Hant': '新聞來源（版本 5 以前）'}, 'Groups (before revision 5)': {'zh-Hant': '群組（版本 5 以前）'}}}
 TRANSLATE_POINTS = 20
 MAX_FEEDS = 100  # the viewer reads them INPUT's 20 at a time; 100 feeds stay well under a panel value's 32 KB
 MAX_GROUPS = 40
 PLACEHOLDER = '/*rss-defaults*/[]'
 
-
-def starting_feeds():
-    """The feeds a new RSS Viewer starts with: every default feed, in its group, enabled, read every 15 minutes."""
-    return [{'url': feed['url'], 'name': feed['name'], 'enabled': True, 'refresh_seconds': 900, 'group': GROUP_OF[feed['id']]}
-            for feed in DEFAULT_FEEDS]
 
 # Where a local resource serves its view's files (phemacast/network/service.py): a Terminal reads a local publisher's
 # manifest and assets only under this path (phemacast/agent_view/transport.py LocalPublisherTransport).
@@ -288,7 +287,7 @@ class ReaderRelease(ViewRelease):
     def build(self, dependencies, directory):
         entry = Path(self.sources) / self.entry
         opml = PACKAGE / 'view/opml.js'
-        return (list_detail.plain_script() + '\n' + consent_kit.plain_script() + '\n' + opml.read_text(encoding='utf-8') + '\n'
+        return (list_detail_script.plain_script() + '\n' + consent_kit.plain_script() + '\n' + opml.read_text(encoding='utf-8') + '\n'
                 + entry.read_text(encoding='utf-8')).encode('utf-8'), [list_detail.SCRIPT, consent_kit.SCRIPT, opml, entry]
 
 

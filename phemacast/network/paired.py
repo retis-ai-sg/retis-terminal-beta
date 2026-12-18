@@ -275,8 +275,19 @@ PUSH_TOKEN = re.compile(r'^[0-9a-f]{64,200}$')
 GRANT_AGAIN = 30 * 86400   # a grant is asked again this long before it ends
 PUSH_LOOK = 600            # seconds between two looks at the token for one signed-in account
 REFRESH_SECONDS = 30
+# After someone asks to look for computers on this network (the Terminal's Discover, the MAS Manager's Computers), the
+# device browses for them this long; it keeps browsing while it has asked or paired with a computer it reaches on this
+# network (`on_network`). Otherwise it opens no socket on the network, so Windows asks nothing about it ("No prompt
+# until sharing").
+LOOK_SECONDS = 600
 # How long a call waits to connect to a paired computer on this network before it gives up on that route.
 CONNECT_SECONDS = 5
+
+
+def on_network(computer) -> bool:
+    """Whether a computer asked or paired is reached on this network: it was found here, so it has an address here. One
+    paired only through Pipeline has none, and never needs this device on the LAN."""
+    return isinstance(computer, dict) and bool(computer.get('addresses'))
 
 
 class PairedSession:
@@ -483,6 +494,7 @@ class Pairings:
         # approved this device, was forgotten, came back or went away), so whatever lists them can look again.
         self.on_change = None
         self.task = self.zc = self.browser = None
+        self.looked = None  # when someone last asked to look for computers on this network (`look`)
         # Pushes: the file the phone app writes, and `grant(token, environment, access_token)`, which asks this
         # Terminal's Plaza for a grant with a signed-in window's session.
         self.push_file, self.grant = push_file, grant
@@ -531,7 +543,7 @@ class Pairings:
         paired = [{'id': c['id'], 'name': c['name'], 'state': c['state'], 'role': c.get('role'), 'code': c.get('code'),
                    'online': self.online.get(c['id'])} for c in computers.values()]
         return {'found': found, 'computers': sorted(paired, key=lambda c: c['name'].lower()),
-                'name': str(state.get('name') or '')}
+                'name': str(state.get('name') or ''), 'looking': self.looking_now()}
 
     async def _session(self, computer: dict) -> PairedSession:
         known = self.sessions.get(computer['id'])
@@ -751,16 +763,58 @@ class Pairings:
                 pass
         return rows
 
+    # ----- looking on this network
+    def wants_network(self) -> bool:
+        """Whether this device browses for computers now: it has asked or paired with one it reaches on this network
+        (`on_network`), or someone asked it to look in the last LOOK_SECONDS."""
+        if not self.browse:
+            return False
+        if self.looked is not None and self.clock() - self.looked < LOOK_SECONDS:
+            return True
+        try:
+            return any(on_network(computer) for computer in self.state()['computers'].values())
+        except Exception:  # records that can't be read now: looked at again next round
+            return False
+
+    def looking_now(self) -> bool:
+        """Whether computers on this network can be listed now: this device browses, or the phone app does it."""
+        return bool(self.managers_file) or self.zc is not None
+
+    async def look(self):
+        """Someone asked to look for computers on this network: browse for LOOK_SECONDS from now."""
+        self.looked = self.clock()
+        await self.follow()
+
+    async def follow(self):
+        """Browse while this device wants the network (`wants_network`), and close Bonjour's sockets when it no longer
+        does."""
+        if self.wants_network():
+            if self.zc is None:
+                try:
+                    await self._browse()
+                except (ImportError, OSError):
+                    await self._stop_browsing()
+        elif self.zc is not None:
+            await self._stop_browsing()
+
+    async def _stop_browsing(self):
+        browser, zc, self.browser, self.zc = self.browser, self.zc, None, None
+        self.browsed.clear()
+        try:
+            if browser:
+                await browser.async_cancel()
+            if zc:
+                await zc.async_close()
+        except OSError:
+            pass
+
     async def start(self):
-        if self.browse:
-            try:
-                await self._browse()
-            except (ImportError, OSError):
-                self.zc = self.browser = None
+        await self.follow()
 
         async def loop():
             while True:
                 try:
+                    await self.follow()
                     await self.refresh()
                 except Exception:  # tried again at the next round
                     pass
@@ -796,11 +850,8 @@ class Pairings:
         if self.task:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
-        if self.browser:
-            await self.browser.async_cancel()
-        if self.zc:
-            await self.zc.async_close()
-        self.task = self.browser = self.zc = None
+        self.task = None
+        await self._stop_browsing()
 
 
 def _hash(text: str) -> str:

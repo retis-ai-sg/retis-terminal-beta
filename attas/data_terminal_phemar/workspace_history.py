@@ -9,7 +9,13 @@ those records only grew: one window kept 1,534 versions. After each save the win
   chosen in Terminal settings (`workspaceHistory`) per account and Terminal window.
 
 Everything else, and the picture taken of it, is deleted. Days, weeks and months follow this computer's clock.
+
+Each version also records, when it is saved, the name of the workspace the window showed and how many pages it had
+(Alvin, 2026-12-16, "Name, pages, seconds"), so the history can tell versions of different
+workspaces apart without reading them. The record is part of the saved version, so it goes when the version goes.
+Versions saved before this have none, and the history shows what they have.
 """
+import json
 import time
 from datetime import date
 
@@ -24,6 +30,51 @@ MOST = 999
 MINUTE_SPAN = 600
 HOUR_SPAN = 86_400
 SHOT_WIDTH, SHOT_HEIGHT = 640, 400
+NAME_LIMIT = 120
+
+
+def summary(document):
+    """{workspace, pages} of the workspace a saved document shows: its name and how many pages (Browsers) it has."""
+    workspaces = document.get('workspaces') if isinstance(document, dict) else None
+    if not isinstance(workspaces, list) or not workspaces:
+        return {}
+    shown = next((w for w in workspaces if isinstance(w, dict) and w.get('id') == document.get('activeWorkspaceId')), None)
+    shown = shown if shown is not None else workspaces[0]
+    if not isinstance(shown, dict):
+        return {}
+    name = ' '.join(str(shown.get('name') or '').split())[:NAME_LIMIT]
+    browsers = shown.get('browsers')
+    return {**({'workspace': name} if name else {}), 'pages': len(browsers) if isinstance(browsers, list) else 0}
+
+
+def summaries(store, owner, key):
+    """{revision: summary} of this window's kept versions and its current one, read without their documents."""
+    found = {}
+    with store.connect() as db:
+        rows = db.execute("SELECT kind, id, revision, json_extract(payload, '$.summary') AS summary FROM documents "
+                          "WHERE owner=? AND ((kind=? AND id>? AND id<?) OR (kind='workspace-state' AND id=?))",
+                          (owner, REVISION, key + ':', key + ';', key)).fetchall()
+    for row in rows:
+        if row['kind'] == REVISION:
+            suffix = row['id'][len(key) + 1:]
+            if not suffix.isdigit():
+                continue
+            revision = int(suffix)
+        else:
+            revision = row['revision']
+        try:
+            value = json.loads(row['summary']) if row['summary'] else None
+        except ValueError:
+            value = None
+        if isinstance(value, dict):
+            entry = {}
+            if isinstance(value.get('workspace'), str) and value['workspace'].strip():
+                entry['workspace'] = value['workspace'][:NAME_LIMIT]
+            if type(value.get('pages')) is int and value['pages'] >= 0:
+                entry['pages'] = value['pages']
+            if entry:
+                found[revision] = entry
+    return found
 
 
 def validate(value):

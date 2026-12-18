@@ -38,7 +38,7 @@ def write(state_dir, name: str) -> bool:
     folder.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix('.tmp')
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
+    with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as handle:
         json.dump(value, handle, ensure_ascii=False)
     os.replace(temporary, path)
     return True

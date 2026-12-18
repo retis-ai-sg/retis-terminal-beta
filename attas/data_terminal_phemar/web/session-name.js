@@ -6,13 +6,12 @@ import {ui as uiHTML,t,attribute,setUIText} from './i18n.js';
 import {runtime,api} from './connected.js';
 import {reopenTabsButtonHTML} from './reopen-tabs.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// The tab is titled by the product: "Retis Terminal", the Terminal's own name in every build (Alvin, 2026-12-02: "1
-// Name"; it was "Data Terminal" where no package named it). A session name goes in front ("Fugle · Retis Terminal"). A
-// fixed "· Research workspace" after it read as the name of the workspace on screen (研究工作區 is also the default
-// workspace's name), so it is gone.
-const PRODUCT_TITLE='Retis Terminal',NAMED_TITLE='{0} · Retis Terminal',NAMED_PRODUCT='{0} · {1}';
-// A package that names its Terminal otherwise puts that name in the tab title, so it can be told apart from another
-// Terminal in the same browser. The old default name, from a package built before, counts as none.
+// The tab is titled by the window's own name alone (Alvin, 2026-12-16: "the name in task bar icon should remove Retis
+// Terminal"; a Phema's own window adds the Phema's name after it, app.js applyRetisTitle). A window with no name is
+// titled by the product: "Retis Terminal", the Terminal's own name in every build (Alvin, 2026-12-02: "1 Name").
+const PRODUCT_TITLE='Retis Terminal';
+// A package that names its Terminal otherwise puts that name in an unnamed window's title. The old default name, from a
+// package built before, counts as none.
 const product=()=>{const value=typeof runtime.product==='string'?runtime.product.trim():'';return value&&value!=='Data Terminal'?value:'';};
 
 export function sessionName(){const value=runtime.settings?.preferences?.sessionName;return typeof value==='string'?value.trim():'';}
@@ -49,25 +48,14 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeWindowM
 export function applySessionName(){
  const name=sessionName(),title=document.querySelector('title');
  if(title){
-  const app=product(),[key,args]=titleMessage(name,app);
-  if(key){
-   // The title keeps its message key, so a language change redraws it with the name.
-   title.dataset.uiKey=key;title.dataset.uiArgs=JSON.stringify(args.map(esc));
-   title.textContent=t(key,...args);
-  }else{
-   // A product's own name is not translated: nothing to redraw.
-   delete title.dataset.uiKey;delete title.dataset.uiArgs;
-   title.textContent=app;
-  }
+  const own=name||product();
+  // A name is not translated. The Terminal's own name keeps its message key, so a language change redraws it.
+  if(own){delete title.dataset.uiKey;delete title.dataset.uiArgs;title.textContent=own;}
+  else{title.dataset.uiKey=PRODUCT_TITLE;title.dataset.uiArgs='[]';title.textContent=t(PRODUCT_TITLE);}
  }
  document.querySelectorAll('[data-session-name-label]').forEach(node=>{node.textContent=name;node.hidden=!name;});
  document.querySelectorAll('[data-session-unnamed]').forEach(node=>{node.hidden=!!name;});
-}
-
-/** [message key, arguments] of a tab's title, or [null] for a product's own name as it is. */
-export function titleMessage(name,app){
- if(name)return app?[NAMED_PRODUCT,[name,app]]:[NAMED_TITLE,[name]];
- return app?[null,[]]:[PRODUCT_TITLE,[]];
+ document.dispatchEvent(new CustomEvent('session-name:applied'));
 }
 
 export function sessionNameSettingsHTML(){
@@ -82,6 +70,6 @@ document.addEventListener('submit',async event=>{
  try{
   const saved=await api('/api/settings',{method:'PUT',body:{sessionName:form.elements.sessionName.value}});
   runtime.settings.preferences={...runtime.settings.preferences,sessionName:saved.sessionName||''};
-  form.elements.sessionName.value=sessionName();applySessionName();setUIText(feedback,'Saved.');
+  form.elements.sessionName.value=sessionName();applySessionName();document.dispatchEvent(new CustomEvent('session-name:saved'));setUIText(feedback,'Saved.');
  }catch(error){feedback.textContent=error.message;}finally{button.disabled=false;}
 },true);

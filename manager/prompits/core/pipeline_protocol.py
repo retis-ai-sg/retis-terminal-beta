@@ -17,9 +17,10 @@ Connections (all WebSocket, so they pass home NAT, CGNAT, mobile carriers and mo
 Inside a stream the caller runs TLS to the callee itself (`prompits.core.pipeline_tls`), so a node sees who connects
 to whom, when and how many bytes, never what they say.
 
-Plaza signs two ticket kinds here (`prompits.core.service_tickets`): attach tickets (one agent, one node, at most ten
-minutes) and passes (one connection grant's callee at one node, no user and no operation, so a node learns no more
-than it needs).
+Plaza signs two ticket kinds (`prompits.core.service_tickets`): attach tickets (one agent, one node, at most ten
+minutes; Plaza issues them, `pipeline_tickets.issue_attach_ticket`) and passes (one connection grant's callee at
+one node, no user and no operation, so a node learns no more than it needs). The node checks both
+(`prompits.agents.pipeline.verify_attach_ticket`, `verify_pass`).
 """
 from __future__ import annotations
 
@@ -64,22 +65,6 @@ CLOSE_REASONS = {
 }
 
 
-def issue_attach_ticket(private_key, *, agent_id: str, node_id: str, seconds: float = ATTACH_SECONDS, clock=time.time) -> dict:
-    """Plaza's ticket: `agent_id` may attach to `node_id` until it expires."""
-    if not service_tickets.identity(agent_id) or not service_tickets.identity(node_id):
-        raise ValueError("An attach ticket names one agent and one node.")
-    return service_tickets.issue(private_key, ATTACH_SCHEMA, {"agentId": agent_id, "nodeId": node_id},
-                                 seconds=seconds, max_seconds=ATTACH_SECONDS, clock=clock)
-
-
-def verify_attach_ticket(ticket, *, node_id: str, keys: Mapping[str, bytes], clock=time.time) -> dict:
-    claims = service_tickets.verify(ticket, schema=ATTACH_SCHEMA, fields=ATTACH_FIELDS, keys=keys,
-                                    max_seconds=ATTACH_SECONDS, clock=clock)
-    if not service_tickets.identity(claims["agentId"]) or claims["nodeId"] != node_id:
-        raise PermissionError("The attach ticket is for another node.")
-    return claims
-
-
 def issue_pass(private_key, *, grant_id: str, callee_id: str, node_id: str, seconds: float = PASS_SECONDS,
                clock=time.time) -> dict:
     """Plaza's pass: a caller holding connection grant `grant_id` may reach `callee_id` at `node_id`."""
@@ -87,14 +72,6 @@ def issue_pass(private_key, *, grant_id: str, callee_id: str, node_id: str, seco
         raise ValueError("A pass names one grant, one callee and one node.")
     return service_tickets.issue(private_key, PASS_SCHEMA, {"grantId": grant_id, "calleeId": callee_id, "nodeId": node_id},
                                  seconds=seconds, max_seconds=PASS_SECONDS, clock=clock)
-
-
-def verify_pass(ticket, *, node_id: str, callee_id: str, keys: Mapping[str, bytes], clock=time.time) -> dict:
-    claims = service_tickets.verify(ticket, schema=PASS_SCHEMA, fields=PASS_FIELDS, keys=keys,
-                                    max_seconds=PASS_SECONDS, clock=clock)
-    if claims["nodeId"] != node_id or claims["calleeId"] != callee_id or not service_tickets.identity(claims["grantId"]):
-        raise PermissionError("The pass is for another callee or node.")
-    return claims
 
 
 def message(kind: str, **fields) -> str:

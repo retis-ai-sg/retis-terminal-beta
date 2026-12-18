@@ -1,7 +1,8 @@
 // Retis MAS Manager's start at login on Windows. Windows' startup list names the program a Run value starts and its
 // publisher from the program's version information, so a start of the bundled Python showed pythonw.exe with no
 // publisher. This small program carries the name and publisher: it starts the MAS Manager with the app's own Python
-// and no window, exactly as the Run value did before, and exits. The manager keeps running on its own.
+// and no window (python\RetisRuntimeW.exe, the bundled pythonw.exe under a Retis name and version information, so Task
+// Manager and Windows' firewall name Retis Terminal too), and exits. The manager keeps running on its own.
 //
 // Written for the C# 5 compiler that ships with .NET Framework 4.8 on every Windows 10 and 11. The build adds the
 // version attributes (RetisMASManager.version.cs, from the app's version):
@@ -23,7 +24,7 @@ namespace Retis
         /// program is in. Public so the build can check it in the compiled program.
         public static ProcessStartInfo Command(string app)
         {
-            var start = new ProcessStartInfo(Path.Combine(app, "python", "pythonw.exe"),
+            var start = new ProcessStartInfo(Path.Combine(app, "python", "RetisRuntimeW.exe"),
                                              Quote(Path.Combine(app, "kit", "retis_desktop.py")) + " manager");
             start.UseShellExecute = false;
             start.CreateNoWindow = true;

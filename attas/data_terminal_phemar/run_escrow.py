@@ -21,7 +21,11 @@ from fastapi import HTTPException
 
 LOG = logging.getLogger(__name__)
 CURRENT: contextvars.ContextVar = contextvars.ContextVar('terminal_run_escrow', default=None)
-FAILED = {'failed', 'error', 'unavailable', 'auth_required', 'credential_required'}
+# An answer without data. A data source's data_fetch also answers authentication_required (no key where it was asked,
+# such as a keyless local copy of a keyed source) and not_executable (definitions only), as the data-source contract
+# lists them; the same source elsewhere is then asked (a walk on tw-001; Alvin: "Approve all three",
+# 2026-12-13).
+FAILED = {'failed', 'error', 'unavailable', 'auth_required', 'credential_required', 'authentication_required', 'not_executable'}
 
 
 class RunEscrow:

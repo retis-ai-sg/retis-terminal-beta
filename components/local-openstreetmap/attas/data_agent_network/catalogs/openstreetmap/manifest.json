@@ -5,5 +5,11 @@
   "file_hash": "6109f2140923d78e2e699bbac2b20517fd14cf1acc184caf41f4e71c1f5a4447",
   "parser_version": "OpenDataCatalog:1",
   "retrieved_at": "2026-11-14T00:00:00+00:00",
+  "terms": {
+    "basis": "",
+    "by": "",
+    "derivedLeavesComputer": "forbidden",
+    "reviewed": ""
+  },
   "vendor_id": "openstreetmap"
 }

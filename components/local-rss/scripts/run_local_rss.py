@@ -38,7 +38,7 @@ def prepare(state, port):
 
 
 def build(path):
-    from attas.data_agent_network.rss.source import RSSDataSource
+    from attas.data_agent_network.rss.local_source import RSSDataSource
     config = json.loads(Path(path).read_text())['local_network']
     source = RSSDataSource(config={'name': NAME, 'host': '127.0.0.1', 'port': config['port'], 'plaza_url': '',
                                    'local_network': config, 'data_fetch_cost_points': 0,

@@ -157,36 +157,3 @@ def resources():
 
 def profile(schema):
     return next((copy.deepcopy(r) for r in _resources() if r['resource_type']=='pulse_profile' and r.get('extensions',{}).get('ai.attas:legacySchema')==schema), None)
-
-
-def model_requirement(requirement):
-    result = copy.deepcopy(requirement)
-    model = profile(result.get('schema'))
-    if model and not result.get('modelRef') and set(result.get('fields', [])) <= set(model['fields']):
-        result['modelRef'] = reference(model)
-        result['modelContract'] = 'model-requirement/1'
-        keys = {'market.history.v1':['ticker','timestamp'], 'research.news.v1':['url'], 'research.news_feed.v1':['url'],
-                'company.financials.v1':['ticker','period'],'company.estimates.v1':['ticker','period'],
-                'company.earnings.v1':['ticker','eventAt'],
-                'company.institutional.v1':['ticker','timestamp','investor'],
-                'company.shareholding-distribution.v1':['ticker','timestamp','holdingBand'],
-                'company.insider-holdings.v1':['ticker','period','filingOrder'],
-                'company.margin.v1':['ticker','timestamp'],
-                'company.foreign-holding.v1':['ticker','timestamp'],
-                'company.statement-items.v1':['ticker','period','metric'],
-                'company.income-statement.v1':['ticker','period','metric'],
-                'company.balance-sheet.v1':['ticker','period','metric'],
-                'company.cash-flow.v1':['ticker','period','metric'],
-                'company.distributions.v1':['ticker','eventAt'],
-                'company.events.v1':['ticker','eventAt','eventType'],
-                'company.revenue-monthly.v1':['ticker','period'],
-                'company.announcements.v1':['ticker','publishedAt','headline'],
-                'company.esg.v1':['ticker','reportYear'],
-                'fund.holdings.v1':['ticker','holdingId','asOf'],
-                'market.orderbook.v1':['ticker','level'],
-                'market.trades.v1':['ticker','observedAt'],
-                'research.reports.v1':['documentReference'],
-                **{key:['ticker','timestamp'] for key in ('research.indicators.v1','research.screen.v1','research.backtest.v1','research.alerts.v1')}
-                }.get(result.get('schema'), ['ticker'])
-        result['join'] = {'keys':keys, 'dimensions':['currency'], 'maxSkewSeconds':300 if result.get('schema')=='market.quotes.v1' else 86400}
-    return result

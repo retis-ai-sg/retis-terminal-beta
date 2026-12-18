@@ -84,16 +84,6 @@ class Store:
             expires=session['expires'] if session else time.time()+86400
             db.execute('INSERT OR REPLACE INTO terminal_logins VALUES(?,?,?,?)',(terminal,owner,sid,expires))
 
-    def refresh_terminal(self, terminal, owner, session_id):
-        """Extend a binding that still names this owner and session, as bind_terminal would; never create one.
-        Returns whether the binding is still there."""
-        with self.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            session=db.execute('SELECT expires FROM sessions WHERE id=?',(session_id,)).fetchone()
-            expires=session['expires'] if session else time.time()+86400
-            return db.execute('UPDATE terminal_logins SET expires=? WHERE terminal=? AND owner=? AND session_id=? AND expires>?',
-                              (expires,terminal,owner,session_id,time.time())).rowcount>0
-
     def bind_hosted_terminal(self, terminal, owner, access_token):
         # Persist the verified host session in the same encrypted vault as a
         # direct login. It remains private and expires; every use is revalidated
@@ -176,7 +166,8 @@ class Store:
 
     def put(self, owner, kind, id, payload, revision=None):
         data = json.dumps(payload, allow_nan=False, separators=(',', ':'))
-        if len(data) > (5_000_000 if kind in ('workspace-state','workspace-import','workspace-conflict','workspace-revision') else 500_000):
+        # A closed Phema (recently-closed) is one Browser as the workspace keeps it, so it takes the workspace's room.
+        if len(data) > (5_000_000 if kind in ('workspace-state','workspace-import','workspace-conflict','workspace-revision','recently-closed') else 500_000):
             raise HTTPException(413, 'Document exceeds 500 KB.')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')

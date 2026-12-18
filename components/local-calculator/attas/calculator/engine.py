@@ -1,12 +1,9 @@
 """Causal, aligned Calculator outputs; gaps never acquire future observations."""
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
-from datetime import datetime, timezone, timedelta
-from zoneinfo import ZoneInfo
-from phemacast.producer.expressions import evaluate, wilder
+from datetime import datetime
+from phemacast.producer.expressions import wilder
 from .catalog import CALCULATIONS, resolve_parameters
-from .alignment import aligned_inputs
-from .factors import factor_order, factor_parameters
 
 
 WINDOW_CELLS=1<<20   # values one batch of windows holds at most, whatever the period
@@ -52,12 +49,6 @@ def oscillator(positive,negative, neutral=50):
     result=100*divide(positive,positive+negative)
     result[(positive==0)&(negative==0)]=neutral
     return result
-
-
-def session_labels(timestamps, parameters):
-    zone=ZoneInfo(parameters.get('timezone','UTC'))
-    hour,minute=map(int,parameters.get('session_start','00:00').split(':'))
-    return [(datetime.fromisoformat(t.replace('Z','+00:00')).astimezone(zone)-timedelta(hours=hour,minutes=minute)).date().isoformat() if t else '' for t in timestamps]
 
 
 def lag(values, period):
@@ -228,46 +219,3 @@ def series(name, inputs, parameters, sessions=None, timestamps=None, opinions=No
     return result
 
 
-def transform(kind, values, period, deviations=2):
-    """Compatibility with existing single-input immutable installations."""
-    params={'period':period}
-    if kind.startswith('bollinger_'):params['stddev']=deviations
-    return next(iter(series(kind,{'value':values},params).values()))
-
-
-def factors(strategy, observations, histories=None, history_times=None):
-    values,current,times={},{},{}
-    for name in factor_order(strategy):
-        factor=strategy['factors'][name]
-        if 'source' in factor:
-            rows=observations.get(factor['source'],[])
-            output=np.asarray([o['values'].get(factor['field'],np.nan) for o in rows],dtype=float)
-            dates=[o['timestamp'] for o in rows]
-        elif 'transform' in factor:
-            bindings=factor.get('inputs') or {'value':factor['input']}
-            if factor['transform'] in ('sentiment_window','sentiment_consensus','sentiment_age'):
-                from .sentiment import factor_series
-                dates=sorted({o['timestamp'] for key,rows in observations.items() for o in rows},key=lambda t:datetime.fromisoformat(t.replace('Z','+00:00')).timestamp())
-                output=factor_series(factor['transform'],factor,strategy,observations,dates)
-                values[name],times[name]=output,dates
-                current[name]=float(output[-1]) if len(output) else float('nan')
-                continue
-            # Multiple series align on observation timestamps, never row positions.
-            normalize=lambda t:datetime.fromisoformat(t.replace('Z','+00:00')).timestamp()
-            if len(bindings)==1:
-                role,alias=next(iter(bindings.items()));inputs={role:values[alias]};dates=times[alias]
-            else:
-                timestamps,inputs=aligned_inputs({role:values[alias] for role,alias in bindings.items()},
-                    {role:[normalize(t) for t in times[alias]] for role,alias in bindings.items()},factor.get('alignment','exact'))
-                dates=[datetime.fromtimestamp(t,timezone.utc).isoformat() for t in timestamps]
-            sessions=session_labels(dates,factor_parameters(factor)) if factor['transform']=='vwap' and factor_parameters(factor).get('mode')=='session' else None
-            output=next(iter(series(factor['transform'],inputs,factor_parameters(factor),sessions=sessions,timestamps=dates).values()))
-        else:
-            result=evaluate(factor['expression'],current)
-            if np.ndim(result)!=0:raise ValueError('Combination expressions must produce a scalar.')
-            output=np.asarray([*(histories or {}).get(name,[]),float(result)],dtype=float)
-            newest=max((o['timestamp'] for rows in observations.values() for o in rows),key=lambda t:datetime.fromisoformat(t.replace('Z','+00:00')).timestamp(),default=None)
-            dates=[*((history_times or {}).get(name,[None]*(len(output)-1))),newest]
-        values[name],times[name]=output,dates
-        current[name]=float(output[-1]) if len(output) else float('nan')
-    return current

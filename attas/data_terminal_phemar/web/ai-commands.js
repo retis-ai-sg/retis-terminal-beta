@@ -103,6 +103,16 @@ export function viewUndo(handle,value){
  try{return {action:undo.action,input:JSON.parse(JSON.stringify(input))};}catch{return null;}
 }
 
+// The panel an AI app names an agent view by (view_action): the path of the reference its surface shows, else its view
+// id. When two surfaces of the Browser's Phema show one view (a list beside its detail, as Trader View does), the view id
+// would name both, so each takes its own surface id instead, on every tab, whichever tab is showing.
+export function viewPanel({path,surface,viewId},children=[]){
+ if(path)return path;
+ const view=String(viewId||'view');
+ const shared=!!viewId&&(Array.isArray(children)?children:[]).filter(child=>child?.media?.viewId===viewId).length>1;
+ return shared&&surface?String(surface):view;
+}
+
 // "<app> changed <view>." with Undo for 60 s: an AI app's edit in an agent view (mcp_access.py view_action). Long
 // enough for a person who reads the AI app's answer before looking at the window (Alvin, 2026-11-27: 60, not 30).
 export function undoToast({text,onUndo,seconds=60},{label,html}){
@@ -122,6 +132,20 @@ export function titleIn(what,titles,language){
  if(!titles||typeof titles!=='object'||!language||language==='en')return what;
  const found=titles[language]??titles[String(language).split('-')[0]];
  return typeof found==='string'&&found?found:what;
+}
+
+// "<agent> asks you to confirm": an agent's own words (a data request's confirm card, mcp_access.py confirm_call) with
+// Cancel and the button the agent named, from a fixed list the Terminal translates. Its text is shown as text only.
+export function askToConfirm({by,what,lines=[],button,seconds,signal},{label,esc,html}){
+ return new Promise(resolve=>{
+  const card=document.createElement('div');card.setAttribute('role','alertdialog');card.dataset.aiActionRequest='';
+  card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1001;width:min(26rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35)';
+  const words=(Array.isArray(lines)?lines:[]).slice(0,6).map(line=>`<li>${esc(String(line).slice(0,200))}</li>`).join('');
+  card.innerHTML=html`<p class="muted">${label('{0} asks you to confirm',esc(by||'An agent'))}</p><p><strong>${esc(String(what||'').slice(0,120))}</strong></p>${words?`<ul style="margin:6px 0 0;padding-left:18px">${words}</ul>`:''}<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-allow="deny">${label('Cancel')}</button><button type="button" class="button primary" data-allow="allow">${label(button)}</button></div>`;
+  const finish=decide(card,{seconds,signal,label},resolve);
+  card.addEventListener('click',event=>{const node=event.target.closest('[data-allow]');if(node)finish(node.dataset.allow==='allow');});
+  document.body.append(card);
+ });
 }
 
 // "<app> asks to: <action>" with Allow and Deny, for an action whose owner asks every time (confirm: always).

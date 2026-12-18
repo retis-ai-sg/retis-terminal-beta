@@ -45,8 +45,32 @@ async function viewPlaces(reference){
 let placeOpener=null;
 export function setViewPlaceOpener(open){placeOpener=typeof open==='function'?open:null;}
 const openViewPlace=key=>placeOpener?placeOpener(key):false;
+// A call an open view sends to the same program at another of its places (bridge.invokeAt; T-CC2, Alvin, 2026-12-14):
+// app.js sets how the page kept for that place opens as an instance of its own, in the view's own workspace, with no
+// window (open-link.js createPlaceCaller). The Terminal reads the view's places again for each and decides nothing else.
+let placeCaller=null;
+export function setViewPlaceCaller(open){placeCaller=typeof open==='function'?open:null;}
+async function viewPlaceInstance(reference,key,root){
+ if(!placeCaller)throw Error("This page can't send calls to its other places here.");
+ // The workspace of the view's own instance, as its Browser last heard it, else as the Terminal keeps it.
+ const own=compositionViewInstance(root).instance;let workspaceId=own?.state?.workspaceId;
+ if(!workspaceId&&own?.remoteId)workspaceId=(await api('/api/instances/'+encodeURIComponent(own.remoteId)))?.workspaceId;
+ return placeCaller({publisher:reference?.agentId,key,workspaceId});
+}
 function timezone(){const selected=runtime.settings?.preferences?.displayTimezone;try{if(typeof selected==='string'){new Intl.DateTimeFormat('en',{timeZone:selected});return selected;}}catch{}return Intl.DateTimeFormat().resolvedOptions().timeZone;}
-installAgentViewRenderer({register:registerRenderer,openPhema:openViewPage,places:viewPlaces,openPlace:openViewPlace,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
+// Call speech (W1): a clip goes only to Local Voice on this computer (a `speech` program, never another computer's or a
+// paired device's), through the Terminal's local-resources route; the Terminal keeps neither the clip nor the text.
+async function transcribe({audio,mediaType,language}){
+ const listed=await api('/api/local-resources');
+ const own=(listed?.resources||[]).find(row=>row.kind==='speech'&&row.online!==false&&!row.paired&&!row.relay&&!row.computer);
+ if(!own)throw Error(speechMissing());
+ const answer=await api('/api/local-resources/call',{method:'POST',body:{resourceId:own.id,operation:'speech_to_text',parameters:{audio,language,media_type:mediaType}}});
+ return {text:typeof answer?.text==='string'?answer.text:''};
+}
+function speechMissing(){const locale=resolvedLocale(document.documentElement);
+ return /^zh[-_]?(hant|tw|hk|mo)/i.test(locale)?'請在 Retis MAS Manager 安裝 Local Voice，即可用語音提問。':/^zh/i.test(locale)?'请在 Retis MAS Manager 安装 Local Voice，即可用语音提问。'
+  :/^ja/i.test(locale)?'音声で質問するには、Retis MAS Manager に Local Voice をインストールしてください。':'Install Local Voice in Retis MAS Manager to ask by voice.';}
+installAgentViewRenderer({register:registerRenderer,speech:{transcribe},openPhema:openViewPage,places:viewPlaces,openPlace:openViewPlace,placeInstance:viewPlaceInstance,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
  compositionContext:(root,reference)=>({request:api,lines:apiLines,prefix:compositionViewInstance(root).prefix,instance:()=>compositionViewInstance(root).instance,
   parameters:values=>setCompositionViewParameters(root,values),
   // The other open Phemas, once the viewer allows this Phema to see them (its permission review, ♧).

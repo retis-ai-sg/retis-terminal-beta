@@ -1,36 +1,11 @@
 """
-Public package exports for `prompits.channels`.
+Package `prompits.channels`.
 
-Prompits is the base framework layer for FinMAS. The channels package exposes the
-small, generic delivery-lane helpers that higher layers can use for notification
-providers and destination publishing status.
+Prompits is the base framework layer for FinMAS. The channels package holds the
+small, generic delivery-lane helpers that higher layers can use for destination
+publishing status.
+
+It re-exports nothing: an agent that reads a card's store-and-forward summary imports `prompits.channels.store_forward`
+and never loads the delivery lanes (`runtime`). Plaza's and Notify's delivery engine (`prompits.channels.notifications`)
+ships with no agent. Code imports each name from the module that owns it.
 """
-
-from prompits.channels.runtime import (
-    B2B_CHANNEL_KINDS,
-    build_delivery_snapshot,
-    default_b2b_channels,
-    normalize_channel_lane,
-)
-from prompits.channels.notifications import (
-    NOTIFICATION_PROVIDER_KINDS,
-    NotificationDispatcher,
-    extract_notification_config,
-    normalize_notification_providers,
-    scrub_notification_event,
-    store_forward_summary_from_card,
-)
-
-
-__all__ = [
-    "B2B_CHANNEL_KINDS",
-    "NOTIFICATION_PROVIDER_KINDS",
-    "build_delivery_snapshot",
-    "default_b2b_channels",
-    "NotificationDispatcher",
-    "extract_notification_config",
-    "normalize_channel_lane",
-    "normalize_notification_providers",
-    "scrub_notification_event",
-    "store_forward_summary_from_card",
-]

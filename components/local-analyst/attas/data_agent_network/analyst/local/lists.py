@@ -212,11 +212,6 @@ def parse_rows(body, content_type=''):
 _CACHE, _LOCK = {}, threading.Lock()
 
 
-def forget():
-    with _LOCK:
-        _CACHE.clear()
-
-
 def read_source(url, refresh_hours, now):
     """(rows, columns, fetched_at, note) for one URL, read again once its copy is older than refresh_hours."""
     url = public_url(url)

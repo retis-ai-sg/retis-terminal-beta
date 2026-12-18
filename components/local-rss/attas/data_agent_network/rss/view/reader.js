@@ -43,7 +43,7 @@ const ZH={'About':'概要','Language':'語言','Topics':'主題','Source':'來�
  'Group':'群組','Feeds':'訂閱數','Title':'標題','Feed':'訂閱','article':'篇文章','No groups yet. Follow one in Browse groups, or add a feed.':'尚無群組。可在「瀏覽群組」追蹤，或新增訂閱。'};
 // What Local RSS and the feeds say (feeds.py, subscriptions.py, local.py, library.py), in a Chinese viewer's words. A
 // message with a number or a name in it is matched by its pattern below.
-const SAID_ZH={'Use a public HTTP or HTTPS feed URL without credentials or a custom port.':'請使用公開的 HTTP 或 HTTPS 訂閱網址，不含帳號密碼或自訂連接埠。',
+const SAID_ZH={'Paste OPML or choose an OPML file.':'請貼上 OPML，或選擇 OPML 檔案。','Use an OPML document up to 100 KB.':'OPML 文件不可超過 100 KB。','OPML with a document type or entity declarations is not supported.':'不支援含有文件類型或實體宣告的 OPML。','This is not an OPML document.':'這不是 OPML 文件。','Use a public HTTP or HTTPS feed URL without credentials or a custom port.':'請使用公開的 HTTP 或 HTTPS 訂閱網址，不含帳號密碼或自訂連接埠。',
  'The feed hostname could not be resolved.':'找不到這個訂閱網址的主機。','Feeds must resolve only to public internet addresses.':'訂閱網址只能指向公開的網際網路位址。',
  'The feed redirected too many times.':'這個訂閱轉址太多次。','The feed redirected from HTTPS to HTTP.':'這個訂閱從 HTTPS 轉址到 HTTP，已停止讀取。',
  'The feed returned an unsupported compressed response.':'這個訂閱回應了不支援的壓縮格式。','The feed exceeds the 1 MB size limit.':'這個訂閱超過 1 MB 的大小上限。',

@@ -50,6 +50,21 @@ def unavailable(kind, reason, receipt, **extra):
     return {'response': {'kind': kind, 'status': 'unavailable', 'reason': reason, **extra}, 'channel_receipt': receipt}
 
 
+# A run that asked its analyst and saved nothing (each batch or period failed, was unreadable or not saved) is a failed
+# run, so the Terminal refunds every paid step of it (run_escrow). It answered "ready" before, and a run whose analyst
+# could not answer was charged in full. A run that saved anything is charged as before.
+NOT_DONE = frozenset({'failed', 'unreadable', 'not_saved'})
+NOTHING_SAVED = 'Nothing was saved, so this run is refunded: '
+
+
+def nothing_saved(kind, rows, receipt, **extra):
+    """`unavailable` for a run whose rows tried and saved nothing, with the first reason; None otherwise."""
+    tried = [row for row in rows if row.get('status') in NOT_DONE]
+    if not tried or any(row.get('status') == 'saved' for row in rows):
+        return None
+    return unavailable(kind, NOTHING_SAVED + (tried[0].get('reason') or 'no answer was returned'), receipt, **extra)
+
+
 def key(*parts):
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:20]
 
@@ -236,6 +251,9 @@ def tag(params, supplied, receipt, now, index=None):
         saves = [a for a in asks if a['id'].startswith('put-')]
         calls = [a for a in asks if a['id'].startswith('tag-')][:CALLS_PER_ROUND]
         return request((saves + calls)[:MAX_ITEMS], receipt)
+    failed = nothing_saved('tag', results, receipt, rule=rule['id'], new=len(fresh), batches=results, left=left, points=points)
+    if failed:
+        return failed
     notes = [f'{x["name"]}: {note}' for x in lists for note in x['notes']]
     return {'response': {'kind': 'tag', 'status': 'ready', 'rule': rule['id'], 'new': len(fresh), 'batches': results, 'left': left,
                          'since': scoring.stamp(since), 'points': points,
@@ -323,6 +341,9 @@ def score(params, supplied, receipt, now, index=None):
         saves = [a for a in asks if a['id'].startswith('put-')]
         calls = [a for a in asks if a['id'].startswith('score-')][:CALLS_PER_ROUND]
         return request((saves + calls)[:MAX_ITEMS], receipt)
+    failed = nothing_saved('score', results, receipt, rule=rule['id'], tag=rule['tag'], results=results, points=points)
+    if failed:
+        return failed
     return {'response': {'kind': 'score', 'status': 'ready', 'rule': rule['id'], 'tag': rule['tag'], 'results': results, 'points': points},
             'channel_receipt': receipt}
 
@@ -423,6 +444,10 @@ def stock_score(params, supplied, receipt, now, index=None):
         saves = [a for a in asks if a['id'].startswith('put-')]
         calls = [a for a in asks if a['id'].startswith('stock-')][:CALLS_PER_ROUND]
         return request((saves + calls)[:MAX_ITEMS], receipt)
+    failed = nothing_saved('stock', results, receipt, rule=rule['id'], list=list_name, new=len(fresh), batches=results, left=left,
+                           points=points, indexed=indexed if index is not None else None)
+    if failed:
+        return failed
     return {'response': {'kind': 'stock', 'status': 'ready', 'rule': rule['id'], 'list': list_name, 'new': len(fresh),
                          'left': left, 'since': scoring.stamp(since), 'batches': results, 'points': points,
                          'indexed': indexed if index is not None else None}, 'channel_receipt': receipt}

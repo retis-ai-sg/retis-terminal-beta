@@ -1,8 +1,9 @@
 """A local resource: a program on this computer that this computer's Terminal uses with no sign-in or pairing.
 
-It listens on 127.0.0.1 only, so nothing on another computer can reach it, and announces itself with Bonjour so the
-Terminal finds it at once (`discovery.py`). There is no account, token, pairing or certificate: being on this
-computer is the trust. A web page can't reach it either: a request that carries an `Origin` header (every browser
+It listens on 127.0.0.1 only, so nothing on another computer can reach it, and writes itself down in this user's folder
+of local resources so the Terminal finds it at once (`records.py`, `discovery.py`); it announces itself with Bonjour
+too only while this computer is on the LAN for a paired device or computer, so Windows asks nothing about the network
+until then. There is no account, token, pairing or certificate: being on this computer is the trust. A web page can't reach it either: a request that carries an `Origin` header (every browser
 fetch from a page does) or names any `Host` but `127.0.0.1:<port>` (DNS rebinding) is refused, and bodies are JSON.
 
 **Who asked** (Alvin, 2026-12-05, Office LLM plan). A call from a program on this computer is this computer's
@@ -14,12 +15,19 @@ from before the rule) says only that a Manager forwarded the call (`manager-unve
 
 The note also carries, when known, the device and the account together (`device`, `account`: each `{id, name}`; a
 paired device through Plaza is both; Alvin, 2026-12-06). `kind`, `id` and `name` stay the device's when there is one,
-else the account's.
+else the account's. A paired device's note also says its `platform` as the computer's owner approved it ('Retis MAS
+Manager' for the owner's other computer's Manager, 'ios' for a phone), and its name is the one the owner approved or
+gave it, never one the device reported since (P4 security review, finding 6, 2026-12-13).
 
 **Who may manage it** (Alvin, 2026-12-13, coding consultant plan section 7). The note says `manage: true` when the
 Manager let this caller use the component's owner-only operations (`admin_operations`): the computer owner's own Plaza
-account (Plaza's `same_owner` grant), or in enterprise roles that reach them. A component that shows more to the ones
+account (Plaza's `same_owner` grant), or, with roles on, roles that reach them. A component that shows more to the ones
 who manage it (its Operators) than to the others (its Viewers) reads that mark; a note without it is a Viewer's.
+
+A Plaza agent that calls a component as itself (Alvin, 2026-12-11, B1: a hosted agent reaching a component through the
+Manager's Plaza link, under a role its owner gave it) is also named, in an optional `agent` party (`{id, name}`, its
+name as Plaza lists it). `kind`, `id` and `name` stay as they were for such a call (the account, by the calling agent's
+id), so a component from before reads the note as before and simply leaves `agent` unread.
 
 **The account behind this computer's Terminal** (Office LLM phase 5, Alvin, 2026-12-09: "Manager gives Terminal a
 key"). A call from this computer's Terminal may say which Plaza account is signed in to the window that asked, in
@@ -47,6 +55,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
+from . import records
 from .discovery import RESOURCE_ID, Advertisement, PROTOCOL, label_text
 
 LOOPBACK = '127.0.0.1'
@@ -56,7 +65,11 @@ CALLER_ENV = 'RETIS_CALLER_KEY'
 CALLER_HEADER = 'x-retis-caller'
 CALLER_SECONDS = 60
 CALLER_KINDS = ('device', 'account')
+# The parties a note may name beside its kind: the paired device, the Plaza account, and an agent calling as itself.
+CALLER_PARTIES = ('device', 'account', 'agent')
 CALLER_VIA = ('network', 'pipeline')
+# The longest platform a note names (a paired device's, as the computer's owner approved it).
+PLATFORM_MOST = 80
 UNVERIFIED = {'authentication': 'manager-unverified'}
 _KEY = re.compile(r'^[0-9a-f]{64}$')
 # The account behind this computer's Terminal (see the module's notes).
@@ -83,29 +96,13 @@ def _caller_text(value, most):
 
 
 def _party(value):
-    """A device or an account in a note: {id, name}, or None."""
+    """A device, an account or an agent in a note: {id, name}, or None."""
     if not isinstance(value, dict):
         return None
     identity = _caller_text(value.get('id'), 128)
     return {'id': identity, 'name': _caller_text(value.get('name'), 80)} if identity else None
 
 
-
-
-def sign_caller(key, caller, body=b'', *, clock=time.time):
-    """The header a manager adds to a call it forwards: who asked (`{kind, id, name, via}`, and when known `device` and
-    `account`, and `manage` when the caller may use its owner-only operations), with the call's body and the time,
-    signed with the key it gave the component."""
-    claims = {'caller': {'kind': caller['kind'], 'id': str(caller['id'])[:128], 'name': _caller_text(caller.get('name'), 80),
-                         'via': caller.get('via') if caller.get('via') in CALLER_VIA else 'network'},
-              'at': int(clock()), 'body': hashlib.sha256(body or b'').hexdigest()}
-    for party in ('device', 'account'):
-        if _party(caller.get(party)):
-            claims['caller'][party] = _party(caller.get(party))
-    if caller.get('manage') is True:
-        claims['caller']['manage'] = True
-    payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(',', ':'), sort_keys=True).encode()).decode().rstrip('=')
-    return payload + '.' + hmac.new(bytes.fromhex(key), payload.encode(), hashlib.sha256).hexdigest()
 
 
 def read_caller(header, body, key, *, clock=time.time):
@@ -125,11 +122,13 @@ def read_caller(header, body, key, *, clock=time.time):
     if caller.get('kind') not in CALLER_KINDS or not identity or caller.get('via') not in CALLER_VIA:
         raise PermissionError('Who asked could not be checked.')
     found = {'authentication': 'manager', 'kind': caller['kind'], 'id': identity, 'name': name, 'via': caller['via']}
-    for party in ('device', 'account'):
+    for party in CALLER_PARTIES:
         if _party(caller.get(party)):
             found[party] = _party(caller.get(party))
     if caller.get('manage') is True:
         found['manage'] = True
+    if _caller_text(caller.get('platform'), PLATFORM_MOST):
+        found['platform'] = _caller_text(caller.get('platform'), PLATFORM_MOST)
     return found
 
 
@@ -191,6 +190,10 @@ UNHEARD_CHECKS = 2
 # Every client is on this computer, so one budget covers them all: generous enough for a Terminal with several
 # open views polling their components, small enough to stop a runaway local program.
 REQUESTS_PER_MINUTE = 1200
+# Calls and streams a resource runs at once, for every caller together; Retis MAS Manager's door keeps one of each for
+# this computer's own callers (attas/mas_manager/door.py).
+CALLS_AT_ONCE = 4
+STREAMS_AT_ONCE = 4
 
 
 def endpoint(config):
@@ -279,7 +282,7 @@ class LocalResource:
                 **({'caller': {'component': self.component, 'mark': key_mark(self.terminal_key)}} if self.terminal_key else {})}
 
     def _install(self):
-        counts, inflight = [time.monotonic(), 0], asyncio.Semaphore(4)
+        counts, inflight = [time.monotonic(), 0], asyncio.Semaphore(CALLS_AT_ONCE)
         host = f"{LOOPBACK}:{int(self.config['port'])}"
 
         @self.app.middleware('http')
@@ -348,7 +351,7 @@ class LocalResource:
                 raise HTTPException(404, 'View file unavailable.')
             return FileResponse(Path(folder) / name)
 
-        stream_limit = asyncio.Semaphore(4)
+        stream_limit = asyncio.Semaphore(STREAMS_AT_ONCE)
         @self.app.post('/local/v2/stream')
         async def stream(request: Request):
             value = await body(request)
@@ -408,7 +411,7 @@ class LocalResource:
         self.task = asyncio.create_task(self.server.serve())
         for _ in range(50):
             if self.server.started:
-                if self.advertisement:await self.advertisement.start()
+                await self.keep_advertised()
                 async def monitor():
                     while True:
                         began = time.time()
@@ -426,11 +429,16 @@ class LocalResource:
         raise RuntimeError('Local resource listener startup timed out.')
 
     async def keep_advertised(self, reannounce=False):
-        """Announce while the settings allow it, and announce again on this computer's new addresses after a network
-        change: a Terminal keeps only adverts that name its own computer's addresses. After the computer slept
-        (`reannounce`) it announces again too: sockets opened before the sleep may no longer be heard. So does an advert
-        this computer no longer hears (`unheard`). Each new announcement is logged."""
+        """Keep this program's record while the settings allow it (`records.py`), and announce it by Bonjour too while
+        this computer is also on the LAN (`records.lan_on`): only then does it open a socket on the network.
+
+        It announces again on this computer's new addresses after a network change: a Terminal keeps only adverts that
+        name its own computer's addresses. After the computer slept (`reannounce`) it announces again too: sockets
+        opened before the sleep may no longer be heard. So does an advert this computer no longer hears (`unheard`).
+        Each new announcement is logged."""
         desired = self.settings().get('acceptLocalConnections') and self.config.get('advertiseBonjour')
+        await asyncio.to_thread(self.keep_record, desired)
+        desired = desired and await asyncio.to_thread(records.lan_on)
         current = self.advertisement if self.advertisement and self.advertisement.zc else None
         if desired and current:
             if reannounce:
@@ -450,6 +458,15 @@ class LocalResource:
             self.advertisement = Advertisement(self.config)
             await self.advertisement.start()
         elif not desired and self.advertisement:await self.advertisement.close()
+
+    def keep_record(self, on):
+        """This program's record in this user's folder of local resources, while it may be found; removed otherwise."""
+        if not on:
+            records.drop(self.config['resourceId'])
+            return
+        records.keep({'id': self.config['resourceId'], 'name': self.config['name'], 'kind': self.config['kind'],
+                      'port': int(self.config['port']), 'protocol': PROTOCOL,
+                      'label': label_text(self.config.get('label')), 'runby': self.config.get('runBy') or ''})
 
     async def unheard_too_long(self, advertisement):
         """Whether the advert has gone unheard for UNHEARD_CHECKS checks in a row (checked every `heard_every` seconds).
@@ -481,14 +498,7 @@ class LocalResource:
     async def close(self):
         if self.settings_task:
             self.settings_task.cancel(); await asyncio.gather(self.settings_task, return_exceptions=True)
+        await asyncio.to_thread(records.drop, self.config['resourceId'])
         if self.advertisement:await self.advertisement.close()
         if self.server:self.server.should_exit = True
         if self.task:await self.task
-
-
-def install_local_resource(app, config, describe, handlers, *, streams=None, views=None, phemas=None):
-    if not config or not config.get('acceptLocalConnections'):return None
-    resource = LocalResource(config, describe, handlers, streams=streams, views=views, phemas=phemas)
-    app.router.add_event_handler('startup', resource.start)
-    app.router.add_event_handler('shutdown', resource.close)
-    return resource

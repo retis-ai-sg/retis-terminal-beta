@@ -12,7 +12,7 @@ export function holdPictures(list){
   if(held.size>=PICTURES_HELD)held.delete(held.keys().next().value);
   // crypto.randomUUID exists only in secure pages; random bytes work in every page the frame runs in.
   const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');held.set(id,file);
-  files.push({file:id,name:String(file.name||'').replace(/[\u0000-\u001f]/g,'').slice(0,160),type:file.type,size:file.size});
+  files.push({file:id,name:String(file.name||'').replace(/[\u0000-\u001f]/g,'').slice(0,160),type:file.type,size:file.size,kind:'picture'});
  }
  return files;
 }

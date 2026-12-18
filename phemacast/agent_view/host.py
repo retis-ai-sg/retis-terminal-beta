@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 
 from prompits.core.capabilities import digest, negotiate
 from .broker import AgentViewSession
-from .contracts import ai_action_titles, ai_actions, intro, check, exact, live_rows, manifest_digest, resolve_contracts, validate_manifest, verify_assets
+from .contracts import ai_action_marks, ai_action_titles, ai_actions, calls, intro, check, exact, live_rows, manifest_digest, resolve_contracts, validate_manifest, verify_assets
 
 
 # A page tells the host which views it shows about once a minute (shown()). A view no page has shown for this long was
@@ -30,12 +30,14 @@ class AgentViewHost:
     """
     def __init__(self, *, principal, verify_csrf, recent_action, load_view,
                  resolver, authorize, issue_grant, journal, advertisement,
-                 approval_seconds=600, max_mounts=8, hard_mounts=None):
+                 approval_seconds=600, max_mounts=8, hard_mounts=None, hold_points=None):
         self.principal,self.verify_csrf,self.recent_action=principal,verify_csrf,recent_action
         self.load_view,self.resolver,self.authorize=load_view,resolver,authorize
         self.issue_grant,self.journal,self.advertisement=issue_grant,journal,advertisement
         self.approval_seconds,self.max_mounts=approval_seconds,max_mounts
         self.hard_mounts=hard_mounts if hard_mounts is not None else max_mounts*4
+        # `hold_points(context, agent_id, hold)`: points the window's account holds for one resource an agent keeps.
+        self.hold_points=hold_points
         self.reviews={};self.mounts={}
 
     async def context(self,request):
@@ -134,7 +136,7 @@ class AgentViewHost:
         titles=ai_action_titles(manifest)
         self.mounts[mount_id]={'actor':context['actor'],'window':context['window'],'session':session,'view':view,
             'renewal':renewal,'lock':asyncio.Lock(),'hostRelease':plan.get('hostRelease'),'aiActions':actions,
-            'aiActionTitles':titles,'shown':time.time()}
+            'aiActionTitles':titles,'aiActionMarks':ai_action_marks(manifest),'shown':time.time()}
         del self.reviews[identity]
         return {'mountId':mount_id,'manifestDigest':session.digest,'title':plan.get('title',manifest['viewId']),'aiActions':deepcopy(actions),
             'html':manifest['html'],'parameters':review['parameters'],'sourceMode':session.source_mode,
@@ -142,7 +144,9 @@ class AgentViewHost:
             **({'runtime':plan['runtime']} if plan.get('runtime') else {}),
             **({'hostRelease':plan['hostRelease']} if plan.get('hostRelease') else {}),
             # Only a release that declares live rows is given a live stream (contracts.LIVE_ROWS).
-            **({'live':True} if live_rows(manifest) else {})}
+            **({'live':True} if live_rows(manifest) else {}),
+            # Only a release that declares calls may ask its container to join one, and only on the servers it names.
+            **({'calls':calls(manifest)} if calls(manifest) else {})}
 
     def create_session(self,context,review,mount_id,value):
         manifest,plan=review['manifest'],review['plan']
@@ -193,8 +197,9 @@ class AgentViewHost:
             return {'intro':{**found,'key':key}}
         if mount['session'].approval['expiresAt']<=time.time() and operation!='close':
             # Renewal only precedes a new proposal or a receipt observation.
-            # Never resend an invocation or carry old write confirmations over.
-            if operation not in ('propose','mode-propose','status'):
+            # Never resend an invocation or carry old write confirmations over. A hold is asked once, after the
+            # person's yes, so it may renew too.
+            if operation not in ('propose','mode-propose','status','hold-points'):
                 raise PermissionError('View session expired while confirming. Review this action again.')
             await self.renew_interface(context,identity,mount)
         broker=mount['session']
@@ -207,6 +212,19 @@ class AgentViewHost:
         if operation=='set-mode':return broker.change_mode(value)
         if operation=='invoke':return await broker.invoke(value)
         if operation=='status':return await broker.status(value)
+        if operation=='hold-points':
+            # Points the person holds for one resource the view's own agent keeps (a bid), after their yes in the
+            # container's own dialog. The agent is the mount's publisher: a view never names another.
+            if self.hold_points is None:raise PermissionError('This Terminal cannot hold points.')
+            if not await result(self.recent_action(request,context)):
+                raise PermissionError('A recent explicit host action is required.')
+            exact(value,['requestId','agentId','resource','points','until'])
+            if value['agentId']!=mount['view'][0]:raise PermissionError('A view holds points only for its own agent.')
+            if (not isinstance(value['requestId'],str) or not re.fullmatch(r'view:[A-Za-z0-9-]{1,100}',value['requestId'])
+                    or type(value['points']) is not int or not 0<value['points']<=1_000_000):
+                raise ValueError('Provide one hold.')
+            return await result(self.hold_points(context,mount['view'][0],
+                {key:value[key] for key in ('requestId','resource','points','until')}))
         if operation=='close':
             broker.close();del self.mounts[identity];return {'closed':True}
         raise ValueError('Undeclared host interaction.')
@@ -224,13 +242,6 @@ class AgentViewHost:
             if mount and (mount['actor'],mount['window'])==(context['actor'],context['window']):
                 mount['shown']=now;count+=1
         return {'shown':count}
-
-    async def renew_observer(self,context,identity,request,receipt_id):
-        """Trusted server status/lease adapter; deliberately has no UI route."""
-        self.prune();mount=self.mounts.get(identity)
-        if not mount or (mount['actor'],mount['window'])!=(context['actor'],context['window']):
-            raise PermissionError('Observer mount is unavailable for this current user/window.')
-        return await mount['session'].renew_observer(request,receipt_id)
 
 
 def mount_agent_view_routes(app,host,*,prefix='/api/agent-views'):

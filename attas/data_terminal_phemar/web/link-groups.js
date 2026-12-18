@@ -214,12 +214,27 @@ export function linkChipHTML(b,{esc,attribute,label}){
  return `<button class="icon-button link-chip" data-action="link-group" data-id="${esc(b.id)}" ${attribute('title','Link group: {0}',{uiMessage:name,args:[]})} ${attribute('aria-label','Link group: {0}',{uiMessage:name,args:[]})}><span class="link-dot" data-link="${group||'none'}"></span></button>`;
 }
 
+/** The list an agent view gets has to fit in one view value (300,000 characters), however much the open pages hold
+ * (a longer one failed the whole call). A list that fits is whole. Otherwise its longest values are left out, the longest first, and each
+ * page they came from names them in `omitted`; a view reads those with `panelParameters`, one page at a time. */
+export const LIST_CHARS=200000;
+export function listedPanels(rows,limit=LIST_CHARS){
+ let total=JSON.stringify(rows).length;if(total<=limit)return rows;
+ const listed=rows.map(row=>({...row,parameters:{...row.parameters},omitted:[]}));
+ const sizes=listed.flatMap(row=>Object.entries(row.parameters).map(([name,value])=>({row,name,size:JSON.stringify(value)?.length||0})));
+ for(const {row,name,size} of sizes.sort((a,b)=>b.size-a.size)){
+  if(total<=limit)break;
+  delete row.parameters[name];row.omitted.push(name);total-=size;
+ }
+ return listed.map(({omitted,...row})=>omitted.length?{...row,omitted}:row);
+}
+
 /** The other open Phemas as one Browser's agent views see them (never that Browser itself); the composition channel
  * lets a view use this only after the viewer allows it in the Phema's permission review. */
 export function otherPanelsFor(browserId){
  const self=windowId+'|'+browserId,others=()=>openPanels().filter(p=>p.panel!==self);
  return {
-  list:()=>others().map(({panel,title,phema,workspace,group,parameters,accepts})=>({panel,title,phema,workspace,group,parameters,accepts})),
+  list:()=>listedPanels(others().map(({panel,title,phema,workspace,group,parameters,accepts})=>({panel,title,phema,workspace,group,parameters,accepts}))),
   read:handle=>others().find(p=>p.panel===handle)||null,
   set:(handle,values)=>handle!==self&&setPanelParameters(handle,values),
  };

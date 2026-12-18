@@ -69,34 +69,3 @@ def validate_operation(value):
     if len({(r["id"], r["version"], r["digest"]) for r in downstream}) != len(downstream):
         raise ValueError("Downstream operation references must be unique.")
     return copy.deepcopy(value)
-
-
-def resolve_operation(registry, ref, actor, *, source_mode="parameters", granted_scopes=()):
-    validate_ref(ref)
-    if source_mode not in ("parameters", "snapshot"):
-        raise ValueError("Source mode must be parameters or snapshot.")
-    if (not isinstance(granted_scopes, (list, tuple)) or len(granted_scopes) > 64
-            or any(not isinstance(x, str) for x in granted_scopes)):
-        raise ValueError("Granted permission scopes must be strings.")
-    record = registry.get(ref["id"], ref["version"], actor, expected_digest=ref["digest"])
-    value = record["resource"]
-    if value["resource_type"] != FAMILY:
-        raise ValueError("Reference does not identify an operation contract.")
-    validate_operation(value)
-    evidence = [e for e in registry.evidence(ref["id"], ref["version"], actor)
-                if e["trusted"] and e["passed"] and not e["revoked"]
-                and e["ref"] == ref and e["implementationDigest"] == value["publisher"]["implementationDigest"]]
-    missing = sorted(set(value["requiredScopes"]) - set(granted_scopes))
-    return {"schema": "operation-resolution/1", "ref": record["ref"], "owner": record["owner"],
-            "publisher": value["publisher"], "operation": value["operation"],
-            "transport": value["transport"], "effects": value["effects"],
-            "inputBinding": value.get("inputBinding", "body"),
-            "constraints": value["constraints"], "requiredScopes": value["requiredScopes"],
-            "downstream": value.get("downstream", []),
-            "verification": "tested" if evidence else "declared",
-            "evidence": [{"id": e["id"], "level": e["level"]} for e in evidence],
-            "sourceMode": source_mode, "missingScopes": missing,
-            "bindingCompatible": source_mode == "parameters" and not missing,
-            "invocationAllowed": False if source_mode == "snapshot" else None,
-            "requiresAgentAuthorization": True,
-            "authorizationBasis": "caller-supplied-scopes-must-be-enforced-by-executing-agent"}

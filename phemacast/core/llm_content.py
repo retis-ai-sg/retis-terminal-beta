@@ -96,17 +96,6 @@ def check_messages(messages, *, roles=('system', 'user', 'assistant'), max_text_
     return size, images
 
 
-def has_parts(messages):
-    return any(isinstance(m.get('content'), list) for m in messages if isinstance(m, dict))
-
-
-def content_text(content):
-    """The text a message carries, for size limits and for providers that read text only."""
-    if isinstance(content, str):
-        return content
-    return '\n'.join(p['text'] for p in content if isinstance(p, dict) and p.get('type') == 'text')
-
-
 def fill(template, values):
     """A deep copy of `template` with every "$name" in its strings replaced by values[name]; a string that is
     exactly one placeholder takes the value itself."""

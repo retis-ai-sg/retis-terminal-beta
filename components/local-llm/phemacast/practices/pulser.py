@@ -5,44 +5,19 @@ Phemacast assembles pulse inputs, phemas, and castrs into rendered research arti
 and interactive tooling. Within Phemacast, the practices package connects domain
 behavior to the underlying Prompits runtime.
 
-Core types exposed here include `GetPulseDataPractice` and `PulsePractice`, which carry
-the main behavior or state managed by this module.
+Core types exposed here include `GetPulseDataPractice` and `QuotePulseDataPractice`, which
+carry the main behavior or state managed by this module.
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Iterable, Optional
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from prompits.core.message import Message
 from prompits.core.practice import Practice
-
-
-class PulsePractice:
-    """Simple provider registry used by `PhemacastSystem` for local pulse fetches."""
-
-    def __init__(self):
-        """Initialize the pulse practice."""
-        self.providers: Dict[str, Callable[[Optional[Dict[str, Any]]], Any]] = {}
-
-    def register_provider(self, key: str, provider: Callable[[Optional[Dict[str, Any]]], Any]) -> None:
-        """Register the provider."""
-        self.providers[key] = provider
-
-    def fetch(self, keys: Iterable[str], context: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
-        """Fetch the value."""
-        payload: Dict[str, Dict[str, Any]] = {}
-        for key in keys:
-            provider = self.providers.get(key)
-            if provider is None:
-                payload[key] = {"value": None}
-                continue
-
-            result = provider(context or {})
-            payload[key] = result if isinstance(result, dict) else {"value": result}
-        return payload
 
 
 class GetPulseDataPractice(Practice):

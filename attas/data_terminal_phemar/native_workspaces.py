@@ -40,8 +40,10 @@ def mount_native_workspaces(app,principal,network):
     async def entries(request:Request):
         user=await principal(request)
         rows=[]
-        # The agents Plaza trusts for this account: each one's entry Phema and the owner its card names, by id.
-        for agent in await network.trusted_agents(user['token'],view='meta',key='native_phema_entry',keys=('owner_user_id',)):
+        # The agents Plaza trusts for this account: each one's entry Phema and the owner its card names, by id. The
+        # chooser shows these as every library there is, so a Plaza search that failed or that the site gateway refused
+        # answers 503 or 502 with its reason instead of an empty list.
+        for agent in await network.trusted_agents(user['token'],view='meta',key='native_phema_entry',keys=('owner_user_id',),partial=False):
             value=entry_phema(agent,user)
             if value:rows.append((agent,value))
             if len(rows)>=50:break

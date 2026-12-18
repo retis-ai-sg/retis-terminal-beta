@@ -83,30 +83,6 @@ def active_pulse_work(agent):
     return None
 
 
-def recover_pulse_jobs(store, agent_id, logs):
-    """Recover real legacy completion evidence from owner-authorized agent logs.
-
-    An operator supplies logs from the specified trusted agent. Counters and
-    unfinished spans are never converted into completed work. Stable span IDs
-    make this safe to rerun and retain independent executions on the same trace.
-    """
-    recovered = 0
-    with store.connect() as db:
-        for item in logs:
-            if (item.get('agent_id') != agent_id or item.get('message') != 'span_finish'
-                    or item.get('kind') != 'pulse' or not item.get('span_id') or not item.get('trace_id')):
-                continue
-            work_id = 'pulse-' + str(item.get('instance_id') or 'legacy') + '-' + str(item['span_id'])
-            event = {**item, 'event': 'job_finish', 'kind': 'job', 'job_id': work_id,
-                     'id': work_id, 'operation': str(item.get('operation') or 'Pulse request')}
-            store.job_history.capture(db, agent_id, 'legacy', event,
-                {work_id: {'detail': 'Recovered from a recorded pulse completion.',
-                           'log_job_id': str(item.get('job_id') or '')}}, store.clock())
-            recovered += 1
-        store.job_history.prune(db, agent_id)
-    return recovered
-
-
 @contextmanager
 def pulse_stage(agent, pulse, stage):
     started = time.monotonic()

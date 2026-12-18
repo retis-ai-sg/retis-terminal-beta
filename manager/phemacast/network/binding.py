@@ -14,7 +14,7 @@ MAS Manager's programs. The MAS Manager itself refuses managing calls without it
 `read_local_caller`): every program of this computer's user can read the same files, so this keeps other Terminals
 from showing or opening it, not a program set on reading its folder.
 
-Components still find the MAS Manager that runs them first (`runner_manager`).
+Components still find the MAS Manager that runs them first (`manager_programs.runner_manager`).
 """
 import json
 import os
@@ -22,7 +22,6 @@ import time
 from pathlib import Path
 
 from .discovery import RESOURCE_ID
-from .service import MAS_MANAGER_ENV
 
 STATE_ENV = 'RETIS_MAS_MANAGER_STATE'
 SETTINGS_FILE = 'manager.json'
@@ -134,24 +133,3 @@ class BoundDiscovery:
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
-
-
-def runner_manager(rows):
-    """The Retis MAS Manager on this computer a program should talk to: the one that started it
-    (`RETIS_MAS_MANAGER_ID`), else the first one listed; None when none runs."""
-    managers = [row for row in rows or () if own_row(row) and row.get('kind') == MANAGER_KIND]
-    runner = os.environ.get(MAS_MANAGER_ENV, '')
-    return next((row for row in managers if row.get('id') == runner), managers[0] if managers else None)
-
-
-def manager_note(folder, body=b''):
-    """The note a Terminal bound to the MAS Manager in `folder` adds to one call to it, for its exact body, naming
-    the Terminal itself; None when that MAS Manager has no key or id yet. For a program that acts as that Terminal,
-    such as the desktop app's install check."""
-    from .service import component_terminal_key, sign_local_caller
-    from .terminal_key import THIS_TERMINAL
-    binding = ManagerBinding(folder)
-    key, manager = binding.key(), binding.manager
-    if not key or not manager:
-        return None
-    return sign_local_caller(component_terminal_key(key, MANAGER_COMPONENT), THIS_TERMINAL, to=manager, body=body, owner=True)

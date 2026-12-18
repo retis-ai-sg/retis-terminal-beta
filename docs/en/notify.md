@@ -1,0 +1,39 @@
+# Retis Notify
+
+Retis Notify sends what a site agent has for you, such as a Forum mention, to your own email. It sends only for the agents you allow, and only what you let each one tell you. It runs on the site. Open it from **New Data Browser** (search `Retis Notify`), or choose **Open Retis Notify** in the Forum's settings. Its tabs are **Destinations**, **Senders** and **Sent**.
+
+## Link your email
+
+1. Type the address in **Email** in the form above the view, and a **Label** if you like. Choose **Email me a code**.
+2. Type the 6 digits from the email in **Code** and choose **Confirm email**. The code lasts 15 minutes.
+3. The address shows under **Destinations**. **Test** sends it a message with no content.
+
+## Allow a sender
+
+1. On **Senders**, choose the agent, such as the Forum, and **Allow…**.
+2. In the form, tick **Email** under **Sender may use** and choose a **Sender style**.
+3. Under **Sender may tell you**, tick what it may tell you. For the Forum: **Mentions**, **Replies and answers** and **Invitations**.
+4. Choose **Allow**.
+
+**Sent** lists what was sent in the last 7 days, without the messages' text.
+
+## What a message says
+
+The **Sender style** is **Full text**, **What happened, no values** or **Content-free**. A message never says more than the sender asks, its data's terms allow, or you chose. From the Forum, full text carries the start of the message; the other two leave it out.
+
+## Stopping
+
+- **Stop**, in a sender's detail, removes it.
+- **Unlink**, in a destination's detail, removes the address.
+- An email's unsubscribe link stops that address. Link it again to restart.
+
+## Limits
+
+- Up to 3 email addresses.
+- 60 messages an hour and 300 a day, 50 of them by email.
+- On tw-001, Retis Notify sends email only. Telegram and LINE aren't offered on this site yet, and their **Link** buttons say so.
+- It costs no points.
+
+## What an AI app may do
+
+An AI app you have allowed ([connected through MCP](mcp.md)) may read the three lists and open an item. It never links, unlinks, tests, allows or stops anything: each of those stays your own click.

@@ -23,26 +23,37 @@ export function pickTextFile(root){
  * fits a view value and a view request). No path or browser handle crosses, and at most DOCUMENT_HELD files are held. */
 export const DOCUMENT_BYTES=10*1024*1024,DOCUMENT_PART=180000,DOCUMENT_HELD=4;
 const DOCUMENT_TYPES=['.pdf','.docx','.txt','.md','.markdown','.csv'];
+// A graph file (Alvin, 2026-12-11, TC1 for Graph View): the same limits, rules and parts, for the graph formats a view
+// reads itself (phemacast/agent_view/kit/graph-formats.mjs). Only the type list differs.
+const GRAPH_TYPES=['.graphml','.gexf','.gml','.dot','.gv','.json','.csv','.tsv','.txt','.xml'];
+const KINDS={
+ document:{types:DOCUMENT_TYPES,refusal:'Choose a PDF, Word (.docx), text, Markdown or CSV file.',
+  accept:',application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv'},
+ graph:{types:GRAPH_TYPES,refusal:'Choose a graph file: GraphML, GEXF, GML, DOT, JSON, CSV, TSV, text or XML.',
+  accept:',application/json,text/csv,text/tab-separated-values,text/plain,application/xml,text/xml,text/vnd.graphviz'}};
+const kindOf=value=>value==='graph'?KINDS.graph:KINDS.document;
 const held=new Map();
-export function documentFile(file){
+export function documentFile(file,kind='document'){
  if(!file)return null;
- const name=String(file.name).replace(/[\u0000-\u001f]/g,'').slice(0,160);
- if(!DOCUMENT_TYPES.some(type=>name.toLowerCase().endsWith(type)))throw Error('Choose a PDF, Word (.docx), text, Markdown or CSV file.');
+ const name=String(file.name).replace(/[\u0000-\u001f]/g,'').slice(0,160),allowed=kindOf(kind);
+ if(!allowed.types.some(type=>name.toLowerCase().endsWith(type)))throw Error(allowed.refusal);
  if(!(file.size>0)||file.size>DOCUMENT_BYTES)throw Error('Choose a file up to 10 MB.');
  if(held.size>=DOCUMENT_HELD)held.delete(held.keys().next().value);
  // crypto.randomUUID exists only in secure pages; random bytes work in every page the frame runs in.
  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');held.set(id,file);
  return {file:id,name,size:file.size,parts:Math.ceil(file.size/DOCUMENT_PART)};
 }
-export function pickDocument(root){
+/** `options.kind`: 'document' (the default) or 'graph' (a graph file, read the same way). */
+export function pickDocument(root,options={}){
  if(!navigator.userActivation?.isActive)throw Error('Select a file from an explicit user action.');
+ const kind=options?.kind==='graph'?'graph':'document',allowed=kindOf(kind);
  return new Promise((resolve,reject)=>{
   const input=document.createElement('input');input.type='file';input.hidden=true;
-  input.accept=DOCUMENT_TYPES.join(',')+',application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv';
+  input.accept=allowed.types.join(',')+allowed.accept;
   root.append(input);
   const finish=(value,error)=>{input.remove();error?reject(error):resolve(value);};
   input.addEventListener('cancel',()=>finish(null),{once:true});
-  input.onchange=()=>{try{finish(documentFile(input.files?.[0]));}catch(error){finish(null,error);}};
+  input.onchange=()=>{try{finish(documentFile(input.files?.[0],kind));}catch(error){finish(null,error);}};
   input.click();
  });
 }
@@ -56,4 +67,58 @@ export async function readDocument(value){
  return {part,parts,content_base64:btoa(binary)};
 }
 export function dropDocument(value){return {dropped:held.delete(String(value?.file||''))};}
-export function dropDocuments(){held.clear();}
+export function dropDocuments(){held.clear();outgoing.clear();}
+const MEDIA={'.pdf':'application/pdf','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','.txt':'text/plain',
+ '.md':'text/markdown','.markdown':'text/markdown','.csv':'text/csv'};
+/** Documents a person pastes or drops into a view (D5): the same PDF, Word, text, Markdown and CSV files of up to 10 MB
+ * that pickDocument takes, from that paste or drop only, beside its pictures (picture_file.mjs). Each is held here as a
+ * chosen one is: the view gets a handle with its name, type, size and parts, and reads it with readDocument. Other files
+ * are passed over; no path, browser handle or clipboard text crosses. At most `room` come from one event. */
+export function holdDocuments(list,room){
+ const files=[];
+ for(const file of Array.from(list||[])){
+  if(files.length>=room)break;
+  if(/^image\//.test(file?.type||''))continue;
+  const name=String(file?.name||'').toLowerCase(),type=Object.entries(MEDIA).find(([end])=>name.endsWith(end))?.[1];
+  if(!type||!(file.size>0)||file.size>DOCUMENT_BYTES)continue;
+  files.push({...documentFile(file),type,kind:'document'});
+ }
+ return files;
+}
+/** A file a view hands the person (D6): a PDF, Word, text, Markdown, CSV or picture of up to 10 MB, which the view
+ * writes here in parts of DOCUMENT_PART bytes (each part base64, so it fits a view value) and then offers. The frame
+ * makes it one file and gives it to the container, which asks the person on its own card whether to save it; the view
+ * learns only that it was offered. At most OFFERS_HELD are being written at once. */
+export const OFFER_TYPES={...MEDIA,'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'},OFFERS_HELD=2;
+const outgoing=new Map();
+export function newFile(value){
+ const type=String(value?.type||''),ends=Object.keys(OFFER_TYPES).filter(end=>OFFER_TYPES[end]===type);
+ if(!ends.length)throw Error('Offer a PDF, Word (.docx), text, Markdown, CSV, PNG, JPEG or WebP file.');
+ let name=String(value?.name||'').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\/\\:]/g,' ').replace(/^[\s.]+/,'').trim().slice(0,150);
+ if(!ends.some(end=>name.toLowerCase().endsWith(end)))name=(name||'file')+ends[0];
+ const size=Number(value?.size);
+ if(!Number.isInteger(size)||size<1||size>DOCUMENT_BYTES)throw Error('Offer a file of up to 10 MB.');
+ if(outgoing.size>=OFFERS_HELD)outgoing.delete(outgoing.keys().next().value);
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+ const parts=Math.ceil(size/DOCUMENT_PART);outgoing.set(id,{name,type,size,parts:new Array(parts).fill(null)});
+ return {file:id,parts,part_bytes:DOCUMENT_PART};
+}
+export function writeFile(value){
+ const offer=outgoing.get(String(value?.file||''));
+ if(!offer)throw Error('Start the file again.');
+ const part=Number(value?.part);
+ if(!Number.isInteger(part)||part<0||part>=offer.parts.length)throw Error('That part of the file does not exist.');
+ let binary;try{binary=atob(String(value?.content_base64||''));}catch{throw Error('Send each part as base64.');}
+ const expected=part<offer.parts.length-1?DOCUMENT_PART:offer.size-DOCUMENT_PART*(offer.parts.length-1);
+ if(binary.length!==expected)throw Error('That part is not the size it should be.');
+ offer.parts[part]=Uint8Array.from(binary,c=>c.charCodeAt(0));
+ return {part};
+}
+/** The written file, once, for the frame to hand the container: every part must be there. */
+export function finishFile(value){
+ const id=String(value?.file||''),offer=outgoing.get(id);
+ if(!offer)throw Error('Start the file again.');
+ if(offer.parts.some(part=>!part))throw Error('Write every part of the file first.');
+ outgoing.delete(id);
+ return {name:offer.name,type:offer.type,size:offer.size,blob:new Blob(offer.parts,{type:offer.type})};
+}

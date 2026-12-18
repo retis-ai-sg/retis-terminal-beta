@@ -16,6 +16,10 @@ when Retis MAS Manager updates its components) or Plaza could not confirm its
 agents just now waits instead, and the run resumes by itself once the same
 trust check passes again (Alvin, 2026-12-11: "Yes, make it"). Closing the view or its
 Browser does not stop a run; the view or the Terminal's runs list stops it.
+
+A run may name notices in its results (`notices`: where they are, where they go and the style off the computer;
+release 0.3 #2 and T5-4). After each good call the Terminal keeps the new ones in its inbox and hands each to this
+computer's Retis MAS Manager, outside the run's lock; the run's log keeps each destination's answer, never the words.
 """
 import asyncio
 import copy
@@ -29,7 +33,9 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from phemacast.core.composition import content_hash, reference_paths, validate_reference
+from phemacast.core import notices as notice_contract
 from phemacast.core.schema_security import validate_async
+from . import notices as inbox
 from .window_sessions import window_scope
 
 LOG = logging.getLogger(__name__)
@@ -73,6 +79,28 @@ def path_of(value, name):
     return value
 
 
+def notices_of(value):
+    """A run's notices, checked: the result path that lists them (as `carry` names one), the destinations they go to
+    (phemacast/core/notices.py DESTINATIONS, or the delivery agent's ids for the person's own) and the style off the
+    computer. None when the run names none."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) - {'from', 'deliver', 'style'}:
+        raise HTTPException(422, 'Describe the notices with from, deliver and style.')
+    source = path_of(value.get('from'), 'notices result')
+    if not source:
+        raise HTTPException(422, 'Name the notices path.')
+    deliver = value.get('deliver', [])
+    if (not isinstance(deliver, list) or len(deliver) > 12 or len(set(map(str, deliver))) != len(deliver)
+            or not all(isinstance(item, str) and (item in notice_contract.DESTINATIONS
+                                                  or notice_contract.DESTINATION_ID.fullmatch(item)) for item in deliver)):
+        raise HTTPException(422, 'Send notices to at most 12 of your own destinations.')
+    style = value.get('style', notice_contract.DEFAULT_STYLE)
+    if style not in notice_contract.STYLES:
+        raise HTTPException(422, 'Choose full, short or none for notices off this computer.')
+    return {'from': source, 'deliver': list(deliver), 'style': style}
+
+
 def read_path(value, path):
     for part in path:
         if not isinstance(value, dict) or part not in value:
@@ -105,7 +133,7 @@ def waiting_for(viewer):
 def public(run, result=None, *, carry=True):
     """What a view sees, and without the carry-over what the runs list sees; never the stored Phema."""
     keys = ('id', 'key', 'label', 'phemaId', 'phemaTitle', 'reference', 'everySeconds', 'status', 'reason',
-            'nextAt', 'lastAt', 'startedAt', 'createdAt', 'ticks', 'failures', 'log')
+            'nextAt', 'lastAt', 'startedAt', 'createdAt', 'ticks', 'failures', 'log', 'notices')
     value = {k: copy.deepcopy(run[k]) for k in keys if k in run}
     # The carry-over is the view's own state (for a strategy monitor, its paper positions).
     if carry:
@@ -232,7 +260,7 @@ class ScheduledRuns:
     async def schedule(self, user, root, body):
         if not isinstance(body, dict):
             raise HTTPException(422, 'Describe the run.')
-        allowed = {'reference', 'key', 'label', 'everySeconds', 'input', 'keyField', 'carry'}
+        allowed = {'reference', 'key', 'label', 'everySeconds', 'input', 'keyField', 'carry', 'notices'}
         if set(body) - allowed:
             raise HTTPException(422, 'Unknown run fields: ' + ', '.join(sorted(set(body) - allowed)))
         ref = self.reference(root, body.get('reference'))
@@ -259,7 +287,7 @@ class ScheduledRuns:
                     raise HTTPException(422, 'The carry-over value exceeds 200 KB.')
                 no_secrets(initial)
         draft = {'input': self.checked_input(body.get('input')), 'keyField': key_field, 'carry': carry,
-                 'carryValue': copy.deepcopy(initial)}
+                 'carryValue': copy.deepcopy(initial), 'notices': notices_of(body.get('notices'))}
         await self.inputs(ref, draft)  # refuse a run whose first call would not validate
         digest = content_hash(root)
         self.store.put(user['id'], PHEMA, digest, {'phema': root})
@@ -317,6 +345,7 @@ class ScheduledRuns:
 
     async def execute(self, owner, id, *, user=None, override=None, due=False):
         lock = self.executing.setdefault(id, asyncio.Lock())
+        fresh = []
         async with lock:
             run = self.read(owner, id)
             if not run or run.get('status') != 'running':
@@ -361,7 +390,48 @@ class ScheduledRuns:
             # A result naming its own error (the agent's answer, not a transport failure) counts as a failure.
             if isinstance(value, dict) and isinstance(value.get('error'), str):
                 return self.finish(owner, id, generation, failure=value['error'][:300], code=422, value=value)
-            return self.finish(owner, id, generation, value=value)
+            outcome = self.finish(owner, id, generation, value=value)
+            if not outcome.get('error'):
+                fresh = self.kept_notices(owner, id, value)
+        # Outside the run's lock: the Manager may take a while, and the next call need not wait for it.
+        if fresh:
+            await self.deliver_notices(owner, id, user, fresh, response.get('provenance'))
+        return outcome
+
+    def kept_notices(self, owner, id, value):
+        """Keep the notices a good call named in the inbox; those new and going somewhere, with where and how."""
+        run = self.read(owner, id)
+        spec = (run or {}).get('notices')
+        if not spec:
+            return []
+        listed = read_path(value, spec['from'])
+        try:
+            found = notice_contract.checked({'notices': listed if isinstance(listed, list) else [], 'cursor': None})
+        except ValueError:
+            return []
+        name = str(run.get('label') or run.get('phemaTitle') or 'Scheduled run')[:80]
+        new = [notice for notice in found['notices'] if inbox.keep(self.store, owner, 'run:' + id, name, notice)]
+        return [(notice, spec) for notice in new if spec['deliver']]
+
+    async def deliver_notices(self, owner, id, user, fresh, provenance):
+        """Hand each new notice to this computer's Manager; the run's log keeps each destination's answer."""
+        network = getattr(self.engine.broker, 'network', None)
+        clients = getattr(network, 'local_clients', None)
+        cap = await inbox.source_cap(network, (user or {}).get('token', ''), provenance) if network is not None else 'none'
+        answers = []
+        for notice, spec in fresh:
+            states, why = await inbox.deliver(clients, owner, getattr(network, 'plaza', '') or '', notice,
+                                              spec['deliver'], spec['style'], cap)
+            answers.append((states, why))
+        async with self.executing.setdefault(id, asyncio.Lock()):
+            run = self.read(owner, id)
+            if not run:
+                return
+            for states, why in answers:
+                run['log'] = ([{'at': time.time(), 'status': 'delivered' if states else 'not delivered',
+                                **({'delivery': states} if states else {'error': why or 'Not delivered.'})}]
+                              + run.get('log', []))[:LOG_ENTRIES]
+            self.save(owner, run)
 
     def finish(self, owner, id, generation, *, value=None, failure=None, pause=None, code=None, waiting=None):
         run = self.read(owner, id)

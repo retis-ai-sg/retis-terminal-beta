@@ -16,7 +16,7 @@
     "output_types": [],
     "notes": "Managed ADS datasets delegate identifier formats to their selected dataset/provider schema. A normalized dataset name does not imply a universal ADS security ID or conversion support.",
     "evidence": [
-      "attas/data_agent_network/data_source.py"
+      "attas/data_agent_network/ads/source.py"
     ]
   },
   "aisa_one": {

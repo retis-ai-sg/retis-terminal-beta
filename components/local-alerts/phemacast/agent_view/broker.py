@@ -13,9 +13,8 @@ import sqlite3
 import time
 from cryptography.fernet import Fernet
 from prompits.core.capabilities import canonical, digest, negotiate
-from prompits.core.call_grants import operation_binding
 from prompits.core.operation_input import project_operation_input
-from .contracts import (check, exact, manifest_digest, resolve_contracts,
+from .contracts import (REVIEW, UI, check, exact, manifest_digest, resolve_contracts,
                         validate_manifest, verify_assets,refresh_binding)
 
 
@@ -53,9 +52,6 @@ class ReceiptJournal:
     def complete(self,scope,key,result):
         encrypted=self.cipher.encrypt(canonical(result).encode()).decode()
         with self.connect() as db:db.execute('UPDATE calls SET state=?,result=? WHERE scope=? AND key=?',('completed',encrypted,scope,key))
-    def observe(self,scope,key):
-        with self.connect() as db:row=db.execute('SELECT state FROM calls WHERE scope=? AND key=?',(scope,key)).fetchone()
-        return {'status':row[0] if row else 'unknown','executionReplayAllowed':False}
     def remember_grant(self,scope,metadata):
         if 'token' in metadata:raise ValueError('Never journal bearer transport credentials.')
         value=self.cipher.encrypt(canonical(metadata).encode()).decode()
@@ -199,7 +195,21 @@ class AgentViewSession:
     def propose(self,request):
         entry,contract,value,effect=self._prepare(request)
         return {'requiresConfirmation':effect,'operationId':entry['id'], 'label':str(entry.get('extensions',{}).get('phemacast:label',entry['id']))[:100], 'effects':contract['effects'],
-                'classification':entry['classification'],'input':value}
+                'classification':entry['classification'],'input':value,'review':self._review(entry,value)}
+
+    def _review(self,entry,value):
+        """The words the operation's publisher gave its fields (`phemacast:review`, contracts.validate_review), with their
+        translations from the view's own catalog, and the part of the input they are about; None when it gave none, or
+        when this input has no such part. `input` still carries everything that is sent, and the dialog shows it."""
+        extensions=entry.get('extensions') or {};declared=extensions.get(REVIEW)
+        if not declared:return None
+        try:reviewed=pointer(value,declared['root'])
+        except (KeyError,IndexError,TypeError,ValueError):return None
+        if not isinstance(reviewed,dict):return None
+        catalog=((self.manifest.get('extensions') or {}).get(UI) or {}).get('messages') or {};values=declared.get('values',{})
+        said={extensions.get('phemacast:label',''),*declared['labels'].values(),*(text for row in values.values() for text in row.values())}
+        return {'value':deepcopy(reviewed),'labels':deepcopy(declared['labels']),'values':deepcopy(values),
+                'messages':{text:deepcopy(catalog[text]) for text in sorted(said) if text in catalog}}
 
     def confirm(self,request):
         # This method is invoked only by authenticated host approval UI, never a
@@ -262,77 +272,8 @@ class AgentViewSession:
         if key:self.journal.complete(scope,key,result)
         return deepcopy(result)
 
-    async def renew_observer(self,request,receipt_id):
-        """Server lease/status adapter only. Never renew a mutation for replay."""
-        entry,contract,value,_=self._prepare(request)
-        if (not set(entry['delivery'])&{'status','stream','job'}
-                or any(effect for name,effect in contract['effects'].items() if name!='opensStream')):
-            raise PermissionError('Continuation is available only for declared observation authority.')
-        scope=digest([self.actor,self.manifest['publisher']['agentId'],entry['ref']])
-        receipt=self.journal.grant_receipt(scope,receipt_id)
-        wire=project_operation_input(contract,value)
-        if (receipt['manifestDigest']!=self.digest or receipt['parameterDigest']!=digest(self.parameters)
-                or receipt['sourceMode']!=self.source_mode or receipt['requestFingerprint']!=digest(value)
-                or receipt['request_binding']!=operation_binding(wire['method'],wire['path'],wire['body'],wire['query'])):
-            raise PermissionError('Observer continuation differs from its reviewed original input.')
-        renew=getattr(self.issue_grant,'continuation',None)
-        if not callable(renew):raise PermissionError('Verified continuation adapter is unavailable.')
-        generation=self.generation;grant=await renew(actor=self.actor,receipt=receipt)
-        self._prepare(request)
-        if self.closed or generation!=self.generation:raise PermissionError('View changed during renewal.')
-        self.journal.remember_grant(scope,{**receipt,'id':grant['id']})
-        # Only this trusted server method receives the narrow token. Frame-facing
-        # status responses remain owner state and never include a call grant.
-        return grant
-
     async def status(self,request):
         entry,contract,_,effect=self._prepare(request)
         if effect or 'status' not in entry['delivery']:
             raise PermissionError('Recovery requires a declared read-only status binding.')
         return await self.invoke(request)
-
-    async def events(self,operation_id,adapter,*,cursor=None,expected_revision=None):
-        if self.source_mode=='snapshot' or self.closed:
-            raise PermissionError('Frozen or closed view cannot open events.')
-        entry=next((o for o in self.manifest['operations'] if o['id']==operation_id),None)
-        if not entry or not set(entry['delivery']) & {'job','stream','status'}:
-            raise PermissionError('Undeclared event binding.')
-        if operation_id in self.consumers:raise PermissionError('This view binding already has an event consumer.')
-        consumer=asyncio.current_task();self.consumers[operation_id]=consumer
-        # Adapter receives no browser credential. It must open an already accepted
-        # owner job/stream lease, renew narrow grants and recheck resource ACLs.
-        generation=self.generation;iterator=None
-        try:
-            iterator=adapter(cursor).__aiter__()
-            async for event in iterator:
-                if self.closed or generation!=self.generation:break
-                accepted=self.accept_event(operation_id,event,expected_revision=expected_revision)
-                yield accepted
-                if accepted.get('refreshRequired'):break
-                expected_revision=event['revision']
-        finally:
-            self.consumers.pop(operation_id,None)
-            if iterator is not None and hasattr(iterator,'aclose'):await iterator.aclose()
-
-    def accept_event(self,operation_id,event,*,expected_revision=None):
-        """Adapter calls per event with resource ACL/lease revalidation.
-
-        Events do not trigger action replay. Gap/conflict causes an explicit state
-        read; the owner adapter is responsible for lease renewal and teardown.
-        """
-        if self.closed or self.source_mode=='snapshot' or self.approval.get('expiresAt',0)<=time.time():raise PermissionError('Frozen, closed or expired view cannot consume events.')
-        if any(o['classification']=='confidential' for o in self.manifest['operations']) and not self._guard_valid():
-            raise PermissionError('Verified host egress guard is no longer active.')
-        entry=next((o for o in self.manifest['operations'] if o['id']==operation_id),None)
-        if not entry or not set(entry['delivery']) & {'job','stream','status'}:raise PermissionError('Undeclared event binding.')
-        contract=refresh_binding(self.manifest,entry,self.contracts[operation_id],self.resolver)
-        if not self.authorize(self.actor,entry,contract,{}):raise PermissionError('Event resource access revoked.')
-        exact(event,['schema','operationId','sequence','revision','status','value'],['baseRevision','cursor','extensions'])
-        if event['schema']!='phemacast:agent-event/1' or event['operationId']!=operation_id or type(event['sequence']) is not int or event['sequence']<0:
-            raise ValueError('Invalid event identity/sequence.')
-        previous=self.sequence.get(operation_id)
-        if previous is not None and event['sequence']<=previous:raise ValueError('Duplicate or backwards event sequence.')
-        if previous is not None and event['sequence']!=previous+1:return {'status':'gap','refreshRequired':True,'executionReplayAllowed':False}
-        if 'baseRevision' in event and event['baseRevision']!=expected_revision:return {'status':'conflict','refreshRequired':True,'executionReplayAllowed':False}
-        check(contract['outputSchema'],event['value']);self.no_credentials(event['value']);self.sequence[operation_id]=event['sequence']
-        return deepcopy(event)

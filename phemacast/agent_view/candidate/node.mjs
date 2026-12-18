@@ -1,5 +1,6 @@
 /* One opt-in generic Phema renderer candidate; no application adapters. */
 import {AgentView,confirmationDialog} from './host.mjs';
+import {createPlaceCalls} from './place-calls.mjs';
 import {createOwnerBusy} from '../../operation_forms_candidate/owner-busy.js';
 const HASH=/^[a-f0-9]{64}$/;
 function resolved(value){
@@ -27,15 +28,19 @@ export function interfaceMountAcceptance(review){
  return {reviewDigest:review.reviewDigest,...Object.fromEntries(keys.map(key=>[key,choices[key]]))};
 }
 export class AgentViewNode {
- constructor(root,{request,context,compositionChannel=null,confirm=confirmationDialog,onStatus=()=>{},onMode=()=>{},onPresentation=()=>{},onSettled=()=>{},onUnsaved=()=>{},openPhema=null,places=null,openPlace=null,hostRelease=null,runtimeDigest=null,startTimeoutMs}){
+ // `placeInstance(key)` and `placeChannel(reference, instance)`: how a call reaches the same program at another of its
+ // places (`invokeAt`, place-calls.mjs). A container without them sends none there.
+ constructor(root,{request,context,compositionChannel=null,confirm=confirmationDialog,onStatus=()=>{},onMode=()=>{},onPresentation=()=>{},onSettled=()=>{},onUnsaved=()=>{},onKeeps=()=>{},openPhema=null,places=null,openPlace=null,placeInstance=null,placeChannel=null,call=null,viewTitle=null,hostRelease=null,runtimeDigest=null,startTimeoutMs}){
   if(typeof request!=='function')throw Error('A verified host request adapter is required');
   if(hostRelease!==null&&!HASH.test(hostRelease))throw Error('Pin an approved generic host release');
   if(hostRelease!==null&&!HASH.test(runtimeDigest))throw Error('Pin the generic host runtime digest');
   this.hostRelease=hostRelease;this.runtimeDigest=runtimeDigest;
   this.request=request;this.context=context;this.createCompositionChannel=compositionChannel;this.epoch=0;
   this.busy=createOwnerBusy(root,{locale:()=>this.context?.locale||'en'});
-  this.view=new AgentView(root,{context,confirm,onStatus,onMode,onPresentation,onSettled,onUnsaved,openPhema,places,openPlace,startTimeoutMs,transport:(type,value,mountId)=>{
-   if(!/^[A-Za-z0-9_-]{1,200}$/.test(mountId)||!['propose','confirm','mode-propose','mode-confirm','set-mode','invoke','status','close'].includes(type))throw Error('Undeclared host view target');
+  this.placeAdapters={open:placeInstance,channel:placeChannel};this.placeCalls=createPlaceCalls(this.placeAdapters);
+  this.view=new AgentView(root,{context,confirm,onStatus,onMode,onPresentation,onSettled,onUnsaved,onKeeps,openPhema,places,openPlace,call,viewTitle,startTimeoutMs,
+   invokeAt:this.placeCalls?(key,request)=>this.invokeAt(key,request):null,transport:(type,value,mountId)=>{
+   if(!/^[A-Za-z0-9_-]{1,200}$/.test(mountId)||!['propose','confirm','mode-propose','mode-confirm','set-mode','invoke','status','hold-points','close'].includes(type))throw Error('Undeclared host view target');
    return request('/api/agent-views/mounts/'+mountId+'/'+type,value);
   }});
  }
@@ -65,6 +70,8 @@ export class AgentViewNode {
   if(spec.manifestDigest!==reviewed.manifestDigest)throw Error('Mounted view differs from the reviewed exact release');
   if(this.hostRelease&&(spec.hostRelease!==this.hostRelease||spec.runtime?.digest!==this.runtimeDigest)){await this.request('/api/agent-views/mounts/'+spec.mountId+'/close',{});throw Error('Mounted generic host or runtime differs from the selected release');}
   this.view.compositionChannel?.close();this.view.compositionChannel=channel;
+  // The places a call went to belong to the mount before; the next call opens them again for this one.
+  this.placeCalls?.close();this.placeCalls=createPlaceCalls(this.placeAdapters);
   await this.view.mount(spec);this.reference=value;
   // Rows the container keeps current for this view's references reach it as agent events (`phemacast:event`). Only a
   // release that declares live rows (`phemacast:live-rows`, spec.live) listens: each stream holds one of the six
@@ -74,10 +81,20 @@ export class AgentViewNode {
   });
  }
  pushEvent(value){this.view.pushEvent(value);}
+ /** One of the view's declared references sent to the same program at another of its places (`invokeAt`; T-CC2), as
+  * that place's own page sends it; the view's own place answers through the view's own channel. */
+ invokeAt(key,request){
+  const own=this.view.compositionChannel;
+  if(!this.placeCalls)return Promise.reject(Error("This page can't send calls to its other places here."));
+  if(!own||!this.reference)return Promise.reject(Error('This view has no mounted composition channel.'));
+  return this.placeCalls.invoke(key,request,{own,reference:this.reference});
+ }
  /** An action the open view offers AI apps, run by the view's own code (`AgentView#action`). */
  action(name,input,options){return this.view.action(name,input,options);}
  /** What the open view says is unsaved ({what, canSave}), or null; and a way to ask it to save (AgentView#save). */
  get unsaved(){return this.view.unsaved?{...this.view.unsaved}:null;}
+ /** What the open view says closing it removes ({what}), or null (AgentView#keeps). */
+ get keeps(){return this.view.keeps?{...this.view.keeps}:null;}
  save(options){return this.view.save(options);}
  /** The actions the mounted release offers AI apps, as declared in its reviewed manifest; [] before a mount. */
  get actions(){return structuredClone(this.view.spec?.aiActions||[]);}
@@ -87,6 +104,8 @@ export class AgentViewNode {
   return this.view.preview(limits);
  }
  get mountId(){return this.view.spec?this.view.mountId:null;}
+ /** The open view's call state (AgentView#call), or null. */
+ call(){return this.view.call();}
  updateContext(value){this.context=value;this.view.updateContext(value);}
- dispose(){this.epoch++;this.view.dispose();this.busy.dispose();}
+ dispose(){this.epoch++;this.placeCalls?.close();this.view.dispose();this.busy.dispose();}
 }

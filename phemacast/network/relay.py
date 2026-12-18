@@ -29,7 +29,6 @@ from .discovery import PROTOCOL as LOCAL_PROTOCOL
 
 RELAY_PATH = '/use_practice/local_component'
 PULSE = 'local_component'
-LEVELS = ('read', 'write')
 # A paired device's own requests (its Manager page, what the computer shares with it): the device's role decides.
 MANAGER_OPERATION = 'manager:device'
 COMPONENT = re.compile(r'^[a-z0-9][a-z0-9-]{0,54}$')
@@ -51,12 +50,6 @@ def at_name(name: str, computer: str) -> str:
 
 def operation_name(component: str, level: str) -> str:
     return f'{component}:{level}'
-
-
-def parse_operation(name) -> tuple[str, str]:
-    """(component, level) of a relay operation such as `local-rss:read`; ('', '') when it names none."""
-    component, _, level = str(name or '').rpartition(':')
-    return (component, level) if COMPONENT.match(component) and level in LEVELS else ('', '')
 
 
 def operation_for(method: str, path: str, content: bytes, reads) -> str:

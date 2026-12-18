@@ -119,7 +119,7 @@ class SiteAccess:
 
     def saved(self) -> dict:
         try:
-            value = json.loads(self.state_file.read_text())
+            value = json.loads(self.state_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
         return value if isinstance(value, dict) and value.get("identity") == self.identity else {}
@@ -129,7 +129,7 @@ class SiteAccess:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         temporary = path.with_suffix(".tmp")
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w") as stream:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             json.dump(value, stream)
         temporary.replace(path)
 
@@ -149,7 +149,7 @@ class SiteAccess:
         """A device sign-in for this account; returns its access token once someone approves the link.
         A sign-in this computer made earlier is reused while it has more than five minutes left."""
         try:
-            kept = json.loads(self.signin_file.read_text())
+            kept = json.loads(self.signin_file.read_text(encoding="utf-8"))
             if float(kept.get("expires_at") or 0) - time.time() > 300 and kept.get("access_token"):
                 return kept["access_token"]
         except (OSError, ValueError, AttributeError):

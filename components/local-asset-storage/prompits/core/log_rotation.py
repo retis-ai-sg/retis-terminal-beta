@@ -47,17 +47,6 @@ def shift(path, files: int = FILES):
             os.replace(older, numbered(path, index + 1))
 
 
-def open_unit_log(path, max_bytes: int = MAX_BYTES, files: int = FILES):
-    """Open a unit's log for appending, first shifting an oversized one (for a launcher, at the unit's start)."""
-    path = Path(path)
-    try:
-        if path.stat().st_size > max_bytes:
-            shift(path, files)
-    except FileNotFoundError:
-        pass
-    return path.open('ab')
-
-
 class StdioRotation:
     """Rotate the file on descriptors 1 and 2 once it passes `max_bytes`; `check()` does one test, `start()` a thread."""
 

@@ -48,6 +48,14 @@ function normalizePlacement(value) {
   return placement;
 }
 
+// Tabs of a Browser's own tabbed view shown in Retis Windows of their own (app.js popOutTab): tab id → that window's key.
+function normalizePoppedTabs(value) {
+  if (!isRecord(value)) return null;
+  const id = /^[a-zA-Z0-9_-]{1,80}$/;
+  const tabs = Object.entries(value).filter(([tab, key]) => id.test(tab) && typeof key === 'string' && id.test(key)).slice(0, 16);
+  return tabs.length ? Object.fromEntries(tabs) : null;
+}
+
 function normalizeFrame(frame) {
   if (!isRecord(frame) || !['x', 'y', 'width', 'height'].every((key) => finite(frame[key]))) return null;
   return {
@@ -133,6 +141,7 @@ function normalizeWorkspace(workspace, index, usedIds) {
       ...(Object.keys(normalizeSplits(browser.layoutSplits)).length?{layoutSplits:normalizeSplits(browser.layoutSplits)}:{}),
       ...(isRecord(browser.layoutTabs)?{layoutTabs:Object.fromEntries(Object.entries(browser.layoutTabs).filter(([k,v])=>/^[a-zA-Z0-9_/-]{1,256}$/.test(k)&&typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v)).slice(0,64))}:{}),
       ...(normalizePlacement(browser.placement) ? {placement:normalizePlacement(browser.placement)} : {}),
+      ...(normalizePoppedTabs(browser.poppedTabs) ? {poppedTabs:normalizePoppedTabs(browser.poppedTabs)} : {}),
       frame: normalizeFrame(browser.frame),
       z: finite(browser.z) ? Math.floor(clamp(browser.z, 0, MAX_GEOMETRY)) : browsers.length + 1,
       ...(customLayout ? {customLayout} : browser.customLayout ? {unsupportedLayout:browser.customLayout} : browser.unsupportedLayout ? {unsupportedLayout:browser.unsupportedLayout} : {}),

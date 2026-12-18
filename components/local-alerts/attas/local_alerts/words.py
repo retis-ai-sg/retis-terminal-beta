@@ -23,6 +23,7 @@ TEXT = {
         'price_above': '{symbol} is at or above its {name} at {value} (now {price})',
         'price_below': '{symbol} is at or below its {name} at {value} (now {price})',
         'test_title': 'Local Alerts', 'test_body': 'This is how your alerts will appear on this computer.',
+        'brief': '{symbol}: your alert fired', 'brief_any': 'Your alert fired',
         'news_title': 'News', 'news_title_symbol': 'News: {symbol}',
         'news_one': '{title}', 'news_more': '{title} (and {more} more)',
         'sentiment_above': "{symbol} analysts' sentiment is at or above {level}: {average} from {count} over {hours} h",
@@ -50,6 +51,7 @@ TEXT = {
         'price_above': '{symbol} 已達 {name} {value} 或以上（現價 {price}）',
         'price_below': '{symbol} 已達 {name} {value} 或以下（現價 {price}）',
         'test_title': '本機警示', 'test_body': '您的警示會這樣出現在這台電腦上。',
+        'brief': '{symbol}：您的警示已觸發', 'brief_any': '您的警示已觸發',
         'news_title': '新聞', 'news_title_symbol': '新聞：{symbol}',
         'news_one': '{title}', 'news_more': '{title}（另有 {more} 則）',
         'sentiment_above': '{symbol} 分析師情緒分數已達 {level} 或以上：{hours} 小時內 {count} 則平均 {average}',
@@ -118,6 +120,14 @@ def fired(alert: dict, detail: dict) -> tuple[str, str]:
         body += ' · ' + alert['note']
     title = alert.get('name') or words['title'].format(symbol=symbol)
     return title[:80], body[:240]
+
+
+def brief(alert: dict) -> dict:
+    """A firing without the values of the data it was made from, for a short message off the computer: the symbol the
+    person chose and that an alert of theirs fired, never a price, level or headline."""
+    words = TEXT[language(alert.get('language'))]
+    symbol = alert.get('symbol') or ''
+    return {'title': (words['brief'].format(symbol=symbol) if symbol else words['brief_any'])[:80], 'body': ''}
 
 
 def price_said(event: dict, detail: dict, lang: str, alert: dict | None) -> str:

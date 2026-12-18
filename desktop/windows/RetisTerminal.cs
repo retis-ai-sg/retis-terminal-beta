@@ -1,6 +1,7 @@
 // Retis Terminal for Windows: a tray app that starts the Terminal and opens it in the default browser.
 //
-// The Terminal itself is Python (kit\) run with the bundled Python (python\python.exe). This shell only keeps the
+// The Terminal itself is Python (kit\) run with the bundled Python (python\RetisRuntime.exe: python.exe under a Retis
+// name and version information, so Windows names Retis Terminal wherever it shows the program). This shell only keeps the
 // vault key with Windows DPAPI, asks kit\retis_desktop.py to start, stop, report and check for updates, and opens the
 // address it prints. The address carries this launch's local-access secret, so it goes straight to the browser.
 //
@@ -82,7 +83,7 @@ namespace Retis
 
         public Dictionary<string, object> Run(params string[] arguments)
         {
-            ProcessStartInfo info = new ProcessStartInfo(Path.Combine(AppFolder, "python", "python.exe"));
+            ProcessStartInfo info = new ProcessStartInfo(Path.Combine(AppFolder, "python", "RetisRuntime.exe"));
             StringBuilder line = new StringBuilder("-I \"" + Path.Combine(AppFolder, "kit", "retis_desktop.py") + "\"");
             foreach (string argument in arguments) line.Append(" " + argument);
             info.Arguments = line.ToString();

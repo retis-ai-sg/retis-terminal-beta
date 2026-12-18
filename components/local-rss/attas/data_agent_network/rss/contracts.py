@@ -184,12 +184,3 @@ LOCAL_OPERATIONS = {
 }
 LOCAL_ENVELOPE = record({'operation': {'type': 'string', 'pattern': '^rss_[a-z_]{1,32}$'}, 'parameters': {'type': 'object'},
                          'request_key': AGENT_ID}, ['operation', 'parameters', 'request_key'])
-# What the pulse takes: the envelope, and what the Terminal supplied for a data request it answered.
-LOCAL_INPUT = {**LOCAL_ENVELOPE, 'properties': {**LOCAL_ENVELOPE['properties'], 'supplied_data': {'type': 'object'}}}
-
-
-def local_definition():
-    return {'name': LOCAL_PULSE, 'pulse_name': LOCAL_PULSE, 'pulse_address': 'plaza://pulse/' + LOCAL_PULSE,
-            'description': "Local RSS's subscriptions, its kept articles and the RSS sources this user can reach.",
-            'tags': ['attas', 'rss', 'local'], 'cost': 0, 'cost_points': 0,
-            'input_schema': deepcopy(LOCAL_INPUT), 'output_schema': {'type': 'object'}}

@@ -98,6 +98,43 @@ export function createPlaceOpener({open,text=key=>key,retis=false}){
  };
 }
 
+// A call an open view sends to the same program at another of its places (bridge.invokeAt(key, request); T-CC2,
+// approved by Alvin on 2026-12-14: "a page may send a call to the same program at another of its places, carrying the
+// person's device and account, and that program decides"). The view's host sends it as that place's own page sends it
+// (phemacast place-calls.mjs): through the page this Terminal keeps for that place, opened as a Phema instance with no
+// window. The Terminal routes that page's references to that place as it does for the page opened there (here, a paired
+// computer, or through Plaza and Pipeline), with this window's device and account. It decides nothing about the call:
+// it checks only that the key is one of the view's places now, read again here, never the page's word for it.
+export const PLACE_NOT_OFFERED="This page isn't offered at that place now.";
+export const PROGRAM_PAGES_ONLY="Only a program's own page sends calls to its other places.";
+const PROGRAM=/^local-[A-Za-z0-9_-]{1,120}$/;
+// While the view keeps an instance there it is read every half minute, so the Terminal keeps it, as the chooser keeps
+// its own (phema-selector.js protectedSession); the view's host closes it with the view.
+export const PLACE_KEEP_MS=30000;
+/** `request` is the Terminal's api; `kept(key)` the page it keeps for a place ({phema}, phema-selector keptPhema) or
+ * null; `toEntry` the Browser's conversion. Answers `({publisher, key, workspaceId})` with {current: true} for the view's
+ * own place, else {remoteId, agentId, close()}: the instance there and the program its page must name. */
+export function createPlaceCaller({request,kept,toEntry,text=key=>key,every=PLACE_KEEP_MS,timers=globalThis}){
+ return async ({publisher,key,workspaceId}={})=>{
+  if(typeof publisher!=='string'||!PROGRAM.test(publisher))throw Error(text(PROGRAM_PAGES_ONLY));
+  if(typeof key!=='string'||!PLACE_KEY.test(key))throw Error(text(PLACE_NOT_OFFERED));
+  const listed=await request('/api/view-places?publisher='+encodeURIComponent(publisher));
+  const place=(Array.isArray(listed?.places)?listed.places:[]).find(row=>row&&row.key===key);
+  if(!place)throw Error(text(PLACE_NOT_OFFERED));
+  if(place.current===true)return {current:true};
+  const found=typeof place.agent==='string'&&PROGRAM.test(place.agent)&&place.agent!==publisher?await kept(key):null;
+  if(!found?.phema)throw Error(text(PLACE_NOT_OFFERED));
+  if(typeof workspaceId!=='string'||!workspaceId)throw Error(text(FROM_TERMINAL));
+  const opened=await request('/api/instances',{method:'POST',body:{entry:toEntry(found.phema),command:'CONTENT',sourceMode:'parameters',workspaceId}});
+  if(typeof opened?.id!=='string'||!opened.id)throw Error(text(PLACE_NOT_OFFERED));
+  const path='/api/instances/'+encodeURIComponent(opened.id);
+  let closed=false;
+  const timer=timers.setInterval(()=>{if(!closed)request(path).catch(()=>{});},every);
+  return {remoteId:opened.id,agentId:place.agent,
+   async close(){if(closed)return;closed=true;timers.clearInterval(timer);await request(path,{method:'DELETE'}).catch(()=>{});}};
+ };
+}
+
 /** What opens the page a view asks for. `open({prefix, key})` opens it and answers whether the catalogs offered it;
  * `text(key, ...args)` translates. The view is answered true once the page opened; otherwise it gets the reason, in the
  * window's language: not on this site, not from a Retis Window, or the owner's own. */

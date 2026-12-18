@@ -53,7 +53,7 @@ def tiles_folder(state):
 
 
 def build(path):
-    from attas.data_agent_network.open_data.source import OpenStreetMapDataSource
+    from attas.data_agent_network.openstreetmap.source import OpenStreetMapDataSource
     config = json.loads(Path(path).read_text())['local_network']
     source = OpenStreetMapDataSource(config={'name': NAME, 'host': '127.0.0.1', 'port': config['port'], 'plaza_url': '',
                                              'local_network': config,

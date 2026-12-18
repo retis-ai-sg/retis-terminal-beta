@@ -28,6 +28,10 @@ EFFECT_KEYS = {'writesState','externalSend','paidExecution','startsJob','opensSt
 AI_ACTIONS = 'phemacast:ai-actions'
 AI_ACTION_ID = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
 AI_ACTION_EFFECTS = ('read','view','edit','run','schedule','delete','send')
+# Words an owner puts on some of those actions for the container to act on, beside the actions so that a container from
+# before them still accepts the view: {version, marks: {action id: [word, ...]}}. The container says what each word means.
+AI_ACTION_MARKS = 'phemacast:ai-action-marks'
+AI_MARK = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
 # The view's own UI catalog (the same `phemacast:ui` format a Phema's names use): English text -> {language: text}. The
 # container picks its language's entry when it shows an AI action's title to the person (the Allow and points cards, the
 # "changed" note), so a Chinese Terminal never asks to allow an English action name. Every AI action title needs an
@@ -37,12 +41,21 @@ UI = 'phemacast:ui'
 # live stream: each one holds a connection for as long as the view is open, and a browser keeps only six per host.
 LIVE_ROWS = 'phemacast:live-rows'
 LIVE_ROWS_DECLARATION = {'version': '1.0.0'}
+# A view that joins calls through its container (docs/plans/forum-agent.md "Voice and video", V8): the media servers it
+# may join, each a wss:// origin (or ws:// on this computer's own 127.0.0.1), and the media it may ask the person for. The
+# container holds the call outside the view's frame and asks the person before any media turns on; the view hears only
+# the call's state. Only a view whose reviewed manifest declares a server may join it.
+CALLS = 'phemacast:calls'
+CALL_MEDIA = ('microphone', 'camera', 'screen')
+CALL_SERVER = re.compile(r'wss://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?|ws://127\.0\.0\.1:[0-9]{1,5}')
 AI_TITLE_LANGUAGES = ('zh-Hant','zh-Hans','ja','es','fr')
 # A short first-open intro the view's owner writes: a few steps the Terminal shows once per account when the view first
 # opens, and again from the window's How to Use (Alvin, 2026-12-08, gap 11). Each step's English title and text are
 # keys of the view's `phemacast:ui` catalog, translated into every language of AI_TITLE_LANGUAGES. `id` names this
 # version of the intro: a new id shows the changed intro once more to people who saw the old one.
 INTRO = 'phemacast:intro'
+# The plain words an operation's confirmation shows for its fields, on the operation's own binding.
+REVIEW = 'phemacast:review'
 INTRO_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$')
 MAX_INTRO_STEPS = 6
 LANGUAGE_TAG = re.compile(r'^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$')
@@ -157,10 +170,54 @@ def live_rows_extension():
     return {LIVE_ROWS: dict(LIVE_ROWS_DECLARATION)}
 
 
+def validate_calls(value):
+    """A `phemacast:calls` declaration: version 1.0.0, one to eight media servers, and the media, the microphone among them."""
+    exact(value, ['version', 'servers', 'media'])
+    servers, media = value['servers'], value['media']
+    if value['version'] != '1.0.0':raise ValueError('Declare calls as version 1.0.0.')
+    if (not isinstance(servers, list) or not 1 <= len(servers) <= 8 or len(set(map(str, servers))) != len(servers)
+            or any(not isinstance(item, str) or not CALL_SERVER.fullmatch(item) for item in servers)):
+        raise ValueError('Declare each media server as a wss:// origin, or ws://127.0.0.1 with its port.')
+    if (not isinstance(media, list) or len(set(map(str, media))) != len(media)
+            or any(item not in CALL_MEDIA for item in media) or 'microphone' not in media):
+        raise ValueError('Declare the call media: the microphone, and the camera or screen if used.')
+    return deepcopy(value)
+
+
+def calls(manifest):
+    """The calls a reviewed manifest declares (`phemacast:calls`), or None: only such a view may ask for one."""
+    value = (manifest.get('extensions') or {}).get(CALLS)
+    return validate_calls(value) if value is not None else None
+
+
+def calls_extension(servers, media=('microphone',)):
+    """The manifest extension a view declares to join calls on these media servers with these media."""
+    return {CALLS: validate_calls({'version': '1.0.0', 'servers': list(servers), 'media': list(media)})}
+
+
 def ai_actions(manifest):
     """The actions a validated manifest offers to AI apps, as a new list; empty when it offers none."""
     declared=(manifest.get('extensions') or {}).get(AI_ACTIONS)
     return deepcopy(declared['actions']) if declared else []
+
+
+def validate_ai_action_marks(value, actions):
+    """Check `extensions['phemacast:ai-action-marks']`: each marked action is one the view declares, with 1 to 8 words."""
+    if not isinstance(value,dict) or set(value)!={'version','marks'} or value['version']!='1.0.0' or not isinstance(value['marks'],dict):
+        raise ValueError('AI action marks are exactly a version 1.0.0 and its marks.')
+    declared={action['id'] for action in actions}
+    for action,words in value['marks'].items():
+        if action not in declared:raise ValueError('Mark only an AI action the view declares: ' + repr(str(action)[:80]) + '.')
+        if (not isinstance(words,list) or not 1<=len(words)<=8 or len(set(map(str,words)))!=len(words)
+                or any(not isinstance(word,str) or not AI_MARK.fullmatch(word) for word in words)):
+            raise ValueError('Mark an AI action with 1 to 8 different short words.')
+    return deepcopy(value)
+
+
+def ai_action_marks(manifest):
+    """The words a validated manifest puts on its AI actions, {action id: [word, ...]}; empty when it marks none."""
+    declared=(manifest.get('extensions') or {}).get(AI_ACTION_MARKS)
+    return deepcopy(declared['marks']) if declared else {}
 
 
 def validate_ui_catalog(value):
@@ -196,6 +253,23 @@ def ai_action_extensions(actions, titles):
     catalog={'version':1,'defaultLocale':'en','messages':{title:{language:titles[title][language] for language in AI_TITLE_LANGUAGES}
                                                        for title in sorted(used)}}
     return {AI_ACTIONS:validate_ai_actions({'version':'1.0.0','actions':actions}),UI:validate_ui_catalog(catalog)}
+
+
+def validate_review(value):
+    """Check an operation's `extensions['phemacast:review']`: {root, labels: {field: words}, values: {field: {value:
+    words}}}, the plain words its confirmation shows for the fields under `root`, a pointer into the input. Words only: a
+    field without any still shows in the confirmation's full list, so they can never hide what is sent."""
+    if not isinstance(value,dict) or not {'root','labels'}<=set(value)<={'root','labels','values'}:raise ValueError('A review has a root, its labels and, if any, its values.')
+    if not isinstance(value['root'],str) or not re.fullmatch(r'(?:/[A-Za-z0-9_~-]+){0,16}',value['root']):raise ValueError('A review names where its fields start.')
+    labels,values=value['labels'],value.get('values',{})
+    if not isinstance(labels,dict) or not 1<=len(labels)<=64 or not isinstance(values,dict) or not set(values)<=set(labels):
+        raise ValueError('A review labels 1 to 64 fields, and names values only of those.')
+    for words in (labels,*values.values()):
+        if not isinstance(words,dict) or len(words)>64:raise ValueError('A review names at most 64 values of a field.')
+        for name,text in words.items():
+            if not isinstance(name,str) or not 1<=len(name)<=128:raise ValueError('A review labels a field by its name.')
+            _plain(text,1,80,'A review label')
+    return deepcopy(value)
 
 
 def validate_intro(value):
@@ -297,6 +371,7 @@ def validate_manifest(value, *, allow_local=False):
         if not ID.fullmatch(str(item['id'])) or item['id'] in seen:raise ValueError('Unique operation binding ID required.')
         seen.add(item['id']);validate_ref(item['ref'])
         if item['classification'] not in ('public','private','confidential'):raise ValueError('Declare data classification.')
+        if REVIEW in (item.get('extensions') or {}):validate_review(item['extensions'][REVIEW])
         if not isinstance(item['delivery'],list) or not item['delivery'] or not set(item['delivery'])<={'request','job','stream','snapshot','status'}:raise ValueError('Invalid operation delivery.')
         if not isinstance(item['sourceModes'],list) or not item['sourceModes'] or not set(item['sourceModes'])<={'parameters','snapshot'}:raise ValueError('Explicit source modes required.')
         if 'snapshot' in item['sourceModes'] and not set(item['delivery'])<={'snapshot'}:raise ValueError('Snapshot bindings may only read saved snapshots.')
@@ -317,8 +392,10 @@ def validate_manifest(value, *, allow_local=False):
     extensions=value.get('extensions',{})
     if not isinstance(extensions,dict) or len(extensions)>64 or any(not re.fullmatch(r'[a-z][a-z0-9.-]+:[A-Za-z0-9._-]+',k) for k in extensions):raise ValueError('Use namespaced extensions.')
     if AI_ACTIONS in extensions:validate_ai_actions(extensions[AI_ACTIONS])
+    if AI_ACTION_MARKS in extensions:validate_ai_action_marks(extensions[AI_ACTION_MARKS],ai_actions(value))
     if UI in extensions:validate_ui_catalog(extensions[UI])
     if LIVE_ROWS in extensions and extensions[LIVE_ROWS]!=LIVE_ROWS_DECLARATION:raise ValueError('Declare live rows as {"version": "1.0.0"}.')
+    if CALLS in extensions:validate_calls(extensions[CALLS])
     if INTRO in extensions:validate_intro(extensions[INTRO])
     if len(canonical(value).encode())>512_000:raise ValueError('Manifest too large.')
     return deepcopy(value)

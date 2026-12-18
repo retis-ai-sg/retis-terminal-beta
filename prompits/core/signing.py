@@ -141,32 +141,6 @@ def canonical_json(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in out:
-            raise SigningError(f"JSON object repeats the key {key!r}")
-        out[key] = value
-    return out
-
-
-def _constant(name: str):
-    raise SigningError(f"JSON holds {name}")
-
-
-def parse_json(text: str | bytes) -> Any:
-    """Read a signed document's JSON text strictly: a repeated object key, NaN or Infinity raises SigningError, so two
-    readers can't see different documents under one signature. Callers parse envelopes with this, not json.loads."""
-    try:
-        value = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant)
-    except SigningError:
-        raise
-    except (ValueError, TypeError, RecursionError) as error:
-        raise SigningError("not JSON text") from error
-    _check_json(value)
-    return value
-
-
 def signed_bytes(message: bytes, purpose: str) -> bytes:
     """What each algorithm signs: the domain, the purpose and the message, NUL-separated (a purpose has no NUL)."""
     if not isinstance(purpose, str) or not PURPOSE.match(purpose):
@@ -235,12 +209,6 @@ class Algorithm:
         except InvalidSignature:
             return False
         return True
-
-    def describe(self) -> dict[str, Any]:
-        return {"alg": self.name, "family": self.family, "standard": self.standard, "oid": self.oid,
-                "quantumSafe": self.quantum_safe, "nistCategory": self.nist_category,
-                "classicalBits": self.classical_bits, "publicKeyBytes": self.public_size,
-                "signatureBytes": self.signature_size, "available": self.available()}
 
     def __repr__(self) -> str:
         return f"<Algorithm {self.name}>"
@@ -314,10 +282,6 @@ def algorithm(name: str) -> Algorithm:
         return _REGISTRY[name]
     except (KeyError, TypeError):
         raise UnknownAlgorithm(f"unknown signature algorithm {name!r}") from None
-
-
-def algorithms() -> tuple[Algorithm, ...]:
-    return tuple(_REGISTRY.values())
 
 
 def runnable(name: str) -> bool:
@@ -427,7 +391,7 @@ class SigningKey:
             private = load_pem_private_key(bytes(pem), password=password)
         except (ValueError, TypeError, UnsupportedAlgorithm) as error:
             raise SigningError("not a PEM private key this platform can read") from error
-        for spec in algorithms():
+        for spec in _REGISTRY.values():
             if spec.owns(private):
                 return cls(spec.name, private)
         raise UnknownAlgorithm("the PEM key's algorithm isn't registered")
@@ -493,10 +457,6 @@ class PublicKeySet:
     def get(self, kid: str) -> PublicKey | None:
         return self._keys.get(kid)
 
-    @property
-    def algs(self) -> frozenset[str]:
-        return frozenset(key.alg for key in self._keys.values())
-
     def __contains__(self, kid: object) -> bool:
         return kid in self._keys
 
@@ -535,17 +495,14 @@ class KeySet:
     def public(self) -> PublicKeySet:
         return PublicKeySet(key.public_key for key in self._keys.values())
 
-    @property
-    def algs(self) -> frozenset[str]:
-        return frozenset(key.alg for key in self._keys.values())
-
     def keys(self) -> tuple[SigningKey, ...]:
         return tuple(self._keys.values())
 
     def sign(self, message: bytes, purpose: str, *, algs: Iterable[str] | None = None) -> list[dict[str, str]]:
         wanted = None if algs is None else frozenset(algs)
-        if wanted is not None and not wanted <= self.algs:
-            raise SigningError(f"no key for {', '.join(sorted(wanted - self.algs))}")
+        have = frozenset(key.alg for key in self._keys.values())
+        if wanted is not None and not wanted <= have:
+            raise SigningError(f"no key for {', '.join(sorted(wanted - have))}")
         return [key.sign(message, purpose) for key in self._keys.values() if wanted is None or key.alg in wanted]
 
     def sign_json(self, value: Any, purpose: str, *, algs: Iterable[str] | None = None) -> list[dict[str, str]]:
@@ -583,26 +540,12 @@ class Requirement:
                 parsed.append(names)
         self.alternatives = tuple(parsed)
 
-    @classmethod
-    def from_json(cls, value: Any) -> "Requirement":
-        if not isinstance(value, list) or not all(isinstance(item, list) for item in value):
-            raise SigningError("a requirement is a list of lists of algorithm names")
-        return cls(value)
-
     def to_json(self) -> list[list[str]]:
         return [sorted(names) for names in self.alternatives]
-
-    @property
-    def algs(self) -> frozenset[str]:
-        return frozenset().union(*self.alternatives)
 
     def met_by(self, algs: Iterable[str]) -> bool:
         verified = frozenset(algs)
         return any(names <= verified for names in self.alternatives)
-
-    def implies(self, weaker: "Requirement") -> bool:
-        """True when meeting this requirement always meets `weaker`: each alternative here contains one of its."""
-        return all(any(other <= names for other in weaker.alternatives) for names in self.alternatives)
 
     def runnable_here(self) -> bool:
         """True when some alternative uses only algorithms this platform can run."""
@@ -632,19 +575,12 @@ class Verification:
     def algs(self) -> frozenset[str]:
         return frozenset(alg for alg, _ in self.verified)
 
-    @property
-    def kids(self) -> frozenset[str]:
-        return frozenset(kid for _, kid in self.verified)
-
     def meets(self, requirement: Requirement) -> bool:
         return requirement.met_by(self.algs)
 
-    def to_json(self) -> dict[str, Any]:
-        return {"verified": [{"alg": alg, "kid": kid} for alg, kid in self.verified],
-                "skipped": [{"alg": alg, "kid": kid, "reason": reason} for alg, kid, reason in self.skipped]}
-
     def __repr__(self) -> str:
-        return f"<Verification verified={list(self.kids)} skipped={len(self.skipped)}>"
+        kids = frozenset(kid for _, kid in self.verified)
+        return f"<Verification verified={list(kids)} skipped={len(self.skipped)}>"
 
 
 def _short(value: Any) -> str:
@@ -737,30 +673,6 @@ def verify_json(value: Any, purpose: str, signatures: Any, keys: PublicKeySet,
 
 # --- pins and TLS identities -------------------------------------------------------------------------------
 
-PIN = re.compile(r"^[A-Za-z0-9_-]{43}$")  # base64url of a SHA-256 digest
-MAX_PINS = 4
-
-
-def read_pins(value: Any) -> list[dict[str, str]]:
-    """A list of pins as a card or a grant carries it: 1-4 `{alg, sha256}`, each a quantum-safe algorithm this module
-    knows, one per algorithm. Raises SigningError otherwise."""
-    if not isinstance(value, list) or not 1 <= len(value) <= MAX_PINS:
-        raise SigningError(f"pins are a list of 1-{MAX_PINS}")
-    pins, algs = [], set()
-    for entry in value:
-        if not isinstance(entry, Mapping) or set(entry) != {"alg", "sha256"}:
-            raise SigningError("a pin is {alg, sha256}")
-        alg, digest = entry["alg"], entry["sha256"]
-        if not isinstance(alg, str) or not isinstance(digest, str) or not PIN.match(digest):
-            raise SigningError("a pin names an algorithm and a base64url SHA-256")
-        if not algorithm(alg).quantum_safe:
-            raise SigningError("pins name quantum-safe keys")
-        if alg in algs:
-            raise SigningError(f"two pins for {alg}")
-        unb64url(digest, limit=64)  # canonical base64url
-        algs.add(alg)
-        pins.append({"alg": alg, "sha256": digest})
-    return pins
 
 
 def self_signed_certificate(key: SigningKey, common_name: str, *, days: int = 30) -> tuple[bytes, bytes]:

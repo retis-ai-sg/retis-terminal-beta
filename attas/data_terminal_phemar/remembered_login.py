@@ -66,7 +66,9 @@ class RememberedLogin:
                            (self.digest(proof),self.scope,browser_digest(request),time.time())).fetchone()
         return row['owner'] if row and self.store.read_session(row['session_id']) else None
 
-    async def restore(self, request, principal):
+    async def verified(self, request, principal):
+        """(the account as Plaza confirms it now, its remembered row) for this browser's live remembered login, or None.
+        Nothing is bound: a bare Terminal address's window chooser names the account with it (window_auth.py)."""
         proof=request.cookies.get(self.cookie,'')
         if not proof or len(proof)>128:return None
         with self.store.connect() as db:
@@ -80,7 +82,13 @@ class RememberedLogin:
         context['state']={'selected_session_id':row['session_id'],'expected_session_owner':row['owner'],
                           'remembered_login_probe':True}
         user=await principal(Request(context),False)
-        if not user or user['id']!=row['owner']:return None
+        return (user,row) if user and user['id']==row['owner'] else None
+
+    async def restore(self, request, principal):
+        proof=request.cookies.get(self.cookie,'')
+        found=await self.verified(request,principal)
+        if not found:return None
+        user,row=found
         # Sign-out/revocation may race the upstream check. Bind only while the
         # same browser proof and session remain valid in one transaction.
         target=window_scope(self.scope,window_context(request));now=time.time()

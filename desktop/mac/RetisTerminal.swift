@@ -13,7 +13,9 @@
 // anything need to save, display a dialog to ask user if he want to save. the icon should display correctly"): before
 // a window closes or the app quits, the pages are asked what is unsaved (retisHost v2 `closing`), and the person chooses
 // Save, Don't Save or Cancel. The Dock icon shows the whole time the app runs; closing the last window leaves it
-// running, and its Dock icon and menu-bar item open the Terminal again.
+// running, and its Dock icon and menu-bar item open the Terminal again. When closing a Phema's window takes that Phema
+// out of the workspace (Separate windows) and its view keeps content in it, the person first chooses Close or Cancel
+// (Alvin, 2026-12-14); quitting keeps every window, so it never asks that.
 import Cocoa
 import Security
 import WebKit
@@ -79,6 +81,12 @@ private enum Words {
     static let stillSaving = t("仍在儲存", "仍在保存", "still saving")
     static let notApplied = t("變更尚未套用", "更改尚未应用", "changes not applied")
     static let dialog = t("對話框", "对话框", "Dialog")
+    static let close = t("關閉", "关闭", "Close")
+    static let closeThese = t("要關閉這些 Phema 嗎？", "要关闭这些 Phema 吗？", "Close these Phemas?")
+    static let closingRemoves = t("關閉會移除它保存的內容：", "关闭会移除它保存的内容：", "Closing removes what it keeps:")
+    static let goesToRecent = t("它會移到「最近關閉」，7 天內可原樣重新開啟。", "它会移到“最近关闭”，7 天内可原样重新打开。",
+                                "It goes to Recently closed, where you can reopen it as it was for 7 days.")
+    static func closePhema(_ name: String) -> String { t("要關閉 \(name) 嗎？", "要关闭 \(name) 吗？", "Close \(name)?") }
     static func saving(_ seconds: Int) -> String { t("儲存中… \(seconds) 秒", "保存中… \(seconds) 秒", "Saving… \(seconds) s") }
     static func couldntSave(_ reason: String) -> String {
         reason.isEmpty ? t("無法儲存", "无法保存", "couldn't save") : t("無法儲存：\(reason)", "无法保存：\(reason)", "couldn't save: \(reason)")
@@ -86,7 +94,8 @@ private enum Words {
 }
 
 /// One piece of unsaved work a page reported (Terminal web/unsaved-work.js): its Phema's or dialog's own title and what
-/// is unsaved, as the page gave them, with this app's own words around them.
+/// is unsaved, as the page gave them, with this app's own words around them. Kind `keeps` is apart: what a view keeps in
+/// its window, which closing that window removes; nothing saves it.
 private struct Unsaved {
     let id: String, kind: String, label: String, what: String, state: String, canSave: Bool
 
@@ -97,13 +106,13 @@ private struct Unsaved {
             return String(flat.prefix(limit))
         }
         guard let row = value as? [String: Any], let id = row["id"] as? String, !id.isEmpty, id.count <= 200,
-              let kind = row["kind"] as? String, ["view", "dialog", "workspace"].contains(kind) else { return nil }
+              let kind = row["kind"] as? String, ["view", "dialog", "workspace", "keeps"].contains(kind) else { return nil }
         self.id = id
         self.kind = kind
         label = text("label", 120)
         what = text("what", 200)
         state = text("state", 20)
-        canSave = row["canSave"] as? Bool == true
+        canSave = kind != "keeps" && row["canSave"] as? Bool == true
     }
 
     /// One line of the dialog; `reason` when its save just failed.
@@ -114,6 +123,7 @@ private struct Unsaved {
         case "dialog": line = (label.isEmpty ? Words.dialog : label) + " — " + Words.notApplied
         default: line = (label.isEmpty ? "Phema" : label) + (what.isEmpty ? "" : " — " + what)
         }
+        if kind == "keeps" { return line }
         if let reason { line += " (" + Words.couldntSave(reason) + ")" } else if !canSave { line += " (" + Words.openToSave + ")" }
         return line
     }
@@ -446,7 +456,8 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
     /// Before windows close or the app quits: every page concerned is asked what it holds unsaved (the Terminal page
     /// answers for its Phemas' windows too), and when anything is, the person chooses Save, Don't Save or Cancel.
     /// `done(true)` lets the close or quit go on. A page that doesn't answer in time (or is from before retisHost v2)
-    /// holds nothing to ask about.
+    /// holds nothing to ask about. Before that, when the close removes what a Phema's view keeps (`keeps` items, which a
+    /// page names only when it isn't `quitting`), the person chooses Close or Cancel.
     func confirmClose(_ scope: CloseScope, quitting: Bool, done: @escaping (Bool) -> Void) {
         guard !asking else { done(false); return }  // one question at a time
         var targets: [(HostWindow, String)] = []
@@ -461,14 +472,21 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
         record(["event": "close-asked", "quitting": quitting, "windows": targets.map { $0.0.role.rawValue }])
         var found: [(HostWindow, Unsaved)] = [], left = targets.count
         for (window, scope) in targets {
-            ask(window, ["step": "list", "scope": scope], timeout: 10) { value in
+            ask(window, ["step": "list", "scope": scope, "quitting": quitting], timeout: 10) { value in
                 let rows = (value as? [String: Any])?["items"] as? [Any] ?? []
                 found += rows.prefix(50).compactMap(Unsaved.init).map { (window, $0) }
                 left -= 1
                 guard left == 0 else { return }
                 self.record(["event": "unsaved", "items": found.map { ["id": $0.1.id, "kind": $0.1.kind, "line": $0.1.line()] }])
-                guard !found.isEmpty else { self.asking = false; done(true); return }
-                self.decide(found, quitting: quitting) { go in
+                let removing = quitting ? [] : found.filter { $0.1.kind == "keeps" }, unsaved = found.filter { $0.1.kind != "keeps" }
+                if !removing.isEmpty, !self.confirmRemove(removing) {
+                    self.asking = false
+                    self.record(["event": "close-answered", "go": false])
+                    done(false)
+                    return
+                }
+                guard !unsaved.isEmpty else { self.asking = false; done(true); return }
+                self.decide(unsaved, quitting: quitting) { go in
                     self.asking = false
                     self.record(["event": "close-answered", "go": go])
                     done(go)
@@ -522,20 +540,38 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
         }
     }
 
-    /// Shows the alert (or, in a developer run, takes the next scripted answer) and answers the button's index.
-    private func choose(title: String, lines: [String], buttons: [String]) -> Int {
+    /// What closing removes: each Phema and what its view keeps, that it goes to Recently closed, and Cancel or Close.
+    /// Cancel is the default button, so a stray Return keeps everything. True when the close may go on.
+    private func confirmRemove(_ items: [(HostWindow, Unsaved)]) -> Bool {
+        let names = Array(Set(items.map { $0.1.label }.filter { !$0.isEmpty }))
+        let title = names.count == 1 ? Words.closePhema(names[0]) : Words.closeThese
+        let lines = [Words.closingRemoves] + items.map { "• " + $0.1.line() } + [Words.goesToRecent]
+        return choose(title: title, lines: lines, buttons: [Words.cancel, Words.close], destructive: 1) == 1
+    }
+
+    /// Shows the alert (or, in a developer run, takes the next scripted answer) and answers the button's index. Three
+    /// buttons are Save, Cancel and Don't Save; two are Cancel and the close, `destructive` marking the close.
+    private func choose(title: String, lines: [String], buttons: [String], destructive: Int? = nil) -> Int {
         record(["event": "question", "title": title, "lines": lines, "buttons": buttons])
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = lines.joined(separator: "\n")
         for name in buttons { alert.addButton(withTitle: name) }
-        alert.buttons[1].keyEquivalent = "\u{1b}"
-        alert.buttons[2].keyEquivalent = "d"
-        alert.buttons[2].keyEquivalentModifierMask = .command
+        if buttons.count == 3 {
+            alert.buttons[1].keyEquivalent = "\u{1b}"
+            alert.buttons[2].keyEquivalent = "d"
+            alert.buttons[2].keyEquivalentModifierMask = .command
+        } else {
+            // Return is Cancel, in every language (AppKit treats a button titled "Cancel" apart only in English).
+            alert.buttons[0].keyEquivalent = "\r"
+            alert.buttons[1].keyEquivalent = ""
+        }
+        if let destructive, #available(macOS 11.0, *) { alert.buttons[destructive].hasDestructiveAction = true }
         if !scriptedAnswers.isEmpty {
             if let folder = pictures { picture(of: alert, in: folder) }
             let next = scriptedAnswers.removeFirst()
-            return ["save": 0, "show": 0, "cancel": 1, "discard": 2][next] ?? 1
+            let answers = buttons.count == 3 ? ["save": 0, "show": 0, "cancel": 1, "discard": 2] : ["cancel": 0, "close": 1]
+            return answers[next] ?? (buttons.count == 3 ? 1 : 0)
         }
         NSApp.activate(ignoringOtherApps: true)
         switch alert.runModal() {
@@ -976,6 +1012,19 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
         for button in buttons { alert.addButton(withTitle: button) }
         alert.accessoryView = field
         if let window = webView.window { alert.beginSheetModal(for: window, completionHandler: done) } else { done(alert.runModal()) }
+    }
+
+    // Calls (phemacast/agent_view/candidate/call.mjs): the Terminal's own page asks for the microphone and camera only
+    // after the person allowed it on the Terminal's card, so the app grants its own origin's main frame and nothing
+    // else: an agent view's confined frame, a sign-in page or any other site is refused. macOS still asks the person
+    // once for the app itself (NSMicrophoneUsageDescription, NSCameraUsageDescription). Checked in a WKWebView harness
+    // on macOS 26 (forum-call-spike, 2026-12-13); the screen goes through WebKit's own picker, not this delegate.
+    @available(macOS 12.0, *)
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let mine = frame.isMainFrame && isTerminal(origin) && all.contains { $0.web === webView }
+        record(["event": "media", "granted": mine, "type": type.rawValue])
+        decisionHandler(mine ? .grant : .deny)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo,

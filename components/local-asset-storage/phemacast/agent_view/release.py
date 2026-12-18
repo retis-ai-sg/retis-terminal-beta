@@ -14,8 +14,8 @@ import subprocess
 import tempfile
 
 from prompits.core.capabilities import digest
-from phemacast.agent_view.contracts import (MANIFEST, CONFINED_CAPABILITY, INTRO, UI, ai_action_extensions, intro_extensions, merge_ui,
-                                           live_rows_extension,
+from phemacast.agent_view.contracts import (AI_ACTION_MARKS, MANIFEST, CONFINED_CAPABILITY, INTRO, UI, ai_action_extensions, intro_extensions, merge_ui,
+                                           calls_extension, live_rows_extension,
                                            validate_manifest, verify_assets)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +43,8 @@ class ViewRelease:
     # Each AI action's English title -> {language: title}, for every language in contracts.AI_TITLE_LANGUAGES: the
     # container shows the person the title in its own language (contracts.ai_action_extensions refuses a gap).
     ai_titles: dict = field(default_factory=dict)
+    # Words on some of those actions for the container (contracts.AI_ACTION_MARKS): {action id: (word, ...)}.
+    ai_marks: dict = field(default_factory=dict)
     # A short first-open intro ({title, text} steps, phemacast:intro): the Terminal shows it once per account and again
     # from the window's How to Use. `intro_texts` maps each English title and text to {language: words}, for every
     # language in contracts.AI_TITLE_LANGUAGES; `intro_id` names this version of it (a new id shows it once more).
@@ -52,12 +54,18 @@ class ViewRelease:
     # The owner's answers name live rows (phemacast:live/1) the Terminal keeps current for this view only when its
     # manifest declares them (contracts.live_rows); a view that never streams leaves this off.
     live_rows: bool = False
+    # Calls the view asks its container to join (contracts.CALLS): {'servers': [wss:// origins], 'media': ['microphone',
+    # ...]}, the site's own media servers. A view that never joins a call leaves this empty.
+    calls: dict = field(default_factory=dict)
 
     files = {'script': 'view.js', 'style': 'view.css'}
 
     def ai_extensions(self):
         """The AI actions and their titles in every language, as manifest extensions; refuses an untranslated title."""
-        return ai_action_extensions(self.ai_actions, self.ai_titles)
+        offered = ai_action_extensions(self.ai_actions, self.ai_titles)
+        if self.ai_marks:
+            offered[AI_ACTION_MARKS] = {'version': '1.0.0', 'marks': {k: list(v) for k, v in self.ai_marks.items()}}
+        return offered
 
     def extensions(self):
         """Every manifest extension the release offers from its own fields: AI actions and the first-open intro, with
@@ -105,8 +113,10 @@ class ViewRelease:
         release = digest({'build': implementation, 'assets': {k: hashlib.sha256(v).hexdigest() for k, v in assets.items()},
                           'bindings': self.binding_list(), 'publisher': agent_id, 'origin': origin, 'view': self.view_id,
                           **({'aiActions': actions, 'aiTitles': self.ai_extensions()[UI]['messages']} if actions else {}),
+                          **({'aiMarks': offered[AI_ACTION_MARKS]['marks']} if self.ai_marks else {}),
                           **({'intro': offered[INTRO], 'introWords': offered[UI]['messages']} if INTRO in offered else {}),
-                          **({'liveRows': True} if self.live_rows else {})})
+                          **({'liveRows': True} if self.live_rows else {}),
+                          **({'calls': calls_extension(**self.calls)} if self.calls else {})})
         manifest = validate_manifest({
             'schema': MANIFEST, 'version': '1.0.0', 'publisher': {'agentId': agent_id, 'implementationDigest': implementation},
             'viewId': self.view_id, 'release': release, 'origin': origin,
@@ -118,7 +128,8 @@ class ViewRelease:
                            'confidentialRequiresEgressGuard': True},
             'extensions': {BINDINGS: {'version': '1.0.0', 'bindings': self.binding_list()},
                            'phemacast:view-release': {'executionOwner': self.owner, 'sourceHashes': hashes},
-                           **(live_rows_extension() if self.live_rows else {}), **offered}},
+                           **(live_rows_extension() if self.live_rows else {}),
+                           **(calls_extension(**self.calls) if self.calls else {}), **offered}},
             allow_local=True)
         verify_assets(manifest, assets)
         target = destination / release

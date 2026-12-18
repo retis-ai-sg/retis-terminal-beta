@@ -1,7 +1,6 @@
 """News-time opinion windows: personas first, then equally weighted events."""
 from datetime import datetime
 import math
-import hashlib
 import re
 import numpy as np
 
@@ -17,36 +16,6 @@ def seconds(value):
     date = datetime.fromisoformat(value.replace('Z', '+00:00'))
     if date.tzinfo is None: raise ValueError('Sentiment news timestamps require a time zone.')
     return date.timestamp()
-
-
-def opinion(row, instrument=None, *, timestamp_field=None):
-    """Normalize a source-owned raw opinion, without inventing missing confidence."""
-    value = row.get('sentiment_value')
-    confidence = row.get('confidence')
-    for subject in row.get('subject_sentiments', []):
-        if instrument and subject.get('subject', '').casefold() == instrument.casefold():
-            value = None if subject.get('score') is None else subject['score'] * 100
-            confidence = subject.get('confidence')
-            break
-    if value is None: return None
-    if type(value) not in (int, float) or not math.isfinite(value) or not -100 <= value <= 100:
-        raise ValueError('Sentiment values must use the published -100..100 scale.')
-    if confidence is not None and (type(confidence) not in (int, float) or not math.isfinite(confidence) or not 0 <= confidence <= 1):
-        raise ValueError('Sentiment confidence must be null or between zero and one.')
-    at = row.get(timestamp_field) if timestamp_field else row.get('occurred_at')
-    if not at:raise ValueError('Sentiment requires the source-published news timestamp.')
-    seconds(at)
-    # A whole-window summary is indexed at its completed news window.
-    if row.get('window_end') and seconds(at) < seconds(row['window_end']):
-        raise ValueError('Window sentiment cannot be available before its window ends.')
-    identity = row.get('news_id') or row.get('event_id') or row.get('event_key')
-    persona = row.get('persona_id')
-    if not identity or not persona: raise ValueError('Sentiment requires event and persona identities.')
-    identity=hashlib.sha256((str(row.get('source_id',''))+':'+str(identity)).encode()).hexdigest()
-    return {'timestamp': at, 'values': {'sentiment_value': value},
-            'sentiment': {'event_id': str(identity), 'persona_id': persona,
-                'confidence': confidence, 'title': row.get('title', ''),
-                'analysis_scope': row.get('analysis_scope', 'news')}}
 
 
 def windows(rows, timestamps, parameters):
@@ -101,13 +70,3 @@ def windows(rows, timestamps, parameters):
     return output
 
 
-def factor_series(name, factor, specification, observations, timestamps):
-    alias = (factor.get('inputs') or {'value': factor.get('input')})['value']
-    raw = specification['factors'][alias]
-    if 'source' not in raw or raw['field'] != 'sentiment_value':
-        raise ValueError('Sentiment calculations require a raw sentiment_value input with opinion metadata.')
-    from .catalog import resolve_parameters, CALCULATIONS
-    parameters = resolve_parameters(name, factor.get('parameters', {}))
-    values = windows(observations.get(raw['source'], []), timestamps, parameters)
-    component = parameters.get('component') or CALCULATIONS[name]['columns'][0]
-    return values[component]

@@ -27,11 +27,20 @@ export function workspaceHistoryValues(values){
  return Object.fromEntries(TIERS.map(([name])=>[name,Number(values[name])]));
 }
 
-// The year shows only for versions from another year.
-const when=stamp=>{const date=new Date(stamp*1000);return date.toLocaleString(currentLocale(),{...(date.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{}),month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});};
+// To the second, as two versions can be saved in one minute. The year shows only for versions from
+// another year.
+const when=stamp=>{const date=new Date(stamp*1000);return date.toLocaleString(currentLocale(),{...(date.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{}),month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});};
+
+// The workspace's name and page count recorded when the version was saved (workspace_history.py); versions saved before
+// it recorded them show neither.
+function aboutHTML(entry){
+ const name=typeof entry.workspace==='string'&&entry.workspace.trim()?entry.workspace:'',pages=Number.isInteger(entry.pages)&&entry.pages>=0?entry.pages:null;
+ if(!name&&pages===null)return '';
+ return html`<div class="workspace-history-about">${name?html`<b title="${esc(name)}" data-history-workspace>${esc(name)}</b>`:''}${pages===null?'':html`<span data-history-pages>${pages===1?label('1 page'):label('{0} pages',pages)}</span>`}</div>`;
+}
 
 function entryHTML(entry,current){
- return html`<li class="workspace-history-entry" data-history-revision="${entry.revision}"><figure class="workspace-history-picture" ${entry.picture?'data-history-picture':''}>${entry.picture?'':html`<span>${label('No picture')}</span>`}</figure><div class="workspace-history-meta"><time>${esc(when(entry.updatedAt))}</time>${current?html`<strong>${label('Current')}</strong>`:html`<button type="button" class="button" data-restore-revision="${entry.revision}">${label('Restore revision')}</button>`}</div></li>`;
+ return html`<li class="workspace-history-entry" data-history-revision="${entry.revision}"><figure class="workspace-history-picture" ${entry.picture?'data-history-picture':''}>${entry.picture?'':html`<span>${label('No picture')}</span>`}</figure>${aboutHTML(entry)}<div class="workspace-history-meta"><time>${esc(when(entry.updatedAt))}</time>${current?html`<strong>${label('Current')}</strong>`:html`<button type="button" class="button" data-restore-revision="${entry.revision}">${label('Restore revision')}</button>`}</div></li>`;
 }
 
 /** The Workspace history dialog: the current version and each kept version with its picture, newest first. */

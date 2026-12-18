@@ -7,7 +7,7 @@ const REF='analyst-local',MAX_TAG_RULES=8,MAX_SENT_RULES=16,MAX_STOCK_RULES=8,MA
 const REFRESH=[[1,'1 h'],[6,'6 h'],[24,'1 day'],[168,'1 week']];
 const EVERY=[[15,'15 min'],[30,'30 min'],[60,'1 h'],[180,'3 h'],[360,'6 h'],[1440,'1 day']],PERIODS=[1,2,3,4,6,12,24];
 const TAG=/^[\p{L}\p{N}_ .-]{1,30}$/u;
-const ZH={'Analyst Sentiment':'分析師情緒','Rules':'規則','How to Use':'使用說明','Refresh':'更新','AssetStorage':'檔案庫','Choose…':'請選擇…',
+const ZH={'Taiwan Stock, FX':'台股, 外匯','Taiwan Stock':'台股','Analyst Sentiment':'分析師情緒','Rules':'規則','How to Use':'使用說明','Refresh':'更新','AssetStorage':'檔案庫','Choose…':'請選擇…',
  'Rule':'規則','New rule':'新規則','Add rule':'新增規則','Tagging':'標記','Sentiment':'情緒','Stock':'個股',
  'Tagging: tag every new news item':'標記：為每則新新聞加上標籤','Sentiment: score a tag\'s news per period':'情緒：按時段為某標籤的新聞評分',
  'Stock: score each listed stock a news item names':'個股：為新聞提到的清單股票逐檔評分',
@@ -39,10 +39,13 @@ const ZH={'Analyst Sentiment':'分析師情緒','Rules':'規則','How to Use':'�
  '{0} list members':'{0} 個清單項目','Tagged news':'已標記新聞','Tags':'標籤','(none)':'（無）',
  'Recent stock scoring':'最近個股評分',
  'Scored {0} new items':'已評分 {0} 則新聞','{0} opinions':'{0} 筆看法','Scored news':'已評分新聞','no view':'無看法',
- 'Choose an analyst and a list, and an AssetStorage.':'請選擇分析師與清單，以及檔案庫。'};
+ 'Choose an analyst and a list, and an AssetStorage.':'請選擇分析師與清單，以及檔案庫。',
+ 'Named lists: {0} · rules: {1}':'具名清單 {0} 個 · 規則 {1} 條',
+ 'Named lists: {0} · rules: {1} · automatic: {2}, which keep running after closing (Terminal settings → Scheduled runs)':'具名清單 {0} 個 · 規則 {1} 條 · 自動執行 {2} 條，關閉後仍會繼續執行（終端設定 → 排程執行）'};
 // What the Local Analyst says when a run, a list check or a record cannot go on (run.py, scoring.py, lists.py), in a
 // Chinese viewer's words; one with a name, a number or another agent's own words in it is matched by its pattern.
-const SAID_ZH={'A named list this rule uses is missing; open the rule and choose its lists again.':'此規則使用的具名清單已不存在；請開啟規則並重新選擇清單。',
+const SAID_ZH={'Persona could not generate a response. Check its LLM connection and credentials.':'分析師暫時無法回應（它的 LLM 連線或憑證有問題），請稍後再試。',
+ 'A named list this rule uses is missing; open the rule and choose its lists again.':'此規則使用的具名清單已不存在；請開啟規則並重新選擇清單。',
  'The named list this rule uses is missing; open the rule and choose its list again.':'此規則使用的具名清單已不存在；請開啟規則並重新選擇清單。',
  'A tagging rule needs tags or named lists.':'標記規則需要標籤或具名清單。','no answer was returned':'沒有傳回任何回應',
  'Choose a Local Analyst operation.':'請選擇本機分析師的操作。','The Local Analyst returned no result.':'本機分析師沒有傳回結果。','unavailable':'目前無法使用',
@@ -57,14 +60,17 @@ const SAID_ZH={'A named list this rule uses is missing; open the rule and choose
  'The list URL answered with an unsupported compression.':'清單網址回應了不支援的壓縮格式。','The list is larger than 8 MB.':'清單超過 8 MB。',
  'The list is neither UTF-8 nor Big5 text.':'清單不是 UTF-8 或 Big5 文字。','Choose the column that has the names.':'請選擇含有名稱的欄位。',
  'The list has no rows: use a JSON array of objects, a {code: name} object, or CSV with a header.':'清單沒有資料列：請使用由物件組成的 JSON 陣列、{代碼: 名稱} 物件，或含標題列的 CSV。'};
-const SAID_ZH_PATTERNS=[[/^The list URL answered HTTP (\d{3})\.$/,m=>'清單網址回應 HTTP '+m[1]+'。'],
+// A run that saved nothing is refunded (run.py nothing_saved); a Persona whose LLM failed says so in its own words.
+const SAID_ZH_PATTERNS=[[/^Nothing was saved, so this run is refunded: (.+)$/s,(m,said)=>'沒有儲存任何結果，這次執行的點數會退回：'+said(m[1])],
+ [/^(.+?): Persona could not generate a response\. Check its LLM connection and credentials\.$/s,m=>m[1]+'：分析師暫時無法回應（它的 LLM 連線或憑證有問題），請稍後再試。'],
+ [/^The list URL answered HTTP (\d{3})\.$/,m=>'清單網址回應 HTTP '+m[1]+'。'],
  [/^The list "(.+)" has no entries\.$/,m=>'清單「'+m[1]+'」沒有項目。'],
  [/^The list "(.+?)" could not be read: (.+)$/s,(m,said)=>'無法讀取清單「'+m[1]+'」：'+said(m[2])],
  [/^The list URL could not be read: (.+)$/s,(m,said)=>'無法讀取清單網址：'+said(m[1])],
  [/^(.+?) did not answer: (.+)$/s,(m,said)=>said(m[1])+' 沒有回應：'+said(m[2])],
  [/^(.+?) gave no news: (.+)$/s,(m,said)=>said(m[1])+' 沒有提供新聞：'+said(m[2])]];
-const HELP_EN='Named lists say who or what news can be about: a static list you type (one per line: code, name, other names), or a dynamic list read from public URLs every hour, day or week, such as all Taiwan stocks; presets add Taiwan stocks, currencies and industries. A tagging rule has one analyst read the news from a source and tag every new item with the tags you list (for example Taiwan Stock, FX) and with the members of the lists you tick: names found in the text are confirmed by the analyst, and an item with a member also gets the list\'s name as a tag. A sentiment rule has one analyst score the news of one tag, one record per period (for example every 6 hours): a comment and a score from -100 to +100. A period with no tagged news gets no record. A stock rule has one analyst score each tagged news item for each member of one list it names (for example 2330.TW), from -100 to +100 with a confidence; the sentiment strategy templates in Strategy Monitor read these scores. Choose the kind of rule and its analyst, then Add rule; each rule has its own analyst. Analysts are the analyst personas this Terminal can use: on this computer, on a Plaza, or behind Pipeline. Tick Run automatically to run a rule on its own schedule while this Terminal window is signed in, even with this panel closed; Run now runs it once. Each analyst call costs that analyst\'s points. Records stay in the AssetStorage you choose; select a row to read its comment and articles.';
-const HELP_ZH='具名清單說明新聞可能涉及的對象：您輸入的固定清單（每行一項：代碼、名稱、其他名稱），或每小時、每天或每週從公開網址讀取的動態清單，例如全部台股；範本可加入台股、外匯幣別與產業別。標記規則讓一位分析師讀取某個來源的新聞，為每則新新聞加上您列出的標籤（例如 Taiwan Stock、FX）及您勾選清單中的項目：文中找到的名稱由分析師確認，含有清單項目的新聞也會加上該清單名稱作為標籤。情緒規則讓一位分析師為某個標籤的新聞評分，每個時段（例如每 6 小時）一筆：評論與 -100 到 +100 的分數；沒有標記新聞的時段不產生紀錄。個股情緒規則讓一位分析師為每則已標記新聞中、某個清單的每個項目（例如 2330.TW）評分，-100 到 +100 並附信心程度；策略監看的新聞情緒策略範本會讀取這些分數。選擇規則種類與分析師，再按「新增規則」；每條規則都有自己的分析師。分析師是此終端可用的分析師角色：在這台電腦、Plaza 上，或透過 Pipeline。勾選「自動執行」可在此終端視窗保持登入時依排程執行規則，即使關閉此面板；「立即執行」只執行一次。每次詢問分析師都會扣該分析師的點數。紀錄保存在您選擇的檔案庫；選取一列可閱讀評論與文章。';
+const HELP_EN='Named lists say who or what news can be about: a static list you type (one per line: code, name, other names), or a dynamic list read from public URLs every hour, day or week, such as all Taiwan stocks; presets add Taiwan stocks, currencies and industries. A tagging rule has one analyst read the news from a source and tag every new item with the tags you list (for example Taiwan Stock, FX) and with the members of the lists you tick: names found in the text are confirmed by the analyst, and an item with a member also gets the list\'s name as a tag. A sentiment rule has one analyst score the news of one tag, one record per period (for example every 6 hours): a comment and a score from -100 to +100. A period with no tagged news gets no record. A stock rule has one analyst score each tagged news item for each member of one list it names (for example 2330.TW), from -100 to +100 with a confidence; the sentiment strategy templates in Strategy Monitor read these scores. Choose the kind of rule and its analyst, then Add rule; each rule has its own analyst. Analysts are the analyst personas this Terminal can use: on this computer, on a Plaza, or behind Pipeline. Tick Run automatically to run a rule on its own schedule while this Terminal window is signed in, even with this panel closed; Run now runs it once. Each analyst call costs that analyst\'s points. Records stay in the AssetStorage you choose; select a row to read its comment and articles. The named lists, the rules and the AssetStorage you chose are kept in this window: closing it removes them, so the Terminal asks first. An Analyst Sentiment you closed is in Recently closed for 7 days, and in Workspace history. Rules that run automatically keep running after it closes; stop them in Terminal settings → Scheduled runs.';
+const HELP_ZH='具名清單說明新聞可能涉及的對象：您輸入的固定清單（每行一項：代碼、名稱、其他名稱），或每小時、每天或每週從公開網址讀取的動態清單，例如全部台股；範本可加入台股、外匯幣別與產業別。標記規則讓一位分析師讀取某個來源的新聞，為每則新新聞加上您列出的標籤（例如 Taiwan Stock、FX）及您勾選清單中的項目：文中找到的名稱由分析師確認，含有清單項目的新聞也會加上該清單名稱作為標籤。情緒規則讓一位分析師為某個標籤的新聞評分，每個時段（例如每 6 小時）一筆：評論與 -100 到 +100 的分數；沒有標記新聞的時段不產生紀錄。個股情緒規則讓一位分析師為每則已標記新聞中、某個清單的每個項目（例如 2330.TW）評分，-100 到 +100 並附信心程度；策略監看的新聞情緒策略範本會讀取這些分數。選擇規則種類與分析師，再按「新增規則」；每條規則都有自己的分析師。分析師是此終端可用的分析師角色：在這台電腦、Plaza 上，或透過 Pipeline。勾選「自動執行」可在此終端視窗保持登入時依排程執行規則，即使關閉此面板；「立即執行」只執行一次。每次詢問分析師都會扣該分析師的點數。紀錄保存在您選擇的檔案庫；選取一列可閱讀評論與文章。具名清單、規則與您選擇的檔案庫保存在這個視窗中：關閉視窗會移除它們，因此終端會先詢問。已關閉的分析師情緒可在「最近關閉」中找回（保留 7 天），也可在「工作區歷史」中找到。自動執行的規則在關閉後仍會繼續執行；請在「終端設定 → 排程執行」停止。';
 function mount(root,bridge){
  const context=bridge.context||{};const language=/^zh/i.test(context.locale||'')?'zh':'en';
  const t=(key,...values)=>{let text=language==='zh'?(ZH[key]||key):key;values.forEach((v,i)=>{text=text.replace('{'+i+'}',v);});return text;};
@@ -111,7 +117,7 @@ function mount(root,bridge){
  const recent=el('div','la-recent'),table=el('div','la-table'),detail=el('section','la-detail');detail.hidden=true;
  root.replaceChildren(bar,status,helpPanel,rulesPanel,recent,table,detail);
  const note=(text,error=false)=>{status.textContent=text;status.className='la-status'+(error?' la-error':'');};
- const stop=()=>{disposed=true;document.removeEventListener('phemacast:context',onContext);};
+ const stop=()=>{if(saidKeeps){saidKeeps='';try{bridge.keeps.set(null);}catch{}}disposed=true;document.removeEventListener('phemacast:context',onContext);};
  async function call(operation,parameters){
   const reply=await bridge.invoke({compositionReference:REF,sourceMode:'parameters',input:{operation,parameters,request_key:requestKey()}});
   if(reply&&reply.error)throw Error(said(reply.error));
@@ -173,7 +179,7 @@ function mount(root,bridge){
  function tagRow(rule,index,number){
   const c=choices||{analysts:[],news:[]},row=el('div','la-rule');
   const who=select('Analyst',c.analysts,rule.analyst,analystLabel,a=>a.agentId),news=select('News source',c.news,rule.news,s=>s.name+where(s),s=>s.agentId);
-  const tags=typed(el('input'),'Rule '+number);tags.type='text';tags.maxLength=400;tags.placeholder='Taiwan Stock, FX';tags.value=(rule.tags||[]).join(', ');
+  const tags=typed(el('input'),'Rule '+number);tags.type='text';tags.maxLength=400;tags.placeholder=t('Taiwan Stock, FX');tags.value=(rule.tags||[]).join(', ');
   const every=el('select');for(const [v,label] of EVERY)every.append(option(t(label),v));every.value=String(rule.every_minutes||60);
   const auto=el('input');auto.type='checkbox';auto.checked=!!rule.enabled;
   const now=btn('Run now'),drop=btn('Remove');
@@ -286,7 +292,7 @@ function mount(root,bridge){
  }
  function listRow(l,index){
   const box=el('div','la-list'),row=el('div','la-rule');
-  const name=typed(el('input'),l.name||'A new list');name.type='text';name.maxLength=30;name.value=l.name||'';name.placeholder='Taiwan Stock';
+  const name=typed(el('input'),l.name||'A new list');name.type='text';name.maxLength=30;name.value=l.name||'';name.placeholder=t('Taiwan Stock');
   const kind=el('select');kind.append(option(t('Typed in (static)'),'static'),option(t('Read from URLs (dynamic)'),'dynamic'));kind.value=l.kind||'static';
   const every=el('select');for(const [v,label] of REFRESH)every.append(option(t(label),v));every.value=String(l.refresh_hours||24);
   const status=el('span','la-hint',listStatus(l)),check=btn('Check'),edit=btn(editing.has(l.id)?'Done':'Edit'),drop=btn('Remove');
@@ -333,6 +339,21 @@ function mount(root,bridge){
   const c=choices||{stores:[]},kept=values.store,listed=[...c.stores,...(kept&&!c.stores.some(s=>s.agentId===kept.agentId)?[kept]:[])];
   store.replaceChildren(option(t('Choose…'),''),...listed.map(s=>option(s.name+where(s),s.agentId)));
   store.value=kept?kept.agentId:'';
+  tellKeeps();
+ }
+ // What closing this window removes (phemacastAgentView.keeps): the named lists and the rules it
+ // keeps in its parameters, told whenever they change. A rule that runs automatically is one of the Terminal's scheduled
+ // runs, which goes on after a close, so the line says so. A draft is not kept, and an older copy keeps no rules.
+ let saidKeeps='';
+ function tellKeeps(){
+  if(disposed||outdated||typeof bridge.keeps?.set!=='function')return;
+  const kept=['tag','sent','stock'].flatMap(kind=>(values[FIELD[kind]]||[]).filter(rule=>complete(kind,rule)).map(rule=>[kind,rule]));
+  const lists=keptLists().length,rules=kept.length;
+  const auto=kept.filter(([kind,rule])=>rule.enabled&&ready(kind,rule)||runs.some(r=>r.key===runKey(kind,rule)&&r.status!=='stopped')).length;
+  const what=!lists&&!rules?'':auto?t('Named lists: {0} · rules: {1} · automatic: {2}, which keep running after closing (Terminal settings → Scheduled runs)',lists,rules,auto)
+   :t('Named lists: {0} · rules: {1}',lists,rules);
+  if(what===saidKeeps)return;saidKeeps=what;
+  try{bridge.keeps.set(what?{what}:null);}catch{}
  }
  // Every rule of every kind, in the order they were added; rules kept before this view opened come first, by kind.
  function ordered(){

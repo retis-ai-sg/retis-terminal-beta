@@ -21,7 +21,7 @@ const ZH={'News Monitor':'新聞監測','Stories':'新聞','Story':'新聞','Hea
  'This view shows a snapshot; switch it to live content first.':'此視圖顯示快照；請先切換到即時內容。',
  'Show all':'全部顯示','Clear':'清除','No text kept for this story.':'這則新聞沒有保存內文。',
  'No story named "{0}".':'沒有名為「{0}」的新聞。','Follow':'跟隨'};
-const SAID_ZH={'Local Alerts is not running on this computer. Install or start it in Retis MAS Manager.':'這台電腦沒有執行本機警示。請在 Retis MAS Manager 安裝或啟動它。',
+const SAID_ZH={'This Terminal cannot save view parameters.':'此 Terminal 無法儲存檢視的參數。','Local Alerts is not running on this computer. Install or start it in Retis MAS Manager.':'這台電腦沒有執行本機警示。請在 Retis MAS Manager 安裝或啟動它。',
  'No analyst tags: start Local Analyst and give it a tagging rule.':'沒有分析師標記：請啟動本機分析師並設定標記規則。',
  'That article is no longer kept.':'這篇文章已不再保留。','Local Alerts did not add the alert.':'本機警示沒有新增警示。',
  'Choose a topic or type words first: alerts follow the stories analysts tag.':'請先選擇主題或輸入關鍵字：警示依分析師標記的報導。'};

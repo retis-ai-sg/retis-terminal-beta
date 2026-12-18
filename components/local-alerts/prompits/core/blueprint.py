@@ -110,11 +110,6 @@ class StructuredBlueprint(Pit):
         return str(self.address.pit_id)
 
     @property
-    def phema_id(self) -> str:
-        """Backward-compatible alias for the blueprint ID."""
-        return self.blueprint_id
-
-    @property
     def resolved_address(self) -> str:
         """Return the resolved address."""
         return self.directory_address or f"plaza://phema/{self.blueprint_id}"
@@ -138,41 +133,6 @@ class StructuredBlueprint(Pit):
             "resolution_mode": self.resolution_mode,
             "snapshot_cache_time": self.snapshot_cache_time,
             "meta": dict(self.meta),
-        }
-
-    def to_card(
-        self,
-        plaza_url: str = "",
-        *,
-        include_details: bool = True,
-        extra_meta: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        """Convert the value to card."""
-        if plaza_url:
-            self.address.register_plaza(plaza_url)
-        card_meta = {
-            **dict(self.meta),
-            "tags": list(self.tags),
-        }
-        if include_details:
-            card_meta["input_schema"] = dict(self.input_schema)
-            card_meta["output_schema"] = dict(self.output_schema)
-            card_meta["sections"] = [section.to_dict() for section in self.sections]
-        if extra_meta:
-            card_meta.update(dict(extra_meta))
-        return {
-            "name": self.name,
-            "description": self.description,
-            "owner": self.owner,
-            "address": self.resolved_address,
-            "pit_type": self.PIT_TYPE,
-            "agent_id": self.blueprint_id,
-            "resolution_mode": self.resolution_mode,
-            "snapshot_cache_time": self.snapshot_cache_time,
-            "tags": list(self.tags),
-            "pit_address": self.address.to_dict(),
-            "output_schema": dict(self.output_schema),
-            "meta": card_meta,
         }
 
     @classmethod

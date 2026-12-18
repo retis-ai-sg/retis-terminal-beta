@@ -31,7 +31,8 @@ A result:
   `symbols` (a list holding its symbol) or `list` (a list holding the item).
   Choosing an instrument offers these pages, opened already set to it.
 
-Nothing here knows a vendor, a page or finance: it checks and ranks.
+Nothing here knows a vendor, a page or finance: it checks and ranks. The owner of pages reads a page's codes, keywords
+and the kinds of item it takes with phemacast.core.page_search_terms, which ships nowhere.
 """
 from __future__ import annotations
 
@@ -54,6 +55,9 @@ MAX_CODES = 6
 MAX_KEYWORDS = 12
 TEXT = 160
 VALUE = 200
+# How the item goes into the page value: the item itself (no `as`), its symbol as text, a list holding its symbol, or
+# a list holding the item.
+FORMS = ('symbol', 'symbols', 'list')
 
 
 def pulse_record(kinds: Iterable[str], description: str = '') -> Dict[str, Any]:
@@ -243,71 +247,5 @@ def note_of(value: Any) -> str:
     return _text(value.get('note')) if isinstance(value, Mapping) and value.get('schema') == SCHEMA else ''
 
 
-def search_terms(phema: Any) -> Dict[str, List[str]]:
-    """The codes and keywords a Phema's owner publishes for search, in its composition's `phemacast:search`
-    extension: `{"codes": ["STK"], "keywords": ["個股"]}`. Empty lists when it publishes none."""
-    from .composition import composition
-    try:
-        extension = (composition(phema).get('extensions') or {}).get(EXTENSION)
-    except (ValueError, KeyError, TypeError, AttributeError):
-        extension = None
-    if not isinstance(extension, Mapping):
-        return {'codes': [], 'keywords': []}
-    codes = [code for code in extension.get('codes') or [] if isinstance(code, str) and CODE.fullmatch(code)]
-    keywords = [_text(word, 40) for word in extension.get('keywords') or [] if _text(word, 40)]
-    return {'codes': list(dict.fromkeys(codes))[:MAX_CODES], 'keywords': list(dict.fromkeys(keywords))[:MAX_KEYWORDS]}
-
-
-# Names of a page value that, without a declared port, take one instrument (a symbol or ticker as the source writes
-# it), or a list of them.
-INSTRUMENT_PARAMETERS = ('instrument', 'symbol', 'ticker')
-INSTRUMENTS_PARAMETERS = ('instruments', 'symbols', 'tickers')
-# How the item goes into the page value: the item itself (no `as`), its symbol as text, a list holding its symbol, or
-# a list holding the item.
-FORMS = ('symbol', 'symbols', 'list')
-
-
-def _port_form(kind: str, parameter: str, schema: Optional[Mapping[str, Any]]) -> Dict[str, str]:
-    """How a port's item goes into its page value: as text when the parameter `schema` says the value holds text (its
-    symbol, or a list holding its symbol), else the item itself, or a list holding it. A page whose list holds symbols
-    refused the whole item (walk on 28410, 2026-12-09: 個股頁 from an instrument's Open in)."""
-    properties = schema.get('properties') if isinstance(schema, Mapping) and isinstance(schema.get('properties'), Mapping) else {}
-    rule = properties.get(parameter) if isinstance(properties.get(parameter), Mapping) else {}
-    if kind == 'instruments':
-        items = rule.get('items') if isinstance(rule.get('items'), Mapping) else {}
-        return {'as': 'symbols'} if rule.get('type') == 'array' and items.get('type') == 'string' else {'as': 'list'}
-    return {'as': 'symbol'} if rule.get('type') == 'string' else {}
-
-
-def takes(phema: Any, schema: Optional[Mapping[str, Any]] = None) -> List[Dict[str, str]]:
-    """The kinds of item a page takes as input, with the page value each goes to. First what its `phemacast:ports`
-    subscribe to (`{"type": "instrument", "to": "/instrument"}`, or `instruments` for a list, which opens on the one
-    item); without ports, a text page value named instrument, symbol or ticker, or a list of text named instruments,
-    symbols or tickers, in its parameter `schema`."""
-    from .composition import composition
-    found: List[Dict[str, str]] = []
-    try:
-        ports = (composition(phema).get('extensions') or {}).get('phemacast:ports')
-    except (ValueError, KeyError, TypeError, AttributeError):
-        ports = None
-    for row in (ports or {}).get('subscribes') or [] if isinstance(ports, Mapping) else []:
-        if isinstance(row, Mapping) and row.get('type') in ('instrument', 'instruments') and isinstance(row.get('to'), str):
-            parameter = row['to'].lstrip('/')
-            if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', parameter):
-                found.append({'type': 'instrument', 'parameter': parameter, **_port_form(row['type'], parameter, schema)})
-    if not found and isinstance(schema, Mapping):
-        properties = schema.get('properties') if isinstance(schema.get('properties'), Mapping) else {}
-        for names, kind, form in ((INSTRUMENT_PARAMETERS, 'string', 'symbol'), (INSTRUMENTS_PARAMETERS, 'array', 'symbols')):
-            for name in names:
-                rule = properties.get(name)
-                if (isinstance(rule, Mapping) and rule.get('type', 'string') == kind and rule.get('readOnly') is not True
-                        and (kind == 'string' or (rule.get('items') or {}).get('type', 'string') == 'string')):
-                    found.append({'type': 'instrument', 'parameter': name, 'as': form})  # the page value is text
-                    break
-            if found:
-                break
-    return found[:4]
-
-
-__all__ = ['CODE', 'EXTENSION', 'FORMS', 'INSTRUMENT_PARAMETERS', 'INSTRUMENTS_PARAMETERS', 'KINDS', 'MAX_RESULTS', 'PULSE', 'SCHEMA', 'answer', 'folded',
-           'note_of', 'pulse_record', 'record_kinds', 'request', 'result', 'results_of', 'score', 'search_terms', 'takes']
+__all__ = ['CODE', 'EXTENSION', 'FORMS', 'KINDS', 'MAX_RESULTS', 'PULSE', 'SCHEMA', 'answer', 'folded', 'note_of', 'pulse_record',
+           'record_kinds', 'request', 'result', 'results_of', 'score']

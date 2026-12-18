@@ -5,7 +5,7 @@ import re
 import time
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
-from phemacast.network.service import install_local_resource
+from phemacast.network.resource_install import install_local_resource
 
 # One line per data request in the source's own log, so an error there has context. It names the model or dataset,
 # how many instruments and rows, the outcome and the time, never the instruments, values or keys.
@@ -34,15 +34,6 @@ def outcome(result):
     error = ADDRESS.sub(r'\1/…', str(result.get('error') or ''))[:300]
     failed = status in ('failed', 'not_executable', 'error') or bool(error)
     return failed, status + (f', {len(rows)} rows' if isinstance(rows, list) else '') + (': ' + error if error else '')
-
-
-def quote_streaming(source):
-    """What this source's quotes stream offers a Terminal: its models and how many symbols one subscription takes."""
-    if source.vendor_id == 'yfinance':
-        from .provider_runtime.yfinance import CAPABILITY
-    else:
-        from .provider_runtime.fugle import CAPABILITY
-    return {'schemas': list(CAPABILITY['schemas']), 'transport': 'local', 'maxSymbols': CAPABILITY['maxSymbols']}
 
 
 def streamed(card, streaming):
@@ -96,44 +87,20 @@ def source_local(source):
                 result = {**result, '_billing': {'points': 0, 'state': 'local-owner-grant', 'basis': 'resource-owner-approved-local-execution'}}
             return result
         handlers[pulse] = operation
-    streams = {}
-    if config.get('allowExecution') and source.vendor_id in ('yfinance', 'fugle'):
-        async def quote_stream(parameters, context):
-            if set(parameters) - {'schema', 'symbols', 'sequence'}:raise HTTPException(422, 'Unsupported stream parameters.')
-            if source.vendor_id == 'yfinance':
-                from .provider_runtime.yfinance import yahoo_events, symbols, SCHEMA
-                if parameters.get('schema') != SCHEMA:raise HTTPException(422, 'Unsupported quote schema.')
-                events = yahoo_events(symbols(parameters.get('symbols')), parameters.get('sequence'))
-            else:
-                import os
-                from .provider_runtime.fugle import fugle_events, stream_symbols, FUGLE_STREAM_SCHEMAS
-                if parameters.get('schema') not in FUGLE_STREAM_SCHEMAS:raise HTTPException(422, 'Unsupported quote schema.')
-                # Only an operator who owns the data serves it with their own key;
-                # everyone else's Terminal calls Fugle with its user's key.
-                if (getattr(source, '_config_data', None) or {}).get('operator_owned_data') is not True:raise HTTPException(409, 'Connect your own Fugle key in your Terminal; it calls Fugle directly.')
-                connection = source._credential_store.resolve_source('fugle') if source._credential_store else None
-                key = (connection or {}).get('api_key') or os.environ.get('FUGLE_MARKETDATA_API_KEY', '')
-                if not key:raise HTTPException(401, 'Resource owner must configure the vendor entitlement.')
-                events = fugle_events(stream_symbols(parameters.get('symbols')), parameters['schema'], key, parameters.get('sequence'))
-            try:
-                async for event in events:yield event
-            finally:await events.aclose()
-        streams['quotes'] = quote_stream
+    # A source that makes its own quotes stream on this computer (Local Virtual Data) passes it, and what it serves, in
+    # its extras; it runs only where execution is allowed, as data_fetch does.
+    streams = dict(extras.get('streams') or {}) if config.get('allowExecution') else {}
+    # A source that has a quotes stream of its own says what it offers (`stream_offer`) and serves it (`quote_stream`).
+    declared = getattr(source, 'stream_offer', None)
+    offer = declared() if config.get('allowExecution') and callable(declared) else None
+    if offer:
+        streams['quotes'] = source.quote_stream
     # The models the quotes stream serves, on this computer's card: a Terminal keeps a view's quotes current from it
     # (a live request) only where the card says so. The source publishes its own allowance (Alvin, 2026-12-03:
     # "no default limit, data source and consultant provide the information").
-    streaming = quote_streaming(source) if 'quotes' in streams else None
+    streaming = (offer or extras.get('streaming')) if 'quotes' in streams else None
     # Only a source that ships a reader passes its views and Phemas; every other source installs exactly as before.
     views = extras.get('views')
     shipped = {key: extras[key] for key in ('views', 'phemas') if extras.get(key)}
     source._local_resource = install_local_resource(source.app, config, lambda: streamed(public_card(source, views=bool(views)), streaming), handlers,
                                                     streams=streams, **shipped)
-
-
-def __getattr__(name):
-    # consultant_local belongs to the Data Consultant (attas.data_consultant_phemar.local_resource); this alias keeps
-    # old imports working without making a source load the Consultant.
-    if name == 'consultant_local':
-        from attas.data_consultant_phemar.local_resource import consultant_local
-        return consultant_local
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

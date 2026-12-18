@@ -24,7 +24,18 @@
 
    這是英文版 Windows 的畫面。
 
-4. 螢幕右下角的系統匣會出現 Retis Terminal 圖示（Windows 可能先把它收在 **^**「顯示隱藏的圖示」裡），瀏覽器會自動開啟 Retis Terminal。在圖示上按右鍵可以看到 Retis Terminal 的版本，以及 **開啟**、**檢查更新** 與 **結束**。第一次開啟時，Windows 也可能顯示「Windows 安全性警訊」，上面寫著 **Python**，也就是 Retis Terminal 附帶的 Python，請看 [Windows 防火牆](local-yfinance.md#windows-防火牆)。接著看 [第一次使用](first-run.md)。
+4. 螢幕右下角的系統匣會出現 Retis Terminal 圖示（Windows 可能先把它收在 **^**「顯示隱藏的圖示」裡），瀏覽器會自動開啟 Retis Terminal。在圖示上按右鍵可以看到 Retis Terminal 的版本，以及 **開啟**、**檢查更新** 與 **結束**。接著看 [第一次使用](first-run.md)。
+
+## Windows 防火牆
+
+Retis Terminal、Retis MAS 管理員和它安裝的程式只回應這台電腦上的程式，彼此也不經過網路就能找到對方。所以安裝或開啟 Retis Terminal、在 Retis MAS 管理員安裝程式時，Windows 都不會詢問防火牆。
+
+這台電腦第一次使用您的網路時，Windows 可能會顯示「Windows 安全性警訊」：也就是在 Retis MAS 管理員開啟 **與配對裝置分享**，或在 Retis Terminal 按 **探索** 尋找其他電腦時。警訊上寫的是 **Retis Terminal**，發行者 Retis AI Pte Ltd，路徑結尾是 `\Programs\Retis Terminal\python\RetisRuntime.exe` 或 `RetisRuntimeW.exe`。Windows 會詢問，是因為 Retis Terminal 這時會用 Bonjour（mDNS，UDP 埠 5353），讓這台電腦和您配對的手機與電腦找得到彼此。
+
+- **要和這個網路上的手機或其他電腦配對：** 勾選 **私人網路**、取消勾選 **公用網路**，再按 **允許存取**。如果您的 Windows 帳號不是系統管理員，Windows 會要求輸入系統管理員的密碼。
+- **不需要配對，或沒有系統管理員密碼：** 按 **取消**。Retis Terminal 和它的程式在這台電腦上照常運作，只是網路上的其他裝置找不到、也連不到這台電腦。之後想允許，請系統管理員開啟 **Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆 → 變更設定**，在 **Retis Terminal** 那一列勾選 **私人**。
+
+較早的版本會在第一次開啟 Retis Terminal 時詢問，警訊上寫的是 **Python**。更新會刪除那些回答所指的檔案，所以它們不再有作用；想清除它們，請看 [小提醒](#小提醒) 的 **移除**。
 
 ## 確認安裝檔沒有被改過（選用）
 
@@ -39,7 +50,7 @@ Get-FileHash "$env:USERPROFILE\Downloads\Retis-Terminal-Setup-<版本>.exe" -Alg
 ## 小提醒
 
 - **關掉瀏覽器分頁不會關閉 Retis Terminal。** 要再開啟，點系統匣圖示 → **開啟**。要完全結束，點 **結束**。
-- **Retis MAS 管理員會在登入時啟動。** Retis Terminal 附帶 Retis MAS 管理員，負責在這台電腦上安裝與執行程式，例如 [本機 yfinance](local-yfinance.md) 與 [本機 OpenStreetMap](local-openstreetmap.md)。它會在您登入 Windows 時啟動，並在背景持續執行，按 **結束** 關閉 Retis Terminal 後也一樣。Windows 會把它加入啟動應用程式（**設定 → 應用程式 → 啟動**）。Windows 可能會為 Retis Terminal 附帶的 Python 詢問一次網路存取權限，請看 [Windows 防火牆](local-yfinance.md#windows-防火牆)。
+- **Retis MAS 管理員會在登入時啟動。** Retis Terminal 附帶 Retis MAS 管理員，負責在這台電腦上安裝與執行程式，例如 [本機 yfinance](local-yfinance.md) 與 [本機 OpenStreetMap](local-openstreetmap.md)。它會在您登入 Windows 時啟動，並在背景持續執行，按 **結束** 關閉 Retis Terminal 後也一樣。Windows 會把它加入啟動應用程式（**設定 → 應用程式 → 啟動**）。
 - **更新：** Retis Terminal 開著時，每小時自動檢查一次新版本，新版本發布後約 13 小時內就會顯示；想立即檢查，在系統匣圖示的選單選 **檢查更新**，會告訴您已是最新版本，或提供新版本。有新版本時會跳出 **有新版本** 視窗，系統匣圖示的選單也會出現 **有新版本 … → 下載**。下載後執行新的安裝檔即可，您的資料和登入都會保留。
-- **移除：** 先在 Retis MAS 管理員移除本機 yfinance 與本機 OpenStreetMap，再到 **設定 → 應用程式**，找到 Retis Terminal 按 **解除安裝**。您的工作區保留在 `%LOCALAPPDATA%\Retis Terminal`，不需要時可一併刪除。如果 **設定 → 應用程式 → 啟動** 仍列出它，請把它關閉。如果您曾允許 Retis Terminal 附帶的 Python 通過 Windows 防火牆，解除安裝後這些防火牆規則仍會留著；程式移除後它們不再有作用。想移除的話（需要系統管理員權限）：開啟 **Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆 → 變更設定**，選取路徑（按 **詳細資料** 查看）在 `…\Programs\Retis Terminal\python` 下的 **Python** 或 **pythonw.exe** 項目，再按 **移除**。
+- **移除：** 先在 Retis MAS 管理員移除本機 yfinance 與本機 OpenStreetMap，再到 **設定 → 應用程式**，找到 Retis Terminal 按 **解除安裝**。您的工作區保留在 `%LOCALAPPDATA%\Retis Terminal`，不需要時可一併刪除。如果 **設定 → 應用程式 → 啟動** 仍列出它，請把它關閉。如果您曾允許 Retis Terminal 通過 Windows 防火牆，解除安裝後這些防火牆規則仍會留著；程式移除後它們不再有作用。想移除的話（需要系統管理員權限）：開啟 **Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆 → 變更設定**，選取路徑（按 **詳細資料** 查看）在 `…\Programs\Retis Terminal\python` 下的 **Retis Terminal**、**Python** 或 **pythonw.exe** 項目，再按 **移除**。
 - 如果 Windows 顯示「Windows 已保護您的電腦」，請看 [常見問題](faq.md#windows-已保護您的電腦)。

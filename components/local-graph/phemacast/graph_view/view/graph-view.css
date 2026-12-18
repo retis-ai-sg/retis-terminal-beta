@@ -1,0 +1,112 @@
+/* Graph View. The page fills its window (AGENTS.md "Fill the window"): the canvas and the inspector take the height the
+   toolbar, legend and tabs leave, and the inspector, the Table tab's panes and the Text tab scroll inside themselves.
+   The graph kit's styles (graph.css) and the list-detail kit's (list-detail.css) come before this. */
+:root,html{height:100%}
+body{height:100%;margin:0}
+body>main{height:100%}
+#graph-view{height:100%;font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+.gvw{--bg:#12151b;--surface:#181c24;--raised:#1f2430;--line:#2c3342;--text:#e6e9ef;--muted:#9aa3b2;--accent:#5aa9ff;
+ --accent-bg:rgba(90,169,255,.16);--danger:#ff6b6b;--chip:var(--accent-bg);--bad:var(--danger);
+ height:100%;box-sizing:border-box;display:flex;flex-direction:column;min-height:0;padding:4px 6px 6px;background:var(--bg);color:var(--text);
+ overflow:auto;container:gvwroot/inline-size}
+.gvw[data-theme=light]{--bg:#f6f7f9;--surface:#fff;--raised:#eef1f5;--line:#d7dce4;--text:#1d2330;--muted:#5d6676;--accent:#1f6fd1;
+ --accent-bg:rgba(31,111,209,.12);--danger:#c62828}
+.gvw button{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:5px;padding:2px 9px;cursor:pointer;white-space:nowrap}
+.gvw button:hover:not(:disabled){border-color:var(--accent)}
+.gvw button:disabled{opacity:.45;cursor:default}
+.gvw button[aria-pressed=true],.gvw button[aria-expanded=true]{background:var(--accent-bg);border-color:var(--accent)}
+.gvw button:focus-visible,.gvw-find:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+/* The kit's colour swatches keep their colour over the view's own button look. */
+.gvw .gv-swatch,.gvw .gv-swatch[aria-pressed=true]{padding:0;width:20px;height:20px;border-radius:50%;background:var(--gv-fill);border:2px solid var(--gv-edge)}
+.gvw .gv-swatch[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}
+.gvw-ghost{background:transparent!important}
+.gvw-muted{color:var(--muted)}
+.gvw-error{color:var(--danger)}
+/* The toolbar: actions, then the find box taking the room left. */
+.gvw-head{flex:none;display:flex;flex-direction:column;gap:4px;min-width:0}
+.gvw-tools{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0}
+.gvw-find{flex:1 1 200px;min-width:120px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:5px;
+ padding:2px 8px;box-sizing:border-box;-webkit-appearance:none;appearance:none}
+/* Menus: samples, stored graphs by place, and where to save. A long list of stored graphs scrolls inside the menu. */
+.gvw-menu{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:4px 8px 6px;max-height:40vh;overflow:auto}
+.gvw-menu-title{margin:0 0 2px;font-weight:600}
+.gvw-menu-group{display:flex;flex-direction:column;gap:2px;align-items:stretch}
+.gvw-menu-head{margin:6px 0 1px;font-size:11px;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line)}
+.gvw-pick{display:flex;justify-content:space-between;gap:12px;text-align:left;background:transparent!important;border-color:transparent!important}
+.gvw-pick:hover{background:var(--accent-bg)!important}
+.gvw-help{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:2px 10px;max-height:40vh;overflow:auto}
+.gvw-help p{margin:4px 0}
+.gvw-legend{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0}
+.gvw-legend:empty{display:none}
+.gvw [hidden]{display:none!important}
+/* The list-detail kit's fields (fieldsMarkup) in the inspector too, which sits outside the kit's .ld box. */
+.gvw{--ld-muted:var(--muted);--ld-line:var(--line);--ld-accent:var(--accent)}
+.gvw .ld-groups{gap:12px}
+/* The inspector draws each group of fields on its own, so the gap between groups is a margin. */
+.gvw .ld-groups+.ld-groups,.gvw .gvw-muted+.ld-groups{margin-top:12px}
+.gvw-gap{width:8px}
+.gvw-style{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:4px 8px 6px;display:flex;flex-direction:column;gap:4px}
+.gvw-style-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.gvw-style-row{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px;align-items:center}
+.gvw-swatches,.gvw-choices{display:flex;flex-wrap:wrap;gap:4px}
+/* The settings: node limits, each a row of choices. */
+.gvw-settings .gvw-style-row{grid-template-columns:150px minmax(0,1fr)}
+/* Tabs with the counts beside them. */
+.gvw-tabs{flex:none;display:flex;gap:2px;align-items:center;border-bottom:1px solid var(--line);margin-top:4px;min-width:0}
+.gvw-tabs [role=tab]{border-radius:5px 5px 0 0;border-bottom-color:transparent;background:transparent}
+.gvw-tabs [role=tab][aria-selected=true]{background:var(--surface);border-color:var(--line);border-bottom-color:var(--surface);font-weight:600}
+.gvw-status{flex:1 1 auto;min-width:0;text-align:right;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:8px}
+.gvw-note{flex:none;margin:3px 2px 0;font-size:12px;color:var(--muted)}
+.gvw-note.gvw-error{color:var(--danger)}
+/* The body takes what is left, and each tab fills it. */
+/* A window too short for the toolbar and a usable body scrolls the whole view rather than squeezing the body away. */
+.gvw-body{flex:1 1 0;min-height:160px;display:flex;flex-direction:column;position:relative}
+.gvw-pane{container:gvw/inline-size;flex:1 1 0;min-height:0;min-width:0;display:flex;flex-direction:column}
+.gvw-pane[hidden]{display:none}
+.gvw-split{flex:1 1 0;min-height:0;display:grid;grid-template-columns:minmax(240px,1fr) 6px minmax(200px,var(--gvw-inspector,300px));
+ grid-template-rows:minmax(0,1fr);border:1px solid var(--line);border-top:0;border-radius:0 0 6px 6px;background:var(--surface)}
+.gvw-canvas-box{position:relative;min-width:0;min-height:0}
+.gvw-canvas-box>.gvw-wait,.gvw-empty>.gvw-wait{position:absolute;left:8px;top:6px;margin:0;padding:2px 8px;border-radius:5px;background:var(--raised);border:1px solid var(--line);z-index:1}
+.gvw-bar{position:relative;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+.gvw-bar::before{content:"";position:absolute;top:0;bottom:0;left:2px;width:1px;background:var(--line)}
+.gvw-bar:hover::before,.gvw-dragging .gvw-bar::before{left:1px;width:3px;background:var(--accent);opacity:.6}
+.gvw-bar:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+/* Graph + Table: the canvas, a bar and the table side by side; the table's detail pane is the inspector, so the graph's
+   own inspector and its bar step aside. */
+.gvw-body[data-showing=both]{display:grid;grid-template-columns:minmax(240px,1fr) 6px minmax(320px,var(--gvw-side,520px));grid-template-rows:minmax(0,1fr)}
+.gvw-body[data-showing=both] .gvw-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.gvw-body[data-showing=both] .gvw-split>.gvw-bar,.gvw-body[data-showing=both] .gvw-inspector{display:none}
+.gvw-body[data-showing=both]>.gvw-pane[data-pane=table]{padding-top:0;border-top:1px solid var(--line)}
+.gvw-dragging{user-select:none;-webkit-user-select:none;cursor:col-resize}
+.gvw-inspector{min-width:0;min-height:0;overflow:auto;padding:6px 8px}
+.gvw-hint{margin:4px 0}
+.gvw-detail-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.gvw-kind{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.gvw-caption{font-size:14px;overflow-wrap:anywhere}
+.gvw-tags{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.gvw-tag{cursor:default}
+.gvw-actions{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px}
+.gvw-ends{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 6px}
+.gvw-ends button{max-width:45%;overflow:hidden;text-overflow:ellipsis}
+/* The Table tab is the list-detail kit; the Text tab is a plain text table that scrolls both ways. */
+.gvw-pane[data-pane=table]{padding-top:4px}
+.gvw-text{flex:1 1 0;min-height:0;margin:0;overflow:auto;padding:6px 8px;font:12px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;
+ background:var(--surface);border:1px solid var(--line);border-top:0;border-radius:0 0 6px 6px;white-space:pre}
+.gvw-w2{display:inline-block;width:2ch;text-align:center}
+/* Nothing open yet: the body says what to do, centred, with the same buttons. */
+.gvw-empty{flex:1 1 0;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:8px;text-align:center;
+ border:1px solid var(--line);border-top:0;border-radius:0 0 6px 6px;background:var(--surface);padding:12px;position:relative}
+.gvw-empty[hidden]{display:none}
+.gvw-empty-title{margin:0;font-size:14px}
+.gvw-empty-tools{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+/* A narrow window stacks Graph + Table: the canvas over the table. */
+@container gvwroot (max-width:700px){
+ .gvw-body[data-showing=both]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+ .gvw-body[data-showing=both]>.gvw-side-bar{display:none}
+}
+/* A narrow window stacks the canvas over the inspector. */
+@container gvw (max-width:560px){
+ .gvw-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)}
+ .gvw-bar{display:none}
+ .gvw-inspector{border-top:1px solid var(--line)}
+}

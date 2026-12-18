@@ -161,3 +161,7 @@ dialog.config-dialog>form{display:flex;flex-direction:column;flex:1 1 auto;min-w
 .unsaved-list [role="alert"]:empty{display:none}
 .unsaved-list [role="alert"]{color:#ff8a80;white-space:normal}
 .unsaved-dialog [data-wait]{margin:10px 0 0;font-size:12px}
+/* What a close removes (unsaved-prompt.js confirmRemove): what each Phema keeps reads whole, and where it can be reopened. */
+.keeps-dialog .config-dialog-body>p{margin:0 0 8px;font-size:13px}
+.keeps-dialog .unsaved-list li>span{white-space:normal}
+.keeps-dialog .keeps-note{margin:10px 0 0;color:#91a6b8;font-size:12px}

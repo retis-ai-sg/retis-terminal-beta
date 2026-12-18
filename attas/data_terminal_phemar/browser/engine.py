@@ -18,7 +18,6 @@ import re
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from fastapi.responses import StreamingResponse
 
 from attas.data_terminal_phemar.contracts import identifier, layout_operation
 from .interactions import interaction_parameters
@@ -174,10 +173,6 @@ class BrowserEngine:
 
     def settings_fingerprint(self, owner, include_selections=False):
         return hashlib.sha256(json.dumps([owner, self.terminal_window]).encode()).hexdigest()
-
-    def preferences(self, owner):
-        return {}
-
 
     def restore_results(self, instance, user):
         # Legacy observations are preserved in the migration export. Only the
@@ -471,24 +466,6 @@ class BrowserEngine:
                     instance['sequence'] += 1
                     self.jobs[id] = asyncio.create_task(self.run(instance, user))
                 return self.public(instance)
-        if len(parts) == 2 and parts[1] == 'events' and request.method == 'GET':
-            async def events():
-                instance['activeSubscribers'] += 1
-                sequence = -1
-                try:
-                    while id in self.instances:
-                        if await request.is_disconnected():
-                            break
-                        instance['leaseUntil'] = time.time() + 90
-                        if sequence != instance['sequence']:
-                            sequence = instance['sequence']
-                            yield f'id: {sequence}\nevent: update\ndata: {json.dumps(self.public(instance), allow_nan=False)}\n\n'
-                        else:
-                            yield ': heartbeat\n\n'
-                        await asyncio.sleep(2)
-                finally:
-                    instance['activeSubscribers'] -= 1
-            return StreamingResponse(events(), media_type='text/event-stream', headers={'X-Accel-Buffering': 'no'})
         if len(parts) == 2 and parts[1] == 'conversation' and request.method == 'POST':
             from .interactions import submit
             return await submit(self, instance, user, await request.json())

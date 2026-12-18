@@ -88,12 +88,13 @@ LIBRARY_SETTINGS = (
                             'as nomic-embed-text or bge-m3. Empty: a document is read only when it fits whole.',
                       'zh-Hant': '供本機對話的文件使用：這台電腦上模型伺服器已有的嵌入模型，例如 nomic-embed-text 或 bge-m3。'
                                  '留空則只在文件能整份放入時才讀取。'}},
-    {'id': 'library_folder', 'type': 'text', 'max_length': 400, 'default': '', 'pattern': r'(/|~/|[A-Za-z]:[\\/])[^\x00]{0,398}',
+    # Chosen in the MAS Manager's folder browser, never typed (Alvin, 2026-12-14: "browse the folder no manual input").
+    {'id': 'library_folder', 'type': 'folder', 'max_length': 400, 'default': '',
      'names': {'en': 'Office library folder', 'zh-Hant': '辦公室文件庫資料夾'},
      'descriptions': {'en': 'PDF, Word and text files everyone may ask about in Local Chat; each folder in it is a '
-                            'collection. Kept in Local AssetStorage. Empty: no library.',
+                            'collection. Kept in Local AssetStorage. Clear: no library.',
                       'zh-Hant': '大家可在本機對話中詢問的 PDF、Word 與文字檔；其中每個資料夾是一個集合。內容保存在本機資產儲存。'
-                                 '留空則不使用文件庫。'}},
+                                 '清除則不使用文件庫。'}},
 )
 
 

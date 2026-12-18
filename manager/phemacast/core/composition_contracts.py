@@ -1,5 +1,4 @@
 """Versioned, data-only contracts shared by media validators and publishers."""
-from copy import deepcopy
 
 TEXT = {'type':'string', 'maxLength':200000}
 # The setting a viewer panel keeps: the mode, the page's address, and a picture of at most 1024 px (base64); for a PDF,
@@ -51,6 +50,3 @@ from .controls import KINDS as _CONTROLS, RENDERERS as _RENDERERS, VERSION as _C
 CUSTOM_SCHEMAS.update({_RENDERERS[kind]:_control_schema(kind) for kind in _CONTROLS})
 # Renderer versions where they differ from the display renderers' 1.1.0.
 CUSTOM_VERSIONS={_RENDERERS[kind]:_CONTROL_VERSION for kind in _CONTROLS}
-
-def media_schema(kind):
- return deepcopy(MEDIA_SCHEMAS[kind])

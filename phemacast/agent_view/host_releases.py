@@ -12,12 +12,75 @@ SCHEMA='phemacast:agent-view-host-release/1'
 REFERENCE='phemacast:agent-view-host-release-ref/1'
 # Requested by the host's operation feedback relative to host.mjs.
 STYLE='owner-busy.css'
+# The media client the host loads only when a view joins a call (candidate/call.mjs): third-party code, so it is its own
+# file, built only from the packages the agent-view tools pin, with their notices beside it. Its digest and size are
+# built into host.mjs, which checks them before importing it.
+CALL_CLIENT='call-client.mjs'
+CALL_NOTICES='call-client-notices.txt'
+# The packages it may carry: LiveKit's ESM file already holds its own dependencies, so the notices cover the whole tree
+# its package.json files name (type-only @types packages aside), and nothing outside this list may appear in it.
+CALL_PACKAGES=frozenset({'livekit-client','@livekit/protocol','@livekit/mutex','@bufbuild/protobuf','events','jose','loglevel',
+    'machina','sdp','sdp-transform','tslib','typed-emitter','webrtc-adapter'})
 
 def esbuild_program(dependencies,*,windows=os.name=='nt'):
     # On Windows node_modules/.bin/esbuild is a shell script; npm puts the platform's own esbuild.exe beside it.
     modules=Path(dependencies)/'node_modules'
     found=sorted(modules.glob('@esbuild/win32-*/esbuild.exe')) if windows else []
     return str(found[0] if found else modules/'.bin/esbuild')
+
+def package_of(path,modules):
+    """The npm package (name, folder) a bundled file came from, or None when it is outside node_modules."""
+    try:parts=Path(path).resolve().relative_to(modules).parts
+    except ValueError:return None
+    name='/'.join(parts[:2]) if parts and parts[0].startswith('@') else (parts[0] if parts else '')
+    return (name,modules/name) if name and '..' not in parts else None
+
+def call_client_notices(packages):
+    """Each bundled package's name, version, licence and licence texts, as the call client's third-party notices."""
+    sections=['The Terminal\'s call client includes the following third-party software, unmodified, under their own licenses.\n']
+    for name,folder in sorted(packages.items()):
+        meta=json.loads((folder/'package.json').read_text(encoding='utf-8'))
+        sections.append('='*78+'\n'+name+' '+str(meta.get('version',''))+' — '+str(meta.get('license',''))+'\n'+str(meta.get('homepage') or '')+'\n')
+        texts=sorted(p for p in folder.iterdir() if p.is_file() and re.match(r'(?i)(licen[cs]e|copying|notice)',p.name))
+        for text in texts:
+            sections.append('--- '+text.name+' ---\n'+text.read_text(encoding='utf-8',errors='replace').strip()+'\n')
+        # A package that ships no licence file (@bufbuild/protobuf): the copyright and licence headers of its own files.
+        if not texts:
+            headers=[]
+            for code in sorted(folder.rglob('*.js')):
+                found=re.match(r'((?://[^\n]*\n)+)',code.read_text(encoding='utf-8',errors='replace'))
+                lines=[line[2:].strip() for line in found.group(1).splitlines()] if found else []
+                if not lines or not lines[0].startswith('Copyright'):continue
+                end=next((i for i,line in enumerate(lines) if line.endswith(('limitations under the License.','POSSIBILITY OF SUCH DAMAGE.'))),len(lines)-1)
+                header='\n'.join(lines[:end+1])
+                if header not in headers:headers.append(header)
+            if not headers:raise ValueError('The call client bundles a package with no licence text: '+name)
+            sections+=['--- header of its files ---\n'+header+'\n' for header in headers]
+    return '\n'.join(sections).encode()
+
+def build_call_client(esbuild,root,dependencies,temporary):
+    """call-client.mjs from the pinned packages only, and its notices; None when the tools pin no call client."""
+    modules=(Path(dependencies)/'node_modules').resolve()
+    if not (modules/'livekit-client/package.json').is_file():return None
+    output=Path(temporary)/CALL_CLIENT;meta=Path(temporary)/(CALL_CLIENT+'.json')
+    subprocess.run([esbuild,str(root/'phemacast/agent_view/candidate/call-client.mjs'),'--bundle','--format=esm','--minify','--legal-comments=none',
+        '--outfile='+str(output),'--metafile='+str(meta)],cwd=root,check=True,capture_output=True,env={**os.environ,'NODE_PATH':str(modules)})
+    inputs=[(root/path).resolve() for path in json.loads(meta.read_text(encoding='utf-8'))['inputs']];packages={};own=[]
+    for path in inputs:
+        found=package_of(path,modules)
+        if found is None:own.append(path);continue
+        if found[0] not in CALL_PACKAGES:raise ValueError('The call client may bundle only its pinned packages: '+found[0])
+        packages[found[0]]=found[1]
+    if any(not p.is_relative_to(root/'phemacast') for p in own):raise ValueError('A generic host cannot bundle application code.')
+    todo=list(packages)
+    while todo:
+        for name in json.loads((packages[todo.pop()]/'package.json').read_text(encoding='utf-8')).get('dependencies') or {}:
+            if name.startswith('@types/') or name in packages:continue
+            if name not in CALL_PACKAGES or not (modules/name/'package.json').is_file():raise ValueError('The call client may bundle only its pinned packages: '+name)
+            packages[name]=modules/name;todo.append(name)
+    rows=[{'name':name,'version':json.loads((folder/'package.json').read_text(encoding='utf-8')).get('version'),
+           'license':json.loads((folder/'package.json').read_text(encoding='utf-8')).get('license')} for name,folder in sorted(packages.items())]
+    return output.read_bytes(),call_client_notices(packages),own,rows
 
 def capture(*,source_root,dependencies,runtime_directory,destination):
     root=Path(source_root).resolve();destination=Path(destination).resolve()
@@ -31,17 +94,24 @@ def capture(*,source_root,dependencies,runtime_directory,destination):
     # release carries that stylesheet with its @import already inlined.
     with tempfile.TemporaryDirectory(dir=destination,prefix='.host-build-') as temporary:
         esbuild=esbuild_program(dependencies);inputs=[];built={}
-        for name,entry,flags in [('host.mjs',source/'renderer.mjs',['--format=esm']),(STYLE,root/'phemacast/operation_forms_candidate/owner-busy.css',[])]:
+        client=build_call_client(esbuild,root,dependencies,temporary)
+        if client:built[CALL_CLIENT],built[CALL_NOTICES]=client[0],client[1];inputs+=client[2]
+        # host.mjs checks the call client's digest and size before it imports it (renderer.callClientLoader).
+        define=['--define:PHEMACAST_CALL_CLIENT='+json.dumps({'digest':hashlib.sha256(client[0]).hexdigest(),'bytes':len(client[0])})] if client else []
+        for name,entry,flags in [('host.mjs',source/'renderer.mjs',['--format=esm',*define]),(STYLE,root/'phemacast/operation_forms_candidate/owner-busy.css',[])]:
             output=Path(temporary)/name;meta=Path(temporary)/(name+'.json')
             subprocess.run([esbuild,str(entry),'--bundle',*flags,'--minify','--outfile='+str(output),'--metafile='+str(meta)],cwd=root,check=True,capture_output=True)
-            built[name]=output.read_bytes();inputs+=[(root/path).resolve() for path in json.loads(meta.read_text(encoding='utf-8'))['inputs']]
+            # esbuild lists an object-valued define as a virtual input; only the call client's own is expected.
+            built[name]=output.read_bytes();inputs+=[(root/path).resolve() for path in json.loads(meta.read_text(encoding='utf-8'))['inputs'] if path!='<define:PHEMACAST_CALL_CLIENT>']
         if any(not any(p.is_relative_to(root/layer) for layer in ('phemacast','prompits')) for p in inputs):raise ValueError('A generic host cannot bundle application code.')
         # Named with '/' on every system, so a build on Windows names its release as the downloaded app does.
         hashes={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
     code=built['host.mjs']
     material={'schema':SCHEMA,'version':'1.0.0','module':{'file':'host.mjs','digest':hashlib.sha256(code).hexdigest(),'bytes':len(code)},
         'styles':{STYLE:{'digest':hashlib.sha256(built[STYLE]).hexdigest(),'bytes':len(built[STYLE])}},
-        'runtime':{'digest':runtime.digest},'sourceHashes':hashes}
+        'runtime':{'digest':runtime.digest},'sourceHashes':hashes,
+        **({'callClient':{'file':CALL_CLIENT,'digest':hashlib.sha256(built[CALL_CLIENT]).hexdigest(),'bytes':len(built[CALL_CLIENT]),
+            'packages':client[3],'notices':{'file':CALL_NOTICES,'digest':hashlib.sha256(built[CALL_NOTICES]).hexdigest(),'bytes':len(built[CALL_NOTICES])}}} if client else {})}
     identity=digest(material);manifest={**material,'release':identity}
     directory=destination/identity;directory.mkdir(exist_ok=True,mode=0o700)
     for name,data in {**built,'manifest.json':json.dumps(manifest,sort_keys=True,indent=2).encode()}.items():
@@ -114,6 +184,17 @@ class HostReleases:
         if len(code)!=manifest['module']['bytes'] or hashlib.sha256(code).hexdigest()!=manifest['module']['digest']:
             raise PermissionError('Approved host code changed.')
         return code
+
+    def call_client(self,identity,name=CALL_CLIENT):
+        """The release's call client or its notices, checked against its manifest; KeyError when it carries none."""
+        manifest,directory,_=self.load(identity)
+        entry=manifest.get('callClient')
+        if not isinstance(entry,dict):raise KeyError('This host release carries no call client.')
+        entry=entry if name==CALL_CLIENT else entry.get('notices') if name==CALL_NOTICES else None
+        if not isinstance(entry,dict) or entry.get('file')!=name or not 1<=entry.get('bytes',0)<=2000000:raise KeyError('No such call client file.')
+        data=(directory/name).read_bytes()
+        if len(data)!=entry['bytes'] or hashlib.sha256(data).hexdigest()!=entry['digest']:raise PermissionError('Approved call client changed.')
+        return data
 
     def style(self,identity,name):
         manifest,directory,_=self.load(identity)

@@ -16,11 +16,43 @@ const failures={
  'source-unavailable':'The source is unavailable.',
  'source-busy':'The source is busy. Wait for its current request to finish.',
  'site-busy':'The site is busy. Try again shortly.',
+ 'ai-points-limit':'This step would pass the points AI apps may spend today in this Terminal window. Raise the limit in Settings → AI apps, or allow more points when the AI app asks.',
  'source-timeout':'The source timed out. Check its result before retrying.',
  'source-failed':'The source failed before returning a verified result.',
 };
 const scopeParts=state=>[state.parameterValues||{},state.instrumentOverrides||{},state.contentOverrides||{},state.entry?.design?.params||{}];
 const mountScope=state=>encoded([state.generation??null,...scopeParts(state)]);
+// A page's reads, capped (Alvin, 2026-12-14: "if the page is polling data, it should be capped"). Every view on one page
+// (a Stock page holds about a dozen) reads the same instance, and each used to read it whole on its own timers: two
+// Stock pages made about 900 reads a minute. Now the views on a page share one reader: a read of page values takes an
+// answer up to 2 s old (15 s while the Terminal is hidden), a call waiting for its result one up to 250 ms old, so a
+// page reads at most once each 2 s for its values and four times a second while calls wait, however many views poll.
+// Every other read (a call's own checks, a snapshot, a run) reads afresh, and any write by a view on the page drops
+// the shared answer, so a view still sees its own change. A page value the Terminal itself changes (its settings
+// panel, a linked page) reaches the views within the cap.
+export const PAGE_VALUES_MS=2000,HIDDEN_PAGE_VALUES_MS=15000,RESULT_MS=250;
+const pageValuesAge=()=>globalThis.document?.hidden===true?HIDDEN_PAGE_VALUES_MS:PAGE_VALUES_MS;
+const shared=new WeakMap();  // the container's request adapter -> Map(instance id -> {at, promise})
+function sharedRead(request,id,maxAge){
+ let reads=shared.get(request);if(!reads)shared.set(request,reads=new Map());
+ const now=Date.now(),known=reads.get(id);
+ // An answer, or a read on its way, started less than maxAge ago serves this read too.
+ if(known&&now-known.at<maxAge)return known.promise;
+ for(const [key,entry] of reads)if(now-entry.at>60000)reads.delete(key);
+ const entry={at:now};
+ entry.promise=Promise.resolve().then(()=>request('/api/instances/'+encodeURIComponent(id))).catch(error=>{if(reads.get(id)===entry)reads.delete(id);throw error;});
+ reads.set(id,entry);return entry.promise;
+}
+const forgetRead=(request,id)=>{shared.get(request)?.delete(id);};
+// A shared answer is hashed once, however many views on the page check it.
+const hashes=new WeakMap();
+function hashed(state,kind,make){
+ let known=hashes.get(state);if(!known)hashes.set(state,known=new Map());
+ if(!known.has(kind))known.set(kind,sha256(make(state)));
+ return known.get(kind);
+}
+const phemaHash=state=>state&&typeof state==='object'?hashed(state,'phema',value=>encoded(value.phema)):sha256(encoded(state?.phema));
+const scopeHash=state=>state&&typeof state==='object'?hashed(state,'scope',mountScope):sha256(mountScope(state));
 // Page settings that no "$param" in the Phema binds are values Phemars on the page keep for themselves (a Monitor's
 // tab, the backtest it shows). One view saving one must not disconnect the others: they read settings when they need
 // them. A bound input (a page's instruments) is part of every view's mount, so changing it still asks for a reload.
@@ -71,6 +103,38 @@ function content(phema,path){
  for(const component of path){const composition=value?.sections?.flatMap(section=>section.content||[]).find(item=>item.type==='phemacast:composition');value=composition?.components?.find(item=>item.id===component)?.phema;}
  const composition=value?.sections?.flatMap(section=>section.content||[]).find(item=>item.type==='phemacast:composition');
  if(!composition)throw Error('Mounted composition is unavailable.');return composition;
+}
+// The views on one page share its live route. The route carries every reference's rows and each
+// view keeps only its own (deliverLive), so one connection serves them all. A browser keeps six connections per host:
+// a page split into five live views held five of them while it was open, and the container's other reads waited
+// behind them until they timed out.
+const liveLinks=new WeakMap();  // the container's `lines` -> route path -> {listeners, latest, abort}
+/** Join the shared connection to `path`, opening it for the first view: each reference's latest line first, then each
+ * line as it comes. It resolves when the connection ends and rejects when it fails, for every view on it. `signal`
+ * makes only this view leave; the connection closes once the last view has left. */
+function joinLive(lines,path,{signal,onLine}){
+ let paths=liveLinks.get(lines);if(!paths)liveLinks.set(lines,paths=new Map());
+ return new Promise((resolve,reject)=>{
+  if(signal?.aborted){reject(signal.reason);return;}
+  let link=paths.get(path);
+  if(!link){
+   const own=link={listeners:new Set(),latest:new Map(),abort:new AbortController()};paths.set(path,own);
+   const end=error=>{if(paths.get(path)===own)paths.delete(path);const left=[...own.listeners];own.listeners.clear();for(const each of left)each.done(error);};
+   Promise.resolve().then(()=>lines(path,{signal:own.abort.signal,onLine:line=>{
+    // A view that joins later starts from each reference's latest line, as a connection of its own would.
+    if(line&&typeof line==='object'&&typeof line.reference==='string')own.latest.set(line.reference,line);
+    for(const each of [...own.listeners])try{each.onLine(line);}catch{}
+   }})).then(()=>end(null),end);
+  }
+  const listener={onLine,done:error=>{signal?.removeEventListener('abort',leave);if(error)reject(error);else resolve();}};
+  function leave(){
+   if(!link.listeners.delete(listener))return;
+   if(!link.listeners.size){if(paths.get(path)===link)paths.delete(path);link.abort.abort();}
+   reject(signal.reason);
+  }
+  link.listeners.add(listener);signal?.addEventListener('abort',leave,{once:true});
+  for(const line of link.latest.values())try{onLine(line);}catch{}
+ });
 }
 export class CompositionViewChannel{
  constructor({request,instance,prefix='',reference,timeoutMs=255000,onStale=()=>{},parameters=null,panels=null,lines=null}){
@@ -134,7 +198,8 @@ export class CompositionViewChannel{
  async parameters(){
   if(this.closed)throw this.stale();
   await this.writing;
-  const read=async()=>{const state=await this.read();return {values:withDefaults(state,state.parameterValues)};};
+  // The page's values, as the views on the page share them (sharedRead): at most PAGE_VALUES_MS old.
+  const read=async()=>{const state=await this.read(pageValuesAge());return {values:withDefaults(state,state.parameterValues)};};
   if((await this.current()).remoteId===this.remoteId)return read();
   return this.queued(read);
  }
@@ -147,7 +212,8 @@ export class CompositionViewChannel{
   const write=this.queued(async()=>{
    const before=await this.read(),expected={...(before.parameterValues||{})};
    for(const [key,value] of Object.entries(values)){if(value===null)delete expected[key];else expected[key]=structuredClone(value);}
-   await this.updateParameters(structuredClone(values));
+   forgetRead(this.request,this.remoteId);
+   try{await this.updateParameters(structuredClone(values));}finally{forgetRead(this.request,this.remoteId);}
    return {values:withDefaults(before,await this.adopt(expected))};
   });
   // A read waits for the writes before it (parameters), never for the view's calls.
@@ -186,7 +252,7 @@ export class CompositionViewChannel{
   for(;;){
    if(this.closed)throw this.stale();
    const current=await this.current();
-   const value=await this.request('/api/instances/'+encodeURIComponent(current.remoteId));
+   const value=await sharedRead(this.request,current.remoteId,0);
    const state=value.state||value;
    if((state.sourceMode||'parameters')!==this.reference.sourceMode)throw this.stale('The Phema source mode changed. Reload this view.');
    if(encoded(state.parameterValues||{})===want){
@@ -208,7 +274,7 @@ export class CompositionViewChannel{
   const path=(this.prefix?this.prefix+'/':'')+value.compositionReference;
   return this.queued(async()=>{
    await this.read();
-   const saved=await this.request('/api/instances/'+encodeURIComponent(this.remoteId)+'/content',{method:'POST',
+   const saved=await this.write('/api/instances/'+encodeURIComponent(this.remoteId)+'/content',{method:'POST',
     body:{operation:'capture',references:[path],receipt:value.receipt,...(label?{label}:{})}});
    return {snapshotId:saved.snapshotId};
   });
@@ -224,7 +290,7 @@ export class CompositionViewChannel{
  async kept(operation,value){
   if(this.closed)throw this.stale();
   const key=value?.key;if(typeof key!=='string'||!/^[A-Za-z0-9_.:-]{1,128}$/.test(key))throw Error('Name the kept result.');
-  return this.request('/api/instances/'+encodeURIComponent(this.remoteId)+'/kept',{method:'POST',
+  return this.write('/api/instances/'+encodeURIComponent(this.remoteId)+'/kept',{method:'POST',
    body:{operation,key,...(operation==='write'?{value:value.value}:{}),...(this.release?{release:this.release}:{})}});
  }
  /** Results saved for its instance's Phema, newest first: the ones this view saved, and whole-window snapshots (saved
@@ -245,7 +311,7 @@ export class CompositionViewChannel{
   const id=value?.id;if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw Error('Choose a saved result.');
   return this.queued(async()=>{
    await this.read();
-   const saved=await this.request('/api/instances/'+encodeURIComponent(this.remoteId)+'/content',{method:'POST',body:{operation:'view',snapshotId:id}});
+   const saved=await this.write('/api/instances/'+encodeURIComponent(this.remoteId)+'/content',{method:'POST',body:{operation:'view',snapshotId:id}});
    const paths=this.paths(),results=Object.fromEntries(Object.entries(saved.results||{}).filter(([path])=>paths.has(path))
     .map(([path,result])=>[path.slice(this.prefix?this.prefix.length+1:0),result]));
    if(!Object.keys(results).length)throw Error('That saved result belongs to another view.');
@@ -256,14 +322,16 @@ export class CompositionViewChannel{
  /** Ask this Terminal to call one declared reference on a timer, as this viewer, even with no view open.
   * Starting a run with an existing key replaces its inputs and keeps its carry-over value. */
  async schedule(value){
-  const fields=['compositionReference','key','label','everySeconds','input','keyField','carry'];
+  // `notices` (release 0.3 #2, T5-4): where the run's results list notices, where they go and the style off this
+  // computer; the Terminal keeps them and hands them to this computer's Retis MAS Manager.
+  const fields=['compositionReference','key','label','everySeconds','input','keyField','carry','notices'];
   if(!value||typeof value!=='object'||Object.keys(value).some(key=>!fields.includes(key))||!this.bindings.has(value.compositionReference))throw Error('Schedule a declared composition reference.');
-  if(encoded(value.input??null).length>200000||encoded(value.carry??null).length>200000)throw Error('Run inputs exceed the bound.');
-  noSecrets(value.input);noSecrets(value.carry);
+  if(encoded(value.input??null).length>200000||encoded(value.carry??null).length>200000||encoded(value.notices??null).length>4000)throw Error('Run inputs exceed the bound.');
+  noSecrets(value.input);noSecrets(value.carry);noSecrets(value.notices);
   const {compositionReference,...run}=value;
   return this.queued(async()=>{
    await this.read();
-   return this.visible(await this.request(this.runsPath(),{method:'POST',body:{...run,reference:this.pathOf(compositionReference)}}));
+   return this.visible(await this.write(this.runsPath(),{method:'POST',body:{...run,reference:this.pathOf(compositionReference)}}));
   });
  }
  /** This view's runs: those of its own declared references, with each one's latest result.
@@ -281,6 +349,13 @@ export class CompositionViewChannel{
   const value=await this.request(this.runsPath()),paths=this.paths();
   return {runs:(value.runs||[]).filter(run=>paths.has(run.reference)).map(run=>this.visible(run))};
  }
+ /** The destinations this computer's Retis MAS Manager linked for messages off the computer (id, kind, masked label
+  * and state), so a view offers only those for a run's notices. Read-only. */
+ async notifyDestinations(){
+  if(this.closed)throw this.stale();
+  const value=await this.request('/api/notices/destinations');
+  return {destinations:(value.destinations||[]).map(({id,kind,label,state})=>({id,kind,label,state}))};
+ }
  /** One call of a running run now, with this call's inputs; its result continues the run's carry-over. */
  async runNow(value){
   if(!value||typeof value!=='object'||Object.keys(value).some(key=>!['id','input'].includes(key))||!/^[a-f0-9]{32}$/.test(value.id||''))throw Error('Choose a run of this view.');
@@ -288,7 +363,7 @@ export class CompositionViewChannel{
   noSecrets(value.input);
   return this.queued(async()=>{
    await this.read();
-   return this.visible(await this.request(this.runsPath()+'/'+value.id+'/now',{method:'POST',body:{input:value.input}}));
+   return this.visible(await this.write(this.runsPath()+'/'+value.id+'/now',{method:'POST',body:{input:value.input}}));
   });
  }
  /** Stop a run; `forget` also removes it with its carry-over and latest result. */
@@ -296,7 +371,7 @@ export class CompositionViewChannel{
   if(!value||typeof value!=='object'||Object.keys(value).some(key=>!['id','forget'].includes(key))||!/^[a-f0-9]{32}$/.test(value.id||''))throw Error('Choose a run of this view.');
   return this.queued(async()=>{
    await this.read();
-   return this.visible(await this.request(this.runsPath()+'/'+value.id+'/stop',{method:'POST',body:{forget:value.forget===true}}));
+   return this.visible(await this.write(this.runsPath()+'/'+value.id+'/stop',{method:'POST',body:{forget:value.forget===true}}));
   });
  }
  runsPath(){return '/api/instances/'+encodeURIComponent(this.remoteId)+'/runs';}
@@ -306,6 +381,11 @@ export class CompositionViewChannel{
   noSecrets(run);
   const {reference,...rest}=run||{};
   return reference?{...rest,compositionReference:reference.slice(this.prefix?this.prefix.length+1:0)}:rest;
+ }
+ /** A write to this view's instance: the page's shared answer is dropped before and after it, so the next read sees it. */
+ async write(path,options){
+  const request=this.request,id=this.remoteId;forgetRead(request,id);
+  try{return await request(path,options);}finally{forgetRead(request,id);}
  }
  stale(message=STALE){this.onStale();return Error(message);}
  async current(){
@@ -329,15 +409,16 @@ export class CompositionViewChannel{
    await sha256(encoded(state.phema))!==this.phemaDigest||await sha256(encoded(scopeParts(state)))!==this.mountDigest&&!await this.keptOnly(state))throw this.stale();
   this.remoteId=current.remoteId;this.scopeDigest=await sha256(mountScope(state));this.generation=state.generation??null;this.mountDigest=await sha256(encoded(scopeParts(state)));
  }
- async read(){
+ /** The instance's state: a fresh read, or with `maxAge` an answer the page's views share (sharedRead). */
+ async read(maxAge=0){
   if(this.closed)throw this.stale();
   const current=await this.current();
   if(current.remoteId!==this.remoteId)await this.rebind(current);
-  const value=await this.request('/api/instances/'+encodeURIComponent(this.remoteId));
+  const value=await sharedRead(this.request,this.remoteId,maxAge);
   const state=value.state||value;
   if((state.sourceMode||'parameters')!==this.reference.sourceMode)throw this.stale('The Phema source mode changed. Reload this view.');
-  if(this.phemaDigest&&await sha256(encoded(state.phema))!==this.phemaDigest)throw this.stale('The Phema changed. Reload this view before another operation.');
-  if(this.scopeDigest&&await sha256(mountScope(state))!==this.scopeDigest){
+  if(this.phemaDigest&&await phemaHash(state)!==this.phemaDigest)throw this.stale('The Phema changed. Reload this view before another operation.');
+  if(this.scopeDigest&&await scopeHash(state)!==this.scopeDigest){
    if(!await this.keptOnly(state))throw this.stale('The mounted parameters or generation changed. Reload this view before another operation.');
    this.scopeDigest=await sha256(mountScope(state));this.generation=state.generation??null;this.mountDigest=await sha256(encoded(scopeParts(state)));
   }
@@ -376,18 +457,18 @@ export class CompositionViewChannel{
    // A lost POST acknowledgement cannot prove that nothing was dispatched.
    // Observe its exact receipt; never send the mutation again.
    record.dispatched=true;
-   try{await this.request('/api/instances/'+encodeURIComponent(this.remoteId)+'/content',{
+   try{await this.write('/api/instances/'+encodeURIComponent(this.remoteId)+'/content',{
     method:'POST',body:{operation:'interact',references:[path],inputs:message.input}});}
    catch(error){
     if(!transient(error)){if([400,401,403,404,409,413,422].includes(error?.status))this.pending.delete(id);throw error;}
    }
    while(Date.now()<deadline){
     let state;
-    try{state=await this.read();}
+    try{state=await this.read(RESULT_MS);}
     catch(error){if(!transient(error))throw error;await pause();continue;}
     const result=state.content?.results?.[path];
     if(result?.status==='resolving')record.processing=true;
-    if(result?.status==='ready'&&result.value?.channel_receipt===message.input.request_key){this.pending.delete(id);noSecrets(result.value);if(result.value.error)throw Error(result.value.error);return result.value;}
+    if(result?.status==='ready'&&result.value?.channel_receipt===message.input.request_key){this.pending.delete(id);noSecrets(result.value);if(result.value.error)throw Error(result.value.error);return structuredClone(result.value);}
     if(['blocked','failed','unavailable'].includes(result?.status)){
      // Updated resolvers bind all outcomes. Retain compatibility with older
      // resolvers, but never attribute a different request's outcome to this one.
@@ -409,7 +490,8 @@ export class CompositionViewChannel{
  }
  /** Rows the container keeps current for this view's references (a live request, phemacast:live/1, in an answer):
   * each change reaches `onEvent` as an agent event naming the reference (`operationId`). The container answers on its
-  * own route in JSON lines; it reconnects while the view is open and waits longer after each failure. A container
+  * own route in JSON lines, one connection for all the views on a page (joinLive); it reconnects while the view is open
+  * and waits longer after each failure. A container
   * without the route gives the view nothing, and the view keeps reading as before. */
  listen(onEvent){
   if(!this.lines||this.listening||typeof onEvent!=='function')return;this.listening=true;
@@ -419,7 +501,7 @@ export class CompositionViewChannel{
     const id=this.remoteId;
     if(!id||this.reference.sourceMode!=='parameters'){await pause(1000);continue;}
     this.liveAbort=new AbortController();
-    try{await this.lines('/api/instances/'+encodeURIComponent(id)+'/live',{signal:this.liveAbort.signal,onLine:line=>{delay=1000;this.deliverLive(line,onEvent);}});}
+    try{await joinLive(this.lines,'/api/instances/'+encodeURIComponent(id)+'/live',{signal:this.liveAbort.signal,onLine:line=>{delay=1000;this.deliverLive(line,onEvent);}});}
     catch(error){if(this.closed)return;if([404,405,501].includes(error?.status)&&!this.liveRouteSeen){this.listening=false;return;}}
     await pause(delay);delay=Math.min(30000,delay*2);
    }

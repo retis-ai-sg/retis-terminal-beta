@@ -63,7 +63,7 @@ Choose in **Terminal settings → Terminal window → Layout**: **One window** o
 - **One window:** every page is a panel inside the Terminal page.
 - **Separate windows:** every page opens in a window of its own, and the Terminal page becomes the **Retis Terminal toolbar**. The toolbar has the workspace name, **New Data Browser**, **Agent workspaces**, **My Files**, **Windows**, **Arrange**, **Recently closed**, the bell, **Settings** and your account.
   - **Arrange** offers **Tile on this screen**, **Tile on every screen** (with more than one screen), **Gather here**, **Use all screens…**, **One window** and, in a browser tab, **Make the toolbar small**.
-  - **Settings** opens Terminal settings in a window of its own. Its **AI apps** tab lists the AI apps this account allowed, each with **Revoke** ([Connect AI apps with MCP](mcp.md#manage-access-and-points)). The card that asks you to allow a new AI app appears on the toolbar.
+  - **Settings** opens Terminal settings in a window of its own. Its **AI apps** tab lists the AI apps this account allowed, each with **Revoke** ([Connect AI apps with MCP](mcp.md#manage-access-and-points)). The card that asks you to allow a new AI app appears on the toolbar and in the window you're working in.
   - In the Mac app each page is a real window and the toolbar stays on top. In a browser, and on Windows, pages open as pop-up windows: if your browser blocks them, allow pop-ups for the Terminal's address, then open them from the toolbar.
 
 When you open Retis Terminal again, its windows come back where they were. If pop-ups were blocked, choose **Restore {n} windows**. A page opens where you last left it, at its last size.
@@ -76,6 +76,19 @@ When you close a page or quit Retis Terminal with changes not saved (for example
 
 - The Mac app asks the same when you quit, in your Mac's language.
 - When you close the browser tab itself, the browser shows its own leave-page box instead.
+
+## Closing a page that keeps content
+
+Some pages keep what you make in their own window, such as the Strategy Monitor's strategies and saved backtests. Closing that page removes them, so the Terminal first asks **Close {page}?**, says what it keeps, and offers **Cancel** and **Close**. **Cancel** is selected, so pressing Enter keeps everything.
+
+- It asks when you press the window's ×, its own window's **Close**, or close its window in the Mac app. Reloading the page or quitting Retis Terminal doesn't ask: your windows stay in the workspace.
+- AI apps never close such a page. They tell you what it keeps.
+
+## Recently closed
+
+Every page you close goes to **Recently closed**: in **One window** it is in the sidebar, under **New Data Browser**, and in **Separate windows** it is on the toolbar. It keeps the newest 10 pages for 7 days, for your account and this Terminal window, also after a reload. Choose one to reopen it as it was, with what it kept.
+
+In a browser, closing a page's pop-up window with the browser's own × doesn't ask first. The page still goes to **Recently closed**.
 
 ## Phema content and default sources
 
@@ -94,7 +107,7 @@ It keeps every minute for the last 10 minutes and every hour for the last day, p
 ## Views and Permission Viewer
 
 - **Views** lists every page and agent view this site offers. Choose one to see who publishes it, what data it uses, its cost, any outside AI provider and its age rating, with **Open** and **Copy link**.
-- **Permission Viewer** shows the roles you belong to and who may see, open and change your own agents and Phemas. On this site your own Phemas stay yours: sharing them with other accounts is off. Its **Connections** tab shows the level of the connections between Retis's own parts: **This Plaza**, **Your account** and **Applies to you**. This version uses standard encryption; post-quantum levels are a [Retis Enterprise feature](enterprise.md), which is not open source.
+- **Permission Viewer** shows the roles you belong to and who may see, open and change your own agents and Phemas. Your own Phemas stay yours until you share them with **Permissions** in **New Data Browser**. Its **Forums** tab lists the [forums](forum.md) you own or are an admin of: choose one to say who may find it (**See**) and who may join it (**Open**), including [agents](forum.md#agents-in-a-channel). Its **Connections** tab shows the level of the connections between Retis's own parts: **This Plaza**, **Your account** and **Applies to you**. This version uses standard encryption; post-quantum levels are a [Retis Enterprise feature](enterprise.md), which is not open source.
 
 ## Send feedback
 

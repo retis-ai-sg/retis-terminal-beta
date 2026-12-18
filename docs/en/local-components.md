@@ -12,6 +12,8 @@ Local components are programs that run on your own computer. **Retis MAS Manager
 | [Local Analyst](#local-analyst) | Tags and scores news with the analysts you choose | **Analyst Sentiment** |
 | [Local Calculator](#local-calculator) | Runs calculations on this computer | none |
 | [Local Alerts](#local-alerts) | Watches prices and your analysts' sentiment and tags, and tells you when your conditions are met | **Local Alerts** |
+| [Local Graph](#local-graph) | Opens graph files and graphs you keep, to explore their nodes and links | **Graph View** |
+| [Local Voice](#local-voice) | Turns a question you speak in a Forum room into text | none |
 
 All of them run on Macs with Apple silicon and on Windows. On a Mac with an Intel chip, Retis MAS Manager shows **Not offered for this computer**.
 
@@ -61,7 +63,7 @@ Roles for paired devices, post-quantum device keys and a component's own connect
 
 ## Local AssetStorage
 
-Local AssetStorage keeps your own things on this computer: Strategy Builder strategies, chart indicator sets, notes on news, Analyst Sentiment records and Local Chat's document library. This site has no shared storage, so these features need Local AssetStorage.
+Local AssetStorage keeps your own things on this computer: Strategy Builder strategies, chart indicator sets, notes on news, Analyst Sentiment records and Local Chat's document library. Notes and Analyst Sentiment records need it; strategies and indicator sets can also be kept in this site's AssetStorage.
 
 Its page, **Asset Storage**, has two tabs:
 
@@ -125,7 +127,25 @@ News alerts that matched any story's text are retired: one that named a topic or
 
 - You can keep up to 200 alerts, of which up to 20 indicator alerts and 20 analyst alerts.
 - When an alert fires, Retis MAS Manager shows a desktop notification and Retis Terminal's **Notifications** bell lists it. The **Fired** tab keeps the history. **Test notification** shows what a notice looks like.
-- Prices come from a source on this computer, such as Local yfinance.
+- Prices come from a source on this computer, such as Local yfinance. For real-time prices, open Retis MAS Manager → **Local Alerts** → **Settings**, type your own **Data-provider key** and choose, in **Key's source**, the source it is for: one on this computer, or one a site this computer is linked to lists. The symbols that source streams then come from it; the key goes only to that source's vendor. Each alert's **Source** picks where its prices come from: **Automatic**, the key's source, or a source on this computer.
 - Alerts on a phone are not offered yet.
 
 If Local Alerts isn't running, the chart says so and offers to look for it again.
+
+## Local Graph
+
+Local Graph opens graphs on this computer in **Graph View**. Install and start it in Retis MAS Manager; **Graph View** shows in **New Data Browser** once it runs.
+
+- **Open file** opens a Neo4j JSON or Cypher result, GraphML, GEXF, GML, DOT, CSV or d3 JSON file of up to 10 MB; **Add file** merges another file into the open graph, and **Stored graphs** opens one kept in your AssetStorage. **Samples** draws an example.
+- Drag nodes, expand a node to see its neighbours, and choose one to read its properties. The find box finds nodes by name.
+- A graph with more nodes than the page's limit (its **Settings**) draws the first ones; find or expand nodes to see the rest.
+- Files stay on your computer, and Local Graph keeps nothing.
+
+## Local Voice
+
+Local Voice turns a question you speak in a Forum voice room into text on this computer, so you can [ask a Persona by voice](forum.md#voice-rooms-and-video) in Retis Terminal. It keeps no audio and no text.
+
+- Install it in Retis MAS Manager, then click **Download data** to fetch the Whisper speech model. In its **Settings**, **Model** is **Small** (about 480 MB, better at Chinese; the default) or **Base** (about 145 MB, faster), and **Language** is the one you speak: **Automatic**, **Chinese (Taiwan)** or **English**. After changing the model, click **Download data** again.
+- A question can be up to 30 seconds. Check the text it heard, then **Send**.
+- It runs on the computer's processor. The first question after it starts takes longer while the model loads; later ones take about a second.
+- Install downloads faster-whisper and the libraries it needs. One of them, PyAV, includes FFmpeg, x264 and x265, which are under the GNU General Public License; the component's third-party notices list them.

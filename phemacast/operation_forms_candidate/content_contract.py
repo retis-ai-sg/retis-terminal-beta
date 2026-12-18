@@ -1,5 +1,4 @@
 """Uninstalled generic adapter for the existing content request channel."""
-from .pulse_forms import CAPABILITY
 
 OPERATIONS={'prepare-interaction','invoke-interaction','observe-interaction'}
 
@@ -18,7 +17,3 @@ async def handle_form_operation(session,body):
     if body['operation']=='invoke-interaction':
         return await session.invoke({'reference':refs[0],'requestKey':body['requestKey'],'wireDigest':body['wireDigest']})
     return await session.observe({'reference':refs[0],'intentId':body['requestKey'],'wireDigest':body['wireDigest']})
-
-def transport_marker():
-    # Emitted by an installed, actor-bound host session only, never the Phema.
-    return dict(CAPABILITY)

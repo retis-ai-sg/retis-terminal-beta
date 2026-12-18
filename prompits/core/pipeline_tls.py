@@ -130,16 +130,6 @@ class TLSStream:
             view = view[written:]
             await self._flush()
 
-    async def read_exactly(self, size: int) -> bytes:
-        """Exactly `size` bytes; ConnectionError when the stream ends first. Reads no further than that."""
-        data = b""
-        while len(data) < size:
-            chunk = await self.recv(min(size - len(data), READ_BYTES))
-            if not chunk:
-                raise ConnectionError("The stream ended early.")
-            data += chunk
-        return data
-
     async def aclose(self) -> None:
         if self.closed:
             return

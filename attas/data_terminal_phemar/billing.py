@@ -7,7 +7,7 @@ import time
 import secrets
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 import httpx
 from fastapi import HTTPException
 
@@ -129,6 +129,16 @@ AI_OVER = ('This would pass the points AI apps may spend today in this Terminal 
            'or ask again with more points, which the person allows in the window.')
 
 
+class AIPointsLimit(HTTPException):
+    """A paid step an AI app caused would pass the points AI apps may spend today. It is its own failure category
+    (composition_resolution.DECLARED_FAILURES): a panel and a view say why and what to do, where a plain 403 read as
+    "access denied" and the Strategy Builder ran the whole walk twice more on it."""
+    failure_category = 'ai-points-limit'
+
+    def __init__(self):
+        super().__init__(403, AI_OVER)
+
+
 def ai_limit(user):
     """Today's AI points limit for a step an AI app caused, or None when no AI app caused it."""
     if not user.get('_aiApproval'):
@@ -142,27 +152,6 @@ def budget_ceiling(preferences):
     preferences = preferences if isinstance(preferences, dict) else {}
     limit = preferences.get('maxPlazaPoints')
     return limit if preferences.get('budgetEnabled') is True and type(limit) is int and limit >= 0 else None
-
-
-async def execute_free(network, user, agent, pulse_name, parameters):
-    """Free controls never reserve funds or wait behind a paid execution."""
-    quote = await network.pulse(agent, pulse_name, parameters, user['token'], practice='quote_pulse_data')
-    points = quote.get('cost_points', quote.get('points'))
-    try:
-        expiry = datetime.fromisoformat(quote['valid_until'].replace('Z', '+00:00')).timestamp()
-        valid = (quote.get('status') == 'quoted' and type(points) is int and points >= 0
-                 and expiry > time.time() and quote.get('currency') == 'plaza_point'
-                 and quote.get('agent_id') == agent['id'] and quote.get('pulse_name') == pulse_name)
-    except (KeyError, ValueError, TypeError):
-        valid = False
-    if not valid:
-        raise HTTPException(409, 'Connector control requires a current, matching zero-cost quote.')
-    if points > 0:
-        raise PricedRequest()
-    if '_permissionMaxPoints' in user and points > user['_permissionMaxPoints']:
-        raise HTTPException(403, 'The quote exceeds this Phema payment grant.')
-    result = await network.pulse(agent, pulse_name, parameters, user['token'])
-    return {**result, '_billing': {'points': 0, 'state': 'free'}} if isinstance(result, dict) else {'result': result}
 
 
 async def execute(network, store, user, agent, pulse_name, parameters, ceiling=0):
@@ -190,7 +179,7 @@ async def execute(network, store, user, agent, pulse_name, parameters, ceiling=0
     ai_local = None
     if limit is not None:
         try:ai_local = store.reserve(user['id'], AI_SCOPE, points, limit)
-        except HTTPException:raise HTTPException(403, AI_OVER) from None
+        except HTTPException:raise AIPointsLimit() from None
     try:local = store.reserve(user['id'], 'plaza:point', points, ceiling)
     except BaseException:
         if ai_local:store.settle(user['id'], ai_local, 'released')

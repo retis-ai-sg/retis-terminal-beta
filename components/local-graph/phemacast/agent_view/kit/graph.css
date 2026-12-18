@@ -1,0 +1,59 @@
+/* The graph kit's canvas (graph-canvas.mjs) and its legend chips and swatches: twelve label colours that read on a
+ * light or a dark page, nodes with their caption inside, relationships with their type along them, the chosen item's
+ * ring, and the find's highlight. The canvas fills the box the view gives it. Colours follow the view's own theme
+ * variables (--text, --muted, --line, --accent, --surface, --raised), with neutral fallbacks. */
+.gv-canvas{position:relative;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;
+ --gv-line:var(--line,color-mix(in srgb,currentColor 18%,transparent));--gv-muted:var(--muted,color-mix(in srgb,currentColor 60%,transparent));
+ --gv-accent:var(--accent,#2f6fdb);--gv-rel:color-mix(in srgb,currentColor 42%,transparent)}
+.gv-svg{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
+.gv-svg:focus-visible{outline:2px solid var(--gv-accent);outline-offset:-2px}
+.gv-svg:active{cursor:grabbing}
+/* The palette: a fill, a darker edge and a text colour each. */
+.gv-c0{--gv-fill:#5b8def;--gv-edge:#3f6fc9;--gv-ink:#fff}
+.gv-c1{--gv-fill:#f39a5c;--gv-edge:#cf7a3f;--gv-ink:#1d2330}
+.gv-c2{--gv-fill:#4fc3d9;--gv-edge:#2f9fb5;--gv-ink:#1d2330}
+.gv-c3{--gv-fill:#ef6b6b;--gv-edge:#c94c4c;--gv-ink:#fff}
+.gv-c4{--gv-fill:#d6c29f;--gv-edge:#b3a07e;--gv-ink:#1d2330}
+.gv-c5{--gv-fill:#7fca8a;--gv-edge:#5ca868;--gv-ink:#1d2330}
+.gv-c6{--gv-fill:#eaa8c4;--gv-edge:#c986a3;--gv-ink:#1d2330}
+.gv-c7{--gv-fill:#f5c04a;--gv-edge:#d29f2b;--gv-ink:#1d2330}
+.gv-c8{--gv-fill:#c9739a;--gv-edge:#a6547a;--gv-ink:#fff}
+.gv-c9{--gv-fill:#4f9a83;--gv-edge:#367b66;--gv-ink:#fff}
+.gv-c10{--gv-fill:#a3aab5;--gv-edge:#838a95;--gv-ink:#1d2330}
+.gv-c11{--gv-fill:#b58ad6;--gv-edge:#936ab3;--gv-ink:#1d2330}
+/* Nodes. */
+.gv-node{cursor:pointer}
+.gv-dot{fill:var(--gv-fill,#a3aab5);stroke:var(--gv-edge,#838a95);stroke-width:1.5}
+.gv-node:hover .gv-dot{stroke-width:3}
+.gv-node-text{fill:var(--gv-ink,#1d2330);text-anchor:middle;font-family:inherit;pointer-events:none}
+.gv-ring{fill:none;stroke:var(--gv-accent);stroke-width:4;opacity:.55}
+.gv-pin .gv-dot{stroke-width:2.5;stroke-dasharray:3 2}
+/* Relationships: a wide invisible path takes the pointer, so thin lines are easy to choose. */
+.gv-rel{cursor:pointer}
+.gv-hit-area{fill:none;stroke:transparent;stroke-width:10}
+.gv-line{fill:none;stroke:var(--gv-fill,var(--gv-rel))}
+.gv-head{fill:var(--gv-fill,var(--gv-rel));stroke:none}
+.gv-rel-text{fill:var(--gv-muted);font-size:8.5px;text-anchor:middle;font-family:inherit;pointer-events:none;paint-order:stroke;
+ stroke:var(--surface,var(--bg,#fff));stroke-width:3px;stroke-linejoin:round}
+.gv-rel:hover .gv-line{stroke:var(--gv-accent)}
+.gv-rel:hover .gv-head{fill:var(--gv-accent)}
+.gv-rel.gv-sel .gv-line{stroke:var(--gv-accent);stroke-width:3px}
+.gv-rel.gv-sel .gv-head{fill:var(--gv-accent)}
+/* The find: what matches stays, the rest fades. */
+.gv-dim{opacity:.16}
+.gv-node.gv-hit .gv-dot{stroke:var(--gv-accent);stroke-width:3}
+/* Zoom buttons, bottom right over the canvas. */
+.gv-zoom{position:absolute;right:6px;bottom:6px;display:flex;flex-direction:column;gap:3px}
+.gv-zoom button{width:26px;height:26px;padding:0;font:inherit;font-size:15px;line-height:1;color:inherit;
+ background:var(--raised,var(--surface,#fff));border:1px solid var(--gv-line);border-radius:5px;cursor:pointer;opacity:.9}
+.gv-zoom button:hover{opacity:1;border-color:var(--gv-accent)}
+/* Legend chips (a label with its colour, a type with its line) and the style popover's swatches. */
+.gv-chip{display:inline-flex;align-items:center;gap:5px;max-width:220px;font:inherit;font-size:12px;line-height:1.4;color:inherit;
+ background:var(--surface,transparent);border:1px solid var(--gv-line,currentColor);border-radius:12px;padding:1px 9px 1px 3px;cursor:pointer;white-space:nowrap}
+.gv-chip[aria-expanded=true]{border-color:var(--gv-accent,#2f6fdb)}
+.gv-chip-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--gv-fill,#a3aab5);border:1px solid var(--gv-edge,#838a95)}
+.gv-chip-line{flex:none;width:16px;height:0;border-top:2px solid var(--gv-fill,color-mix(in srgb,currentColor 45%,transparent))}
+.gv-chip-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gv-chip-count{flex:none;font-size:11px;opacity:.7}
+.gv-swatch{width:20px;height:20px;padding:0;border-radius:50%;background:var(--gv-fill,#a3aab5);border:2px solid var(--gv-edge,#838a95);cursor:pointer}
+.gv-swatch[aria-pressed=true]{outline:2px solid var(--gv-accent,#2f6fdb);outline-offset:1px}

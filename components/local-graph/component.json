@@ -1,0 +1,357 @@
+{
+  "entry": "scripts/run_local_graph.py",
+  "files": {
+    "THIRD_PARTY_NOTICES.txt": "2b0852948bbae02abecb8793d730751191c73d2a5ef1ecbc9e64892b45d54da8",
+    "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
+    "phemacast/agent_view/__init__.py": "d0c47edc60c40b030ba4e18f23f2f3425a47036c2da1dacd57c7d6b165e29dde",
+    "phemacast/agent_view/broker.py": "a220a7d8b749be70876e3219a7c161f476f4bfb4a19ca8e502f8ad4f8b0446c9",
+    "phemacast/agent_view/contracts.py": "0862c22e8f592a888d9a84515e6b1d96fe08b24953ed6707955f4afe30ca9161",
+    "phemacast/agent_view/kit/graph-canvas.mjs": "81a314758064bf68eb7015396b360bd6f2fd095ab7708908cab7e81c11c52b52",
+    "phemacast/agent_view/kit/graph-formats.mjs": "ace3f5361ecaa9570fa2a62818af1ce0d9d1f565eb4429ec4894a97668a13625",
+    "phemacast/agent_view/kit/graph-layout.mjs": "74eae7c1fdf8d738d309bc5d0fde27c7a82199becc0537330f25f4b4f3e92ff8",
+    "phemacast/agent_view/kit/graph-model.mjs": "a91eba806d43174be89ab515163bbe66fb913f4e7cce0cea6483250927241d9c",
+    "phemacast/agent_view/kit/graph.css": "d6dd43aca1d64be1b50df086cba7714941dd26cbcba44cd7380b175bfdcbe821",
+    "phemacast/agent_view/kit/list-detail.css": "787f7e1041dc5beed8057db69c893dda7090e894be4be407e25a8e1fa46fbf26",
+    "phemacast/agent_view/kit/list-detail.mjs": "174513990b0f9669bb4acd4cb4d139fed3ddcfc4cfadd6127cdabdf81bb4c72b",
+    "phemacast/agent_view/list_detail.py": "633e96057910c5453a6a4c409795ab58590e34b04878e64899367b031950865f",
+    "phemacast/agent_view/plain_modules.py": "4826b9547c20153b70868daa825e12ddc6e7c4d940e5279213f234e398afd595",
+    "phemacast/agent_view/release.py": "db4e3e00e8d2436ffcd7b5b1c54c1b6c99ed797e77da39dfc8debb2868d9f0ee",
+    "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
+    "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
+    "phemacast/core/composition.py": "45bea885911947fcbc6419d6079c14adf8b73973daa056023ce3720c6e0f3a57",
+    "phemacast/core/composition_contracts.py": "db8d6b34490c1417f0c4ff9ff8b0e15aad389c05f7ce716f726987bcd6c84f44",
+    "phemacast/core/composition_media.py": "4f291cc64cfd97a61a8ec3995d4d8bd2d50b37259106d37406e144581847d579",
+    "phemacast/core/composition_permissions.py": "33c925d7e62485cbc6dfe61ed1823a3c388f3076d70421070f8ed34d6365d684",
+    "phemacast/core/controls.py": "9b32bcb5d1c62a906377ccabdbfb7f7bdb3d95a277902c8d274e1b5349f2e461",
+    "phemacast/core/data_requests.py": "b7c7e62fccc3291e0c9a7f2d4056c46e7ca18f2135538d0cbafefbc91cf4c147",
+    "phemacast/core/display_format.py": "df986cc0c9656415215877e5a9ac5fee9441c30cb61b346881973534f2352480",
+    "phemacast/core/layout.py": "8ccfbdf6b9529ff24c506ff6ca9431ca122003813b73a1e40938b5a7f0db9f7f",
+    "phemacast/core/llm_content.py": "130e7b11f2d1d3348189f9da964ce43cc50cd16535b661d924e4a326d2cb4531",
+    "phemacast/core/phema.py": "c828f156426cc76ab82fba8c6059128be08a0fcda732c6ff64b234cf7ab0bf82",
+    "phemacast/core/phema_picture.py": "8a0d280147f53a463ef938eeaa96f4b4b6d4cb041e5a7b58f04f8f41dcae955b",
+    "phemacast/core/pulse_observability.py": "e277d3b53987c66bfbab701a151f4202d40604d3e953111ffcb40101d3b2be92",
+    "phemacast/core/pulse_runtime.py": "fe291b40b8789889720ea09b7a9cfef7560eb944dc1baa45a93f912e988ad609",
+    "phemacast/core/schema_security.py": "7db7de8902b0fddb0b6a79cf526e1938e517c5e103ff97eda555b10c7bfe0d1c",
+    "phemacast/core/split_containers.py": "148a6f8fcdc9681112c17b6d6f3170769eb717abb40cee35f4e9a95b49ae9bdc",
+    "phemacast/core/ui_localization.py": "84e23a1596678541f411bd5ca58fe8736eb536761012040f780c9e7ea6bd3fee",
+    "phemacast/graph_view/__init__.py": "e9c3914b606e81c6155112ce70d32a73a74746031fe783bee120add694af39f8",
+    "phemacast/graph_view/agent.py": "038de5fb6b3579f1669005395109e57dffc7595ae75839cab0f2648f1bb5c2f0",
+    "phemacast/graph_view/assets.py": "94480b556fa1dde22878546e715333f47ce7018bb67eb68b11335bac8076d838",
+    "phemacast/graph_view/contracts.py": "a2a1115d249c90f386ae51fc0eeda9cd164c1d9968043ccaebe5d44c3f6ed46d",
+    "phemacast/graph_view/local.py": "f040f15e64279398c832b22e7c6d267173f4c88aad2765f8ae0aa8c679b7bf11",
+    "phemacast/graph_view/previews/graph-view.webp": "53e695060e3d7ad00baf5d0792046e5f6a21cad9cf83b7ff4e7a751009e5da9c",
+    "phemacast/graph_view/release.py": "ef243943f5b8f5284ebcdfb8c12bcba7b5d7bdb3118adcadb4a7db2c44c79e52",
+    "phemacast/graph_view/view/graph-view.css": "ff07684c4eaf0ea082a4ccf9bbcb3c1cfc0474c105db56aa60e8a7443399d546",
+    "phemacast/graph_view/view/graph-view.mjs": "22407f9ae56f9fb2e1c50ec41db7ca810bb399be9127c9917e92d22c780eaa1e",
+    "phemacast/graph_view/view/samples.mjs": "6a8e074e958198bb8a09afe2c6205a7766bb06863160a858849b8d1c4d55cac9",
+    "phemacast/graph_view/view/words.mjs": "c8ceeb8cf3e084f0bdee02a9f720b986988c3aff0943d9c0c985b74fbbe59ef5",
+    "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
+    "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
+    "phemacast/network/discovery.py": "168e95d7a4d9e9c18613e66536cc6251db36e2372084b7f223e29ddb1dbd2819",
+    "phemacast/network/pulser.py": "c9030e94d6b0c4c44bc2a3e25f86bc75adb82caf4fed2be286eca54eb36e497f",
+    "phemacast/network/records.py": "46834a269948481f0d316c79d8d9d8519dcfd34d363d2512585491b4c253a165",
+    "phemacast/network/resource_install.py": "b11af8767387b1d9cb5f54a87ab93a1606a163fe5972ae1e31e8b57e09f874f2",
+    "phemacast/network/service.py": "53ea96ca1dc850394d168936fcb3ad8568cb98f34ed708ee342279b203c8578b",
+    "phemacast/practices/__init__.py": "f13b901a34fededd0e4ae6bd21b5d72a7ec2b082a58677e863ff08a4043d5f06",
+    "phemacast/practices/pulser.py": "576472e6506b1dfcc43fddeba24b49b43e0b393ad3fed7fda044220ef5fb0ece",
+    "phemacast/practices/quote.py": "fe47660a194957508805b7b390354e62a239ab6b3e945862c855a3d86c370efc",
+    "phemacast/schemas/phema/layout.schema.json": "8719bd3df422680244b25c08a489efde9aabf40f98651bff8e22181756c13c6a",
+    "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
+    "prompits/agents/base.py": "8cf949eed060405e533dea54f71b499964765e25fa2431dbd3b233162b46b533",
+    "prompits/agents/standby.py": "bfd9a4035b4f214aa21609ef297ef1193ebd8835d14913ba738acdb95b9dad24",
+    "prompits/channels/__init__.py": "b9717a01979ea61fc82466d9b976ec31e9a3919333be549b60bcaccfa37af82c",
+    "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
+    "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
+    "prompits/components/health.py": "748be991c313ea604c87212326f59a74d598760dc4fb831e8374c0104675c920",
+    "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
+    "prompits/components/settings.py": "ee0485ae45c9df520bc4a22bd915f836ef78531e0c1f9d00a8be1633afbd1a97",
+    "prompits/core/access_roles.py": "4882f3e80ca7044835bc93c96e0f18d07ea871d3ae587dfd4fece8b80fd9cba1",
+    "prompits/core/blueprint.py": "34c7f60e73b7a750f717aac46ad91e005d2ba1480789d7f197c88b5ef6621188",
+    "prompits/core/call_grants.py": "9af571c6989f589de4804a689e8d74b445b40dd17f6ed26778ec9ccec18a50e9",
+    "prompits/core/capabilities.py": "f8f684a47f884749289f97a901dee911b24607957d82b1643d4516740fe4c2f2",
+    "prompits/core/directory_runtime.py": "2df14cf60db67ea50af08c8fe22fcb8c5afd9d1f21c3d7bf1ffefe1db5cb2238",
+    "prompits/core/directory_search.py": "d8ba6a1322e1aa87dc779bda918ff387d402e5b066712fbd7adc06d1b23035c0",
+    "prompits/core/free_ports.py": "41c9b59031747f0bf5a0db6bd9daa00e5abfedf6fda165433ab38f9d0fc30242",
+    "prompits/core/init_schema.py": "12bc9f3d8f9adfc112292954d86e6582355fa75a75da584760631dd30dd3c379",
+    "prompits/core/job_history.py": "6522f302538c46341eae1c2c6ba28ee30305ad06bf4462facd579990b2d47887",
+    "prompits/core/log_rotation.py": "a4799de9d5c084a4d034329fb430660364da42ef829c0ff18d83a5987c236c7c",
+    "prompits/core/message.py": "84ea326d812d9243c39650175fc5dbb8df4ae3185258842523f0fb83bfc6c241",
+    "prompits/core/observability.py": "a6a6fa26fd5630e7d8fa6896958ca63152ce660fbcc7987d4785bdbe7335d7ad",
+    "prompits/core/observability_routes.py": "6d216d55cfd0068b369504c64cea8dba8cd256a6e9672b300843fd81a37b5c3e",
+    "prompits/core/operation_contracts.py": "4dbf5098811c5d9919aa3cb27366aa591317fa4135592cfeab4d7ae078dd5078",
+    "prompits/core/operation_input.py": "a7c8a409454de3e75f58922aafd033e8b040b54d72487c17cacb010b9a94cdf2",
+    "prompits/core/pit.py": "31903421d7c4e6f181fc745c9ebcb7bbc874a8725b0c56e8173e4dee2c82c39b",
+    "prompits/core/pit_refs.py": "9c2ff1d45306a54c38ed710fae56f938888244d74a414238a2e1f9e71cb2ebcd",
+    "prompits/core/plaza_credentials.py": "e2d50dddad58563f59b69ec138fd539bf24cff055be3558a7f4d6e5d95356d21",
+    "prompits/core/pool.py": "b68d640413b3e6338969d6bcb374dd643f5efa0019733aa7bc84ad19e52269c5",
+    "prompits/core/practice.py": "f2c78c398a502b17c5618cbc65768ce7814083a0dd0be1d0843e1ccf551fc9c7",
+    "prompits/core/pulse_mapping.py": "5b49f650f6df82d4426cd54f31fdb65a2d78cee3476e0a196b3f75d2f5af5531",
+    "prompits/core/record_schema.py": "b029cfc9a589dad98aaa3e07eb9ecde738d4c80969a3a7624c25c6e439ebfa95",
+    "prompits/core/resource_registry.py": "e47fdbf2c8a644f658b3d0b89d9b74bc17d97022d3fc835584c367476980e9e2",
+    "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
+    "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
+    "requirements.lock": "d3f976e3c0b22171826dd6d9b369fe9ed4595a03b5102a88c969f4043a5017bb",
+    "scripts/run_local_graph.py": "38fa6aa4eb5bdfb59db0eff33f9dc25c97ca56798a89401d9c0a1f4bc5d8d6ec",
+    "start.py": "4d29a7b79cd5676e55e316feefe7ff42ae371146cab5a7113d32c120e1419754"
+  },
+  "id": "local-graph",
+  "offer": {
+    "descriptions": {
+      "en": "Graph View on this computer: open graph files (Neo4j JSON, GraphML, GEXF, GML, DOT, CSV) and graphs in your AssetStorage, and explore them. Files stay on this computer; nothing is kept.",
+      "zh-Hant": "在這台電腦上的圖形檢視：開啟圖形檔（Neo4j JSON、GraphML、GEXF、GML、DOT、CSV）與您 AssetStorage 中的圖形並加以探索。檔案留在這台電腦；不保存任何內容。"
+    },
+    "id": "local-graph",
+    "names": {
+      "en": "Local Graph",
+      "zh-Hant": "本機圖形"
+    },
+    "notices": [
+      {
+        "homepage": "https://github.com/fastapi/annotated-doc",
+        "license": "MIT",
+        "name": "annotated-doc",
+        "version": "0.0.5"
+      },
+      {
+        "homepage": "https://github.com/annotated-types/annotated-types",
+        "license": "MIT",
+        "name": "annotated-types",
+        "version": "0.8.0"
+      },
+      {
+        "homepage": "https://anyio.readthedocs.io/en/latest/",
+        "license": "MIT",
+        "name": "anyio",
+        "version": "4.15.1"
+      },
+      {
+        "homepage": "https://www.attrs.org/",
+        "license": "MIT",
+        "name": "attrs",
+        "version": "26.1.0"
+      },
+      {
+        "homepage": "https://github.com/certifi/python-certifi",
+        "license": "MPL-2.0",
+        "name": "certifi",
+        "version": "2026.10.23"
+      },
+      {
+        "homepage": "https://cffi.readthedocs.io/",
+        "license": "MIT-0",
+        "name": "cffi",
+        "version": "2.1.1"
+      },
+      {
+        "homepage": "https://charset-normalizer.readthedocs.io/",
+        "license": "MIT",
+        "name": "charset-normalizer",
+        "version": "3.5.1"
+      },
+      {
+        "homepage": "https://click.palletsprojects.com/",
+        "license": "BSD-3-Clause",
+        "name": "click",
+        "version": "8.5.0"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "50.0.1"
+      },
+      {
+        "homepage": "https://github.com/fastapi/fastapi",
+        "license": "MIT",
+        "name": "fastapi",
+        "version": "0.141.1"
+      },
+      {
+        "homepage": "https://github.com/python-hyper/h11",
+        "license": "MIT",
+        "name": "h11",
+        "version": "0.16.0"
+      },
+      {
+        "homepage": "https://www.encode.io/httpcore",
+        "license": "BSD-3-Clause",
+        "name": "httpcore",
+        "version": "1.0.9"
+      },
+      {
+        "homepage": "https://www.python-httpx.org",
+        "license": "BSD-3-Clause",
+        "name": "httpx",
+        "version": "0.27.2"
+      },
+      {
+        "homepage": "https://github.com/kjd/idna",
+        "license": "BSD-3-Clause",
+        "name": "idna",
+        "version": "3.20"
+      },
+      {
+        "homepage": "https://github.com/pydron/ifaddr",
+        "license": "MIT",
+        "name": "ifaddr",
+        "version": "0.2.0"
+      },
+      {
+        "homepage": "https://github.com/python-jsonschema/jsonschema",
+        "license": "MIT",
+        "name": "jsonschema",
+        "version": "4.23.0"
+      },
+      {
+        "homepage": "https://jsonschema-specifications.readthedocs.io/",
+        "license": "MIT",
+        "name": "jsonschema-specifications",
+        "version": "2025.9.1"
+      },
+      {
+        "homepage": "https://pillow.readthedocs.io",
+        "license": "MIT-CMU",
+        "name": "pillow",
+        "version": "13.0.0"
+      },
+      {
+        "homepage": "https://github.com/giampaolo/psutil",
+        "license": "BSD-3-Clause",
+        "name": "psutil",
+        "version": "7.2.2"
+      },
+      {
+        "homepage": "https://github.com/eliben/pycparser",
+        "license": "BSD-3-Clause",
+        "name": "pycparser",
+        "version": "3.0"
+      },
+      {
+        "homepage": "https://github.com/pydantic/pydantic",
+        "license": "MIT",
+        "name": "pydantic",
+        "version": "2.12.5"
+      },
+      {
+        "homepage": "https://github.com/pydantic/pydantic-core",
+        "license": "MIT",
+        "name": "pydantic_core",
+        "version": "2.41.5"
+      },
+      {
+        "homepage": "https://referencing.readthedocs.io/",
+        "license": "MIT",
+        "name": "referencing",
+        "version": "0.37.0"
+      },
+      {
+        "homepage": "https://requests.readthedocs.io",
+        "license": "Apache-2.0",
+        "name": "requests",
+        "version": "2.33.0"
+      },
+      {
+        "homepage": "https://rpds.readthedocs.io/",
+        "license": "MIT",
+        "name": "rpds-py",
+        "version": "2026.6.3"
+      },
+      {
+        "homepage": "https://github.com/python-trio/sniffio",
+        "license": "MIT OR Apache-2.0",
+        "name": "sniffio",
+        "version": "1.3.1"
+      },
+      {
+        "homepage": "https://github.com/Kludex/starlette",
+        "license": "BSD-3-Clause",
+        "name": "starlette",
+        "version": "1.6.0"
+      },
+      {
+        "homepage": "https://typing-extensions.readthedocs.io/",
+        "license": "PSF-2.0",
+        "name": "typing_extensions",
+        "version": "4.16.0"
+      },
+      {
+        "homepage": "https://github.com/pydantic/typing-inspection",
+        "license": "MIT",
+        "name": "typing-inspection",
+        "version": "0.4.4"
+      },
+      {
+        "homepage": "https://urllib3.readthedocs.io",
+        "license": "MIT",
+        "name": "urllib3",
+        "version": "2.8.0"
+      },
+      {
+        "homepage": "https://www.uvicorn.org/",
+        "license": "BSD-3-Clause",
+        "name": "uvicorn",
+        "version": "0.34.0"
+      },
+      {
+        "homepage": "https://github.com/python-websockets/websockets",
+        "license": "BSD-3-Clause",
+        "name": "websockets",
+        "version": "15.0.1"
+      },
+      {
+        "homepage": "https://python-zeroconf.readthedocs.io",
+        "license": "LGPL-2.1-or-later",
+        "name": "zeroconf",
+        "version": "0.151.3"
+      }
+    ],
+    "optional": true,
+    "platforms": [
+      "macos-arm64",
+      "windows-x86_64",
+      "linux-x86_64",
+      "linux-arm64"
+    ],
+    "run": {
+      "command": [
+        "{python}",
+        "-I",
+        "-S",
+        "-X",
+        "utf8",
+        "{component_dir}/start.py",
+        "--state",
+        "{data_dir}",
+        "--port",
+        "28660",
+        "--health-port",
+        "28661"
+      ],
+      "env": {
+        "PROMPITS_ENV_FILE": "none",
+        "PYTHON_DOTENV_DISABLED": "1"
+      },
+      "health_path": "/health",
+      "port": 28661
+    },
+    "settings": [
+      {
+        "default": "",
+        "descriptions": {
+          "en": "How this computer's Terminal lists it, such as \"Graphs on the studio Mac\". Empty: Local Graph.",
+          "zh-Hant": "這台電腦的 Terminal 列出它時用的名稱，例如「工作室 Mac 上的圖形」。留空則為「本機圖形」（Local Graph）。"
+        },
+        "id": "name",
+        "max_length": 60,
+        "names": {
+          "en": "Name",
+          "zh-Hant": "名稱"
+        },
+        "pattern": "[^\\x00-\\x1f\\x7f]{1,60}",
+        "type": "text"
+      }
+    ],
+    "version": "0.2.3-beta"
+  },
+  "version": "0.2.3-beta"
+}

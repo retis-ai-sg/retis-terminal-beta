@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 
-from ..contracts import encode, opinion
+from ..opinions import encode, opinion
 from .contracts import LANGUAGES
 
 METHOD = 'analyst-tag-window-summary/1'

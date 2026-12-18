@@ -43,9 +43,6 @@ class Library:
               CREATE TABLE IF NOT EXISTS translations(feed_url TEXT, id TEXT, language TEXT, part INTEGER, title TEXT,
                 text TEXT, model TEXT, at REAL, PRIMARY KEY(feed_url, id, language, part));''')
 
-    def close(self):
-        self.db.close()
-
     # --- what to read --------------------------------------------------------------------------------------------
     def due(self, feeds, now=None):
         """The feeds of `feeds` ({url, every}) to read now; a frequency of 0 is read only on request."""

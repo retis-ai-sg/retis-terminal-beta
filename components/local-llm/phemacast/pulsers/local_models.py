@@ -16,9 +16,9 @@ doesn't say, gets 4,096 tokens, the window Ollama and LM Studio load a model wit
 `abilities` says whether a model reads pictures and calls tools (Local Chat phase 4), as Ollama (`/api/show`) and LM
 Studio (`/api/v1/models`) say; the other servers don't, so Local Chat tries and `learn` keeps what a refusal showed.
 
-`LocalLLMPulser` is an `LLMPulser` whose local providers are the servers that answer now, one provider per server.
-A call goes to the server that lists the requested model; with no model named, to the preferred model or the first
-one found. Vendor providers in its configuration are published for the viewer's own key only and never called here.
+`LocalLLMPulser` is an `LLMProvidersPulser` (llm_providers.py) whose local providers are the servers that answer now,
+one provider per server. A call goes to the server that lists the requested model; with no model named, to the
+preferred model or the first one found. Vendor providers in its configuration are published for the viewer's own key only and never called here.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 import httpx
 from fastapi import HTTPException
 
-from phemacast.pulsers.llm_pulser import LOOPBACK, LLMPulser
+from phemacast.pulsers.llm_providers import LOOPBACK, LLMProvidersPulser
 from phemacast.pulsers.local_servers import KNOWN_SERVERS, default_url
 
 # What a model list's `owned_by` says about the product that serves it.
@@ -372,7 +372,7 @@ class LocalModels:
     # --- what a pulser and the manager use ----------------------------------------------------------------
 
     def provider_entries(self, refresh: bool = False) -> List[Dict[str, Any]]:
-        """One `LLMPulser` provider per server that has models: OpenAI-compatible, on loopback, free."""
+        """One `LLMProvidersPulser` provider per server that has models: OpenAI-compatible, on loopback, free."""
         return [{'id': server['id'], 'name': server['name'], 'adapter': 'openai-chat', 'local': True,
                  'base_url': server['url'], 'max_tokens_field': 'max_tokens', 'points': 0,
                  'models': [{'id': model, 'name': model, 'points': 0} for model in server['models']]}
@@ -429,11 +429,11 @@ MODELS_PULSE = {
 }
 
 
-class LocalLLMPulser(LLMPulser):
+class LocalLLMPulser(LLMProvidersPulser):
     """`llm_chat` on the model servers running on this computer, one provider per server, and `llm_models` listing them."""
 
     def __init__(self, *args, local_models: LocalModels, preferred_model: str = '', **kwargs):
-        # Set before LLMPulser's own start-up, which already lists the providers to publish them.
+        # Set before LLMProvidersPulser's own start-up, which already lists the providers to publish them.
         self.local_models = local_models
         self.preferred_model = preferred_model.strip() if isinstance(preferred_model, str) else ''
         super().__init__(*args, **kwargs)

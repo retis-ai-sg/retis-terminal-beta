@@ -32,4 +32,3 @@ class ConfinedRuntimeGuard:
     def verify_scope(self,*,actor,mount_id,manifest_digest,publisher_origin):
         if self.closed or time.time()>=self.expiry or (actor,mount_id,manifest_digest,publisher_origin)!=self.scope:return False
         self.runtime.verify();return True
-    def close(self):self.closed=True

@@ -1,4 +1,7 @@
-"""Product-neutral, owned and versioned capability definitions and matching."""
+"""Product-neutral, owned and versioned capability definitions and matching.
+
+Plaza's own side (namespaces, evidence, search and deprecation) is prompits/core/plaza_capability_registry.py.
+"""
 from __future__ import annotations
 
 import copy
@@ -11,7 +14,6 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from pathlib import Path
 
-NAMESPACE = re.compile(r"^[a-z][a-z0-9.-]{1,63}$")
 CAPABILITY = re.compile(r"^[a-z][a-z0-9.-]{1,63}:[a-z][a-z0-9._-]{0,127}$")
 VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
@@ -149,23 +151,6 @@ class CapabilityRegistry:
         db.row_factory = sqlite3.Row
         return db
 
-    def claim(self, namespace, owner, *, admin=False):
-        if not isinstance(namespace, str) or not NAMESPACE.fullmatch(namespace) or not owner:
-            raise ValueError('A namespace and authenticated owner are required.')
-        if namespace in self.reserved and not admin:
-            raise PermissionError('This namespace is reserved for an administrator.')
-        with self.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            old = db.execute('SELECT owner FROM capability_namespaces WHERE id=?', (namespace,)).fetchone()
-            if old and old['owner'] != owner:
-                raise PermissionError('Namespace already belongs to another owner.')
-            db.execute('INSERT OR IGNORE INTO capability_namespaces VALUES(?,?,?)', (namespace, owner, time.time()))
-        return {'namespace': namespace, 'owner': owner}
-
-    def namespaces(self):
-        with self.connect() as db:
-            return [dict(row) for row in db.execute('SELECT * FROM capability_namespaces ORDER BY id')]
-
     def negotiate(self, requirements, advertisement):
         """Resolve registered dependencies; unknown definitions are explicit errors."""
         negotiate(requirements, advertisement)  # Validate before graph traversal.
@@ -193,45 +178,11 @@ class CapabilityRegistry:
                 match.update(verification='tested', evidence=[e['id'] for e in tested])
         return result
 
-    def attest(self, value, issuer, *, admin=False):
-        """Record bounded evidence tied to both an immutable contract and build.
-
-        A publisher's self-report is visible but cannot become trusted evidence.
-        Only the Plaza administrator can attest a locally reviewed test report.
-        This is test evidence, never a code-installation permission or endorsement.
-        """
-        record = self.get(value.get('capability'), value.get('version'))
-        if record['owner'] != issuer and not admin:
-            raise PermissionError('Only the publisher or a verifier can submit evidence.')
-        if value.get('definitionHash') != record['contentHash']:
-            raise ValueError('Evidence must identify the published definition hash.')
-        for field in ('implementationHash', 'reportHash'):
-            if not re.fullmatch('[0-9a-f]{64}', str(value.get(field, ''))):
-                raise ValueError('Evidence requires a SHA-256 ' + field)
-        cases = value.get('cases')
-        if not isinstance(cases, list) or not cases or len(cases) > 500 or any(not isinstance(c, dict) or not isinstance(c.get('name'), str) or type(c.get('passed')) is not bool for c in cases):
-            raise ValueError('Evidence requires named test case results.')
-        payload = {k:copy.deepcopy(value[k]) for k in ('capability', 'version', 'definitionHash', 'implementationHash', 'reportHash', 'cases')}
-        payload.update(issuer=issuer, trusted=bool(admin), passed=all(c['passed'] for c in cases))
-        if len(canonical(payload).encode()) > 128_000: raise ValueError('Evidence exceeds 128 KB.')
-        id = digest(payload)
-        with self.connect() as db:
-            db.execute('INSERT OR IGNORE INTO capability_evidence VALUES(?,?,?,?,?,?,?,0)', (id, value['capability'], value['version'], value['implementationHash'], issuer, canonical(payload), time.time()))
-        return next(e for e in self.evidence(value['capability'], value['version']) if e['id'] == id)
-
     def evidence(self, id, ver, implementation=None):
         self.get(id, ver)
         with self.connect() as db:
             rows = db.execute('SELECT * FROM capability_evidence WHERE capability=? AND version=? ORDER BY created DESC', (id, ver)).fetchall()
         return [{**json.loads(r['payload']), 'id':r['id'], 'createdAt':r['created'], 'revoked':bool(r['revoked'])} for r in rows if not implementation or r['implementation'] == implementation]
-
-    def revoke_evidence(self, id, issuer, *, admin=False):
-        with self.connect() as db:
-            row = db.execute('SELECT issuer FROM capability_evidence WHERE id=?', (id,)).fetchone()
-            if not row: raise KeyError(id)
-            if row['issuer'] != issuer and not admin: raise PermissionError('Only the issuer or administrator may revoke evidence.')
-            db.execute('UPDATE capability_evidence SET revoked=1 WHERE id=?', (id,))
-        return {'id':id, 'revoked':True}
 
     def publish(self, value, owner):
         definition = validate_definition(value)
@@ -256,18 +207,3 @@ class CapabilityRegistry:
     @staticmethod
     def _public(row):
         return {'definition': json.loads(row['payload']), 'owner': row['owner'], 'contentHash': row['digest'], 'publishedAt': row['published'], 'deprecated': bool(row['deprecated']), 'verification': 'declared'}
-
-    def search(self, query='', namespace='', limit=100, offset=0):
-        with self.connect() as db:
-            rows = db.execute('SELECT * FROM capability_definitions ORDER BY id, published').fetchall()
-        records = [self._public(r) for r in rows if (not namespace or r['id'].split(':')[0] == namespace) and (not query or query.lower() in r['payload'].lower())]
-        return {'records': records[offset:offset+limit], 'total': len(records)}
-
-    def deprecate(self, id, ver, owner):
-        with self.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            row = db.execute('SELECT owner FROM capability_definitions WHERE id=? AND version=?', (id, ver)).fetchone()
-            if not row: raise KeyError(id)
-            if row['owner'] != owner: raise PermissionError('Only the publisher may deprecate this definition.')
-            db.execute('UPDATE capability_definitions SET deprecated=1 WHERE id=? AND version=?', (id, ver))
-        return self.get(id, ver)

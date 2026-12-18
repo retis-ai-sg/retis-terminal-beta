@@ -14,6 +14,7 @@ from pathlib import Path
 
 from prompits.core.capabilities import digest
 from phemacast.agent_view import list_detail
+from phemacast.agent_view import list_detail_script
 from phemacast.agent_view.contracts import CAPABILITY
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY
@@ -26,13 +27,13 @@ PACKAGE = Path(__file__).resolve().parent
 RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
 CONTROL_PANEL = {'id': 'phemacast:control.panel', 'version': '1.0.0'}
 # A Terminal takes a new copy of the Phema only when this goes up; a test pins each revision's digest.
-PHEMA_REVISION = 1
+PHEMA_REVISION = 2  # 2: its settings' choices in Chinese
 TITLE = 'News Monitor'
 DESCRIPTION = ('One list of news for a stock, a topic or a source: your RSS subscriptions, news and TWSE/TPEx announcements '
                'from your sources, with the tags your analysts gave them. Follows the stock of linked pages.')
 WHEN_TEXT = {'': 'Any time', 'today': 'Today', '24h': 'Last 24 hours', '3d': 'Last 3 days', '7d': 'Last 7 days', '30d': 'Last 30 days'}
 SOURCE_TEXT = {'': 'All sources', 'rss': 'RSS subscriptions', 'news': 'Source news', 'announcements': 'Announcements'}
-MESSAGES = {TITLE: '新聞監測',
+MESSAGES = {TITLE: '新聞監測', 'today': '今天',
             DESCRIPTION: '一份新聞清單，可依個股、主題或來源篩選：您的 RSS 訂閱、來源的新聞與證交所／櫃買中心重大訊息，附分析師給的標記。'
                          '跟隨連結頁面的個股。',
             'Stock': '個股', 'Topic': '主題', 'Source': '來源', 'Words': '關鍵字', 'Since': '期間', 'News query': '新聞查詢',
@@ -87,7 +88,7 @@ class MonitorRelease(ViewRelease):
 
     def build(self, dependencies, directory):
         entry = Path(self.sources) / self.entry
-        return (list_detail.plain_script() + '\n' + entry.read_text(encoding='utf-8')).encode('utf-8'), [list_detail.SCRIPT, entry]
+        return (list_detail_script.plain_script() + '\n' + entry.read_text(encoding='utf-8')).encode('utf-8'), [list_detail.SCRIPT, entry]
 
 
 # What an AI app may ask this view to do (manifest extension phemacast:ai-actions); view/monitor.js runs each with the

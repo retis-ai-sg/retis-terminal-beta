@@ -19,14 +19,27 @@ const HANDOVER_WAIT_MS=1500,DECIDE_WAIT_MS=10000,TAKE_WAIT_MS=3000,LOCK_WAIT_MS=
 // A holder that answers only later (a background tab the browser paused) still gets its window to the new tab for this
 // long, while nobody has clicked or typed there: the new tab takes it and reloads into it (adoptLate).
 const LATE_MS=120000,TOUCH=['pointerdown','keydown'];
-let releaseWindow=null,handedOver=false,mayHandOver=async()=>false,handOverNext=false;
+// A tab whose small toolbar agreed to give its window back reloads with the window's id and that agreement here; the
+// reloaded page takes the window from the toolbar instead of starting a new one (takeWindowBack, takeBack). How long the
+// toolbar keeps its agreement for the reloaded page.
+const RETURN_KEY='phemacast.terminal-window.return.v1',RETURN_WAIT_MS=30000;
+// tookFromTab: this page is a small toolbar that took its window from the tab that made the toolbar small; returnTo: the
+// request that tab's reloaded page takes the window back with, once this toolbar agreed.
+let releaseWindow=null,handedOver=false,mayHandOver=async()=>false,handOverNext=false,tookFromTab=false,returnTo=null;
+// The account a new window was chosen for in a bare address's window chooser: the window this
+// browser holds that account's login for, which the new window signs in from (connected.js). Never kept.
+let newWindowSource='';
+/** The window whose account this tab's new window signs in as, chosen in the window chooser; '' when none was. */
+export function chosenAccountSource(){return newWindowSource;}
 const handoverListeners=new Set();
 /** How this tab decides it may give its window to a new tab (connected.js: its Terminal stopped or restarted). */
 export function allowWindowHandover(check){mayHandOver=check;}
 /** The next tab that asks for this window gets it, also while this tab's Terminal runs: the Terminal window's page is
  * moving into its small Retis Terminal toolbar (app.js). `false` takes that back, when the toolbar didn't open. */
 export function handOverNextRequest(on=true){handOverNext=!!on;}
-/** Called once this tab gave its window to a new tab; it must send nothing more for that window. */
+/** Called once this tab gave its window to a new tab; it must send nothing more for that window. The listener gets
+ * {reason}: 'toolbar' when the window went to this tab's own small toolbar, 'return' when this small toolbar gave it
+ * back to its tab (takeWindowBack), none when the tab's Terminal stopped or restarted. */
 export function onWindowHandedOver(listener){handoverListeners.add(listener);}
 /** Whether this tab gave its window to a new tab. */
 export function windowHandedOver(){return handedOver;}
@@ -49,7 +62,7 @@ async function initializeWindow(){
     ||document.body?.classList.contains('agent-page')||!!document.querySelector('[data-consultant-login]');
   const requested=terminalWindow();
   if(companion){activeWindow=requested;return;}
-  let saved;try{saved=sessionStorage.getItem(WINDOW_KEY);}catch{}
+  let saved,back=null;try{saved=sessionStorage.getItem(WINDOW_KEY);back=JSON.parse(sessionStorage.getItem(RETURN_KEY)||'null');sessionStorage.removeItem(RETURN_KEY);}catch{}
   const own=requested||(valid(saved)?saved:''),newWindow=new URLSearchParams(location.search).has('new-window');
   // The small Retis Terminal toolbar this window's page opened for itself (app.js): it takes the window over.
   const toolbar=!!requested&&new URLSearchParams(location.search).get('toolbar')==='small';
@@ -71,8 +84,16 @@ async function initializeWindow(){
       // is signed in to that no open tab holds, or whose tab's Terminal stopped or restarted (takeOver).
       // "New Terminal window" and a link to a named window start their own.
       let resumed='';const late=[];
-      if(toolbar&&await takeOver(requested))resumed=requested;
-      else if(!requested&&!newWindow)for(const id of await idleWindows())if(await claim(id)||await takeOver(id,late)){resumed=id;break;}
+      if(toolbar&&await takeOver(requested)){resumed=requested;tookFromTab=true;}
+      // This tab's small toolbar agreed to give the window back (takeWindowBack): take it from the toolbar.
+      else if(back?.id===own&&typeof back.request==='string'&&await takeBack(own,back.request))resumed=own;
+      else if(!requested&&!newWindow){
+        const found=await resumableWindows();
+        // More than one account is signed in to this browser: ask which window to open. Else the
+        // most recently used idle window of the account that signed in last, as before.
+        if(found.accounts.length>1){const chosen=await chooseWindow(found,claim);resumed=chosen.window||'';newWindowSource=chosen.source||'';}
+        else for(const id of found.windows)if(await claim(id)||await takeOver(id,late)){resumed=id;break;}
+      }
       activeWindow=resumed||fresh();
       if(!resumed){await claim(activeWindow);adoptLate(late);}
     }
@@ -92,10 +113,43 @@ async function initializeWindow(){
   try{sessionStorage.setItem(WINDOW_KEY,activeWindow);}catch{}
   if((requested&&requested!==activeWindow)||newWindow){const url=new URL(location.href);url.searchParams.delete('terminalWindow');url.searchParams.delete('new-window');history.replaceState({},'',url);}
 }
-async function idleWindows(){
+async function resumableWindows(){
   try{const response=await fetch('/api/auth/resumable-windows',{credentials:'same-origin',cache:'no-store',headers:{[BROWSER_KEY_HEADER]:browserKey()}});
-    return response.ok?((await response.json()).windows||[]).filter(valid):[];}
-  catch{return [];}
+    const value=response.ok?await response.json():{};
+    return {windows:(value.windows||[]).filter(valid),language:value.language,
+      accounts:(Array.isArray(value.accounts)?value.accounts:[]).map(account=>({...account,windows:(account.windows||[]).filter(w=>valid(w?.window))}))};}
+  catch{return {windows:[],accounts:[]};}
+}
+/** Which window this tab opens, asked when more than one account is signed in to this browser (window-chooser.js):
+ * {window} once this tab holds it, or {source} for a new window of that account. A window that another tab took
+ * meanwhile asks again. Only idle windows are offered: no tab holds them, or the tab that does gives them up because
+ * its Terminal stopped or restarted (wouldGive), as a new tab takes up such a window otherwise (takeOver). */
+async function chooseWindow(found,claim){
+  const {openWindowChooser,TAKEN}=await import('./window-chooser.js');
+  for(let note='';;note=TAKEN){
+    const ids=found.accounts.flatMap(account=>account.windows.map(w=>w.window));
+    let held=new Set();try{held=new Set(((await navigator.locks.query()).held||[]).map(lock=>lock.name));}catch{}
+    const idle=await Promise.all(ids.map(async id=>!held.has(LOCK+id)||await wouldGive(id)));
+    const chosen=await openWindowChooser({accounts:found.accounts,available:new Set(ids.filter((_,i)=>idle[i])),language:found.language,note});
+    if(!chosen.window||await claim(chosen.window)||await takeOver(chosen.window))return chosen;
+  }
+}
+/** Whether the tab holding window `id` would give it to this tab, without taking it: only one whose Terminal stopped or
+ * restarted would (listenForHandover 'ask'). A holder that doesn't answer in time, or from before this, keeps it. */
+async function wouldGive(id){
+  if(typeof BroadcastChannel==='undefined')return false;
+  const channel=new BroadcastChannel(HANDOVER),ask=crypto.randomUUID();
+  try{
+    return await new Promise(resolve=>{
+      const timer=setTimeout(()=>resolve(false),HANDOVER_WAIT_MS);
+      channel.onmessage=event=>{
+        const {type,id:of,request}=event.data||{};
+        if(of!==id||request!==ask||!['would-give','kept'].includes(type))return;
+        clearTimeout(timer);resolve(type==='would-give');
+      };
+      channel.postMessage({type:'ask',id,request:ask});
+    });
+  }finally{channel.close();}
 }
 /** Ask the tab holding window `id` for it; true once this tab holds it. The holder says 'checking', then 'offer' (this
  * tab answers 'take') or 'kept'; a holder from before the handshake answers 'kept' or 'released'. A holder that didn't
@@ -119,6 +173,14 @@ async function takeOver(id,late){
     if(answer==='none')late?.push({id,request:ask});
     return answer==='released'&&await lockOnceReleased(id,hold);
   }finally{channel.close();}
+}
+/** Take window `id` back from the small toolbar that agreed to give it to this tab under `request` (takeWindowBack). The
+ * wait for its lock starts before the toolbar is asked, so the window comes to this page, never to another tab asking
+ * for an idle window meanwhile. */
+async function takeBack(id,request){
+  if(typeof BroadcastChannel==='undefined')return false;
+  const taken=lockOnceReleased(id,hold),channel=new BroadcastChannel(HANDOVER);
+  try{channel.postMessage({type:'take-back',id,request});return await taken;}finally{channel.close();}
 }
 /** Wait for window `id`'s lock, which its holder is letting go; `keep` holds it as long as this page needs it. */
 function lockOnceReleased(id,keep){
@@ -156,21 +218,45 @@ function adoptLate(late){
 }
 /** Give this tab's window to a new tab that asks for it, once this tab's Terminal stopped or restarted. It says at once
  * that it is checking, offers the window once that is decided, and lets it go only when the asking tab takes it; an
- * offer nobody takes lapses, and this tab keeps its window. */
+ * offer nobody takes lapses, and this tab keeps its window. A small toolbar also gives its window back to the tab it
+ * took it from, when that tab asks (takeWindowBack). */
 function listenForHandover(){
   if(typeof BroadcastChannel==='undefined')return;
   const channel=new BroadcastChannel(HANDOVER),offers=new Map();
-  const giveAway=()=>{
+  const giveAway=reason=>{
     handedOver=true;const release=releaseWindow;releaseWindow=null;release();
-    for(const listener of handoverListeners){try{listener();}catch{}}
+    for(const listener of handoverListeners){try{listener(reason?{reason}:{});}catch{}}
   };
   channel.onmessage=async event=>{
     const {type,id,request}=event.data||{};
     if(id!==activeWindow||handedOver||!releaseWindow)return;
+    // The tab that made its toolbar small asks for its window back. Only a toolbar that took its
+    // window from a tab agrees; that tab then reloads, and its new page takes the window under the same request. Only
+    // then does this toolbar let the window go (and close, app.js), so it goes to that page and to no other.
+    if(type==='return'){
+      if(!tookFromTab||typeof request!=='string')return;
+      returnTo={request,until:Date.now()+RETURN_WAIT_MS};
+      channel.postMessage({type:'returning',id,request});
+      return;
+    }
+    if(type==='take-back'){
+      if(!returnTo||returnTo.request!==request||Date.now()>returnTo.until)return;
+      returnTo=null;giveAway('return');channel.postMessage({type:'released',id,request});
+      return;
+    }
+    // A bare address's window chooser asks whether this window would come to it, without taking it (wouldGive). It
+    // leaves a pending hand-over to this tab's own small toolbar (handOverNext) as it is.
+    if(type==='ask'){
+      if(typeof request!=='string')return;
+      let give=false;if(!handOverNext)try{give=await mayHandOver();}catch{}
+      channel.postMessage({type:give&&!handedOver&&releaseWindow?'would-give':'kept',id,request});
+      return;
+    }
     if(type==='take'){
       if(!offers.has(request))return;
-      for(const lapse of offers.values())clearTimeout(lapse);offers.clear();
-      giveAway();channel.postMessage({type:'released',id,request});
+      const {reason}=offers.get(request);
+      for(const offer of offers.values())clearTimeout(offer.lapse);offers.clear();
+      giveAway(reason);channel.postMessage({type:'released',id,request});
       return;
     }
     if(type!=='handover')return;
@@ -178,15 +264,48 @@ function listenForHandover(){
     // HANDOVER_WAIT_MS, so a later decision keeps the window here.
     const legacy=request===undefined,asked=Date.now();
     if(!legacy)channel.postMessage({type:'checking',id,request});
+    // Handed to this tab's own small toolbar, not given up after a restart: this tab then says so.
+    const reason=handOverNext?'toolbar':'';
     let give=handOverNext;if(!give)try{give=await mayHandOver();}catch{}
     handOverNext=false;
     if(give&&legacy&&Date.now()-asked>=HANDOVER_WAIT_MS)give=false;
     if(!give||handedOver||!releaseWindow){channel.postMessage(legacy?{type:'kept',id}:{type:'kept',id,request});return;}
-    if(legacy){giveAway();channel.postMessage({type:'released',id});return;}
-    offers.set(request,setTimeout(()=>offers.delete(request),TAKE_WAIT_MS));
+    if(legacy){giveAway(reason);channel.postMessage({type:'released',id});return;}
+    offers.set(request,{lapse:setTimeout(()=>offers.delete(request),TAKE_WAIT_MS),reason});
     channel.postMessage({type:'offer',id,request});
   };
   window.addEventListener('pagehide',()=>channel.close(),{once:true});
+}
+/** Take this tab's window back from the small toolbar it gave it to (Alvin: "Also a return
+ * button"). The toolbar agrees first; then this tab reloads, and its new page takes the window from the toolbar
+ * (takeBack), which lets it go and closes. The window keeps its account, and its Phema windows stay open, as they did
+ * when the toolbar took it. Never a new window: with no toolbar agreeing, the tab reloads only when nothing holds the
+ * window any more (the toolbar was closed); otherwise false, and the person closes the toolbar, then reloads this tab. */
+export async function takeWindowBack(){
+  const id=activeWindow;
+  if(!handedOver||!valid(id))return false;
+  const request=crypto.randomUUID();let agreed=false;
+  if(typeof BroadcastChannel!=='undefined'){
+    const channel=new BroadcastChannel(HANDOVER);
+    try{
+      agreed=await new Promise(resolve=>{
+        const timer=setTimeout(()=>resolve(false),HANDOVER_WAIT_MS);
+        channel.onmessage=event=>{
+          const {type,id:of,request:answered}=event.data||{};
+          if(type==='returning'&&of===id&&answered===request){clearTimeout(timer);resolve(true);}
+        };
+        channel.postMessage({type:'return',id,request});
+      });
+    }finally{channel.close();}
+  }
+  if(!agreed&&!await windowFree(id))return false;
+  try{sessionStorage.setItem(WINDOW_KEY,id);if(agreed)sessionStorage.setItem(RETURN_KEY,JSON.stringify({id,request}));}catch{}
+  location.reload();
+  return true;
+}
+/** Whether no tab holds window `id`'s lock now. */
+async function windowFree(id){
+  try{const {held=[]}=await navigator.locks.query();return !held.some(lock=>lock.name===LOCK+id);}catch{return false;}
 }
 await initializeWindow();
 

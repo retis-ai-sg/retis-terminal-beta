@@ -12,6 +12,8 @@ import logging
 import re
 import secrets
 
+import httpx
+
 from prompits.core.capabilities import digest
 from prompits.core.call_grants import operation_binding
 from prompits.core.operation_contracts import validate_operation
@@ -53,6 +55,42 @@ def refusal(exc):
     return re.sub(r'[\x00-\x1f\x7f]+', ' ', detail).strip()[:300]
 
 
+class OwnerUnavailable(PermissionError):
+    """A host transport cannot find or reach the operation's publisher now (it is not registered, or not listed)."""
+
+
+class OwnerAnswerUnusable(PermissionError):
+    """The publisher answered with something other than its operation's answer (a host's envelope check)."""
+
+
+def failure(exc, stage):
+    """What kind of failure withheld a read's answer, as a class the viewer's own language names: timeout,
+    unavailable, denied, busy, server or invalid; None when it is none of these. A class only: never the exception's
+    text, the publisher or any input (one sentence stood for every kind)."""
+    if stage == 'result-validation' or isinstance(exc, OwnerAnswerUnusable):
+        return 'invalid'
+    if stage != 'transport':
+        return None  # the window, its approval or the contract changed while the read was on its way
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        return 'timeout'
+    if isinstance(exc, (OwnerUnavailable, httpx.TransportError)):
+        return 'unavailable'
+    status = getattr(getattr(exc, 'response', None), 'status_code', None)
+    if not isinstance(status, int):
+        status = getattr(exc, 'status_code', None)  # an HTTP error the host raised itself (Plaza's trust decision)
+    if not isinstance(status, int):
+        return None
+    if status in (408, 504):
+        return 'timeout'
+    if status in (429, 503):
+        return 'busy'
+    if status in (401, 403):
+        return 'denied'
+    if status == 404:
+        return 'unavailable'
+    return 'server' if status >= 500 else None
+
+
 def no_secrets(value):
     if isinstance(value,dict):
         for key,item in value.items():
@@ -61,35 +99,6 @@ def no_secrets(value):
             no_secrets(item)
     elif isinstance(value,list):
         for item in value:no_secrets(item)
-
-
-def bind_reference(ref, contract, receipt, *, revision_field=None):
-    """Owning agent must call with its actual published immutable resources.
-
-    This is not runtime name lookup or an authority grant. Presentation schema
-    may narrow/label fields; execution still validates the full pinned contract.
-    """
-    out=deepcopy(validate_reference(deepcopy(ref)))
-    contract=validate_operation(contract);receipt=validate_operation(receipt)
-    if (out['kind']!='pulse' or out['target']!=
-            {'agentId':contract['publisher']['agentId'],'pulse':contract['operation']}):
-        raise PermissionError('Reference must name the exact operation publisher/selector.')
-    if (receipt['publisher']!=contract['publisher'] or any(receipt['effects'].values())
-            or receipt.get('inputBinding')!='http-envelope'):
-        raise PermissionError('Receipt must be the same build/publisher and have no effects.')
-    if contract['constraints']['expectedRevision'] != bool(revision_field):
-        raise ValueError('Owner must explicitly bind the required revision field.')
-    if revision_field and not re.fullmatch('[A-Za-z][A-Za-z0-9_]{0,99}',revision_field):
-        raise ValueError('Revision field must be a single declared flat field.')
-    binding={'schema':SCHEMA,'operationRef':operation_reference(contract),
-        'receiptOperationRef':operation_reference(receipt),
-        'inputCodec':'prompits:pulse-http-envelope/1','sourceModes':['parameters']}
-    if revision_field:binding['revisionField']=revision_field
-    out.setdefault('extensions',{})[EXTENSION]=binding
-    # Presentation classification only. The host must compare these effects
-    # against the freshly resolved immutable contract before any dispatch.
-    out['extensions']['phemacast:operation-effects']=deepcopy(contract['effects'])
-    return out
 
 
 def binding_of(ref):
@@ -267,13 +276,15 @@ class PulseFormSession:
         except Exception as exc:
             # Operational diagnosis only: never log inputs, results, identities,
             # bearer credentials or exception messages that may contain them.
-            logger.warning('Protected operation acknowledgement withheld: stage=%s error_type=%s',
-                           stage,type(exc).__name__)
+            kind=failure(exc,stage)
+            logger.warning('Protected operation acknowledgement withheld: stage=%s error_type=%s failure=%s',
+                           stage,type(exc).__name__,kind or 'other')
             withheld={**plan['receipt'],'state':'uncertain','executionReplayAllowed':False}
-            # An effect-free read the owner refused ran nothing: the viewer who asked sees the owner's
-            # reason instead of a bare failure. It is never logged.
-            reason=refusal(exc) if stage=='transport' and not any(plan['resource']['effects'].values()) else None
-            return {**withheld,'refusal':reason} if reason else withheld
+            if any(plan['resource']['effects'].values()):return withheld
+            # An effect-free read that failed ran nothing: the viewer who asked sees what kind of failure it was, and
+            # the owner's own reason when it refused. The reason is never logged.
+            reason=refusal(exc) if stage=='transport' else None
+            return {**withheld,**({'failure':kind} if kind else {}),**({'refusal':reason} if reason else {})}
         # Do not cache/re-disclose application payloads from this host journal.
         acknowledgement={**plan['receipt'],'state':'complete','executionReplayAllowed':False}
         self.journal.complete(plan['scope'],key,acknowledgement);plan['state']='complete'

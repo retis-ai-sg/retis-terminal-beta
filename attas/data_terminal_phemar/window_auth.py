@@ -83,16 +83,61 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
     @app.get('/api/auth/resumable-windows')
     async def resumable_windows(request: Request):
         """Windows a new tab may take up: those this browser is signed in to as its remembered account, last used
-        first. Only windows whose login cookie this browser holds are named, so another browser learns nothing."""
+        first. Only windows whose login cookie this browser holds are named, so another browser learns nothing.
+
+        When more than one account is signed in to this browser, `accounts` lists each, so a bare Terminal address asks
+        which window to open (Alvin: option B, 2026-12-15)."""
         owner = remembered_login.owner(request) if remembered_login else None
-        prefix, browser, windows = cookie + '_w_', browser_digest(request), []
+        prefix, browser, held = cookie + '_w_', browser_digest(request), {}
         for name, sid in request.cookies.items() if owner else ():
             window = name[len(prefix):] if name.startswith(prefix) else ''
-            if WINDOW.fullmatch(window) and (store.browser_login(window_scope(scope, window), sid, browser) or {}).get('owner') == owner:
-                windows.append(window)
+            login = store.browser_login(window_scope(scope, window), sid, browser) if WINDOW.fullmatch(window) else None
+            if login:
+                held[window] = login['owner']
+        windows = [window for window, account in held.items() if account == owner]
         used = {tab['window']:tab['lastUsed'] for tab in saved_tabs(store, {'id':owner})} if windows else {}
-        return JSONResponse({'windows':sorted(windows, key=lambda window:used.get(window, 0), reverse=True)},
-                            headers={'Cache-Control':'no-store'})
+        answer = {'windows':sorted(windows, key=lambda window:used.get(window, 0), reverse=True)}
+        if owner and set(held.values()) - {owner}:
+            answer.update(await signed_in_accounts(request, owner, held))
+        return JSONResponse(answer, headers={'Cache-Control':'no-store'})
+
+    async def signed_in_accounts(request, owner, held):
+        """Each account signed in to this browser (with this browser's key), as Plaza confirms it now: its name, the
+        windows this browser holds its login for (by their own names, last used first) and the window a new one of its
+        windows signs in from (`source`; none for the remembered account, whose new window restores as before). The
+        account that signed in last comes first. Only accounts already signed in here are listed; nothing crosses
+        accounts, and each window keeps its own (window-signin `sourceWindow`, reusable_logins). Also the language of
+        the window used last, for the chooser before any window is signed in."""
+        found = {account['owner']: account for account in await reusable_logins(request, '')}
+        remembered = await remembered_login.verified(request, principal)
+        if remembered:
+            user, _ = remembered
+            found.setdefault(owner, {'window':'', 'name':user['name'], 'username':user.get('username', ''), 'owner':owner})
+        rows, language, latest = [], None, -1
+        for account, verified in found.items():
+            tabs = {tab['window']: tab for tab in saved_tabs(store, {'id':account})}
+            mine = sorted((window for window, held_by in held.items() if held_by == account),
+                          key=lambda window: (tabs.get(window) or {}).get('lastUsed', 0), reverse=True)[:12]
+            listed = []
+            for window in mine:
+                tab = tabs.get(window) or {}
+                listed.append({'window':window, 'name':tab.get('name') or '', 'lastUsed':tab.get('lastUsed') or 0,
+                               'workspaces':(tab.get('workspaces') or [])[:4]})
+                if listed[-1]['lastUsed'] > latest:
+                    try:chosen = store.get(account, 'settings', 'window.' + window).get('uiLanguage')
+                    except HTTPException:chosen = None
+                    latest, language = listed[-1]['lastUsed'], chosen if isinstance(chosen, str) else language
+            rows.append({'name':verified.get('name') or '', 'username':verified.get('username') or '',
+                         'source':'' if account == owner else verified['window'], 'windows':listed,
+                         'last':max([row['lastUsed'] for row in listed] or [0])})
+        if len(rows) < 2:
+            return {}
+        rows.sort(key=lambda row: (row['source'] != '', -row['last']))
+        if not language:
+            try:language = store.get('_installation', 'ui-language', 'terminal').get('uiLanguage')
+            except HTTPException:language = None
+        return {'accounts':[{key: row[key] for key in ('name', 'username', 'source', 'windows')} for row in rows],
+                **({'language':language} if isinstance(language, str) else {})}
 
     @app.get('/api/auth/window-signin/status')
     async def signin_status(request: Request):
@@ -123,7 +168,7 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
             source_scope['headers']=[(k,v) for k,v in request.scope['headers'] if k.lower()!=b'x-terminal-window']+[(b'x-terminal-window',source.encode())]
             user=await principal(Request(source_scope),False)
             if user and user['id']==binding['owner']:
-                accounts[user['id']]={'window':source,'name':user['name'],'owner':user['id'],'sid':sid}
+                accounts[user['id']]={'window':source,'name':user['name'],'username':user.get('username',''),'owner':user['id'],'sid':sid}
         return list(accounts.values())
 
     def reuse_login(request, destination, account):
@@ -477,8 +522,9 @@ def install_window_auth(app, principal, store, scope, cookie, client, plaza_url,
 
 class WindowLinks:
     """Each window's link for its connections (`prompits.core.tls`): its account's, as Plaza's answer said at sign-in
-    (`Link.from_answer`). Kept per account in the Terminal's store, so it lasts across restarts; read again every few
-    seconds per window. A window that isn't signed in has none, and its work goes at the process's level."""
+    (`Link.from_answer`) and at its later session checks. Kept per account in the Terminal's store, so it lasts across
+    restarts; read again every few seconds per window. A window that isn't signed in has none, and its work goes at the
+    process's level."""
 
     SECONDS = 15
 
@@ -491,12 +537,6 @@ class WindowLinks:
         self.cache.clear()
         return link
 
-    def forget(self, window=None):
-        """Read a window's entry again at its next request."""
-        if window:
-            self.cache.pop(window, None)
-        else:
-            self.cache.clear()
 
     def _entry(self, window):
         now = time.monotonic()
@@ -511,16 +551,13 @@ class WindowLinks:
                 try:
                     link = link_tls.Link.from_answer(self.store.get('_installation', 'account-link', owner))
                 except HTTPException:
-                    link = link_tls.OPEN  # signed in before Plaza said: the open link until the next sign-in
+                    link = link_tls.OPEN  # signed in before Plaza said: the open link until its next session check
         except Exception:
             link, choices = None, {}
         if len(self.cache) > 256:
             self.cache.clear()
         self.cache[window] = (now + self.SECONDS, link, choices)
         return link, choices
-
-    def for_window(self, window):
-        return self._entry(window)[0] if window else None
 
 
 class WindowLinkMiddleware:

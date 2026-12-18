@@ -3,12 +3,13 @@
 (()=>{
 const REFERENCE='mas-manager';
 const STATES={not_installed:'Not installed',installing:'Installing',stopped:'Stopped',starting:'Starting',running:'Running',
- needs_data:'Needs data',needs_server:'Needs its server',unhealthy:'Unhealthy',restarting:'Restarting',waiting:'Waiting'};
+ needs_data:'Needs data',needs_server:'Needs its server',unhealthy:'Unhealthy',restarting:'Restarting',waiting:'Waiting',
+ needs_settings:'Needs settings'};
 // What a row says while a start, stop, restart, removal or roll back it asked for is under way.
 const OPERATIONS={start:'Starting…',stop:'Stopping…',restart:'Restarting…',remove:'Removing…',rollback:'Rolling back…'};
 // The manager's own reasons beside a state, in the viewer's language. A reason a component gives is shown as it is.
 // Only the app hands over what the bundled Terminal needs (its key): after a restart of this computer it waits for it.
-const REASONS={'waiting for handover':'Starts when you open Retis Terminal','port closed':'Not answering','keeps crashing':'Keeps crashing','not ready':'Not ready','loading':'Loading',
+const REASONS={'waiting for handover':'Starts when you open Retis Terminal','needs settings':'Choose its settings to start it','port closed':'Not answering','keeps crashing':'Keeps crashing','not ready':'Not ready','loading':'Loading',
  'health check answered in an unknown format':'Its health check answered in an unknown format'};
 // Components the viewer depends on while this page is open: an update asks before restarting them.
 const ASK_BEFORE_RESTART=new Set(['terminal']);
@@ -38,7 +39,7 @@ const TAB_GUIDES={
   'Check that both screens show the same code, then approve the device here.',
   'In Share through Plaza, switch on Share for each component it may use. A paired device uses all of each shared component; starting, stopping, logs, settings and installs stay on this computer.',
   'Away from this network, a paired device still reaches this computer through Plaza while this computer is linked to one.',
-  'Computers: pair this computer with your other computers\' Managers on this network, then approve the code on the other computer. Coding consultants shared with paired devices there can then talk with this computer\'s.']},
+  'Computers: pair this computer with your other computers\' Managers, on this network or through a Plaza both are linked to, then approve the code on the other computer. Coding consultants shared with paired devices there can then talk with this computer\'s.']},
  sharing:{title:'Share through Plaza',lines:[
   'For your own devices anywhere, and people you let use this computer on a Plaza.',
   'Name this computer: its components show as LLM@name everywhere.',
@@ -51,18 +52,25 @@ const TAB_GUIDES={
 const MESSAGES={
  'Computers':'電腦','Filter computers':'篩選電腦','Not paired':'未配對','Waiting for approval there':'等待對方核准',
  'Paired with this computer':'已與這台電腦配對','Denied there':'對方已拒絕','Removed there':'對方已移除','Unknown':'不明',
- 'No other Retis MAS Manager on this network. Open Retis MAS Manager on your other computer, on the same network.':
-  '這個網路上沒有其他 Retis MAS 管理員。請在你的另一台電腦、同一個網路上開啟 Retis MAS 管理員。',
+ 'No other Retis MAS Manager on this network or through Plaza. Open Retis MAS Manager on your other computer, on the same network or linked to the same Plaza under your account.':
+  '這個網路上或經由 Plaza 都沒有其他 Retis MAS 管理員。請在你的另一台電腦上開啟 Retis MAS 管理員，在同一個網路上，或以你的帳號連結到同一個 Plaza。',
  'No computers match.':'沒有符合的電腦。','On this network':'在這個網路上','Not now':'目前不在','Pair':'配對','Pair again':'重新配對','Forget':'忘記',
+ 'Reached':'連線方式','Through Plaza':'經由 Plaza',
  'On {0}, open Retis MAS Manager, Local devices, and approve this computer if it shows the same code.':
   '在 {0} 上開啟 Retis MAS 管理員的「本地裝置」，顯示相同的配對碼時核准這台電腦。',
  'Coding consultants {0} shares with paired devices can talk with this computer\'s.':'{0} 分享給已配對裝置的程式顧問，可以和這台電腦的程式顧問對話。',
  '{0} no longer lets this computer in. Pair again to ask once more.':'{0} 已不再讓這台電腦連線。重新配對即可再次要求。',
  'Forget {0}? Its coding consultants can\'t talk with this computer\'s until you pair again.':'要忘記 {0} 嗎？重新配對前，它的程式顧問無法和這台電腦的對話。',
- 'Your other computers\' Managers on this network. Paired, their coding consultants and this computer\'s can talk.':
-  '這個網路上你其他電腦的管理員。配對後，它們的程式顧問可以和這台電腦的程式顧問對話。',
- 'Computers: pair this computer with your other computers\' Managers on this network, then approve the code on the other computer. Coding consultants shared with paired devices there can then talk with this computer\'s.':
-  '電腦：將這台電腦與同一網路上你其他電腦的管理員配對，再到另一台電腦上核准配對碼。那台電腦分享給已配對裝置的程式顧問，就能和這台電腦的程式顧問對話。',
+ 'Approved there; confirm here':'對方已核准，請在這裡確認','Confirm':'確認','Its pin':'對方的憑證指紋','This computer\'s pin':'這台電腦的憑證指紋',
+ 'On {0}, open Retis MAS Manager, Local devices, and approve this computer if it shows the same code and pin. Then confirm here.':
+  '在 {0} 上開啟 Retis MAS 管理員的「本地裝置」，顯示相同的配對碼和憑證指紋時核准這台電腦，再回到這裡確認。',
+ '{0} approved this computer. Confirm only if its page showed the same code and pin; until then nothing goes there.':
+  '{0} 已核准這台電腦。只有在對方頁面顯示相同的配對碼和憑證指紋時才確認；確認前不會傳送任何內容過去。',
+ 'Approve only if the code and pin match the ones that computer shows.':'只有在配對碼和憑證指紋與那台電腦顯示的相同時才核准。',
+ 'Your other computers\' Managers, on this network or through Plaza. Paired, their coding consultants and this computer\'s can talk.':
+  '你其他電腦的管理員，在這個網路上或經由 Plaza。配對後，它們的程式顧問可以和這台電腦的程式顧問對話。',
+ 'Computers: pair this computer with your other computers\' Managers, on this network or through a Plaza both are linked to, then approve the code on the other computer. Coding consultants shared with paired devices there can then talk with this computer\'s.':
+  '電腦：將這台電腦與你其他電腦的管理員配對（在同一網路上，或經由兩台都連結的 Plaza），再到另一台電腦上核准配對碼。那台電腦分享給已配對裝置的程式顧問，就能和這台電腦的程式顧問對話。',
  'Refresh':'重新整理','Check for updates':'檢查更新','How to use':'使用說明','This computer':'這台電腦',
  'Component':'元件','Version':'版本','Status':'狀態','Actions':'操作','State':'目前狀態',
  'Memory':'記憶體','On disk':'磁碟用量','Data':'資料','Platform':'平台','Pairing request':'配對要求','Can use':'可使用',
@@ -96,13 +104,15 @@ const MESSAGES={
  'A component works in your Terminal as soon as it runs: no sign-in or pairing.':'元件一執行，終端即可使用，無需登入或配對。',
  'Remove keeps the component\'s data unless you untick Keep data.':'移除時會保留元件資料，除非取消勾選「保留資料」。'};
 // Paired devices (the Devices tab, on this computer only) and a paired device's own view of this page.
-Object.assign(MESSAGES,{'Components':'元件','Devices':'裝置','Share with paired devices':'與配對裝置分享',
+Object.assign(MESSAGES,{'Open this Phema with parameters.':'請以參數模式開啟此 Phema。','Components':'元件','Devices':'裝置','Share with paired devices':'與配對裝置分享',
  'Local devices: approve each device that asks to pair if its code matches, or revoke it later. A paired device uses all of each component you share; starting, stopping, logs and settings stay on this computer.':
   '本地裝置：要求配對的裝置代碼相符時予以核准，之後也可撤銷。配對裝置可使用你分享的每個元件的全部功能；啟動、停止、記錄與設定只能在這台電腦上操作。',
  'Share through Plaza: choose the components your paired devices may use.':
   '經由 Plaza 分享：選擇配對裝置可使用的元件。',
  'Not sharing.':'未分享。','Devices on this network can ask to pair: {0}':'這個網路上的裝置可要求配對：{0}','No network to share on.':'沒有可分享的網路。',
- 'Port {0} is busy.':'連接埠 {0} 已被使用。','Waiting for approval':'等待核准','Approve only if this code matches the one on the device.':'只有在代碼與裝置上顯示的相同時才核准。',
+ 'Port {0} is busy.':'連接埠 {0} 已被使用。',
+ 'Windows may ask whether Retis Terminal may use private networks. Allow it: paired devices reach this computer over this network, and nothing else listens there.':
+  'Windows 可能會詢問是否允許 Retis Terminal 使用私人網路。請允許：配對裝置經由這個網路連到這台電腦，其他程式都不在網路上接收連線。','Waiting for approval':'等待核准','Approve only if this code matches the one on the device.':'只有在代碼與裝置上顯示的相同時才核准。',
  'Waiting for the device…':'等待裝置…','Approve':'核准','Deny':'拒絕','Paired devices':'已配對裝置','Revoke':'撤銷','Revoke {0}?':'撤銷 {0}？',
  'Last seen {0}':'最後連線 {0}','Never connected':'尚未連線','Role':'角色','Viewer':'檢視者','Operator':'操作者','Admin':'管理者',
  'Member':'成員','Role before':'先前的角色',
@@ -129,7 +139,7 @@ Object.assign(MESSAGES,{'Plaza: name this computer, check the sites it links to,
  'Open':'開啟',
  'Connect to share the components you switch on with your other devices and the people you let use them.':
   '連線後，你開啟的元件可供你的其他裝置及你允許使用的人使用。',
- 'Share on Plaza':'在 Plaza 分享','Not on Plaza.':'未在 Plaza 分享。',
+ 'Share on Plaza':'在 Plaza 分享','Not on Plaza.':'未在 Plaza 分享。','Its own agents: {0}':'它自己的代理：{0}','Agents on Plaza':'Plaza 上的代理','No agent uses it through Plaza.':'沒有代理透過 Plaza 使用它。','Agent name':'代理名稱','Find':'尋找','Let it use {0}':'讓它使用 {0}','Plaza agent':'Plaza 代理','Finding… {0} s':'尋找中… {0} 秒','Loading… {0} s':'載入中… {0} 秒','No agent on Plaza matches.':'Plaza 上沒有相符的代理。','Type at least two letters of its name.':'請輸入名稱至少兩個字。','Found agents':'找到的代理','An agent you let in also asks under Devices on Plaza at its first call: allow it there.':'你讓它使用的代理第一次呼叫時，也會出現在「Plaza 上的裝置」等你允許。',
  'Your own Terminals can use it through Plaza; other accounts once you let them there.':
   '你自己的終端可透過 Plaza 使用；其他帳號需你在 Plaza 上允許。','On Plaza':'Plaza'});
 // Devices on Plaza (Share through Plaza): the devices that use this computer through Plaza, which Plaza allows
@@ -166,7 +176,10 @@ Object.assign(MESSAGES,{'Local devices':'本地裝置','Share through Plaza':'�
  'Paired devices can\'t use it.':'配對的裝置無法使用。','Retis MAS Manager':'Retis MAS 管理員'});
 // A paired device's details, and the owner's own name for it (devices.py: an iPhone tells only "localhost").
 // This MAS Manager's own name, beside this computer's in the page's bar.
-Object.assign(MESSAGES,{'Set name':'設定名稱','MAS Manager name':'MAS 管理員名稱',
+// Each labelled, with this MAS Manager's own version beside them (Alvin, 2026-12-15: "Label plus
+// version"): a name such as a release's read as an old version.
+Object.assign(MESSAGES,{'Set name':'設定名稱','MAS Manager name':'MAS 管理員名稱','MAS Manager name: {0}':'MAS 管理員名稱：{0}',
+ 'Version {0}':'版本 {0}','MAS Manager version {0}':'MAS 管理員版本 {0}','The version of this MAS Manager':'這個 MAS 管理員的版本',
  'Name this MAS Manager, so this computer\'s Terminals tell it from another MAS Manager here.':'為這個 MAS 管理員命名，讓這台電腦的 Terminal 能與這裡的其他 MAS 管理員區分。'});
 Object.assign(MESSAGES,{'Rename':'重新命名','Rename {0}':'重新命名 {0}','Name':'名稱','Name it gave':'裝置提供的名稱',
  'Model':'型號','System':'系統','App version':'App 版本','Connection':'連線','Paired':'配對時間','Paired first':'最早配對優先',
@@ -178,19 +191,47 @@ Object.assign(MESSAGES,{'Settings':'設定','Save':'儲存','Save and restart':'
  'Settings saved':'設定已儲存','{0} restarts with the new settings.':'{0} 已用新設定重新啟動。',
  'Found · {0} models':'已找到 · {0} 個模型','Found · no model ready':'已找到 · 尚無可用模型','Asks for a key':'需要金鑰',
  'Answers, but not as a model server':'有回應，但不是模型伺服器','Not running':'未執行','Found: choose…':'從已找到的選擇…','Usage':'用量'});
+// Required settings, folders chosen in a browser and menus listed from this computer (Alvin, 2026-12-14: "it must
+// prompt user about mandatory parameters before started, also browse the folder no manual input. also all text fields
+// which can be selected").
+Object.assign(MESSAGES,{'Needs settings':'需要設定','Choose its settings to start it':'選好設定後即可啟動','Save and start':'儲存並啟動',
+ 'Add':'新增','Other':'其他','Choose the {0} first.':'請先選擇{0}。','They are listed while it runs.':'執行時才會列出。','None yet.':'目前沒有。','Filter':'篩選','New entry':'新項目','Not listed now':'目前未列出','Reading…':'讀取中…','None yet: Add one.':'尚無，請新增。','Nothing matches.':'沒有符合的項目。','At most {0}':'最多 {0} 個',
+ 'Required':'必填','Choose…':'選擇…','Change…':'變更…','Clear':'清除','Not chosen':'尚未選擇','Its own folder':'使用它自己的資料夾',
+ 'Choose a folder':'選擇資料夾','Use this folder':'使用這個資料夾','Back':'返回','Up':'上一層','Filter folders':'篩選資料夾',
+ 'No folders here.':'這裡沒有資料夾。','No folders match.':'沒有相符的資料夾。','Project':'專案','Opening… {0} s':'開啟中… {0} 秒',
+ 'Only the first {0} folders are listed: filter to find another.':'只列出前 {0} 個資料夾：請用篩選找其他資料夾。',
+ 'Choose {0} before {1} starts.':'{1} 啟動前請先選好：{0}。','Choose {0} first.':'請先選擇{0}。','Nothing to choose here yet.':'目前沒有可選的項目。',
+ 'Reading this computer… {0} s':'讀取這台電腦中… {0} 秒','Places':'位置','Default':'預設',
+ // Hidden folders (Alvin, 2026-12-15: "Add a show-hidden box").
+ 'Show hidden folders':'顯示隱藏資料夾'});
+// Both ways, and files between the owner's computers (Alvin, 2026-12-15: "Build, both ways preset, and make file transfer
+// allowed").
+Object.assign(MESSAGES,{'Pair both ways':'雙向配對','Allow it to send files here':'允許它傳送檔案到這裡',
+ 'This computer then pairs with {0} too, and {0} approves it by itself once you confirm there.':'這台電腦也會與 {0} 配對；你在那邊確認後，{0} 會自動核准。',
+ 'This computer asked {0} to pair both ways: it is approved by itself.':'這台電腦已請 {0} 雙向配對：會自動核准。',
+ 'Files':'檔案','Both ways':'雙向','Yes':'是','No':'否','Takes files from it':'接收它傳來的檔案','Kept in':'存放於',
+'No AssetStorage runs here: install Local AssetStorage to take files.':'這裡沒有執行中的 AssetStorage：請安裝 Local AssetStorage 才能接收檔案。',
+ 'Pairing back failed: {0}':'反向配對失敗：{0}','Try again':'重試','Send a file':'傳送檔案','Choose a file':'選擇檔案','Send':'傳送',
+ 'No files or folders here.':'這裡沒有檔案或資料夾。','Takes files from this computer':'接收這台電腦傳來的檔案',
+ 'Sending {0}: {1} of {2}':'傳送 {0} 中：{1} / {2}','Sending {0}…':'傳送 {0} 中…','Sent {0}, kept in {1} on {2}':'已傳送 {0}，存放於 {2} 的 {1}',
+ 'Sending {0} failed: {1}':'傳送 {0} 失敗：{1}','{0} does not take files from this computer. Its owner can allow it there.':'{0} 不接收這台電腦的檔案；請在那台電腦上允許。',
+ '{0} chose both ways: confirming also lets it in here.':'{0} 選擇了雙向：確認後它也能連到這台電腦。',
+ 'Files of up to 50 MB go into the AssetStorage {0}\'s owner chose there.':'50 MB 以內的檔案會存入 {0} 的擁有者在那邊選擇的 AssetStorage。'});
 // What happened, as Recent events lists it (prompits.components state events, and the manager's own jobs). A kind not
 // listed here is shown as it is.
 const EVENTS={installed:'Installed',activated:'Version made current',adopted:'Already running: taken over',started:'Started',
  stopped:'Stopped',exited:'Exited',crashed:'Crashed',crash_loop:'Keeps crashing',start_failed:'Could not start',waiting:'Waiting for Retis Terminal',
  updated:'Updated',rolled_back:'Rolled back',removed:'Removed',settings_changed:'Settings changed',parts_list_accepted:'Parts list accepted',
- install_done:'Install finished',install_failed:'Install failed',update_done:'Update finished',update_failed:'Update failed',
+ install_started:'Install started',install_done:'Install finished',install_failed:'Install failed',
+ update_started:'Update started',update_done:'Update finished',update_failed:'Update failed',
  data_download_started:'Data download started',data_downloaded:'Data downloaded',data_download_failed:'Data download failed',
  report_written:'Problem report saved',included_refused:'The copy in the app was not used',tick_failed:'A routine check failed',
 };
 Object.assign(MESSAGES,{'Installed':'已安裝','Version made current':'已切換為此版本','Already running: taken over':'已在執行，改由管理員管理',
  'Started':'已啟動','Exited':'已結束','Crashed':'當機','Could not start':'無法啟動','Waiting for Retis Terminal':'等待 Retis Terminal',
  'Updated':'已更新','Rolled back':'已復原','Removed':'已移除','Settings changed':'設定已變更','Parts list accepted':'已接受元件清單',
- 'Install finished':'安裝完成','Install failed':'安裝失敗','Update finished':'更新完成','Update failed':'更新失敗',
+ 'Install started':'開始安裝','Install finished':'安裝完成','Install failed':'安裝失敗',
+ 'Update started':'開始更新','Update finished':'更新完成','Update failed':'更新失敗',
  'Data download started':'開始下載資料','Data downloaded':'資料已下載','Data download failed':'資料下載失敗',
  'Problem report saved':'已儲存問題回報','The copy in the app was not used':'未使用 App 內附的版本','A routine check failed':'例行檢查失敗',
 });
@@ -261,6 +302,8 @@ function actions(row){
   list.push('logs');return list;
  }
  if(row.update&&row.available_here)list.push('update');
+ // A component whose required settings are still empty offers them first; Start opens them too.
+ if(row.state==='needs_settings')list.push('settings',row.process&&row.process.waiting?'stop':'start');
  if(['stopped'].includes(row.state))list.push('start');
  if(row.state==='waiting')list.push('stop');
  if(['running','starting','needs_data','needs_server','unhealthy','restarting'].includes(row.state))list.push('stop','restart');
@@ -376,14 +419,16 @@ function mount(root,bridge){
   node.append(icon(kind),el('span','mm-sr',t(label)));node.onclick=onclick;return node;
  };
  const when=seconds=>seconds?new Intl.DateTimeFormat(context.locale||'en',{dateStyle:'short',timeStyle:'short',timeZone:context.timezone}).format(seconds*1000):'—';
+ // Recent events to the second: an install's start, its end and the starts it made fall in the same minute (#392).
+ const whenExact=seconds=>seconds?new Intl.DateTimeFormat(context.locale||'en',{dateStyle:'short',timeStyle:'medium',timeZone:context.timezone}).format(seconds*1000):'—';
  const day=seconds=>new Intl.DateTimeFormat(context.locale||'en',{dateStyle:'short',timeZone:context.timezone}).format(seconds*1000);
  root.className='mm';root.dataset.theme=context.theme||'light';
  // The Terminal also tells this view the Plazas it is on and authorized on (Sharing's Plaza checkboxes follow).
  const onContext=event=>{root.dataset.theme=event.detail.theme||'light';
   if(Array.isArray(event.detail.plazas)&&JSON.stringify(event.detail.plazas)!==JSON.stringify(terminalPlazas)){
-   terminalPlazas=event.detail.plazas;if(devicesView)plazaRow(devicesView.plaza);}};
+   terminalPlazas=event.detail.plazas;if(devicesView)drawSharingTop(devicesView);}};
  document.addEventListener('phemacast:context',onContext);
- if(context.sourceMode&&context.sourceMode!=='parameters'){root.replaceChildren(el('p','mm-status','Open this Phema with parameters.'));return ()=>{};}
+ if(context.sourceMode&&context.sourceMode!=='parameters'){root.replaceChildren(el('p','mm-status',t('Open this Phema with parameters.')));return ()=>{};}
  /* The view's own name in the viewer's language: the frame's hover text, which is otherwise the view's id ("mas-manager").
   * Sent once; a Terminal that is busy gets it again shortly, and one that refuses it keeps the name it had. */
  const presentTitle=(attempt=0)=>{
@@ -408,8 +453,18 @@ function mount(root,bridge){
  // launcher gives, if any. The field shows only while the owner names it, so a status read never wipes what is typed.
  const managerName=el('span','mm-manager-name'),nameForm=el('span','mm-name-form'),nameField=el('input');
  nameField.type='text';nameField.maxLength=40;nameField.setAttribute('aria-label',t('MAS Manager name'));
- const showName=named=>{managerName.textContent=named&&named.name?'· '+named.name:'';};
- const closeName=()=>{nameForm.hidden=true;nameButton.hidden=false;managerName.hidden=false;};
+ // Each value after its label: the label in the viewer's language, the value as it is, in bold.
+ const withLabel=(node,key,value)=>{const [before,after='']=t(key,'\u0001').split('\u0001');node.replaceChildren(before,el('strong',null,value),after);};
+ // This MAS Manager's version (its status `version`, from the build it came with): "Version" after its name, else
+ // named in full. None run from a checkout.
+ const managerVersion=el('span','mm-manager-version');managerVersion.title=t('The version of this MAS Manager');
+ let shownVersion='';
+ const showVersion=()=>{
+  if(!shownVersion){managerVersion.replaceChildren();return;}
+  withLabel(managerVersion,managerName.textContent?'Version {0}':'MAS Manager version {0}',shownVersion);
+ };
+ const showName=named=>{if(named&&named.name)withLabel(managerName,'MAS Manager name: {0}',named.name);else managerName.replaceChildren();showVersion();};
+ const closeName=()=>{nameForm.hidden=true;nameButton.hidden=false;managerName.hidden=false;managerVersion.hidden=false;};
  const saveName=button('Save',async()=>{
   saveName.disabled=true;
   try{const named=await call('mas_manager_name',{name:nameField.value.trim()});if(latest)latest.manager=named;showName(named);closeName();say('');}
@@ -422,7 +477,7 @@ function mount(root,bridge){
  const nameButton=button('Set name',()=>{
   const named=latest&&latest.manager||{};
   nameField.value=named.owner?named.name||'':'';nameField.placeholder=named.default||t('MAS Manager name');
-  nameForm.hidden=false;nameButton.hidden=true;managerName.hidden=true;nameField.focus();
+  nameForm.hidden=false;nameButton.hidden=true;managerName.hidden=true;managerVersion.hidden=true;nameField.focus();
  });
  nameButton.title=t('Name this MAS Manager, so this computer\'s Terminals tell it from another MAS Manager here.');
  // A message from the manager, in the viewer's language when the page knows it (a site's name stays as it is).
@@ -466,7 +521,7 @@ function mount(root,bridge){
  };
  componentsTab.setAttribute('aria-pressed','true');
  tabs.append(componentsTab,guideOf('components'),devicesTab,guideOf('devices'),sharingTab,guideOf('sharing'));tabs.hidden=true;
- bar.append(host,managerName,nameButton,nameForm,tabs,button('Refresh',()=>{if(tab==='components')return load();loadDevices();if(tab==='sharing'&&sharingMode==='relay')loadRelay();
+ bar.append(host,managerName,managerVersion,nameButton,nameForm,tabs,button('Refresh',()=>{if(tab==='components')return load();loadDevices();if(tab==='sharing'&&sharingMode==='relay')loadRelay();
   if(tab==='devices'&&deviceMode==='computers')loadComputers();}),
   check,report,parts,space,note,help);
  // list-detail: none, a few alert lines over the page, each naming its component
@@ -490,7 +545,7 @@ function mount(root,bridge){
  // Pairing with the owner's other computers is only for coding consultants to talk, so the switch shows only while one
  // is installed here (Alvin, 2026-12-13: "Only with a consultant"); the desktop app carries none.
  devicesSwitch.hidden=true;
- computersTop.append(el('p','mm-note',t('Your other computers\' Managers on this network. Paired, their coding consultants and this computer\'s can talk.')));
+ computersTop.append(el('p','mm-note',t('Your other computers\' Managers, on this network or through Plaza. Paired, their coding consultants and this computer\'s can talk.')));
  computersTop.hidden=true;computersList.hidden=true;
  const sharingBox=el('section','mm-sharing'),sharingTop=el('div','mm-share-top'),sharingList=el('div','mm-list-box');
  // Share through Plaza shows its components or the devices that use this computer through Plaza, by one switch.
@@ -506,6 +561,24 @@ function mount(root,bridge){
  // The last status the manager gave and why the last read failed ('' when it answered); the component whose settings
  // are open in the popup ('' when none is).
  let latest=null,statusError='',settingsOpen='';
+ /* Whether the folder browser also lists hidden folders, whose names start with "." (Alvin,
+  * 2026-12-15: "Add a show-hidden box"). Off until the owner ticks it; kept in the Terminal with this view's other kept
+  * values (phemacastAgentView.kept, as the lists keep their places), never in browser storage. Read once: a browser
+  * already open follows it when it arrives, unless the owner ticked the box first. */
+ const HIDDEN_FOLDERS='mas-manager.folders.hidden';
+ let showHidden=false,hiddenTouched=false,hiddenArrived=null;
+ if(bridge.kept&&typeof bridge.kept.read==='function'){
+  Promise.resolve().then(()=>bridge.kept.read(HIDDEN_FOLDERS)).then(value=>{
+   if(disposed||hiddenTouched||value!==true)return;
+   showHidden=true;if(hiddenArrived)hiddenArrived();
+  }).catch(()=>{});
+ }
+ const keepHidden=()=>{
+  if(!(bridge.kept&&typeof bridge.kept.write==='function'))return;
+  try{Promise.resolve(bridge.kept.write(HIDDEN_FOLDERS,showHidden)).catch(()=>{});}catch{}
+ };
+ // Components the owner just installed: once installed, one that waits for its required settings opens them.
+ const setUpAfter=new Set();
  // Installs and updates this page asked for, each with its row's mark when pressed: that row's Install or Update stays
  // disabled until the manager's status shows the row changed (its job running, done or failed), so a second press never
  // asks again. A refused request frees it at once.
@@ -574,6 +647,7 @@ function mount(root,bridge){
    const device=status.device||null;
    host.textContent=(device?t('Paired computer'):t('This computer'))+' · '+(status.host&&status.host.name||'');
    // Only the owner names this MAS Manager, on this computer; a paired device sees its name only.
+   shownVersion=typeof status.version==='string'?status.version:'';
    showName(status.manager);if(device){nameButton.hidden=true;nameForm.hidden=true;}else if(nameForm.hidden)nameButton.hidden=false;
    // The owner's tabs and problem report are for this computer only; a device may check updates only where it installs.
    tabs.hidden=!!device;report.hidden=!!device;
@@ -597,8 +671,9 @@ function mount(root,bridge){
   const main=el('div','mm-modal-body');main.append(...content);
   const foot=el('footer','mm-modal-foot');foot.append(...footer);
   modalBox.setAttribute('aria-label',title);modalBox.replaceChildren(head,main,foot);modal.hidden=false;
+  return foot;
  }
- function closeModal(){modal.hidden=true;modalBox.replaceChildren();settingsOpen='';}
+ function closeModal(){modal.hidden=true;modalBox.replaceChildren();settingsOpen='';hiddenArrived=null;}
  /** Each term in full (a note's text in the viewer's language); for an install, also what it downloads and the licences. */
  function termParts(row,terms,installing){
   const parts=[],notices=row.notices||[];
@@ -634,10 +709,14 @@ function mount(root,bridge){
   if(kind==='install'){
    // Only terms not accepted before at their version: a removal that kept the data kept the acceptance too.
    const needed=unaccepted(row),terms=needed.map(term=>term.id+'@'+term.version);
-   if(!terms.length)return run('mas_install',{component},'Install');
-   confirmBox(t('Accept these terms first:'),[...termParts(row,needed,true),button('Accept and install',()=>{closeDialog();run('mas_install',{component,accept_terms:terms},'Install');}),button('Cancel',closeDialog)]);
+   // Once it is installed, a component that can't start without its settings opens them (render, setUpAfter).
+   const install=parameters=>{setUpAfter.add(component);return run('mas_install',parameters,'Install');};
+   if(!terms.length)return install({component});
+   confirmBox(t('Accept these terms first:'),[...termParts(row,needed,true),button('Accept and install',()=>{closeDialog();install({component,accept_terms:terms});}),button('Cancel',closeDialog)]);
    return;
   }
+  // Never started without what it requires: its settings open first, and saving them starts it.
+  if(kind==='start'&&(row.missing_settings||[]).length)return showSettings(row,{start:true});
   if(kind==='update'){
    // A new version may come with new terms: they are shown and accepted before it installs, as for an install.
    const needed=unaccepted(row),terms=needed.map(term=>term.id+'@'+term.version);
@@ -703,11 +782,15 @@ function mount(root,bridge){
   * one thing (a group, such as one model server) share a row with what the component says about it now (its health
   * details), the ones it found first; an added entry shows its state under its list, and a field the component can
   * suggest values for offers them. Saving restarts a running component so it reads them; a refused value is said above
-  * the buttons and nothing changes. */
- function showSettings(row){
+  * the buttons and nothing changes. A required field is marked, and Save waits until each is filled; a component
+  * waiting for them starts once they are saved (`how.start`: Start or Install asked for it). A folder is chosen in the
+  * folder browser, never typed, and a choice listed from this computer (a project's branches, the components here) is
+  * read from the manager when the form opens and again when the folder it depends on changes. */
+ function showSettings(row,how={}){
   noticesShown++;  // the panel shows the settings now: notices still loading stop
   const details=row.health&&row.health.details||{},found=details.groups||{},entries=details.items||{},suggested=details.suggestions||{};
-  const form=el('div','mm-settings'),controls=[];
+  const form=el('div','mm-settings'),controls=[],browser=el('div','mm-browser');browser.hidden=true;
+  const fieldName=field=>field.name+(field.required?' *':'');
   const said=(detail,name)=>{
    if(!detail)return '';
    const text={ready:t('Found · {0} models',detail.count),empty:t('Found · no model ready'),key:t('Asks for a key'),
@@ -715,15 +798,25 @@ function mount(root,bridge){
    return text&&detail.name&&detail.name!==name?text+' · '+detail.name:text;
   };
   const make=field=>{
-   let control;
+   let control,read=null;
+   if(field.type==='records')return makeRecords(field);
+   if(field.type==='folder'){
+    // A folder is chosen in the browser, never typed (Alvin, 2026-12-14: "browse the folder no manual input").
+    control=el('div','mm-folder');
+    const path=el('span','mm-folder-path'),choose=button('Choose…',()=>browse(item)),clear=button('Clear',()=>setFolder(item,''));
+    const item={field,control,path,choose,clear,value:field.value||'',read:()=>item.value};
+    control.append(path,choose);if(!field.required)control.append(clear);
+    controls.push(item);showFolder(item);return control;
+   }
    if(field.type==='boolean'){control=el('input');control.type='checkbox';control.checked=field.value===true;}
    else if(field.type==='list'){
     control=el('textarea');const lines=Array.isArray(field.value)?field.value:[];
     control.rows=Math.min(6,Math.max(2,lines.length+1));control.value=lines.join('\n');control.placeholder=t('One per line');
    }else if(field.type==='choice'){
     control=el('select');
-    for(const option of field.options||[]){const node=el('option',null,option.name);node.value=option.value;control.append(node);}
-    control.value=field.value;
+    fillChoice(control,field,field.options||[],field.value);
+    // A choice whose options follow this one (`options_from.by`) is listed again for the value chosen.
+    control.onchange=()=>{checkRequired();for(const other of controls)if(other.field.options_from&&other.field.options_from.by===field.id)listChoice(other);};
    }else if(field.type==='secret'){
     // A key is never shown again: the box starts empty, and an empty box keeps the one saved.
     control=el('input');control.type='password';control.setAttribute('autocomplete','off');control.value='';
@@ -733,11 +826,16 @@ function mount(root,bridge){
     control=el('input');control.type=field.type==='number'?'number':'text';control.value=field.value==null?'':String(field.value);
     if(field.type==='number'){if(field.minimum!=null)control.min=String(field.minimum);if(field.maximum!=null)control.max=String(field.maximum);control.step=field.integer?'1':'any';}
     else if(field.max_length)control.maxLength=field.max_length;
+    control.oninput=checkRequired;
    }
-   controls.push({field,control});return control;
+   if(field.type==='list')control.oninput=checkRequired;
+   controls.push({field,control,read});return control;
   };
+  /** Fields in their places: a group's in one row of a table, the rest one under another. A section that can't be
+   * used now (`unavailable`: its tool isn't installed) can't be switched on. */
+  function layout(fields,into,state){
   const groups=new Map(),single=[];
-  for(const field of row.settings||[]){
+  for(const field of fields){
    if(field.group){if(!groups.has(field.group.id))groups.set(field.group.id,{group:field.group,fields:[]});groups.get(field.group.id).fields.push(field);}
    else single.push(field);
   }
@@ -749,16 +847,21 @@ function mount(root,bridge){
     const {group,fields}=groups.get(id),tr=el('tr');tr.dataset.state=found[id]&&found[id].state||'';
     const cells=[el('td','mm-group-name',group.name)];
     for(const field of fields){
-     const control=make(field),cell=el('td');control.setAttribute('aria-label',group.name+' · '+field.name);
+     const control=make(field),cell=el('td');control.setAttribute('aria-label',group.name+' · '+fieldName(field));
      if(field.type==='boolean'){const label=el('label','mm-check');label.append(control,el('span',null,field.name));cell.append(label);cells.unshift(cell);}
      else{control.title=field.name;cell.append(control);cells.push(cell);}
     }
     tr.append(...cells,el('td','mm-group-state',said(found[id],group.name)));table.append(tr);
    }
-   form.append(table);
+   into.append(table);
   }
   for(const field of single){
-   const label=el('label',field.type==='boolean'?'mm-field mm-check':'mm-field'),name=el('span',null,field.name),control=make(field);
+   // A folder's field holds buttons: a label around it would press the first one wherever it is clicked.
+   // A folder's field and a list of entries hold buttons: a label around them would press the first one.
+   const label=el(field.type==='folder'||field.type==='records'?'div':'label',field.type==='boolean'?'mm-field mm-check':field.type==='records'?'mm-records-field':'mm-field'),
+    name=el('span',null,fieldName(field)),control=make(field);
+   if(field.type==='records'&&field.section&&field.section.name===field.name)name.hidden=true;  // the tab names it
+   if(field.required)name.title=t('Required');
    if(field.type==='boolean')label.append(control,name);else label.append(name,control);
    const hints=Array.isArray(suggested[field.id])?suggested[field.id]:[];
    if(field.type==='text'&&hints.length){
@@ -776,32 +879,382 @@ function mount(root,bridge){
     for(const value of field.value){const state=said(states[value],'');if(state)list.append(el('li',null,value+' · '+state));}
     if(list.children.length)label.append(list);
    }
-   form.append(label);
+   if(state&&state.state==='unavailable'&&field.type==='boolean'&&!control.checked){control.disabled=true;label.classList.add('mm-off');}
+   into.append(label);
   }
-  const valueOf=({field,control})=>field.type==='boolean'?control.checked
+  }
+  // Tabs, when the fields name sections (General, a tab for each tool, Projects), each with what the component says of
+  // it while it runs (its health details' `sections`).
+  const sections=[];
+  for(const field of row.settings||[])if(field.section&&!sections.some(item=>item.id===field.section.id))sections.push(field.section);
+  if(sections.length){
+   const bar=el('div','mm-tabs');bar.setAttribute('role','tablist');
+   const states=details.sections||{};
+   const panels=sections.map(section=>{
+    const panel=el('div','mm-section'),state=states[section.id];panel.setAttribute('role','tabpanel');
+    if(state&&(state.text||state.texts)){
+     const line=el('p','mm-section-state',(state.texts&&state.texts[lang])||state.text||'');line.dataset.state=state.state||'';panel.append(line);
+    }
+    layout((row.settings||[]).filter(field=>field.section&&field.section.id===section.id),panel,state);
+    return panel;
+   });
+   const tabs=sections.map((section,index)=>{
+    const node=el('button','mm-tab',section.name);node.type='button';node.setAttribute('role','tab');
+    node.onclick=()=>showSection(index);return node;
+   });
+   function showSection(index){tabs.forEach((node,at)=>node.setAttribute('aria-selected',String(at===index)));panels.forEach((panel,at)=>{panel.hidden=at!==index;});}
+   bar.append(...tabs);form.append(bar,...panels);form.classList.add('mm-sectioned');showSection(0);
+  }else layout(row.settings||[],form);
+  const valueOf=({field,control,read})=>read?read():field.type==='boolean'?control.checked
    :field.type==='list'?String(control.value||'').split('\n').map(line=>line.trim()).filter(Boolean)
    :field.type==='number'?(String(control.value).trim()===''?field.default:Number(control.value)):control.value;
   const running=RUNNING_STATES.includes(row.state);
+  // Wanted and waiting for them (the manager starts it once they are saved), or Start or Install asked for it.
+  const starting=!running&&(how.start||row.state==='needs_settings'&&!!(row.process&&row.process.waiting));
   const problem=el('p','mm-error');problem.setAttribute('role','alert');problem.hidden=true;
-  const save=button(running?'Save and restart':'Save',async()=>{
+  const needed=el('p','mm-note mm-needed');needed.hidden=true;
+  const save=button(running?'Save and restart':starting?'Save and start':'Save',async()=>{
    const values={};for(const item of controls)if(item.field.type!=='secret'||item.control.value)values[item.field.id]=valueOf(item);
    save.disabled=true;problem.hidden=true;say('');
-   if(running){asked.set(row.id,{kind:'restart'});render(rows);}
+   if(running||starting){asked.set(row.id,{kind:running?'restart':'start'});render(rows);}
    try{
-    await call('mas_settings',{component:row.id,values});
+    const answer=await call('mas_settings',{component:row.id,values});
+    // A stopped one Start asked for: the manager starts it only when it was already wanted.
+    if(starting&&answer&&answer.state==='stopped')await call('mas_start',{component:row.id});
     closeModal();say(running?t('{0} restarts with the new settings.',row.name):t('Settings saved'));
    }catch(error){problem.textContent=refusal(error.message,row,t);problem.hidden=false;}
-   finally{save.disabled=false;if(asked.delete(row.id))render(rows);}
+   finally{checkRequired();if(asked.delete(row.id))render(rows);}
    await load();
   });
-  openModal(t('Settings')+' · '+row.name,[form,problem],[save,button('Cancel',closeModal)]);
+  const cancel=button('Cancel',closeModal);
+  // What is still empty of what it requires: Save waits until each is filled.
+  /** A row of an entry's own list with none of its required choices made yet: it asks for nothing and isn't saved. */
+  function blankRow(sub,one){
+   const needs=sub.fields.filter(part=>part.required);
+   return needs.length>0&&needs.every(part=>[undefined,null,''].includes(one&&one[part.id]));
+  }
+  function checkRequired(){
+   const empty=controls.filter(item=>item.field.required&&[undefined,null,''].includes(Array.isArray(valueOf(item))?valueOf(item)[0]:valueOf(item)))
+    .map(item=>item.field.name);
+   for(const item of controls)if(item.entries)for(const entry of item.entries)for(const sub of item.field.fields){
+    if(sub.required&&[undefined,null,''].includes(entry.values[sub.id]))empty.push(item.title(entry)+' · '+sub.name);
+    if(sub.type==='records')(entry.values[sub.id]||[]).forEach((one,at)=>{if(!blankRow(sub,one))for(const part of sub.fields)
+     if(part.required&&[undefined,null,''].includes(one[part.id]))empty.push(item.title(entry)+' · '+sub.name+' '+(at+1)+' · '+part.name);});
+   }
+   save.disabled=!!empty.length;
+   needed.textContent=empty.length?t('Choose {0} before {1} starts.',empty.join(', '),row.name):'';
+   needed.hidden=!empty.length;
+  }
+  /** A choice's options in its menu; a value saved before that isn't offered now still shows, so nothing changes by
+   * itself: by its value, or, for one the component lists (an id behind a name), as not listed now. With no option at
+   * all the menu says so. */
+  function fillChoice(select,field,options,value){
+   const shown=[...options];
+   if(value&&!shown.some(option=>option.value===value))
+    shown.unshift({value,name:field.options_from&&field.options_from.source==='component'?t('Not listed now'):value});
+   // An option offered but not ready to choose (a session whose inbox watch is older) shows, greyed out, with why.
+   select.replaceChildren(...shown.map(option=>{const node=el('option',null,option.value===''&&!option.name?t('Default'):option.name);node.value=option.value;
+    if(option.disabled===true&&option.value!==value)node.disabled=true;return node;}));
+   if(!shown.length){const none=el('option',null,t('Nothing to choose here yet.'));none.value='';select.append(none);}
+   select.value=value==null?'':value;
+   select.disabled=!shown.length;
+  }
+  /** The options a choice lists from this computer, for the values the form holds now (a project's branches follow
+   * the folder chosen). The menu counts its seconds while it waits. */
+  async function listChoice(item,refresh=false){
+   // The value kept is the entry's own, or the menu's; while it waits the menu still holds it (its counting line's value).
+   const {field,control}=item,keep=item.entry?String(item.entry.values[field.id]??''):control.value,started=Date.now();let timer=0;
+   const tick=()=>{const line=el('option',null,t('Reading this computer… {0} s',Math.floor((Date.now()-started)/1000)));line.value=keep;
+    control.replaceChildren(line);timer=setTimeout(tick,1000);};
+   control.disabled=true;tick();
+   const values={};
+   if(item.entry)Object.assign(values,item.entry.values);  // an entry's choice: that entry's values
+   else for(const other of controls)if(other.field.type!=='secret'&&other!==item&&!other.entries)values[other.field.id]=valueOf(other);
+   // A row holding a choice (a channel) but not the one it follows (its forum, saved before that was asked): every option
+   // is listed, and the one it holds says which it follows.
+   const follows=field.options_from&&field.options_from.by,unfollowed=!!(item.rows&&follows&&!values[follows]&&keep);
+   if(unfollowed)delete values[follows];
+   try{
+    const asked=item.entry?{component:row.id,field:item.records.id,item:item.path||field.id,values,language:lang}:{component:row.id,field:field.id,values,language:lang};
+    if(refresh)asked.refresh=true;  // Refresh: the component reads again now what it lists
+    const answer=await call('mas_setting_options',asked);let options=answer.options||[];
+    const held=unfollowed&&options.find(option=>option.value===keep);
+    if(held&&held.when&&held.when[follows]){
+     item.entry.values[follows]=held.when[follows];
+     const peer=item.peers&&item.peers.get(follows);if(peer&&!peer.control.disabled)peer.control.value=held.when[follows];
+     options=options.filter(option=>!option.when||option.when[follows]===held.when[follows]);
+    }
+    if(item.entry&&item.records.title===field.id){const owner=controls.find(other=>other.field===item.records);
+     if(owner&&owner.names){for(const option of options)owner.names[option.value]=option.name;owner.named=true;}
+     // Each is listed once: an entry's menu leaves out what the other entries hold (a session already set up).
+     if(owner&&owner.entries){const taken=new Set(owner.entries.filter(other=>other!==item.entry).map(other=>String(other.values[field.id]||'')));
+      options=options.filter(option=>option.value===keep||!taken.has(option.value));}}
+    // The entry's value now: another menu of the row may have filled it in meanwhile (its forum).
+    clearTimeout(timer);fillChoice(control,field,options,item.entry?String(item.entry.values[field.id]??''):keep);
+    // A row's menu following one not chosen yet says to choose that first (its forum).
+    const first=item.peers&&follows&&!item.entry.values[follows]&&item.peers.get(follows);
+    if(first&&!options.length&&control.children[0])control.children[0].textContent=t('Choose the {0} first.',first.field.name);
+    // A row's menu with nothing chosen yet (a channel just added, or its forum unknown) says to choose one.
+    if(item.rows&&options.length&&control.value===''&&!options.some(option=>option.value==='')){
+     const pick=el('option',null,t('Choose…'));pick.value='';control.replaceChildren(pick,...control.children);control.value='';}
+    // The branch saved for another project isn't one this project has: its first branch instead.
+    if(keep&&field.options_from.source==='git_branches'&&!(answer.options||[]).some(option=>option.value===keep)&&(answer.options||[]).length)
+     fillChoice(control,field,answer.options,answer.options[0].value);
+   }catch(error){clearTimeout(timer);fillChoice(control,field,field.options||[],keep);problem.textContent=error.message;problem.hidden=false;}
+   if(item.entry)item.entry.values[field.id]=control.value;
+   checkRequired();
+  }
+  function showFolder(item){
+   const {field,path,choose,clear}=item;
+   // The path's end shows when it is too long (right to left, with a left-to-right mark keeping its own order).
+   path.textContent=item.value?'\u200e'+item.value:field.required?t('Not chosen'):t('Its own folder');
+   path.title=item.value||'';path.className='mm-folder-path'+(item.value?'':' mm-unset');
+   choose.textContent=t(item.value?'Change…':'Choose…');clear.hidden=!item.value;
+  }
+  function setFolder(item,value){
+   item.value=value;if(item.entry)item.entry.values[item.field.id]=value;showFolder(item);checkRequired();
+   if(item.changed)item.changed();
+   // Choices listed from this folder (its project's branches) follow it.
+   for(const other of item.siblings||controls)if(other.field.options_from&&other.field.options_from.folder===item.field.id)listChoice(other);
+  }
+  /** A list of entries of the same fields (a component's projects): the list beside the chosen entry's fields, with
+   * Add and Remove. Each folder is chosen in the folder browser and each choice is a menu, as in the form. */
+  function makeRecords(field){
+   const control=el('div','mm-records');let made=0;
+   // An entry's own list (a session's channels) is its own copy, never the default's or the saved value's.
+   const copied=values=>Object.fromEntries(Object.entries(values).map(([id,value])=>[id,Array.isArray(value)?value.map(one=>(one&&typeof one==='object'?{...one}:one)):value]));
+   const blank=()=>copied(Object.fromEntries(field.fields.map(sub=>[sub.id,sub.default])));
+   // A listed records' entries are the ones the component lists while it runs (a consultant's inbox sessions): their
+   // session and app stay, what they say of themselves shows above their fields, and only those changed are saved.
+   const listing=field.listed?(Array.isArray((details.records||{})[field.id])?details.records[field.id]:null):undefined;
+   const entries=listing?listing.map(row=>{const values=copied({...blank(),...(row&&row.values||{})});
+     return {key:'e'+(made++),values,base:JSON.stringify(values),fixed:true,name:String(row.name||''),
+      state:String(row.states&&row.states[lang]||row.state||''),locked:Array.isArray(row.locked)?row.locked:[]};}):
+    listing===null?[]:(Array.isArray(field.value)?field.value:[]).map(values=>({key:'e'+(made++),values:copied({...blank(),...values})}));
+   // An entry's own row with nothing chosen yet (a channel just added) is left out when saved.
+   const chosen=values=>Object.fromEntries(Object.entries(values).map(([id,value])=>{const sub=field.fields.find(one=>one.id===id);
+    return [id,sub&&sub.type==='records'&&Array.isArray(value)?value.filter(one=>!blankRow(sub,one)):value];}));
+   // An entry listed by a choice (a forum's channel) is listed by the choice's name, never by its value.
+   const titled=field.fields.find(sub=>sub.id===field.title&&sub.type==='choice');
+   const item={field,control,entries,names:Object.fromEntries(((titled&&titled.options)||[]).map(option=>[option.value,option.name])),
+    read:()=>listing?item.entries.filter(entry=>JSON.stringify(entry.values)!==entry.base).map(entry=>copied(entry.values)):
+     listing===null?(Array.isArray(field.value)?field.value:[]):item.entries.map(entry=>chosen(copied(entry.values))),
+    // An entry with no name yet is listed by its folder's last part, else as a new one.
+    title:entry=>{if(entry.fixed)return entry.name||t('Not listed now');const named=String(entry.values[field.title]||'').trim();
+     if(named&&titled)return item.names[named]||t(item.named?'Not listed now':'Reading…');if(named)return named;
+     const folder=field.fields.find(sub=>sub.type==='folder'&&entry.values[sub.id]);
+     return folder?String(entry.values[folder.id]).replace(/[\\/]+$/,'').split(/[\\/]/).pop()||t('New entry'):t('New entry');}};
+   // A list grouped by one of its choices (forum sessions by app): a heading for each option, in the options' order.
+   const grouping=field.group_by&&field.fields.find(sub=>sub.id===field.group_by&&sub.type==='choice');
+   const group=grouping?entry=>{const value=String(entry.values[grouping.id]??''),options=grouping.options||[],
+     at=options.findIndex(option=>option.value===value);
+    return {key:value,label:at<0?(value||t('Other')):options[at].name,rank:at<0?options.length:at};}:undefined;
+   const ld=kit.mountListDetail(control,{name:'settings-'+field.id,label:field.name,locale:context.locale,filter:t('Filter'),
+    columns:[{key:'title',label:field.name,text:item.title}],key:entry=>entry.key,search:entry=>Object.values(entry.values).join(' '),group,
+    empty:t(listing===null?'They are listed while it runs.':field.listed?'None yet.':'None yet: Add one.'),none:t('Nothing matches.'),
+    detail:(entry,pane)=>drawEntry(item,entry,pane)});
+   const add=button('Add',()=>{
+    if(item.entries.length>=field.max_items)return;
+    const entry={key:'e'+(made++),values:blank()};item.entries.push(entry);ld.update(item.entries);ld.select(entry.key);refresh();
+   });
+   function refresh(){add.disabled=item.entries.length>=field.max_items;add.title=add.disabled?t('At most {0}',field.max_items):'';checkRequired();}
+   item.ld=ld;item.refresh=refresh;if(!field.listed)ld.panes.extra.append(add);ld.update(item.entries);
+   if(item.entries.length)ld.select(item.entries[0].key);
+   if(titled&&titled.options_from&&!titled.options_from.folder&&!field.listed)  // the names of the choices the entries are listed by
+    call('mas_setting_options',{component:row.id,field:field.id,item:titled.id,values:{},language:lang})
+     .then(answer=>{for(const option of answer.options||[])item.names[option.value]=option.name;},()=>{})
+     .finally(()=>{item.named=true;ld.update(item.entries,{detail:false});});
+   controls.push(item);Promise.resolve().then(refresh);return control;
+  }
+  function drawEntry(item,entry,pane){
+   const siblings=[],box=el('div','mm-entry');
+   const renamed=()=>{item.ld.update(item.entries,{detail:false});checkRequired();};
+   if(entry.fixed&&entry.state)box.append(el('p','mm-entry-state',entry.state));
+   for(const sub of item.field.fields){
+    const holder=el(sub.type==='folder'||sub.type==='records'?'div':'label',sub.type==='boolean'?'mm-field mm-check':'mm-field'),name=el('span',null,fieldName(sub));
+    let control;
+    if(entry.fixed&&(sub.id===item.field.title||sub.id===item.field.group_by)){
+     // A listed entry's session and app are what the component listed: shown, never changed.
+     const option=(sub.options||[]).find(one=>one.value===entry.values[sub.id]);name.textContent=sub.name;
+     control=el('span','mm-fixed',sub.id===item.field.title?entry.name:option?option.name:String(entry.values[sub.id]||''));
+    }else if(sub.type==='records'){
+     control=drawRows(item,entry,sub,siblings);
+    }else if(sub.type==='folder'){
+     control=el('div','mm-folder');
+     const path=el('span','mm-folder-path'),choose=button('Choose…',()=>browse(one)),clear=button('Clear',()=>setFolder(one,''));
+     const one={field:sub,control,path,choose,clear,value:entry.values[sub.id]||'',entry,records:item.field,siblings,changed:renamed};
+     control.append(path,choose);if(!sub.required)control.append(clear);siblings.push(one);showFolder(one);
+    }else if(sub.type==='choice'){
+     control=el('select');fillChoice(control,sub,sub.options||[],entry.values[sub.id]);
+     const one={field:sub,control,entry,records:item.field};siblings.push(one);
+     control.onchange=()=>{entry.values[sub.id]=control.value;if(sub.id===item.field.title)renamed();checkRequired();
+      // A choice whose options follow this one (a session listed for the app chosen) is listed again.
+      for(const other of siblings)if(other.field.options_from&&other.field.options_from.by===sub.id){
+       if(!other.path){other.control.value='';entry.values[other.field.id]='';}listChoice(other);}
+      if(item.field.fields.some(other=>other.options_from&&other.options_from.by===sub.id))renamed();};
+    }else if(sub.type==='boolean'){
+     control=el('input');control.type='checkbox';control.checked=entry.values[sub.id]===true;
+     control.onchange=()=>{entry.values[sub.id]=control.checked;};
+    }else{
+     control=el('input');control.type=sub.type==='number'?'number':'text';control.value=entry.values[sub.id]==null?'':String(entry.values[sub.id]);
+     if(sub.max_length)control.maxLength=sub.max_length;
+     control.oninput=()=>{entry.values[sub.id]=sub.type==='number'?(control.value.trim()===''?sub.default:Number(control.value)):control.value;
+      if(sub.id===item.field.title)renamed();else checkRequired();};
+    }
+    if(entry.fixed&&entry.locked.includes(sub.id)&&['INPUT','SELECT'].includes(control.tagName)){control.disabled=true;holder.classList.add('mm-off');}
+    if(sub.type==='boolean')holder.append(control,name);else holder.append(name,control);
+    if(sub.description)holder.append(el('small',null,sub.description));
+    box.append(holder);
+   }
+   if(entry.fixed){pane.replaceChildren(box);return;}  // a listed entry is neither added nor removed here
+   const remove=button('Remove',()=>{
+    item.entries=item.entries.filter(other=>other!==entry);item.ld.update(item.entries);
+    if(item.entries.length)item.ld.select(item.entries[0].key);item.refresh();
+   });
+   const bar=el('div','mm-entry-bar');bar.append(remove);box.append(bar);
+   pane.replaceChildren(box);
+   // The entry's own list lists its menus as it draws them.
+   for(const one of siblings)if(one.field.type==='choice'&&one.field.options_from&&!one.rows)listChoice(one);
+  }
+  /** An entry's own list (a session's channels, each with its mode): a small table in the entry's fields, a row for
+   * each with a menu for each choice and Remove, and Add under it. */
+  function drawRows(item,entry,sub,siblings){
+   // list-detail: none, an entry's own short list of values (a channel and its mode), edited in place in its detail
+   const box=el('div','mm-rows'),rows=entry.values[sub.id]=Array.isArray(entry.values[sub.id])?entry.values[sub.id]:[];
+   const table=el('table','mm-rows-table'),head=el('tr');
+   for(const part of sub.fields)head.append(el('th',null,fieldName(part)));
+   head.append(el('th'));table.append(head);
+   const add=button('Add',()=>{if(rows.length>=sub.max_items)return;
+    rows.push(Object.fromEntries(sub.fields.map(part=>[part.id,part.default])));draw();checkRequired();});
+   const none=el('p','mm-note',t('None yet: Add one.'));
+   // Refresh: the component reads again now what these menus list (a forum's channel just added), then each is listed.
+   const listedHere=sub.fields.filter(part=>part.type==='choice'&&part.options_from&&part.options_from.source==='component');
+   const refresh=button('Refresh',async()=>{
+    refresh.disabled=true;
+    const mine=siblings.filter(one=>one.rows===rows&&one.field.options_from&&one.field.options_from.source==='component');
+    try{
+     if(mine.length){await listChoice(mine[0],true);await Promise.all(mine.slice(1).map(one=>listChoice(one)));}
+     else await call('mas_setting_options',{component:row.id,field:item.field.id,
+      item:sub.id+'.'+listedHere[0].id,values:{},language:lang,refresh:true});
+    }catch(error){problem.textContent=error.message;problem.hidden=false;}
+    refresh.disabled=false;
+   });
+   function draw(){
+    for(let at=siblings.length-1;at>=0;at--)if(siblings[at].rows===rows)siblings.splice(at,1);
+    // list-detail: none, the entry's own channels, each a row of menus edited in place
+    table.replaceChildren(head,...rows.map(one=>{
+     const tr=el('tr'),peers=new Map();
+     for(const part of sub.fields){
+      const td=el('td');let control;
+      if(part.type==='choice'){
+       control=el('select');fillChoice(control,part,part.options||[],one[part.id]);
+       const listed={field:part,control,entry:{values:one},records:item.field,path:sub.id+'.'+part.id,rows,peers};
+       peers.set(part.id,listed);siblings.push(listed);
+       control.onchange=()=>{one[part.id]=control.value;
+        // A menu following this one (a forum's channels) is listed again for the value chosen.
+        for(const [id,other] of peers)if(other.field.options_from&&other.field.options_from.by===part.id){one[id]='';listChoice(other);}
+        checkRequired();};
+      }else if(part.type==='boolean'){
+       control=el('input');control.type='checkbox';control.checked=one[part.id]===true;control.onchange=()=>{one[part.id]=control.checked;};
+      }else{
+       control=el('input');control.type=part.type==='number'?'number':'text';control.value=one[part.id]==null?'':String(one[part.id]);
+       if(part.max_length)control.maxLength=part.max_length;
+       control.oninput=()=>{one[part.id]=part.type==='number'?(control.value.trim()===''?part.default:Number(control.value)):control.value;checkRequired();};
+      }
+      control.setAttribute('aria-label',fieldName(part));td.append(control);tr.append(td);
+     }
+     // Each listed menu is listed once. One that holds a value but not the one it follows (a channel saved before its
+     // forum was asked) is listed first, and says which it follows; the one it follows is listed after it.
+     const later=new Map();
+     for(const [id,other] of peers){const by=other.field.options_from&&other.field.options_from.by;
+      if(by&&peers.has(by)&&!one[by]&&one[id])later.set(by,other);}
+     for(const [id,listed] of peers){
+      if(!listed.field.options_from||later.has(id))continue;
+      const lead=[...later].find(([,other])=>other===listed);
+      const asked=listChoice(listed);if(lead)asked.then(()=>listChoice(peers.get(lead[0])));
+     }
+     const drop=button('✕',()=>{rows.splice(rows.indexOf(one),1);draw();checkRequired();});
+     drop.title=t('Remove');drop.setAttribute('aria-label',t('Remove'));drop.className='mm-row-drop';
+     const td=el('td');td.append(drop);tr.append(td);return tr;
+    }));
+    table.hidden=!rows.length;none.hidden=!!rows.length;
+    add.disabled=rows.length>=sub.max_items;add.title=add.disabled?t('At most {0}',sub.max_items):'';
+   }
+   draw();const bar=el('div','mm-rows-bar');bar.append(add);if(listedHere.length)bar.append(refresh);
+   box.append(table,none,bar);return box;
+  }
+  /** The folder browser, in place of the form: one folder's subfolders (a git project marked), Up, the places to start
+   * from, and Use this folder for the one open. Opening a folder asks the manager (`mas_folders`) and counts its
+   * seconds while it waits. */
+  function browse(item){
+   let shown=null,filter='',reads=0,ticking=0;
+   const where=el('div','mm-browser-where'),up=button('Up',()=>shown&&shown.parent&&open(shown.parent));
+   const places=el('select');places.setAttribute('aria-label',t('Places'));
+   places.onchange=()=>{if(places.value)open(places.value);};
+   const find=el('input');find.type='search';find.placeholder=t('Filter folders');find.setAttribute('aria-label',t('Filter folders'));
+   find.oninput=()=>{filter=find.value.trim().toLowerCase();draw();};
+   // Hidden folders too: the open folder is read again with them, and the filter then finds them.
+   const hiddenLine=el('label','mm-share mm-browser-hidden'),hiddenBox=el('input');hiddenBox.type='checkbox';hiddenBox.checked=showHidden;
+   hiddenLine.append(hiddenBox,t('Show hidden folders'));
+   hiddenBox.onchange=()=>{showHidden=hiddenBox.checked;hiddenTouched=true;keepHidden();again();};
+   const again=()=>open(shown?shown.path:item.value||'',true);
+   hiddenArrived=()=>{if(browser.hidden||hiddenBox.checked)return;hiddenBox.checked=true;again();};
+   // list-detail: none, a folder browser: the open folder's subfolders, each opened by a click (no detail to show)
+   const list=el('div','mm-browser-list');list.setAttribute('role','list');
+   const note=el('p','mm-note');
+   const bar=el('div','mm-browser-bar');bar.append(up,places,find,hiddenLine);
+   const use=button('Use this folder',()=>{if(shown){setFolder(item,shown.path);done();}});
+   const back=button('Back',done);
+   browser.replaceChildren(el('h4',null,t('Choose a folder')+' · '+item.field.name),bar,where,list,note);
+   form.hidden=true;needed.hidden=true;problem.hidden=true;browser.hidden=false;
+   footer.replaceChildren(use,back);
+   function done(){reads++;clearTimeout(ticking);hiddenArrived=null;browser.hidden=true;browser.replaceChildren();form.hidden=false;footer.replaceChildren(save,cancel);checkRequired();}
+   function draw(){
+    if(!shown)return;
+    const rows=(shown.folders||[]).filter(entry=>!filter||entry.name.toLowerCase().includes(filter));
+    // list-detail: none, a folder browser: the open folder's subfolders, each opened by a click (no detail to show)
+    list.replaceChildren(...rows.map(entry=>{
+     const node=el('button','mm-browser-row');node.type='button';node.setAttribute('role','listitem');
+     node.append(el('span','mm-browser-name',entry.name));if(entry.project)node.append(el('span','mm-tag',t('Project')));
+     node.onclick=()=>open(entry.path);return node;
+    }));
+    if(!rows.length)list.append(el('p','mm-note',t(filter?'No folders match.':'No folders here.')));
+    note.textContent=shown.more?t('Only the first {0} folders are listed: filter to find another.',(shown.folders||[]).length):'';
+   }
+   /** Opens a folder; `same`: the one shown, read again (hidden folders shown or not), keeping the filter typed. Only
+    * the last one asked is shown. */
+   async function open(path,same=false){
+    const started=Date.now(),mine=++reads;clearTimeout(ticking);
+    const tick=()=>{where.textContent=t('Opening… {0} s',Math.floor((Date.now()-started)/1000));ticking=setTimeout(tick,1000);};
+    use.disabled=true;up.disabled=true;tick();
+    try{
+     const answer=await call('mas_folders',{...(path?{path}:{}),...(showHidden?{hidden:true}:{})});
+     if(mine!==reads)return;
+     clearTimeout(ticking);if(browser.hidden)return;
+     shown=answer;if(!same){find.value='';filter='';}
+     where.textContent=answer.path+(answer.project?' · '+t('Project'):'');where.title=answer.path;
+     places.replaceChildren(...[{name:t('Places'),path:''},...(answer.places||[])].map(place=>{const node=el('option',null,place.name);node.value=place.path;return node;}));
+     places.value='';up.disabled=!answer.parent;use.disabled=false;draw();
+    }catch(error){if(mine!==reads)return;clearTimeout(ticking);where.textContent=shown?shown.path:'';up.disabled=!(shown&&shown.parent);use.disabled=!shown;note.textContent=error.message;}
+   }
+   open(item.value||'');
+  }
+  const footer=openModal(t('Settings')+' · '+row.name,[needed,form,browser,problem],[save,cancel]);
   settingsOpen=row.id;
+  checkRequired();
+  for(const item of controls)if(item.field.type==='choice'&&item.field.options_from)listChoice(item);
  }
  const LABELS={install:'Install',update:'Update',start:'Start',stop:'Stop',restart:'Restart',rollback:'Roll back',logs:'Logs',remove:'Remove',licences:'Licences',settings:'Settings'};
  function render(list){
   for(const shown of list)if(pressed.has(shown.id)&&pressed.get(shown.id)!==jobMark(shown))pressed.delete(shown.id);
   components.update(list.map(withAsked));
   fillComponent();
+  for(const shown of list){
+   if(!setUpAfter.has(shown.id)||pressed.has(shown.id)||busy(shown)||shown.state==='installing')continue;
+   setUpAfter.delete(shown.id);
+   // Just installed, and it waits for its required settings: ask for them now, unless another popup is open.
+   if(shown.state==='needs_settings'&&modal.hidden&&dialog.hidden){components.select(shown.id);showSettings(shown,{start:true});}
+  }
  }
  // An action of the chosen component: its icon, then its name, which is also its hover text.
  const labelled=(kind,label,onclick,className='')=>{
@@ -892,21 +1345,31 @@ function mount(root,bridge){
   search:row=>[deviceName(row),row.computer,row.account&&row.account.display_name,row.account&&row.account.username,access(row)].filter(Boolean).join(' '),
   waiting:waitingWords,empty:t('No device has used this computer through Plaza yet.'),none:t('No devices match.'),
   detail:(row,pane)=>drawRelay(row,pane)});
- /* Computers: the owner's other computers' Retis MAS Managers on this network, and those this one asked or is paired
-  * with (computers.py). Pair asks that computer, whose page shows the same code for the owner to approve there; Forget
-  * ends it here. A coding consultant here then talks with one shared there (Alvin, 2026-12-11, "Pair the Managers"). */
+ /* Computers: the owner's other computers' Retis MAS Managers on this network or through a Plaza this one is linked to
+  * (docs/plans/agents-across-computers.md, P3), and those this one asked or is paired with (computers.py). Pair asks
+  * that computer, on this network or through Pipeline, whose page shows the same code for the owner to approve there;
+  * Forget ends it here. A coding consultant here then talks with one shared there (Alvin, 2026-12-11, "Pair the
+  * Managers"). */
  const COMPUTER_ORDER={pending:0,approved:1,new:2},COMPUTERS_REFRESH=5000;
- const computerState=row=>({new:t('Not paired'),pending:t('Waiting for approval there'),approved:t('Paired with this computer'),
+ // A pairing this computer asked for is used only once its owner confirms it here too, having compared the code and that
+ // computer's pin with its page (P4 security review, finding 12). One from before that step has no mark: confirmed.
+ const unconfirmed=row=>row.confirmed===false&&(row.state==='pending'||row.state==='approved');
+ const toConfirm=row=>unconfirmed(row)&&row.state==='approved';
+ const computerState=row=>toConfirm(row)?t('Approved there; confirm here'):({new:t('Not paired'),pending:t('Waiting for approval there'),approved:t('Paired with this computer'),
   denied:t('Denied there'),revoked:t('Removed there')})[row.state]||t('Unknown');
+ const pinWords=pin=>String(pin||'').slice(0,16).toUpperCase().replace(/(.{4})(?!$)/g,'$1 ');
+ const codeWords=code=>String(code||'').slice(0,3)+' '+String(code||'').slice(3);
  const computers=kit.mountListDetail(computersList,{name:'computers',label:t('Computers'),locale:context.locale,kept:bridge.kept,filter:t('Filter computers'),
   columns:[{key:'name',label:t('Computer')},{key:'state',label:t('State'),align:'end',value:computerState},
-   {key:'order',label:t('Waiting first'),hidden:true,sort:'number',value:row=>COMPUTER_ORDER[row.state]??3}],
+   {key:'order',label:t('Waiting first'),hidden:true,sort:'number',value:row=>toConfirm(row)?0:COMPUTER_ORDER[row.state]??3}],
   sort:{key:'order',descending:false},key:row=>row.id,
-  state:row=>({pending:'waiting',approved:'paired',denied:'blocked',revoked:'blocked'})[row.state]||'',
+  state:row=>toConfirm(row)?'waiting':({pending:'waiting',approved:'paired',denied:'blocked',revoked:'blocked'})[row.state]||'',
   search:row=>[row.name,computerState(row)].join(' '),waiting:waitingWords,
-  empty:t('No other Retis MAS Manager on this network. Open Retis MAS Manager on your other computer, on the same network.'),
+  empty:t('No other Retis MAS Manager on this network or through Plaza. Open Retis MAS Manager on your other computer, on the same network or linked to the same Plaza under your account.'),
   none:t('No computers match.'),detail:(row,pane)=>drawComputer(row,pane)});
  let tab='components',devicesTimer=null,devicesShown='',devicesView=null,deviceMode='devices',computersTimer=null,computersShown='';
+ // The owner's choices on a waiting request from another computer's Manager (both ways, files), kept while the list redraws.
+ const approveChoices=new Map();
  let sharingMode='components',relayView=null,relaySite='',relayShown='',relayTopShown='',relayDraft=null,relayTimer=null;
  function showTab(name){
   tab=name;
@@ -934,9 +1397,11 @@ function mount(root,bridge){
   if(!disposed&&tab==='devices'&&deviceMode==='computers')computersTimer=setTimeout(loadComputers,COMPUTERS_REFRESH);
  }
  function showComputers(view){
-  const known=new Map((view.computers||[]).map(row=>[row.id,{...row,here:false}]));
-  for(const row of view.found||[]){const kept=known.get(row.id);known.set(row.id,kept?{...kept,here:true}:{id:row.id,name:row.name,state:'new',here:true});}
-  const list=[...known.values()],waiting=list.filter(row=>row.state==='pending').length;
+  // `here`: found on this network now; `plaza`: listed by a site this Manager is connected to, so reached through Pipeline.
+  const known=new Map((view.computers||[]).map(row=>[row.id,{...row,here:false,plaza:false}]));
+  for(const row of view.found||[]){const kept=known.get(row.id),where={here:row.network!==false,plaza:!!row.plaza};
+   known.set(row.id,kept?{...kept,...where}:{id:row.id,name:row.name,state:'new',...where});}
+  const list=[...known.values()],waiting=list.filter(row=>row.state==='pending'||toConfirm(row)).length;
   computersMode.textContent=t('Computers')+(waiting?' · '+t('{0} waiting',waiting):'');
   const mark=JSON.stringify(list);
   if(mark!==computersShown){computersShown=mark;computers.update(list);}
@@ -951,26 +1416,104 @@ function mount(root,bridge){
   finally{stop();computersShown='';}
   await loadComputers();
  }
- /** One of the owner's other computers: whether it is paired, on this network now, and while it waits the code to
-  * compare there; Pair (again) and Forget. */
+ /** One of the owner's other computers: whether it is paired, how it is reached now (this network first, else through
+  * Plaza), and until the owner confirms here the code and that computer's pin to compare with its page; Pair (again),
+  * Confirm and Forget. */
  function drawComputer(row,pane){
   pane.append(el('h3',null,row.name));
   const fields=el('div','mm-fields'),e=kit.escapeHTML,line=el('div','mm-device');
-  const code=row.state==='pending'&&row.code?[{label:t('Code'),markup:`<strong class="mm-code">${e(row.code.slice(0,3)+' '+row.code.slice(3))}</strong>`}]:[];
+  const compare=row.state==='pending'||unconfirmed(row);
+  const code=compare&&row.code?[{label:t('Code'),markup:`<strong class="mm-code">${e(codeWords(row.code))}</strong>`}]:[];
+  const pin=unconfirmed(row)&&row.pin?[{label:t('Its pin'),markup:`<strong class="mm-code">${e(pinWords(row.pin))}</strong>`}]:[];
+  const paired=row.state==='approved'&&!unconfirmed(row);
   fields.innerHTML=kit.fieldsMarkup([{label:t('Computer'),fields:[{label:t('State'),value:computerState(row)},
-   {label:t('On this network'),value:row.here?t('Yes'):t('Not now')},...code]}],{locale:context.locale});
+   {label:t('Reached'),value:row.here?t('On this network'):row.plaza?t('Through Plaza'):t('Not now')},...code,...pin,
+   ...(paired?[{label:t('Both ways'),value:t(row.both?'Yes':'No')},{label:t('Takes files from this computer'),value:t(row.files?'Yes':'No')}]:[])]}],{locale:context.locale});
   pane.append(fields);
-  const hint=row.state==='pending'?t('On {0}, open Retis MAS Manager, Local devices, and approve this computer if it shows the same code.',row.name)
+  // How the last file sent there from this page went.
+  const sending=row.sending;
+  if(sending){
+   const words=sending.state==='sending'?(sending.parts?t('Sending {0}: {1} of {2}',sending.name,sending.sent,sending.parts):t('Sending {0}…',sending.name))
+    :sending.state==='sent'?t('Sent {0}, kept in {1} on {2}',sending.name,(sending.file||{}).where||'AssetStorage',(sending.file||{}).computer||row.name)
+    :t('Sending {0} failed: {1}',sending.name,spoken(sending.error||''));
+   pane.append(el('p',sending.state==='failed'?'mm-error':'mm-note',words));
+  }
+  const hint=toConfirm(row)?t('{0} approved this computer. Confirm only if its page showed the same code and pin; until then nothing goes there.',row.name)
+   +(row.both?' '+t('{0} chose both ways: confirming also lets it in here.',row.name):'')
+   :row.state==='pending'&&unconfirmed(row)?t('On {0}, open Retis MAS Manager, Local devices, and approve this computer if it shows the same code and pin. Then confirm here.',row.name)
+   :row.state==='pending'?t('On {0}, open Retis MAS Manager, Local devices, and approve this computer if it shows the same code.',row.name)
    :row.state==='approved'?t('Coding consultants {0} shares with paired devices can talk with this computer\'s.',row.name)
    :row.state==='denied'||row.state==='revoked'?t('{0} no longer lets this computer in. Pair again to ask once more.',row.name):'';
   if(hint)pane.append(el('p','mm-note',hint));
+  if(unconfirmed(row)){
+   const confirm=button('Confirm',()=>computerDecide('mas_computer_confirm',{manager:row.id}),'mm-primary');
+   confirm.disabled=!row.code;line.append(confirm);
+  }
   if(row.state!=='pending'&&row.state!=='approved'){
    const pair=button(row.state==='new'?'Pair':'Pair again',()=>computerDecide('mas_computer_pair',{manager:row.id}),'mm-primary');
-   pair.disabled=!row.here;line.append(pair);
+   pair.disabled=!row.here&&!row.plaza;line.append(pair);
+  }
+  if(paired){
+   // Its owner may allow files there at any time, so the button stays; that computer says so when it doesn't take them.
+   const send=button('Send a file',()=>pickFile(row),'mm-primary');
+   send.disabled=!!(sending&&sending.state==='sending');line.append(send);
   }
   if(row.state!=='new')line.append(button('Forget',()=>confirmBox(t('Forget {0}? Its coding consultants can\'t talk with this computer\'s until you pair again.',row.name),
    [button('Forget',()=>{closeDialog();computerDecide('mas_computer_forget',{manager:row.id});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger'));
   if(line.children.length)pane.append(line);
+  if(paired)pane.append(el('small','mm-note',row.files?t('Files of up to 50 MB go into the AssetStorage {0}\'s owner chose there.',row.name)
+   :t('{0} does not take files from this computer. Its owner can allow it there.',row.name)));
+ }
+ /** Choose a file of this computer to send to that computer: a folder's folders (opened by a click) and files (chosen by
+  * a click), Up and the places to start from; Send starts it, and the computer's row shows how far it got. Opening a
+  * folder counts its seconds while it waits. */
+ function pickFile(row){
+  let shown=null,filter='',picked='';
+  const where=el('div','mm-browser-where'),up=button('Up',()=>shown&&shown.parent&&open(shown.parent));
+  const places=el('select');places.setAttribute('aria-label',t('Places'));
+  places.onchange=()=>{if(places.value)open(places.value);};
+  const find=el('input');find.type='search';find.placeholder=t('Filter');find.setAttribute('aria-label',t('Filter'));
+  find.oninput=()=>{filter=find.value.trim().toLowerCase();draw();};
+  // list-detail: none, a file chooser: the open folder's folders and files, each opened or chosen by a click
+  const list=el('div','mm-browser-list');list.setAttribute('role','list');
+  const note=el('p','mm-note'),bar=el('div','mm-browser-bar');bar.append(up,places,find);
+  const send=button('Send',()=>{if(!picked)return;closeModal();computerDecide('mas_computer_send_file',{manager:row.id,path:picked});},'mm-primary');
+  send.disabled=true;
+  openModal(t('Send a file')+' · '+row.name,[bar,where,list,note],[send,button('Cancel',closeModal)]);
+  const size=bytes=>bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' KB';
+  function draw(){
+   if(!shown)return;
+   const match=entry=>!filter||entry.name.toLowerCase().includes(filter);
+   const folders=(shown.folders||[]).filter(match),files=(shown.files||[]).filter(match);
+   // list-detail: none, a file chooser: the open folder's folders and files, each opened or chosen by a click
+   list.replaceChildren(...folders.map(entry=>{
+    const node=el('button','mm-browser-row');node.type='button';node.setAttribute('role','listitem');
+    node.append(el('span','mm-browser-name',entry.name+'/'));node.onclick=()=>open(entry.path);return node;
+   }),
+   // list-detail: none, a file chooser: the open folder's files, each chosen by a click (no detail to show)
+   ...files.map(entry=>{
+    const node=el('button','mm-browser-row');node.type='button';node.setAttribute('role','listitem');
+    node.setAttribute('aria-pressed',String(entry.path===picked));
+    node.append(el('span','mm-browser-name',entry.name),el('span','mm-tag',size(entry.size||0)));
+    node.onclick=()=>{picked=entry.path;send.disabled=(entry.size||0)>52428800;draw();};return node;
+   }));
+   if(!folders.length&&!files.length)list.append(el('p','mm-note',t('No files or folders here.')));
+   note.textContent=shown.more?t('Only the first {0} folders are listed: filter to find another.',(shown.folders||[]).length):'';
+  }
+  async function open(path){
+   const started=Date.now();let timer=0;
+   const tick=()=>{where.textContent=t('Opening… {0} s',Math.floor((Date.now()-started)/1000));timer=setTimeout(tick,1000);};
+   up.disabled=true;tick();
+   try{
+    const answer=await call('mas_folders',{...(path?{path}:{}),files:true});
+    clearTimeout(timer);if(modal.hidden)return;
+    shown=answer;find.value='';filter='';picked='';send.disabled=true;
+    where.textContent=answer.path;where.title=answer.path;
+    places.replaceChildren(...[{name:t('Places'),path:''},...(answer.places||[])].map(place=>{const node=el('option',null,place.name);node.value=place.path;return node;}));
+    places.value='';up.disabled=!answer.parent;draw();
+   }catch(error){clearTimeout(timer);where.textContent=shown?shown.path:'';up.disabled=!(shown&&shown.parent);note.textContent=spoken(error.message);}
+  }
+  open('');
  }
  function showSharing(mode){
   sharingMode=mode;componentsMode.setAttribute('aria-pressed',String(mode==='components'));relayMode.setAttribute('aria-pressed',String(mode==='relay'));
@@ -1097,15 +1640,20 @@ function mount(root,bridge){
   const doorLine=el('small','mm-note',!view.sharing?t('Not sharing.'):door.state==='listening'?t('Devices on this network can ask to pair: {0}',where)
    :door.state==='port-busy'?t('Port {0} is busy.',door.port):door.state==='no-network'?t('No network to share on.'):'');
   const top=el('div','mm-share-row');top.append(share,doorLine);
+  // Sharing opens this computer's first socket on the network, so Windows may ask about its firewall now, and only
+  // now: the line says why to allow it.
+  if(view.sharing&&view.firewall==='windows')top.append(el('small','mm-note mm-firewall',t('Windows may ask whether Retis Terminal may use private networks. Allow it: paired devices reach this computer over this network, and nothing else listens there.')));
   return top;
  }
  /** This computer's name (one for every site, paired devices and Bonjour), and the Plazas it links to: a checkbox for
   * each Plaza this Terminal is on or authorized on (the Terminal tells this view their addresses) and each site the
   * Manager links to, and a box for another address. Checking links (approving at the site when it asks); unchecking
   * leaves, after a confirm, and forgets the approval there. Drawn again only when its state changes, so a polling read
-  * never wipes what the owner is typing. */
- let plazaShown='',terminalPlazas=Array.isArray(context.plazas)?context.plazas:[];
- const plazaBox=el('div','mm-plaza'),plazaDraft={site:null,location:null};
+  * never wipes what the owner is typing. A change draws a new box: one kept off the page is forgotten by the confined
+  * surface on a long-open page, and touching it then fails (surface.mjs sweep), so the box is made only as it is put on
+  * the page, and the one kept between reads is the one on it. */
+ let plazaShown='',terminalPlazas=Array.isArray(context.plazas)?context.plazas:[],plazaBox=null;
+ const plazaDraft={site:null,location:null};
  const siteKey=value=>String(value||'').trim().toLowerCase().replace(/\/+$/,'');
  /** The Plazas to offer: the Terminal's (its window's own first) and this computer's links, each once. */
  function plazaChoices(plaza){
@@ -1117,8 +1665,8 @@ function mount(root,bridge){
  }
  function plazaRow(plaza){
   const mark=JSON.stringify([plaza||null,terminalPlazas]);
-  if(mark===plazaShown)return plazaBox;
-  plazaShown=mark;plazaBox.replaceChildren();
+  if(mark===plazaShown&&plazaBox)return plazaBox;
+  plazaShown=mark;plazaBox=el('div','mm-plaza');
   if(!plaza)return plazaBox;
   const name=el('input');name.type='text';name.maxLength=40;name.setAttribute('aria-label',t('Computer name'));
   name.title=t('Your other devices and the sites show this computer by this name.');
@@ -1169,9 +1717,11 @@ function mount(root,bridge){
   }else state.append(el('small','mm-error',spoken(link.error||'')),button('Try again',()=>decide('mas_plaza_connect',{site})));
   return row;
  }
+ /** Share through Plaza's top: sharing with paired devices, then this computer's name and its Plazas. */
+ function drawSharingTop(view){sharingTop.replaceChildren(shareRow(view),plazaRow(view.plaza));}
  function renderDevices(view){
   devicesView=view;
-  devicesTop.replaceChildren(shareRow(view,true));sharingTop.replaceChildren(shareRow(view),plazaRow(view.plaza));
+  devicesTop.replaceChildren(shareRow(view,true));drawSharingTop(view);
   devices.update([...(view.requests||[]).map(request=>({...request,request:true})),...(view.devices||[])]);
   const nameOf=id=>(rows.find(row=>row.id===id)||{}).name||id;
   sharing.update((view.components||[]).map(item=>({...item,name:nameOf(item.component)})));
@@ -1187,12 +1737,29 @@ function mount(root,bridge){
   const told=[{label:t('Platform'),value:row.platform||''},{label:t('Model'),value:row.model||''},
    {label:t('System'),value:row.system||''},{label:t('App version'),value:row.app_version||''}];
   if(row.request){
-   const approve=button('Approve',()=>decide('mas_device_approve',{device:row.device}),'mm-primary');
+   // Another computer's Retis MAS Manager shows this computer's pin beside the code, for its owner to compare there too.
+   const manager=row.platform==='Retis MAS Manager',pin=manager&&devicesView&&devicesView.door&&devicesView.door.pin;
+   // For another computer's Manager: pair both ways (when it offers its door) and take its files, both on at first; the
+   // choices stay while the list redraws. Approving is the owner's own decision: no AI action reaches it.
+   const choice=approveChoices.get(row.device)||{both:!!row.both,files:manager};approveChoices.set(row.device,choice);
+   const approve=button('Approve',()=>decide('mas_device_approve',{device:row.device,
+    ...(manager?{both:!!(row.both&&choice.both),files:!!choice.files}:{})}),'mm-primary');
    approve.disabled=!row.code;
    fields.innerHTML=kit.fieldsMarkup([{label:t('Pairing request'),fields:[...told,
-    {label:t('Code'),markup:row.code?`<strong class="mm-code">${e(row.code.slice(0,3)+' '+row.code.slice(3))}</strong>`:`<small>${e(t('Waiting for the device…'))}</small>`}]}],{locale:context.locale});
+    {label:t('Connected through'),value:row.via==='pipeline'?t('Pipeline, through Plaza'):''},
+    {label:t('Code'),markup:row.code?`<strong class="mm-code">${e(codeWords(row.code))}</strong>`:`<small>${e(t('Waiting for the device…'))}</small>`},
+    ...(pin?[{label:t('This computer\'s pin'),markup:`<strong class="mm-code">${e(pinWords(pin))}</strong>`}]:[])]}],{locale:context.locale});
    line.append(approve,button('Deny',()=>decide('mas_device_deny',{device:row.device}),'mm-danger'));
-   pane.append(fields,el('p','mm-note',t('Approve only if this code matches the one on the device.')),line);
+   pane.append(fields,el('p','mm-note',t(pin?'Approve only if the code and pin match the ones that computer shows.':'Approve only if this code matches the one on the device.')));
+   if(row.expected)pane.append(el('p','mm-note',t('This computer asked {0} to pair both ways: it is approved by itself.',row.name)));
+   if(manager){
+    // One that pairs back with this computer offers its door too; this computer already pairs with it.
+    if(row.both&&!row.expected)pane.append(checkLine('Pair both ways',choice.both,on=>{choice.both=on;}),
+     el('small','mm-note',t('This computer then pairs with {0} too, and {0} approves it by itself once you confirm there.',
+      String(row.name||'').replace(/^Retis MAS Manager on /,''))));
+    pane.append(checkLine('Allow it to send files here',choice.files,on=>{choice.files=on;}));
+   }
+   pane.append(line);
    return;
   }
   const nameOf=id=>(rows.find(item=>item.id===id)||{}).name||id;
@@ -1210,8 +1777,42 @@ function mount(root,bridge){
   const revoke=button('Revoke',()=>confirmBox(t('Revoke {0}?',row.name),[button('Revoke',()=>{closeDialog();decide('mas_device_revoke',{device:row.device});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger');
   line.append(button('Rename',()=>renameDevice(row)),revoke);
   pane.append(fields);
+  if(row.platform==='Retis MAS Manager')pane.append(filesSection(row));
   if(idleDays(row)>=STALE_DAYS)pane.append(el('p','mm-note',t('Not seen for {0} days. Revoke it if this device is no longer used.',idleDays(row))));
   pane.append(line);
+ }
+ /** A switch on its own line: a checkbox and its words. */
+ function checkLine(label,checked,onchange){
+  const node=el('label','mm-share'),box=el('input');box.type='checkbox';box.checked=!!checked;
+  box.onchange=()=>onchange(box.checked);node.append(box,' '+t(label));return node;
+ }
+ /** Another computer's Manager, paired: whether the two are paired both ways (and why pairing back failed, with Try
+  * again), whether this computer takes its files, and the AssetStorage here that keeps them. */
+ function filesSection(row){
+  const box=el('section','mm-connection'),fields=el('div','mm-fields');
+  const stores=devicesView&&devicesView.fileStores||[],place=devicesView&&devicesView.filesTo;
+  fields.innerHTML=kit.fieldsMarkup([{label:t('Files'),fields:[{label:t('Both ways'),value:t(row.both?'Yes':'No')}]}],{locale:context.locale});
+  box.append(fields);
+  if(row.back_error){
+   box.append(el('p','mm-error',t('Pairing back failed: {0}',spoken(row.back_error))),
+    button('Try again',()=>decide('mas_device_pair_back',{device:row.device})));
+  }
+  box.append(checkLine('Takes files from it',row.files,on=>decide('mas_device_files',{device:row.device,on})));
+  if(row.files){
+   const where=el('div','mm-share-row');
+   if(!stores.length)where.append(el('p','mm-note',t('No AssetStorage runs here: install Local AssetStorage to take files.')));
+   else{
+    // One AssetStorage here keeps them by itself; with several, the owner chooses one, else files wait.
+    const select=el('select');select.setAttribute('aria-label',t('Kept in'));
+    if(stores.length>1&&!place){const first=el('option',null,t('Choose…'));first.value='';select.append(first);}
+    for(const store of stores){const option=el('option',null,store.name);option.value=store.component;select.append(option);}
+    select.value=place&&place.component||(stores.length===1?stores[0].component:'');
+    select.onchange=()=>decide('mas_files_to',{component:select.value||null});
+    where.append(el('strong',null,t('Kept in')),select);
+   }
+   box.append(where);
+  }
+  return box;
  }
  /** The owner's own name for a paired device, in a popup: the list redraws the detail while the device is in use. */
  function renameDevice(row){
@@ -1240,7 +1841,61 @@ function mount(root,bridge){
    plazaBox.onchange=()=>decide('mas_plaza_share',{component:row.component,on:plazaBox.checked});
    onPlaza.append(plazaBox,' '+t('Share on Plaza'));
    pane.append(onPlaza,el('p','mm-note',row.on_plaza?t('Your own Terminals can use it through Plaza; other accounts once you let them there.'):t('Not on Plaza.')));
+   // What it runs for itself that Plaza knows as its child agents, such as a coding consultant's apps (child_agents.py).
+   if(row.on_plaza&&(row.children||[]).length)pane.append(el('p','mm-note',t('Its own agents: {0}',row.children.join(', '))));
   }
+  if(row.on_plaza&&relaySites().length)pane.append(plazaAgents(row));
+ }
+ /** The Plaza agents the owner lets use this component (B1, Alvin, 2026-12-11), such as the site's Order Processor
+  * sending orders to Local Virtual Venue: one role of the owner's on Plaza per component, which the Manager makes and
+  * attaches to the component's groups on this computer's link (plaza_link.py let_agent_use). Find an agent by its name,
+  * let it in, take it out. Letting an agent in is a trust decision, so no AI action reaches it. */
+ function plazaAgents(row){
+  const site=relaySites()[0],box=el('div','mm-connection'),head=el('div','mm-share-row'),list=el('div','mm-agents');
+  const waiting=el('small','mm-note'),findRow=el('div','mm-share-row'),pickRow=el('div','mm-share-row');
+  waiting.hidden=true;pickRow.hidden=true;
+  head.append(el('strong',null,t('Agents on Plaza')),waiting);
+  const text=el('input');text.type='search';text.setAttribute('aria-label',t('Agent name'));text.placeholder=t('Agent name');
+  const pick=el('select');pick.setAttribute('aria-label',t('Found agents'));
+  const letIn=button(t('Let it use {0}',row.name),()=>pick.value&&change(pick.value,true));
+  findRow.append(text,button('Find',()=>find()));pickRow.append(pick,letIn);
+  text.onkeydown=event=>{if(event.key==='Enter')find();};
+  box.append(head,list,findRow,pickRow,el('p','mm-note',t('An agent you let in also asks under Devices on Plaza at its first call: allow it there.')));
+  // Each query counts its seconds where its answer goes (setTimeout: the confined frame offers no setInterval).
+  const run=async(words,operation,parameters)=>{
+   const started=Date.now();let timer=0;
+   const tick=()=>{waiting.textContent=t(words,Math.floor((Date.now()-started)/1000));timer=setTimeout(tick,1000);};
+   for(const node of box.querySelectorAll?.('button,input,select')||[])node.disabled=true;
+   waiting.hidden=false;tick();say('');
+   try{return await call(operation,{site,...parameters});}
+   catch(error){say(spoken(error.message));return null;}
+   finally{clearTimeout(timer);waiting.hidden=true;for(const node of box.querySelectorAll?.('button,input,select')||[])node.disabled=false;}
+  };
+  const draw=view=>{
+   const mine=(view&&view.agents||[]).filter(item=>item.component===row.component);
+   // list-detail: none, the agents let in are part of the chosen component's detail, as its permission groups are
+   list.replaceChildren(...(mine.length?mine.map(item=>{
+    const line=el('div','mm-share-row');
+    line.append(el('span',null,item.name||t('Plaza agent')),el('small','mm-note',(item.levels||[]).map(level=>t({read:'Read',write:'Write'}[level]||level)).join(' · ')),
+     button('Remove',()=>change(item.agent,false)));
+    return line;}):[el('p','mm-note',t('No agent uses it through Plaza.'))]));
+  };
+  async function find(){
+   const words=String(text.value||'').trim();
+   if(words.length<2){say(t('Type at least two letters of its name.'));return;}
+   const found=await run('Finding… {0} s','mas_relay_agent_find',{text:words});
+   if(!found)return;
+   const rows=found.agents||[];
+   pick.replaceChildren(...rows.map(item=>{const option=el('option',null,item.type?item.name+' · '+item.type:item.name);option.value=item.agent;return option;}));
+   pick.value=rows.length?rows[0].agent:'';pickRow.hidden=!rows.length;
+   if(!rows.length)say(t('No agent on Plaza matches.'));
+  }
+  async function change(agent,on){
+   const view=await run('Saving… {0} s','mas_relay_agent',{component:row.component,agent,on});
+   if(view){draw(view);if(on){pickRow.hidden=true;text.value='';}}
+  }
+  run('Loading… {0} s','mas_relay_agents',{}).then(view=>view&&draw(view));
+  return box;
  }
  /** The one-time note after the update to the open version, with a link to the Devices tab; OK closes it for good. */
  function renderNotice(notice){
@@ -1266,7 +1921,7 @@ function mount(root,bridge){
   const name=id=>(rows.find(row=>row.id===id)||{}).name||id||'',list=latest&&latest.events||[];
   // list-detail: none, a log of what happened, newest first: lines to read, not items to choose
   const items=el('ul','mm-event-list');
-  for(const event of list.slice().reverse())items.append(el('li',null,[when(event.at),name(event.component),t(EVENTS[event.kind]||event.kind)].filter(Boolean).join(' · ')));
+  for(const event of list.slice().reverse())items.append(el('li',null,[whenExact(event.at),name(event.component),t(EVENTS[event.kind]||event.kind)].filter(Boolean).join(' · ')));
   if(!list.length)items.append(el('li','mm-none',t('No events in the last 3 days.')));
   pane.replaceChildren(items);
  }
@@ -1332,7 +1987,9 @@ function mount(root,bridge){
   return {
    async describe(){
     await fresh();
-    return {computer:latest.host&&latest.host.name||'',components:rows.map(facts),
+    return {computer:latest.host&&latest.host.name||'',
+     ...(latest.manager&&latest.manager.name?{mas_manager_name:latest.manager.name}:{}),
+     ...(latest.version?{mas_manager_version:latest.version}:{}),components:rows.map(facts),
      ...(latest.disk?{free_disk:bytes(latest.disk.free_bytes)}:{}),
      alerts:(latest.alerts||[]).map(alert=>en(ALERTS[alert.kind]||alert.kind,nameOf(alert.component))),
      recent_events:(latest.events||[]).slice(-10).reverse().map(event=>({...(event.at?{at:new Date(event.at*1000).toISOString()}:{}),

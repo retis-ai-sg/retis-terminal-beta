@@ -10,7 +10,7 @@ model request sent here directly is refused with that reason.
 
 It speaks data_spec, data_availability and data_fetch on phemacast's Pulser rather than through the data-source
 scaffold, which belongs to another agent (AGENTS.md, Agent boundaries). Its spec is the versioned catalog
-attas/data_agent_network/catalogs/local_analyst/, which `python3 -m attas.data_agent_network.analyst.local.source
+attas/data_agent_network/catalogs/local_analyst/, which `python3 -m attas.data_agent_network.analyst.local.catalog_files
 --write` writes from ENDPOINTS here; the Consultant's kept spec (scripts/reviewed_source_specs.py local_analyst) comes
 from that catalog, and both carry the hash this source publishes.
 """
@@ -19,9 +19,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from pathlib import Path
-import re
-import sys
 
 from jsonschema import Draft202012Validator
 
@@ -335,44 +332,3 @@ def answer(pulse, data, index):
     if pulse == 'data_availability':
         return data_availability(data, index)
     return data_fetch(data, index)
-
-
-# --- the catalog ------------------------------------------------------------------------------------------------
-
-def snapshot():
-    return {'vendor_id': SOURCE_ID, 'retrieved_at': REVIEWED_AT, 'content_hash': content_hash(), 'parser_version': PARSER_VERSION,
-            'sources': [], 'endpoints': copy.deepcopy(ENDPOINTS), 'warnings': []}
-
-
-def serialized(value):
-    """A catalog file's bytes, as a source's spec repository writes them."""
-    return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, default=str) + '\n'
-
-
-def catalog_files():
-    """{relative path: text} of the catalog folder this source's spec is kept in."""
-    taken = snapshot()
-    name = 'snapshots/' + (re.sub(r'[^0-9A-Za-z]+', '', REVIEWED_AT)[:20] or 'snapshot') + '-' + taken['content_hash'][:12] + '.json'
-    body = serialized(taken)
-    manifest = {'vendor_id': SOURCE_ID, 'active_snapshot': name, 'file_hash': hashlib.sha256(body.encode('utf-8')).hexdigest(),
-                'content_hash': taken['content_hash'], 'retrieved_at': REVIEWED_AT, 'parser_version': PARSER_VERSION,
-                'endpoint_count': len(ENDPOINTS)}
-    return {'manifest.json': serialized(manifest), name: body}
-
-
-CATALOG = Path(__file__).resolve().parents[2] / 'catalogs' / SOURCE_ID
-
-
-def write_catalog(folder=CATALOG):
-    folder = Path(folder)
-    for relative, text in catalog_files().items():
-        path = folder / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding='utf-8')
-    return folder
-
-
-if __name__ == '__main__':
-    if sys.argv[1:] != ['--write']:
-        raise SystemExit('Usage: python3 -m attas.data_agent_network.analyst.local.source --write')
-    print(write_catalog())

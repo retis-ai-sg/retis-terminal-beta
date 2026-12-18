@@ -38,8 +38,10 @@ def refusal(user, detail):
     return exc
 
 
+# `has` (a meta section the card carries) narrows Network.data_sources' search for the sources that publish only their
+# definitions; refused here, it left every source list in a Browser empty, each schema offering only Automatic.
 DIRECTORY_FLAGS = {'force': bool, 'local': bool, 'view': str, 'key': str, 'pulse': str, 'q': str, 'pit_type': str,
-                   'owner': str, 'address': str, 'role': str, 'practice': str, 'party': str, 'trusted': bool}
+                   'owner': str, 'address': str, 'role': str, 'practice': str, 'party': str, 'trusted': bool, 'has': str}
 
 
 def directory_options(args):

@@ -10,12 +10,13 @@ business or a particular vendor.
 import asyncio
 import logging
 import re
+import time
 
 import httpx
 from fastapi import HTTPException
 
-from phemacast.core.data_requests import (AGENTS, LIBRARY_BLOCKS, LLM_GENERATION, LOCAL_RESOURCES, MAX_ROUNDS, MODEL_DATA, SUPPLIED,
-                                           TERMINAL_MCP, answer, bounded, checked_request, is_request)
+from phemacast.core.data_requests import (AGENTS, CONFIRMED, LIBRARY_BLOCKS, LLM_GENERATION, LOCAL_RESOURCES, MAX_ROUNDS, MODEL_DATA, SUPPLIED,
+                                           TERMINAL_MCP, answer, bounded, checked_request, confirm_digest, is_request)
 
 LOG = logging.getLogger(__name__)
 
@@ -68,7 +69,8 @@ async def source_call(network, store, user, item, pulse, parameters):
         connection = 'own'
     else:
         result, connection = await _routed(network, store, user, agent, pulse, parameters)
-    if not isinstance(result, dict) or result.get('status') in {'failed', 'error', 'unavailable', 'auth_required', 'credential_required'}:
+    from .run_escrow import FAILED
+    if not isinstance(result, dict) or result.get('status') in FAILED:
         error = (result or {}).get('error') if isinstance(result, dict) else ''
         raise HTTPException(502, (agent.get('name') or agent['id']) + ': ' + (error or 'the source did not provide the requested data.'))
     billing = result.pop('_billing', {}) if isinstance(result.get('_billing'), dict) else {}
@@ -133,9 +135,31 @@ async def llm_generation(network, store, user, item):
 
 
 async def source_list(network, store, user, models):
-    """The sources this user can draw each named model from, with the Data Consultant's mappings."""
+    """The sources this user can draw each named model from, with the Data Consultant's mappings.
+
+    A source is listed for a model it is asked for itself only when its own card serves that model and it can fetch
+    now, as the block's own source menu lists it (source_choice.serving). On 2026-12-15 a Stock page's institutional
+    block read Local Fugle, which the Data Consultant maps for that model but whose program here doesn't serve it, then
+    said 讀取失敗; the block's menu listed only TPEx (walk finding 6a). The rule holds for every source (Alvin,
+    2026-12-16, "Plaza sources too"):
+    - a copy on this computer, or another computer's (paired or through Plaza), is asked itself for every model;
+    - a source on Plaza is asked itself for the models the Data Consultant maps as answered by the source
+      (`execution: 'source'`). The models it maps for the Terminal to run (`execution: 'terminal'`: the person's own
+      key straight to the vendor, which a source that publishes only its definitions serves) never ask the source,
+      whose card lists only what it answers itself, so the mapping and the person's key decide those, as before.
+    A card that lists no models at all (Local OpenStreetMap, Natural Earth, Virtual Data, Local Analyst) is judged by
+    the Data Consultant's mapping, as before 6a; it must still fetch now (Alvin, 2026-12-16, "Card, else mapping")."""
     from phemacast.core.own_key import model_mappings
+    from .source_choice import fetches, model_of
     from .source_keys import route, say, source_of
+
+    def card_serves(agent, model):
+        # A card that names the models it serves decides; one that names none leaves it to the mapping.
+        support = ((agent.get('meta') or {}).get('data_source') or {}).get('modelSupport')
+        if not any(isinstance(row, dict) and isinstance(row.get('modelRef'), dict) for row in support or []):
+            return True
+        ref = model.get('modelRef')
+        return bool(model_of(agent, {'id': model.get('schema')}) or (isinstance(ref, dict) and model_of(agent, ref)))
     mappings = await model_mappings(network, user['token'])
     listed = {s['sourceId']: s for s in mappings['sources'] if isinstance(s, dict) and isinstance(s.get('sourceId'), str)}
     rows = []
@@ -145,6 +169,10 @@ async def source_list(network, store, user, models):
         profile = source_of(agent)
         offered = listed.get(profile.get('source_id'))
         kept = [m for m in (offered or {}).get('models') or [] if isinstance(m, dict) and m.get('schema') in models]
+        if agent.get('localId'):
+            kept = [m for m in kept if card_serves(agent, m)] if fetches(agent) else []
+        else:
+            kept = [m for m in kept if m.get('execution') == 'terminal' or fetches(agent) and card_serves(agent, m)]
         if not kept:
             continue
         try:
@@ -285,7 +313,18 @@ async def answer_items(network, store, user, request, agent=None):
         async with semaphore:
             try:
                 if item['kind'] == MODEL_DATA:
-                    payload, provenance = await source_data(network, store, user, item['agentId'], item['pulse'], item['parameters'])
+                    parameters = item['parameters']
+                    if 'confirm' in item:
+                        # The person confirms on this Terminal's own card first (mcp_access.py confirm_call); the call
+                        # then carries the mark, which the agent checks. No click, or no answer in time: declined.
+                        asker = getattr(network, 'confirm_call', None)
+                        if asker is None:
+                            return item['id'], answer(item, status='failed', error='This Terminal cannot show a confirm card.')
+                        decided = await asker(user, agent or {}, item)
+                        if decided.get('allowed') is not True:
+                            return item['id'], answer(item, status='declined', error=decided.get('error') or 'Not confirmed.')
+                        parameters = {**parameters, CONFIRMED: {'at': int(time.time() * 1000), 'digest': confirm_digest(item)}}
+                    payload, provenance = await source_data(network, store, user, item['agentId'], item['pulse'], parameters)
                     return item['id'], answer(item, status='completed', payload=payload, provenance=provenance)
                 if item['kind'] == LLM_GENERATION:
                     payload, provenance = await llm_generation(network, store, user, item)

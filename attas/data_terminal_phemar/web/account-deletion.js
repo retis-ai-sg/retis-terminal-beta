@@ -11,11 +11,16 @@ async function post(path){
   const response=await fetch(path,{method:'POST',credentials:'same-origin',headers:terminalHeaders({'Content-Type':'application/json'}),
     body:'{}',cache:'no-store',signal:AbortSignal.timeout(20000)});
   let value={};try{value=await response.json();}catch{}
-  if(!response.ok)throw Error(typeof value.detail==='string'&&value.detail?value.detail:'Plaza could not open the account deletion page.');
+  if(!response.ok){
+    const error=Error(typeof value.detail==='string'&&value.detail?value.detail:'Plaza could not open the account deletion page.');
+    error.page=typeof value.page==='string'?value.page:'';throw error;
+  }
   return value;
 }
 function waiting(on){try{if(on===undefined)return sessionStorage.getItem(WAITING)==='1';if(on)sessionStorage.setItem(WAITING,'1');else sessionStorage.removeItem(WAITING);}catch{}return false;}
 const statusNode=()=>document.querySelector('[data-account-delete-status]');
+const withLanguage=address=>{try{const page=new URL(address);if(!/^https?:$/.test(page.protocol))return '';page.searchParams.set('lang',currentLocale());return page.href;}catch{return '';}};
+function pageLink(href,text){const link=document.createElement('a');link.href=href;link.target='_blank';link.rel='noopener';setUIText(link,text);return link;}
 const enable=()=>document.querySelectorAll('[data-account-delete]').forEach(button=>button.disabled=false);
 async function check(){
   if(checking)return;checking=true;clearTimeout(timer);
@@ -40,18 +45,26 @@ document.addEventListener('click',async event=>{
   button.disabled=true;if(status)setUIText(status,'Opening the deletion page…');
   try{
     const {url}=await post('/api/account/deletion');
-    const page=new URL(url);page.searchParams.set('lang',currentLocale());
-    if(popup&&!popup.closed)popup.location.href=page.href;
+    const page=withLanguage(url);if(!page)throw Error('Plaza could not open the account deletion page.');
+    if(popup&&!popup.closed)popup.location.href=page;
     if(status){
       status.replaceChildren();
-      const link=document.createElement('a');link.href=page.href;link.target='_blank';link.rel='noopener';setUIText(link,'Open the deletion page');
       const note=document.createElement('span');setUIText(note,'Confirm with your password there. Closing it without deleting changes nothing.');
-      status.append(link,' · ',note);
+      status.append(pageLink(page,'Open the deletion page'),' · ',note);
     }
     waiting(true);timer=setTimeout(check,2000);
   }catch(error){
     if(popup&&!popup.closed)popup.close();
-    if(status)status.textContent=t(error.message);
+    if(status){
+      status.textContent=t(error.message);
+      // Plaza's own deletion page, where the person types the account and password.
+      const page=error.page&&withLanguage(error.page);
+      if(page){
+        // A deletion made there reaches this Terminal when it next asks Plaza (account_deletion.py, DeletedAccountsCheck).
+        const note=document.createElement('span');setUIText(note,'Type the account and password there. Once Plaza confirms the deletion, this Terminal removes what it keeps for the account; it asks at each sign-in and every hour.');
+        status.append(' ',pageLink(page,'Open Plaza\'s own deletion page'),' · ',note);
+      }
+    }
     button.disabled=false;
   }
 });

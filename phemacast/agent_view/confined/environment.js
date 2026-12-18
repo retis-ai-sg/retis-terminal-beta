@@ -44,6 +44,10 @@
  // handler the view gave onEvent runs; one that throws doesn't stop the others, and its error is reported after them.
  const agentHandlers=new Set();
  globalThis.__deliverAgentEvent=value=>{let failure=null;for(const fn of [...agentHandlers]){try{fn(value);}catch(e){failure=failure||e;}}if(failure)throw failure;};
+ // A call (the container's call.mjs): the view asks to join, change or leave a room and marks where the tiles go; the
+ // container holds the media and draws the tiles. The view hears only the call's state, through onState.
+ const callHandlers=new Set();let callState={status:'idle',host:null,me:null,people:[],placed:false};
+ globalThis.__deliverCall=value=>{callState=value;let failure=null;for(const fn of [...callHandlers]){try{fn(value);}catch(e){failure=failure||e;}}if(failure)throw failure;};
  // Actions the container asks the view to take (actions.handle). The view's own function runs each one, and its answer
  // leaves as bounded JSON through __actionReply (frame.mjs).
  const actions=new Map();
@@ -59,6 +63,9 @@
  // __actionReply under the save's own id.
  let unsaved=null,saver=null;
  const tellUnsaved=()=>{try{__operation('unsaved',JSON.stringify(unsaved?{what:unsaved,canSave:!!saver}:null)).catch(()=>{});}catch(e){}};
+ // What closing removes (keeps.set): content the view keeps in its window, which goes with it; the container asks first.
+ let keeps=null;
+ const tellKeeps=()=>{try{__operation('keeps',JSON.stringify(keeps?{what:keeps}:null)).catch(()=>{});}catch(e){}};
  globalThis.__deliverSave=id=>{
   if(!saver){actionReply(id,{ok:true,value:{saved:false,reason:'Open this view to save it.'}});return;}
   Promise.resolve().then(()=>saver()).then(value=>{const saved=!(value&&typeof value==='object'&&value.saved===false);if(saved)unsaved=null;
@@ -66,14 +73,33 @@
    error=>actionReply(id,{ok:true,value:{saved:false,reason:String(error&&error.message||error||'')}}));
  };
  globalThis.phemacastAgentView=Object.freeze({get context(){return context;},requestKey:()=>__random(),
-  onEvent:fn=>{if(typeof fn!=='function')throw Error('Give onEvent a function');agentHandlers.add(fn);return ()=>{agentHandlers.delete(fn);};},invoke:value=>__operation('invoke',JSON.stringify(value)),pickImage:options=>__operation('pick-image',JSON.stringify(options&&typeof options==='object'?{maxEdge:options.maxEdge}:{})),readImage:(file,options)=>__operation('read-image',JSON.stringify({file:String(file??''),maxEdge:options&&typeof options==='object'?options.maxEdge:undefined})),pickTextFile:()=>__operation('pick-text-file','{}'),pickDocument:()=>__operation('pick-document','{}'),readDocument:(file,part)=>__operation('read-document',JSON.stringify({file:String(file??''),part})),dropDocument:file=>__operation('drop-document',JSON.stringify({file:String(file??'')})),setMode:value=>__operation('set-mode',JSON.stringify(value)),status:value=>__operation('status',JSON.stringify(value)),setPresentation:value=>__operation('presentation',JSON.stringify(value)),
+  onEvent:fn=>{if(typeof fn!=='function')throw Error('Give onEvent a function');agentHandlers.add(fn);return ()=>{agentHandlers.delete(fn);};},invoke:value=>__operation('invoke',JSON.stringify(value)),pickImage:options=>__operation('pick-image',JSON.stringify(options&&typeof options==='object'?{maxEdge:options.maxEdge}:{})),readImage:(file,options)=>__operation('read-image',JSON.stringify({file:String(file??''),maxEdge:options&&typeof options==='object'?options.maxEdge:undefined})),pickTextFile:()=>__operation('pick-text-file','{}'),pickDocument:()=>__operation('pick-document','{}'),pickGraphFile:()=>__operation('pick-document','{"kind":"graph"}'),readDocument:(file,part)=>__operation('read-document',JSON.stringify({file:String(file??''),part})),dropDocument:file=>__operation('drop-document',JSON.stringify({file:String(file??'')})),newFile:(name,type,size)=>__operation('new-file',JSON.stringify({name:String(name??''),type:String(type??''),size:Number(size)})),writeFile:(file,part,content)=>__operation('write-file',JSON.stringify({file:String(file??''),part:Number(part),content_base64:String(content??'')})),saveFile:file=>__operation('save-file',JSON.stringify({file:String(file??'')})),setMode:value=>__operation('set-mode',JSON.stringify(value)),status:value=>__operation('status',JSON.stringify(value)),setPresentation:value=>__operation('presentation',JSON.stringify(value)),
   parameters:()=>__operation('parameters','{}'),setParameters:value=>__operation('set-parameters',JSON.stringify(value)),
-  panels:()=>__operation('panels','{}'),openLink:url=>__operation('open-link',JSON.stringify({url:String(url??'')})),openPhema:key=>__operation('open-phema',JSON.stringify({key:String(key??'')})),places:()=>__operation('places','{}'),openPlace:key=>__operation('open-place',JSON.stringify({key:String(key??'')})),panelParameters:panel=>__operation('panel-parameters',JSON.stringify({panel})),setPanelParameters:(panel,values)=>__operation('set-panel-parameters',JSON.stringify({panel,values})),
+  panels:()=>__operation('panels','{}'),openLink:url=>__operation('open-link',JSON.stringify({url:String(url??'')})),openPhema:key=>__operation('open-phema',JSON.stringify({key:String(key??'')})),
+  // Points the person holds for one resource this view's own agent keeps, such as a bid: the container asks the person
+  // first and answers {id, points, until, status}, or refuses.
+  holdPoints:value=>__operation('hold-points',JSON.stringify(value&&typeof value==='object'?{agentId:value.agentId,resource:value.resource,points:value.points,until:value.until}:{})),
+  // Where else this page is offered (places), opening one from the person's click (openPlace), and one of this page's
+  // own references sent to the program at one of them (invokeAt; T-CC2): the container decides nothing of the call.
+  places:()=>__operation('places','{}'),openPlace:key=>__operation('open-place',JSON.stringify({key:String(key??'')})),invokeAt:(key,value)=>__operation('invoke-at',JSON.stringify({key:String(key??''),request:value})),panelParameters:panel=>__operation('panel-parameters',JSON.stringify({panel})),setPanelParameters:(panel,values)=>__operation('set-panel-parameters',JSON.stringify({panel,values})),
   saveSnapshot:value=>__operation('save-snapshot',JSON.stringify(value)),snapshots:()=>__operation('snapshots','{}'),readSnapshot:id=>__operation('read-snapshot',JSON.stringify({id})),
   schedule:value=>__operation('schedule',JSON.stringify(value)),runs:()=>__operation('runs','{}'),runNow:value=>__operation('run-now',JSON.stringify(value)),stopRun:value=>__operation('stop-run',JSON.stringify(value)),
+  notify:Object.freeze({destinations:()=>__operation('notify-destinations','{}')}),
   images:Object.freeze({put:value=>__operation('image-put',JSON.stringify(value)),drop:(...ids)=>{crossing('imageDrop',ids);}}),
+  call:Object.freeze({join:value=>__operation('call-join',JSON.stringify(value&&typeof value==='object'?{server:value.server,ticket:value.ticket,microphone:value.microphone,camera:value.camera}:{})),
+   set:value=>__operation('call-set',JSON.stringify(value&&typeof value==='object'?value:{})),leave:()=>__operation('call-leave','{}'),
+   // Call speech: the container listens to the person and answers the text, or reads a text aloud with this device's voice.
+   listen:value=>__operation('call-listen',JSON.stringify({on:value?.on===true,...(typeof value?.language==='string'?{language:value.language}:{})})),
+   say:value=>__operation('call-say',JSON.stringify(value?.stop===true?{stop:true}:{text:typeof value?.text==='string'?value.text:'',lang:typeof value?.lang==='string'?value.lang:''})),
+   // The call's pictures, in a room of their own beside the voices: show this person's camera or screen, or watch the others'.
+   video:value=>__operation('call-video',JSON.stringify(value&&typeof value==='object'?{server:value.server,ticket:value.ticket,camera:value.camera,screen:value.screen,watch:value.watch}:{})),
+   // One element: every picture in it, as a grid. A list of {element, key, what}: each picture over its own element, where
+   // what is camera or screen and key is the person's key in the call's state.
+   place:where=>__operation('call-place',JSON.stringify(Array.isArray(where)?{pictures:where.filter(item=>item?.element?.__id).map(item=>({node:item.element.__id,key:String(item.key??''),what:item.what==='screen'?'screen':'camera'}))}:{node:where&&where.__id?where.__id:null})),
+   get state(){return callState;},onState:fn=>{if(typeof fn!=='function')throw Error('Give onState a function');callHandlers.add(fn);return ()=>{callHandlers.delete(fn);};}}),
   kept:Object.freeze({read:key=>__operation('kept-read',JSON.stringify({key})),write:(key,value)=>__operation('kept-write',JSON.stringify({key,value})),drop:key=>__operation('kept-drop',JSON.stringify({key}))}),
   actions:Object.freeze({handle:(name,fn)=>{if(typeof name!=='string'||!/^[a-z][a-z0-9_]{0,63}$/.test(name)||typeof fn!=='function')throw Error('Name the action and give it a function');actions.set(name,fn);}}),
   unsaved:Object.freeze({set:value=>{const what=value&&typeof value==='object'?String(value.what??'').replace(/\s+/g,' ').trim().slice(0,120):'';unsaved=value&&what?what:null;tellUnsaved();},
-   onSave:fn=>{if(fn!==null&&typeof fn!=='function')throw Error('Give onSave a function');saver=fn;if(unsaved)tellUnsaved();}})});
+   onSave:fn=>{if(fn!==null&&typeof fn!=='function')throw Error('Give onSave a function');saver=fn;if(unsaved)tellUnsaved();}}),
+  keeps:Object.freeze({set:value=>{const what=value&&typeof value==='object'?String(value.what??'').replace(/\s+/g,' ').trim().slice(0,120):'';keeps=value&&what?what:null;tellKeeps();}})});
 })();

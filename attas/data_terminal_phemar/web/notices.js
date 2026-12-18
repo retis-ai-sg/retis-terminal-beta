@@ -56,6 +56,8 @@ function loadKit(){
 }
 
 const LEVELS={info:'Information',alert:'Alert',warning:'Warning'};
+// A notice's words in the interface's language when its agent wrote them in it; its plain words otherwise.
+const said=row=>row.translations?.[currentLocale()]||row;
 const when=seconds=>seconds?displayDateTime(new Date(seconds*1000).toISOString()):'';
 function el(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!=null)node.textContent=text;return node;}
 function button(text,onClick,className='subtle'){const node=el('button','button '+className,t(text));node.type='button';node.onclick=onClick;return node;}
@@ -69,11 +71,10 @@ export async function openNotices(){
  document.body.append(dialog);dialog.showModal();
  const $=selector=>dialog.querySelector(selector);
  const body=$('[data-notices-body]'),status=$('[data-notices-status]'),summary=$('[data-notices-summary]'),keep=$('[data-notices-keep]');
- const locale=currentLocale();
- let kit=null,list=null,closed=false,sources=[],showing='';
+ let kit=null,list=null,closed=false,sources=[],showing='',last=null;
  const say=text=>{status.textContent=text||'';};
  const state={dialog,reload:()=>{}};open=state;
- dialog.addEventListener('close',()=>{closed=true;open=null;list?.dispose();dialog.remove();},{once:true});
+ dialog.addEventListener('close',()=>{closed=true;open=null;document.removeEventListener('ui-language:changed',relabel);list?.dispose();dialog.remove();},{once:true});
  dialog.addEventListener('click',event=>{if(event.target.closest('[data-notices-close]'))dialog.close();});
  try{kit=await loadKit();}catch{say(t('This Terminal could not load its list. Reload the page.'));return dialog;}
  if(closed)return dialog;
@@ -84,20 +85,20 @@ export async function openNotices(){
   // A filter by source: all, unread, then each source a kept notice came from.
   const shows=[{id:'',label:t('All'),test:()=>true},{id:'unread',label:t('Unread'),test:row=>!row.read},
    ...sources.map(source=>({id:'source:'+source.id,label:source.id==='terminal'?t('Retis Terminal'):source.name||t('Agent'),test:row=>row.source===source.id}))];
-  list=kit.mountListDetail(body,{name:'notices',label:t('Notifications'),locale,kept,filter:t('Filter notifications'),minList:240,minDetail:300,
-   columns:[{key:'title',label:t('Notification'),value:row=>row.title},
+  list=kit.mountListDetail(body,{name:'notices',label:t('Notifications'),locale:currentLocale(),kept,filter:t('Filter notifications'),minList:240,minDetail:300,
+   columns:[{key:'title',label:t('Notification'),value:row=>said(row).title},
     {key:'received',label:t('Received'),align:'end',sort:'time',value:row=>row.received*1000,text:row=>when(row.received)},
     {key:'source',label:t('Source'),hidden:true,value:sourceName},
     {key:'unread',label:t('Unread first'),hidden:true,sort:'number',value:row=>row.read?1:0}],
    shows,start:{show:shows.some(item=>item.id===showing)?showing:''},onChange:value=>{showing=value.show;},
    sort:{key:'received',descending:true},key:row=>row.id,state:row=>row.read?'':'unread',
-   search:row=>[row.title,row.body,sourceName(row),t(LEVELS[row.level]||'Information')].join(' '),
+   search:row=>[row.title,row.body,...Object.values(row.translations||{}).flatMap(words=>[words.title,words.body]),sourceName(row),t(LEVELS[row.level]||'Information')].join(' '),
    waiting:t('Loading… {0} s'),empty:t('No notifications yet. Alerts from your agents and the Terminal’s own notices appear here.'),none:t('No notifications match.'),
    detail:(row,pane)=>drawNotice(row,pane)});
  };
  let rows=[];
  function apply(value,{detail=true}={}){
-  rows=value.notices||[];setUnread(value.unread);
+  last=value;rows=value.notices||[];setUnread(value.unread);
   summary.textContent=value.unread?t('{0} unread of {1}',value.unread,rows.length):rows.length?t('{0} notifications, all read',rows.length):'';
   keep.replaceChildren(...(value.keepChoices||[1,7,30,90]).map(days=>new Option(days===1?t('1 day'):t('{0} days',days),String(days))));
   keep.value=String(value.keepDays||30);
@@ -112,6 +113,9 @@ export async function openNotices(){
   finally{stop();}
  }
  state.reload=withDetail=>{if(!closed)load(withDetail);};
+ // Another language draws the open centre again, its notices' own words included.
+ function relabel(){if(list&&last){mount();apply(last);}}
+ document.addEventListener('ui-language:changed',relabel);
  async function send(path,value,method='POST'){
   say('');const stop=list?.wait(t('Saving… {0} s'))||(()=>{});
   try{const answer=await api(path,{method,body:value});if(!closed)apply(answer);return true;}
@@ -122,13 +126,14 @@ export async function openNotices(){
  /** One notice: what it says, where it came from and when, read or unread; Delete. Opening it marks it read. */
  function drawNotice(row,pane){
   pane.classList.add('notice-detail');
-  pane.append(el('h3',null,row.title));
-  if(row.body)pane.append(el('p','notice-body',row.body));
+  const words=said(row);
+  pane.append(el('h3',null,words.title));
+  if(words.body)pane.append(el('p','notice-body',words.body));
   const fields=el('div','notice-fields');
   fields.innerHTML=kit.fieldsMarkup([
    {label:t('Notification'),fields:[{label:t('Source'),value:sourceName(row)},{label:t('Kind'),value:t(LEVELS[row.level]||'Information')},
     {label:t('State'),value:row.read?t('Read'):t('Unread')}]},
-   {label:t('Times'),fields:[{label:t('Happened'),value:when(row.at)},{label:t('Received'),value:when(row.received)}]}],{locale});
+   {label:t('Times'),fields:[{label:t('Happened'),value:when(row.at)},{label:t('Received'),value:when(row.received)}]}],{locale:currentLocale()});
   pane.append(fields);
   const line=el('div','notice-actions');
   line.append(button(row.read?'Mark unread':'Mark read',()=>send('/api/notices/mark',{ids:[row.id],read:!row.read})),

@@ -12,8 +12,7 @@ from the vendor and from the source alike. A reply in a standard format names it
 from __future__ import annotations
 
 import copy
-import time
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from prompits.core.capabilities import digest
 from prompits.core.pulse_mapping import execute_mapping
@@ -23,36 +22,10 @@ from .data_requests import MODEL_DATA
 from .sdmx_reply import rows as sdmx_rows
 
 PLAN_PULSE = 'data_model_plan'
-MAPPINGS_PULSE = 'data_model_mappings'
 PLAN_SCHEMA = 'phemacast:model-plan/1'
 FETCH_PULSE = 'data_fetch'
 MAX_CALLS = 48
 DECODERS: Dict[str, Callable[[Any], List[Dict[str, Any]]]] = {'csv': csv_rows, 'sdmx-json': sdmx_rows}
-_PLANNERS: Dict[str, tuple] = {}
-
-
-def planner(rows: Iterable[Mapping[str, Any]], *, cache: str = '', ttl: float = 300) -> str:
-    """The agent a Plaza directory lists as publishing `data_model_plan`; '' when none does.
-
-    `rows` are directory rows (`id` and a card `meta.supported_pulses`, or `agent_id` and `card`). A caller with a
-    `cache` name reuses the answer for `ttl` seconds."""
-    hit = _PLANNERS.get(cache) if cache else None
-    if hit and hit[0] > time.monotonic():
-        return hit[1]
-    found = ''
-    for row in rows or []:
-        if not isinstance(row, Mapping):
-            continue
-        card = row.get('card') if isinstance(row.get('card'), Mapping) else {}
-        meta = row.get('meta') if isinstance(row.get('meta'), Mapping) else card.get('meta') if isinstance(card.get('meta'), Mapping) else {}
-        pulses = meta.get('supported_pulses') if isinstance(meta, Mapping) else None
-        if any(isinstance(p, Mapping) and PLAN_PULSE in (p.get('name'), p.get('pulse_name')) for p in pulses or []):
-            found = str(row.get('id') or row.get('agent_id') or card.get('agent_id') or '')
-            if found:
-                break
-    if cache:
-        _PLANNERS[cache] = (time.monotonic() + (ttl if found else min(ttl, 60)), found)
-    return found
 
 
 def published_source(*entries: Any) -> Dict[str, str]:
@@ -85,12 +58,6 @@ def plan_item(identity: str, planner_id: str, source_id: str, model: str, reques
     return {'id': identity, 'kind': MODEL_DATA, 'agentId': planner_id, 'pulse': PLAN_PULSE,
             'parameters': {'agentId': source_id, **named, 'model': model, 'model_request': copy.deepcopy(dict(request))},
             **({'echo': copy.deepcopy(dict(echo))} if echo else {})}
-
-
-def mappings_item(identity: str, planner_id: str, models: List[str]) -> Dict[str, Any]:
-    """The data request item that asks the planner which sources' models it plans and the fields each can give."""
-    return {'id': identity, 'kind': MODEL_DATA, 'agentId': planner_id, 'pulse': MAPPINGS_PULSE,
-            'parameters': {'models': list(models)}}
 
 
 def answered(entry: Any) -> Any:

@@ -5,9 +5,22 @@ Windows) and writes to its own log file, so it keeps running when the manager st
 pid and the process start time; after a manager restart, `adopt()` takes over a recorded process only when
 both still match, so it never starts a second copy and never stops a stranger that reused the pid.
 
+Leftovers: a copy of a component can outlive the manager that started it with no record left to adopt it by (the
+manager stopped, and its record was lost or never written, as after an update of the app that runs the manager). A
+second copy with the same data folder has the same identity (its Bonjour name) and fails at every start. So before each
+start the manager looks for leftovers (`leftovers`): processes of this user that run this component's command as a start
+writes it, with this component's own data folder, from one of this component's own version folders (or the folder its
+host app keeps it in), which is also their working folder. Every such process is stopped, however many there are, as a
+stop does: asked to end, then ended after `stop_timeout` seconds. Another manager's process names another data folder
+and is never touched, nor is a run that names no data folder, and nothing is stopped where the process can't be read.
+
 Crash handling: a component that exits while it should be running is restarted after 1, 2, 4, ... seconds
 (capped). A run that lasted `stable_after` seconds resets the count. `max_crashes` crashes within
 `crash_window` seconds stop the restarts and mark the component as crash-looping until someone starts it again.
+
+Settings: a component whose required settings are still empty (prompits.components.settings `required`) is not
+started. It waits, as one waiting for a handover does, and nothing counts as a crash, until its settings are saved
+(Alvin, 2026-12-14: "it must prompt user about mandatory parameters before started").
 
 Ports: no component keeps a fixed port. A run's port options (`--port N`, `--health-port N`: the convention every
 component launcher follows) name only a first try, for components installed before this rule, whose own records still
@@ -21,11 +34,13 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 from prompits.components import logs
+from prompits.components import settings as component_settings
 from prompits.components.parts_list import Component, PartsListError, parse_component
 from prompits.components.state import Layout, State
 from prompits.core.free_ports import free_port
@@ -51,6 +66,15 @@ class SupervisorError(RuntimeError):
 class AwaitingHandover(SupervisorError):
     """The component needs variables only whoever starts it hands over (its `run.handover`), and none were given
     since this manager started: it waits for them instead of starting without them."""
+
+
+class AwaitingSettings(AwaitingHandover):
+    """The component's required settings are still empty: it waits until they are saved instead of starting without
+    them (and failing at every try)."""
+
+    def __init__(self, message: str, fields: list[str]):
+        super().__init__(message)
+        self.fields = list(fields)
 
 
 @dataclass
@@ -90,6 +114,57 @@ def recorded_process_alive(record: dict[str, Any]) -> bool:
         found = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
         return bool(command[1:]) and found.stdout.strip().endswith(" ".join(command[1:]))
     return False  # cannot prove identity: never adopt or stop it
+
+
+def _same_path(first, second) -> bool:
+    """The same folder or file, however each is written (through a link, or resolved)."""
+    try:
+        return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _inside(given: str, part: str, placeholder: str) -> str | None:
+    """What `given` holds where the run's `part` writes `placeholder`, or None when the rest of it differs."""
+    head, _, tail = part.partition(placeholder)
+    if "{" in head + tail or len(given) <= len(head + tail) or not given.startswith(head) or not given.endswith(tail):
+        return None
+    return given[len(head):len(given) - len(tail)]
+
+
+def _runs(argv: list[str], template: list[str], data_dir: Path, versions: Path,
+          location: Path | None) -> tuple[bool, Path | None]:
+    """Whether `argv` is the run `template` as a start writes it for this component, and the component folder its
+    program is in (None when the run names none). Any Python (another copy of the app may have started it) and any
+    port; its own data folder; a program in one of its own version folders, or in the folder its host app keeps it in.
+    A run that names no data folder never matches: nothing would prove the process is this component's."""
+    if len(argv) != len(template) or not any("{data_dir}" in part for part in template):
+        return False, None
+    folder = None
+    for index, (given, part) in enumerate(zip(argv, template)):
+        if part == "{python}":
+            continue
+        if part == "{port}" or (index and template[index - 1] in PORT_OPTIONS and part.isdigit()):
+            if not given.isdigit():
+                return False, None
+            continue
+        if "{component_dir}" in part:
+            found = _inside(given, part, "{component_dir}")
+            here = Path(found) if found else None
+            if here is None or not (_same_path(here.parent, versions) or (location is not None and _same_path(here, location))):
+                return False, None
+            if folder is not None and not _same_path(folder, here):
+                return False, None
+            folder = here
+            continue
+        if "{data_dir}" in part:
+            found = _inside(given, part, "{data_dir}")
+            if not found or not _same_path(found, data_dir):
+                return False, None
+            continue
+        if given != part:
+            return False, None
+    return True, folder
 
 
 class Supervisor:
@@ -153,6 +228,14 @@ class Supervisor:
         env.update(self._start_env.get(component.id, {}))
         env.update(self.component_env(component.id) or {})
         return env
+
+    def missing_settings(self, component: Component) -> list[str]:
+        """The required settings still empty for the component, by field id (none for one its host app bundles)."""
+        record = self.state.read()["components"].get(component.id) or {}
+        if not component.settings or record.get("bundled"):
+            return []
+        values = component_settings.read(self.layout.data_dir(component.id), component.settings)
+        return component_settings.missing(component.settings, values)
 
     def missing_handover(self, component: Component) -> list[str]:
         """The handover variables the component still needs before it can start."""
@@ -256,7 +339,11 @@ class Supervisor:
         runtime = self._runtime.setdefault(component_id, _Runtime(crashes=[]))
         runtime.crash_loop, runtime.crashes, runtime.next_restart_at = False, [], None
         if not self.is_running(component_id):
-            self._launch(component_id)
+            try:
+                self._launch(component_id)
+            except AwaitingSettings as error:
+                # Wanted, and it starts as soon as its settings are saved: not a failure to report.
+                self.state.record_event("waiting", component_id, reason=str(error))
         return self.runtime(component_id)
 
     def stop(self, component_id: str) -> dict[str, Any]:
@@ -334,8 +421,10 @@ class Supervisor:
         running = self.is_running(component_id)
         return {
             "running": running,
-            # Wanted, but waiting for the variables only whoever starts it hands over.
+            # Wanted, but waiting for the variables only whoever starts it hands over, or for its required settings.
             "waiting": not running and runtime.next_restart_at is None and not runtime.crash_loop and self._awaits_handover(component_id),
+            # The required settings still empty: it can't start until they are saved.
+            "needs_settings": [] if running else self._missing_settings(component_id),
             "pid": self.pid(component_id),
             "adopted": component_id in self._adopted,
             "started_at": runtime.started_at if self.is_running(component_id) else None,
@@ -350,15 +439,26 @@ class Supervisor:
         if (self.state.read()["components"].get(component_id) or {}).get("desired") != "running":
             return False
         try:
-            return bool(self.missing_handover(self.component(component_id)))
+            component = self.component(component_id)
+            return bool(self.missing_handover(component) or self.missing_settings(component))
         except SupervisorError:
             return False
+
+    def _missing_settings(self, component_id: str) -> list[str]:
+        try:
+            return self.missing_settings(self.component(component_id))
+        except SupervisorError:
+            return []
 
     def _launch(self, component_id: str):
         component = self.component(component_id)
         missing = self.missing_handover(component)
         if missing:
             raise AwaitingHandover(f"{component_id} waits until it is started with {', '.join(missing)}")
+        unset = self.missing_settings(component)
+        if unset:
+            raise AwaitingSettings(f"{component_id} waits until its settings name {', '.join(unset)}", unset)
+        self._stop_leftovers(component_id)
         command, env, cwd = self.command_for(component)
         command, given = self._assign_ports(component_id, component, command)
         option = self._health_option(component)
@@ -391,6 +491,73 @@ class Supervisor:
             if given and component_id in data["components"]:
                 data["components"][component_id]["ports"] = dict(given)  # kept while they stay free
         self.state.record_event("started", component_id, version=component.version, pid=process.pid)
+
+    def leftovers(self, component_id: str) -> list[Any]:
+        """Every process of this user that runs this component as a start writes it (any of its versions' runs), with
+        its own data folder, from its own folder (`_runs`), which is also its working folder, and that this manager
+        neither started nor adopted: copies an earlier manager left running with no record to adopt them by. A run
+        that names no data folder (such as a bundled host program's) never matches. Empty without psutil: nothing
+        whose identity can't be proven is ever stopped."""
+        if psutil is None:
+            return []
+        data = self.state.read()
+        record = data["components"].get(component_id) or {}
+        templates = [entry["run"]["command"] for entry in (record.get("entries") or {}).values()
+                     if isinstance(entry, dict) and isinstance(entry.get("run"), dict)
+                     and isinstance(entry["run"].get("command"), list)
+                     and all(isinstance(part, str) for part in entry["run"]["command"])]
+        if not templates:
+            return []
+        location = Path(record["location"]) if record.get("location") else None
+        data_dir, versions = self.layout.data_dir(component_id), self.layout.versions_dir(component_id)
+        ours = {os.getpid(), *self._adopted.values(), *(child.pid for child in self._children.values()),
+                *(int(process.get("pid") or 0) for process in data["processes"].values())}
+        owner = (lambda process: process.uids().real) if hasattr(os, "getuid") else (lambda process: process.username())
+        me = owner(psutil.Process())
+        found = []
+        for process in psutil.process_iter():
+            try:
+                if process.pid in ours or owner(process) != me:
+                    continue
+                argv = process.cmdline()
+                for template in templates:
+                    matched, folder = _runs(argv, template, data_dir, versions, location)
+                    if matched:
+                        break
+                if not matched or process.status() == psutil.STATUS_ZOMBIE:
+                    continue
+                if folder is not None and not _same_path(process.cwd(), folder):
+                    continue
+            except (psutil.Error, OSError):  # gone, or not ours to read: never stopped
+                continue
+            found.append(process)
+        return found
+
+    def _stop_leftovers(self, component_id: str):
+        """Before a start, stop every leftover copy of the component (`leftovers`), all at once, as a stop does."""
+        found = self.leftovers(component_id)
+        if not found:
+            return
+        with ThreadPoolExecutor(max_workers=len(found)) as pool:
+            list(pool.map(self._stop_leftover, found))
+        for process in found:
+            self.state.record_event("stopped", component_id, pid=process.pid, leftover=True)
+
+    def _stop_leftover(self, process):
+        """Asked to end, then ended after `stop_timeout` seconds. A copy that leads its own process group, as every
+        start makes it, goes with its group, as a stop takes it; any other copy goes alone."""
+        try:
+            if not hasattr(os, "getpgid") or os.getpgid(process.pid) == process.pid:
+                terminate_pid(process.pid, timeout_sec=self.stop_timeout)
+                return
+            process.terminate()
+            try:
+                process.wait(self.stop_timeout)
+            except psutil.TimeoutExpired:
+                process.kill()
+                process.wait(2.0)
+        except (psutil.Error, OSError):
+            pass
 
     def _terminate(self, component_id: str):
         process = self._children.pop(component_id, None)
