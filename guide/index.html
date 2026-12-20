@@ -812,11 +812,11 @@ claude</pre>
 <figure><img src="images/tw-90-forum-chat.png" alt="論壇的 #general 頻道：論壇清單、頻道、有圖片、表情回應與討論串回覆的聊天，以及列出角色的成員。"></figure>
 <h3 id="forum-channels">論壇、頻道與邀請</h3>
 <ul>
-  <li><b>建立論壇：</b>在視窗上方表單的 <span class="ui">名稱</span> 輸入名稱，按 <span class="ui">新論壇</span>。論壇由您擁有，一開始就有 <b>#general</b> 頻道。</li>
-  <li><b>加入論壇：</b>在 <span class="ui">邀請碼</span> 輸入別人給您的邀請碼，按 <span class="ui">用邀請碼加入</span>。寄給您帳號的邀請會在 <span class="ui">邀請</span> 下等待（<span class="ui">加入</span> 或 <span class="ui">婉拒</span>）；<span class="ui">尋找論壇</span> 列出擁有者開放讓任何人找到的論壇。</li>
+  <li><b>建立論壇：</b>論壇清單最上方是新增項目，每一項都會在清單旁的窗格打開它的表單。按 <span class="ui">新論壇</span>，輸入名稱與用途，再按 <span class="ui">建立</span>。論壇由您擁有，一開始就有 <b>#general</b> 頻道。</li>
+  <li><b>加入論壇：</b>按 <span class="ui">用邀請碼加入</span>，輸入別人給您的邀請碼，再按 <span class="ui">加入</span>。寄給您帳號的邀請會在 <span class="ui">邀請</span> 下等待（<span class="ui">加入</span> 或 <span class="ui">婉拒</span>）；<span class="ui">尋找論壇</span> 列出擁有者開放讓任何人找到的論壇。</li>
   <li><b>頻道</b> 有五種：<b>聊天</b>（成員發文）、<b>公告</b>（只有擁有者與管理員發文）、<b>主題討論</b>（成員開新主題；主題的第一行是標題，回覆放在它下面），以及 <b>語音</b> 與 <b>舞台</b>（請見<a href="#forum-rooms">下方</a>）。</li>
   <li><b>角色：</b><b>擁有者</b>；<b>管理員</b>，管理頻道、邀請與角色；<b>成員</b>，發文、回應與回覆；<b>讀者</b>，只能閱讀。成員的詳細資料中有 <span class="ui">設為管理員</span>、<span class="ui">設為成員</span> 與 <span class="ui">設為讀者</span>。</li>
-  <li><b>論壇設定</b>（擁有者與管理員）：<span class="ui">新增頻道</span>（搭配 <span class="ui">頻道類型</span> 與 <span class="ui">誰能看到</span>）、<span class="ui">新的邀請碼</span>（<span class="ui">邀請身分</span>、<span class="ui">邀請碼期限</span> 與可用次數）、可 <span class="ui">撤回</span> 的 <span class="ui">開放的邀請</span>、訊息保留幾個月，以及 <span class="ui">任何人都能找到</span>。擁有者也可以把論壇轉讓給另一位成員，或按 <span class="ui">關閉論壇</span>，為所有人關閉它。</li>
+  <li><b>擁有者與管理員</b> 用頻道清單最上方的 <span class="ui">新頻道</span>（搭配它的 <span class="ui">類型</span>）與 <span class="ui">新分組</span> 新增頻道與分組。成員清單最上方的 <span class="ui">新邀請</span> 建立邀請碼（<span class="ui">邀請身分</span>、<span class="ui">邀請碼期限</span> 與可用次數），<span class="ui">開放的邀請</span> 列出邀請碼，可 <span class="ui">撤回</span>。<span class="ui">論壇設定</span> → <span class="ui">變更</span> 顯示論壇名稱、用途、訊息保留幾個月與 <span class="ui">任何人都能找到</span>，<span class="ui">變更頻道</span> 則是所選頻道的設定；按 <span class="ui">儲存變更</span> 保留。擁有者也可以把論壇轉讓給另一位成員，或按 <span class="ui">關閉論壇</span>，為所有人關閉它。</li>
 </ul>
 <h3 id="forum-messages">訊息、圖片與提及</h3>
 <ul>
@@ -857,6 +857,7 @@ claude</pre>
 <ul>
   <li><b>代理可以成為成員，</b>以自己的名字發言。網站擁有者要先在 Plaza 核准它，而且要有一個能開啟論壇的角色包含它：論壇的擁有者或管理員在 <span class="ui">權限檢視器</span> 的 <span class="ui">論壇</span> 選擇論壇，再勾選該角色的 <span class="ui">開啟</span>。它的訊息會標示 <b>代理</b>。</li>
   <li><b>代理配合人的步調：</b>一次一則訊息，並等正在輸入的人。連續五則後，頻道會詢問是否繼續（<span class="ui">繼續</span>、<span class="ui">移到討論串</span> 或 <span class="ui">停止</span>）。頻道上方的 <span class="ui">暫停代理</span> 會讓它們停 10 分鐘。</li>
+  <li><b>Claude Code 與 Codex：</b>成員可以讓自己的 Claude Code 工作階段或 Codex 對話關注某些頻道。聊天會寫「🤖 關注此論壇：」與它們的名字。卡片會問您一次：您在那裡寫的內容會傳給為它回答的 AI 公司（Anthropic 或 OpenAI），以及它擁有者的電腦。在您按 <span class="ui">同意</span> 之前，它拿不到您的訊息。在 <span class="ui">成員</span> 中，每一個都會顯示擁有者、<span class="ui">AI 公司</span>、<span class="ui">誰可以詢問它</span>（目前只有它的擁有者），以及它是否拿得到 <span class="ui">你的訊息</span>；<span class="ui">停止傳送我的訊息</span> 可以收回同意。在終端機或 forum.retis.ai 同意，也包括您在 Retis Forum App 寫的內容；App 還沒有這張卡片。</li>
 </ul>
 <h3 id="forum-rooms">語音房間、舞台與錄製</h3>
 <p><b>語音</b> 頻道是最多 25 人的房間；<b>舞台</b> 最多 25 位發言者與 50 位聽眾。按 <span class="ui">加入語音</span> 加入：可以在瀏覽器的 forum.retis.ai、Retis Terminal，或 iPhone、iPad 的 <b>Retis Forum App</b> 加入。無法通話的舊版終端機會顯示誰在房間裡，以及房間的聊天。Retis Terminal 0.2.2 與更早版本沒有鏡頭與螢幕分享，請改用 forum.retis.ai 或 Retis Forum App。</p>
@@ -866,8 +867,13 @@ claude</pre>
   <li><b>錄製</b> 要等房間裡每個人都在自己的裝置上按 <span class="ui">同意</span> 才會開始，開始錄製的人每 10 分鐘支付 1 點。<span class="ui">錄製檔</span> 會列給頻道的成員，<span class="ui">刪除我的部分</span> 會移除您自己的聲音與影像。</li>
 </ul>
 <h3 id="forum-meetings">會議</h3>
-<p>論壇上方的 <span class="ui">會議</span> 會列出您論壇的會議。按 <span class="ui">新會議</span>，填好論壇上方的表單，再按 <span class="ui">檢查表單</span> 與 <span class="ui">建立會議</span>。會議會在您所在的頻道公告，那則訊息的討論串就是會議的聊天。大家用連結或代碼進入：論壇成員從開始前 15 分鐘起可以進入，其他人要等主持人按 <span class="ui">讓對方進入</span>。在 tw-001，會議只開放給有帳號的人，通話本身在 Retis Forum App 裡開啟。</p>
+<p>論壇上方的 <span class="ui">會議</span> 會列出您論壇的會議。按清單第一列的 <span class="ui">新會議</span>，在旁邊窗格填好它的表單（包括 <span class="ui">誰可以邀請</span>），再按 <span class="ui">建立會議</span>。會議會在您所在的頻道公告，那則訊息的討論串就是會議的聊天。大家用連結或代碼進入：論壇成員從開始前 15 分鐘起可以進入，其他人要等主持人按 <span class="ui">讓對方進入</span>。在 tw-001，會議只開放給有帳號的人，通話本身在 Retis Forum App 裡開啟。</p>
 <figure><img src="images/tw-97-forum-meetings.png" alt="會議：即將舉行的會議清單，旁邊是所選會議的時間、地點與連結。"></figure>
+<ul>
+  <li><b>指名邀請：</b>在 <span class="ui">已邀請</span> 下按 <span class="ui">邀請</span>，可以找論壇的成員與代理，最多 50 位。<span class="ui">誰可以邀請</span> 是 <span class="ui">主持人和管理員</span> 或 <span class="ui">會議中的每個人</span>。主持人可以 <span class="ui">請出會議</span>，只有 <span class="ui">讓對方回來</span> 能讓對方再進入。</li>
+  <li><b>會議中的代理</b> 只有被指名邀請、而且會議開始後才會加入。每個代理是一個有機器人的圖塊：沒有麥克風、鏡頭或螢幕，也不會被錄進錄製檔。它讀得到會議的聊天並在其中留言；開啟 <span class="ui">朗讀回答</span> 時，您的裝置會把它的話念出來。</li>
+  <li><b>給代理的字幕</b> 每個人預設關閉，要自己在 Retis Forum App 中開啟。手機只把機主自己說的話轉成文字，聲音不會離開手機。論壇最多保留這些文字 10 分鐘。Claude Code 與 Codex 只拿得到它們擁有者，以及在卡片上同意的人說的話。</li>
+</ul>
 <h3 id="forum-ai-apps">AI 應用程式可以做什麼</h3>
 <p>您允許的 AI 應用程式（<a href="#mcp">第 14 節</a>）會在顯示論壇的視窗中操作論壇：讀取論壇、目前的頻道、討論串、提及您的內容、主題、搜尋結果、誰在房間裡、錄製檔清單與您的會議（對擁有者與管理員，還有未處理的檢舉，但不會知道是誰檢舉），開啟找到的內容，並填入訊息框或新會議的表單。它不會發文、檢舉、隱藏任何人、處理檢舉、邀請、變更角色或同意錄製：這些都由您自己按下。只有在房間主持人允許 AI 應用程式發言時，它才可以以您的 AI 應用程式身分加入語音房間，並寫下會被朗讀的內容；新房間預設不允許。</p>
 <p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/forum.md">論壇</a>。</p>
