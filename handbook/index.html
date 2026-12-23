@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>策略監看手冊</title>
-<meta name="doc-version" content="0.2.3-beta">
-<meta name="doc-date" content="2026-12-18">
+<meta name="doc-version" content="0.2.4-beta">
+<meta name="doc-date" content="2026-12-23">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -145,7 +145,7 @@ figure.half img { max-width: 50%; }
 <header class="cover">
   <h1>策略監看手冊</h1>
   <p class="sub">每個策略範本的用途、使用方式與參數設定</p>
-  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.3-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-18</span> · 收錄全部 8 個策略範本</p>
+  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.4-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-23</span> · 收錄全部 8 個策略範本</p>
 </header>
 
 <p>這本手冊說明 Retis Terminal「策略監看」裡每一種策略範本：它在做什麼、適合什麼情況、怎麼建立與執行，以及每一個參數的意思和怎麼設定。還沒安裝或登入的話，請先看《Retis Terminal 公開測試版使用指南》。</p>
@@ -205,7 +205,7 @@ figure.half img { max-width: 50%; }
   <tr><td>做多、做空</td><td>做多是先買後賣，價格上漲獲利；做空是先賣後買，價格下跌獲利。模擬交易裡兩者都只是帳面計算。</td></tr>
   <tr><td>模擬部位</td><td>按 <span class="ui">下單</span> 後在模擬帳戶持有的數量，與實際券商帳戶無關。</td></tr>
   <tr><td>回測</td><td>用過去的價格模擬策略會怎麼進出場、賺賠多少。</td></tr>
-  <tr><td>點數</td><td>tw-001 計算的用量單位。建立策略、更新價格不扣點；回測一次 5 點；執行中每一步 10 點（約每 2 分鐘一步）；下單、平倉各 10 點。</td></tr>
+  <tr><td>點數</td><td>tw-001 計算的用量單位。建立策略、更新價格不扣點；回測一次 5 點；執行中每一步 1 點（約每 2 分鐘一步）；下單、平倉各 1 點。</td></tr>
 </table>
 </div>
 
@@ -455,7 +455,7 @@ figure.half img { max-width: 50%; }
 </ul>
 
 <h3 id="c2-run">2.6 執行與模擬下單</h3>
-<p>在配對分頁（例如 <span class="ui">2330.TW / 2303.TW</span>）按 <span class="ui">啟動</span>。策略約每 2 分鐘取得一次最新價格、重算最近一段 K 棒並判斷訊號；每一步 10 點。<b>策略不會自己下單</b>，訊號成立時由您按 <span class="ui">下單</span>。</p>
+<p>在配對分頁（例如 <span class="ui">2330.TW / 2303.TW</span>）按 <span class="ui">啟動</span>。策略約每 2 分鐘取得一次最新價格、重算最近一段 K 棒並判斷訊號；每一步 1 點。<b>策略不會自己下單</b>，訊號成立時由您按 <span class="ui">下單</span>。</p>
 <ul>
   <li><b>執行狀態：</b>第一步要讀取歷史價格，狀態顯示 <span class="ui">啟動中…</span>，這時也可以按 <span class="ui">停止</span>。其他狀態有 <span class="ui">執行中</span>、<span class="ui">已暫停</span>（步驟失敗或視窗已登出，終端暫停了執行）、<span class="ui">排程執行中 · 尚未啟動</span>（啟動沒有完成，按 <span class="ui">停止</span> 結束）、<span class="ui">停止中…</span> 與 <span class="ui">已停止</span>。</li>
   <li><b>從策略建構器送來的策略：</b>在策略建構器按 <span class="ui">送到策略監看</span>，策略約 15 秒內出現在清單中，狀態為已停止，並顯示「已從策略建構器加入「名稱」。」它會和建構器保持連線：在建構器的修改會送到這裡，在這裡策略設定的修改也會畫回建構器；執行中的策略會在停止時套用修改。</li>
@@ -467,13 +467,13 @@ figure.half img { max-width: 50%; }
 <ul>
   <li><b>主要標的價格、參考標的價格：</b>模擬成交價，預設為最新價格（參考價格可能顯示很長的小數，不影響計算）。</li>
   <li><b>配對單位：</b>這次下幾組。每一腿的數量 = 配對單位 × 帶符號單位數，畫面下方的「模擬交易組合」會顯示，例如「2330.TW × 1 / 2303.TW × -23」。</li>
-  <li>按 <span class="ui">送出模擬委託</span> 成交；按 <span class="ui">取消</span> 不交易。每次下單 10 點。</li>
+  <li>按 <span class="ui">送出模擬委託</span> 成交；按 <span class="ui">取消</span> 不交易。每次下單 1 點。</li>
 </ul>
 <figure id="fig-position"><img src="images/hb-18-position-open.png" alt="持有模擬部位：配對單位 1、損益 +4.60；進場訊號停用 · 已達持倉上限；2330.TW 模擬數量 1 進場價格 2,195.00；2303.TW 模擬數量 -23 進場價格 94.40 目前價格 94.20"><figcaption>圖 2-9　持有一組部位：2330 買 1 股 @ 2,195，2303 賣 23 股 @ 94.40。</figcaption></figure>
 <ul>
   <li><b>損益</b> = Σ（目前價格 − 進場價格）× 模擬數量 × 合約乘數。上圖：2330 沒變，2303 從 94.40 跌到 94.20，（94.20 − 94.40）× (−23) = <b>+4.60</b>。</li>
   <li>每組配對同時只能有一個部位，持有時進場訊號顯示「停用 · 已達持倉上限」；沒有部位時出場訊號顯示「停用 · 沒有模擬部位」。</li>
-  <li><b>平倉：</b>按 <span class="ui">平倉</span> 打開同樣的委託單，可只平部分組數，按 <span class="ui">平倉指定數量</span>。每次 10 點。</li>
+  <li><b>平倉：</b>按 <span class="ui">平倉</span> 打開同樣的委託單，可只平部分組數，按 <span class="ui">平倉指定數量</span>。每次 1 點。</li>
   <li><b>停止：</b>停止定時執行，模擬部位保留，不扣點。關掉畫面不會停止執行。</li>
 </ul>
 <figure><img src="images/hb-22-history.png" alt="策略歷史：觀測時間、標的、狀態、動作（進場、出場）、執行前部位、執行後部位、價格"><figcaption>圖 2-10　「策略歷史」記錄每次啟動、停止、訊號、進場與出場。日 K 的觀測時間顯示為該 K 棒的時間（00:00:00）。</figcaption></figure>
@@ -560,7 +560,7 @@ figure.half img { max-width: 50%; }
   <li><b>想看一口期貨的損益：</b>股票期貨一口通常對應 2,000 股（請以 <a href="https://www.taifex.com.tw/">臺灣期貨交易所</a> 公告的契約規格為準）。模擬下單時把配對單位設為 2,000，回測時把主要股票數量設為 2,000，兩邊都以 2,000 股計算。</li>
   <li><b>換月跳動：</b>近月連續序列在每月換月時價格會跳動，可能讓價差與 Z 分數突然改變、造成不真實的訊號。還原收盤價處理的是股票除權息，不會消除期貨換月的跳動。可設定 <a href="#c2-accounting">到期時間</a>，到期前平倉。</li>
   <li><b>時間對齊：</b>若兩邊的價格時間標記不同而算不出價差，可放寬 <a href="#c2-input-age">允許資料時間差</a>，並把計算項目的對齊方式改成「當時最後可用值」。</li>
-  <li>富果的資料是您與富果之間的用量，不扣 Retis 的資料點數；回測 5 點、執行每一步 10 點不變。</li>
+  <li>富果的資料是您與富果之間的用量，不扣 Retis 的資料點數；回測 5 點、執行每一步 1 點不變。</li>
 </ul>
 
 <h3 id="c2-faq">2.9 常見問題</h3>
@@ -578,7 +578,7 @@ figure.half img { max-width: 50%; }
 </table>
 </div>
 <div class="box">
-  <p><b>本章用到的點數：</b>建立策略、更新價格、儲存回測 0；回測（手動或自動）每次 5；執行中每一步、下單、平倉各 10。完整表格見《使用指南》附錄 A，或 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/points.md">點數說明</a>。遇到問題請到 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/issues/new/choose">GitHub Issues</a> 回報，使用疑問到 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/discussions/categories/%E4%BD%BF%E7%94%A8%E5%95%8F%E9%A1%8C-questions">Discussions 的使用問題</a>。</p>
+  <p><b>本章用到的點數：</b>建立策略、更新價格、儲存回測 0；回測（手動或自動）每次 5；執行中每一步、下單、平倉各 1。完整表格見《使用指南》附錄 A，或 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/points.md">點數說明</a>。遇到問題請到 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/issues/new/choose">GitHub Issues</a> 回報，使用疑問到 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/discussions/categories/%E4%BD%BF%E7%94%A8%E5%95%8F%E9%A1%8C-questions">Discussions 的使用問題</a>。</p>
 </div>
 
 
@@ -612,7 +612,7 @@ figure.half img { max-width: 50%; }
 <figure><img src="images/t-single-tab.png" alt="單一股票的標的分頁：啟動、停止、部位與損益、進場訊號（相對強弱指標 Crosses above 30）、出場訊號（≥ 70）、下單、平倉、計算／輸入表"><figcaption>圖 3-2　每檔股票一個分頁，例如 RSI 策略的 2330.TW 分頁。</figcaption></figure>
 <ul>
   <li>每檔股票一個分頁，各自有 <span class="ui">啟動</span>／<span class="ui">停止</span>、部位、訊號與「計算／輸入」表。</li>
-  <li><b>即時監看一律使用日 K。</b>策略約每 2 分鐘取得一次最新價格（每一步 10 點），計算的是日 K 指標。盤後與開盤前，前一天的 K 棒已收盤，會顯示「資料已過期」，見 <a href="#fig-stale">圖 2-7</a>。</li>
+  <li><b>即時監看一律使用日 K。</b>策略約每 2 分鐘取得一次最新價格（每一步 1 點），計算的是日 K 指標。盤後與開盤前，前一天的 K 棒已收盤，會顯示「資料已過期」，見 <a href="#fig-stale">圖 2-7</a>。</li>
   <li><span class="ui">下單</span> 的條件：執行中、沒有部位、資料最新、進場訊號成立且出場訊號不成立。委託單標題為「下單 · 2330.TW」，可改 <span class="ui">價格</span> 與 <span class="ui">數量</span>，下方顯示「2330.TW · 做多 · 目前價格 … · 模擬」。每檔同時只能有一個部位。</li>
   <li><span class="ui">平倉</span> 可只平部分數量，也可以在出場訊號還沒成立時就平倉。</li>
   <li>損益 =（目前價格 − 進場價格）× 數量。</li>
@@ -927,7 +927,7 @@ figure.half img { max-width: 50%; }
 </ul>
 
 <footer>
-  <p class="docmeta">本手冊適用 Retis Terminal <span data-doc="version">0.2.3-beta</span>，更新日期 <span data-doc="date">2026-12-18</span>。</p>
+  <p class="docmeta">本手冊適用 Retis Terminal <span data-doc="version">0.2.4-beta</span>，更新日期 <span data-doc="date">2026-12-23</span>。</p>
   <p>本手冊的畫面以示範帳號擷取（2026 年 11 月至 12 月），您看到的點數、價格與日期會不同。範例與數字只用來說明工具，不是投資建議；過去的表現不代表未來。Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。「富果」與「Fugle」為其所有者的商標。</p>
 </footer>
 </main>

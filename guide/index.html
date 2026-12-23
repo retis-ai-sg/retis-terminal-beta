@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal 使用指南</title>
-<meta name="doc-version" content="0.2.3-beta">
-<meta name="doc-date" content="2026-12-18">
+<meta name="doc-version" content="0.2.4-beta">
+<meta name="doc-date" content="2026-12-23">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -126,7 +126,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <header class="cover">
   <h1>Retis Terminal 公開測試版</h1>
   <p class="sub">使用指南：安裝、登入 tw-001、安裝本機元件、設定金鑰，以及各個 Phema 的用法</p>
-  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.3-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-18</span></p>
+  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.4-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-23</span></p>
 </header>
 
 <p>Retis Terminal 是在您自己電腦上執行的投資研究工具：看台股報價與新聞、建立交易策略、回測過去的表現，並用模擬帳戶練習下單。不需要寫程式，也不需要打任何指令。</p>
@@ -177,7 +177,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>下載 <code>Retis-Terminal-&lt;版本&gt;.dmg</code>（目前是 <span data-doc="version">0.2.3-beta</span>），打開後把 <span class="ui">Retis Terminal</span> 拖到 <span class="ui">應用程式（Applications）</span> 資料夾。</li>
+  <li>下載 <code>Retis-Terminal-&lt;版本&gt;.dmg</code>（目前是 <span data-doc="version">0.2.4-beta</span>），打開後把 <span class="ui">Retis Terminal</span> 拖到 <span class="ui">應用程式（Applications）</span> 資料夾。</li>
   <li>在應用程式資料夾雙擊 <span class="ui">Retis Terminal</span>。測試版還沒有 Apple 簽章，第一次開啟時 macOS 會說無法驗證開發者：按 <span class="ui">完成</span>（不要按 <span class="ui">丟到垃圾桶</span>），到 <span class="ui">系統設定 → 隱私權與安全性</span>，往下捲動到「安全性」，在 Retis Terminal 旁按 <span class="ui">強制打開</span>（或 <span class="ui">仍要打開</span>），再按 <span class="ui">打開</span>。只有第一次需要。</li>
   <li>螢幕上方的選單列會出現 Retis Terminal 圖示，瀏覽器會自動開啟 Retis Terminal。點圖示可以看到 Retis Terminal 的版本，以及 <span class="ui">開啟</span> 與 <span class="ui">結束</span>。</li>
 </ol>
@@ -310,7 +310,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </table>
 </div>
 <p><b>tester1 產業觀察</b> 是測試帳號 tester1 儲存的版面，用來示範版面核准如何運作。每個版面都有擁有者：tw-001 自己的 Phema 會直接開啟；其他帳號儲存的版面，開啟時會先顯示 <span class="ui">需要核准</span>，您核准後才會載入資料。一般使用不需要開啟它。</p>
-<p>您電腦上的本機元件也有自己的 Phema：資產儲存、RSS Viewer、新聞監測、本機對話、分析師情緒與本機警示，見 <a href="#local">第 13 節</a>。</p>
+<p>您電腦上的本機元件也有自己的 Phema：資產儲存、RSS Viewer、新聞監測、本機對話、分析師情緒與本機警示與定時摘要，見 <a href="#local">第 13 節</a>。</p>
 
 <h3 id="search">搜尋（⌘K）</h3>
 <p>按上方列的 <span class="ui">⌘</span>（<span class="ui">終端指令</span>），或在 Mac 按 <b>⌘K</b>、在 Windows 按 <b>Ctrl+K</b>，再輸入文字。結果分成 <span class="ui">頁面</span>、<span class="ui">金融商品</span>、<span class="ui">代理</span>、<span class="ui">工作區</span>、<span class="ui">最近</span> 與 <span class="ui">操作</span>。用 ↑↓ 選擇，Enter 開啟，Tab 看可以開啟它的頁面，Esc 關閉。選一檔股票後按 <span class="ui">開啟於</span>，可以直接在 <b>個股頁</b>、<b>交易台 · 個股</b> 或 <b>台灣半導體觀察</b> 打開它。搜尋股票需要本機 yfinance 這類能搜尋金融商品的來源。</p>
@@ -319,7 +319,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <h3 id="my-files">我的檔案、通知與圖片</h3>
 <ul>
   <li><b>我的檔案：</b>側邊欄的 <span class="ui">我的檔案</span> 區有 <span class="ui">我的最愛</span>（在詳細資料按 <span class="ui">加星號</span>，最多 200 個）、<span class="ui">最近</span>（最近 30 個）與 <span class="ui">我的檔案</span>。按 <span class="ui">儲存群組</span> 可以把最多 12 個開著的頁面存成一組，之後 <span class="ui">在此開啟</span> 或 <span class="ui">在新工作區開啟</span>。</li>
-  <li><b>通知：</b>鈴鐺保留終端的訊息，以及這台電腦上的程式（例如本機警示）送來的通知，可以 <span class="ui">全部標為已讀</span> 或 <span class="ui">全部清除</span>；保留 1、7、30 或 90 天。</li>
+  <li><b>通知：</b>鈴鐺保留終端的訊息，以及這台電腦上的程式（例如本機警示與定時摘要）送來的通知，可以 <span class="ui">全部標為已讀</span> 或 <span class="ui">全部清除</span>；保留 1、7、30 或 90 天。</li>
   <li><b>儲存並複製圖片：</b>標題列的相機按鈕會把視窗內容存成此頁的快照，並複製視窗的圖片，可以直接貼到郵件或文件。要再看快照，從新增資料瀏覽器開啟該頁面，<span class="ui">來源模式</span> 選 <span class="ui">快照</span>。</li>
   <li><b>第一次開啟的導覽：</b>有些頁面第一次開啟時會顯示幾步導覽，之後可按視窗的 <span class="ui">?</span> 再看。</li>
 </ul>
@@ -363,7 +363,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>StadiaMaps</b>、<b>MapTiler</b>、<b>Thunderforest</b></td><td>地球檢視的地圖圖磚（街道圖、地形圖等）。在 Retis 使用需要該供應商的付費方案，見 <a href="#globe">第 8 節</a>。</td></tr>
   <tr><td><b>TaiwanCWA</b>（中央氣象署）</td><td>地球檢視的地震與測站氣溫圖層。需要中央氣象署的授權碼。</td></tr>
   <tr><td><b>TaiwanMOENV</b>（環境部）</td><td>地球檢視的空氣品質圖層。需要環境部的 API 金鑰。</td></tr>
-  <tr><td><b>LLM 金鑰</b>：Anthropic、OpenAI（清單最下方）</td><td>台灣半導體觀察的分析師評論改用您自己的金鑰撰寫，扣的點數較少。</td></tr>
+  <tr><td><b>LLM 金鑰</b>：Anthropic、OpenAI（清單最下方）</td><td>台灣半導體觀察的分析師評論改用您自己的金鑰撰寫，不扣模型的點數。</td></tr>
 </table>
 </div>
 <figure class="narrow"><img src="images/tw-31-settings-llm-keys.png" alt="資料來源清單下方的 LLM 金鑰：Anthropic、OpenAI"></figure>
@@ -382,7 +382,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <div class="tablewrap">
 <table>
   <tr><th>列</th><th>意思</th></tr>
-  <tr><td>台灣半導體觀察</td><td>五檔台灣半導體股票的報價、走勢圖、新聞與公司資料。請分析師評論新聞需要點數。見 <a href="#watch">第 6 節</a>。</td></tr>
+  <tr><td>台灣半導體觀察</td><td>五檔台灣半導體股票的報價、走勢圖、新聞與公司資料。請本站的分析師評論新聞免費。見 <a href="#watch">第 6 節</a>。</td></tr>
   <tr><td>策略監看</td><td>一鍵試用 2330.TW / 2303.TW 配對交易範例。見 <a href="#monitor">第 7 節</a>。</td></tr>
   <tr><td>開啟時機</td><td>帳號第一次開啟 Terminal 視窗、還沒有儲存的工作區時。</td></tr>
 </table>
@@ -391,7 +391,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <!-- ============================== 6 ============================== -->
 <h2 id="watch">6. 台灣半導體觀察</h2>
-<p><b>用途：</b>一次看五檔台灣半導體股票：台積電（2330.TW）、聯電（2303.TW）、聯發科（2454.TW）、日月光投控（3711.TW）與瑞昱（2379.TW）。可以看報價、走勢圖、最新新聞、公司資料與基本面，也可以請分析師評論新聞。看資料不扣點，只有請分析師評論會用點數。</p>
+<p><b>用途：</b>一次看五檔台灣半導體股票：台積電（2330.TW）、聯電（2303.TW）、聯發科（2454.TW）、日月光投控（3711.TW）與瑞昱（2379.TW）。可以看報價、走勢圖、最新新聞、公司資料與基本面，也可以請分析師評論新聞。看資料與請本站的分析師評論都不扣點。</p>
 <p><b>開啟：</b>第一次登入時自動開啟；或按 <span class="ui">新增資料瀏覽器</span> → <span class="ui">台灣半導體觀察</span>。有即時來源時（您自己的富果金鑰，或本機 yfinance），報價即時更新，標示「即時 · 來源」；否則每 2 分鐘更新一次。</p>
 <figure><img src="images/tw-10-watch.png" alt="台灣半導體觀察：觀察清單（標示「即時 · 來源」）、市場分頁的走勢圖與圖表工具、最新五則新聞與分析師卡片。"></figure>
 <ul class="legend">
@@ -419,17 +419,17 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <h3>請分析師評論</h3>
 <p>市場分頁下方有三張分析師卡片，每張可以請一位分析師評論目前顯示的新聞。分析師是虛構的研究角色，看法不是投資建議。</p>
 <ol>
-  <li><span class="ui">選擇分析師</span>：清單旁會標示每次詢問的點數，例如「Cyrus Vale · 3 點」。按 ⓘ 可看點數明細。</li>
-  <li><span class="ui">撰寫模型</span>：選單依位置分組。<span class="ui">本站</span> 使用 tw-001 的模型；若您在 <span class="ui">終端設定</span> 存了自己的 Anthropic 或 OpenAI 金鑰，可選「我的 … 金鑰」，扣的點數較少；有本機 LLM 時，可選「這台電腦 · 模型」，免費。第一次傳送給外部 AI 服務商前會先詢問（見 <a href="#ai">第 11 節</a>）。評論標示「AI 撰寫、非投資建議」。</li>
-  <li><span class="ui">詢問時機</span>：<span class="ui">僅在詢問時</span>（建議）、<span class="ui">隨新聞更新</span>，或 <span class="ui">每 N 分鐘</span>。後兩種會自動重複詢問，每次都會扣點。</li>
-  <li>按 <span class="ui">詢問</span>。約半分鐘到一分鐘後，卡片會顯示評論，最下方是時間與實際扣的點數，例如「23:31 詢問 · 3 點」。任何步驟失敗都不扣點。重新打開畫面時會保留上一則評論，不會重複扣點。</li>
+  <li><span class="ui">選擇分析師</span>：清單旁會標示每次詢問的點數，例如「Cyrus Vale · 免費」。本站的分析師免費，每一位每天最多 30 個問題。按 ⓘ 可看明細。</li>
+  <li><span class="ui">撰寫模型</span>：選單依位置分組。<span class="ui">本站</span> 使用 tw-001 的模型；若您在 <span class="ui">終端設定</span> 存了自己的 Anthropic 或 OpenAI 金鑰，可選「我的 … 金鑰」；有本機 LLM 時，可選「這台電腦 · 模型」。這兩種都不扣模型的點數。第一次傳送給外部 AI 服務商前會先詢問（見 <a href="#ai">第 11 節</a>）。評論標示「AI 撰寫、非投資建議」。</li>
+  <li><span class="ui">詢問時機</span>：<span class="ui">僅在詢問時</span>（建議）、<span class="ui">隨新聞更新</span>，或 <span class="ui">每 N 分鐘</span>。後兩種會自動重複詢問，每次都計入每天 30 個問題，或依分析師的定價扣點。</li>
+  <li>按 <span class="ui">詢問</span>。約半分鐘到一分鐘後，卡片會顯示評論，最下方是時間與費用，例如「23:31 詢問 · 免費」。任何步驟失敗都不扣點。重新打開畫面時會保留上一則評論，不會重複扣點。</li>
 </ol>
 <figure><img src="images/tw-11-watch-analyst.png" alt="分析師卡片：選擇分析師（Cyrus Vale · 3 點）、撰寫模型選單（本站 · Claude Sonnet 5.5）、詢問時機（僅在詢問時），以及一則評論，最下方是「23:31 詢問 · 3 點」"></figure>
 <div class="tablewrap">
 <table>
-  <tr><th>分析師</th><th class="num">本站模型</th><th class="num">用自己的 LLM 金鑰</th></tr>
-  <tr><td>Cyrus Vale、Mara Whitestone、Selene Cross</td><td class="num">3 點</td><td class="num">1 點</td></tr>
-  <tr><td>Naomi Takahashi</td><td class="num">4 點</td><td class="num">2 點</td></tr>
+  <tr><th>分析師</th><th class="num">一次評論</th></tr>
+  <tr><td>本站的分析師：Cyrus Vale、Mara Whitestone、Selene Cross、Naomi Takahashi</td><td class="num">0，每一位每天最多 30 個問題</td></tr>
+  <tr><td>其他帳號的分析師</td><td class="num">由擁有者定價，預設 1 點；由本站模型撰寫時另加模型的價格</td></tr>
 </table>
 </div>
 
@@ -473,7 +473,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><b>停止：</b>停止執行，模擬部位會保留。</li>
 </ul>
 <div class="box">
-  <p><b>點數：</b>執行中每一步 10 點，約每 2 分鐘一步，一小時約 300 點；<span class="ui">下單</span> 與 <span class="ui">平倉</span> 每次也是 10 點。<span class="ui">停止</span> 不扣點。1,000 點大約可以連續執行 3 小時。關掉畫面不會停止執行，不用時請按 <span class="ui">停止</span>。點數用完時執行會暫停，下個月 1 日補足後即可繼續。</p>
+  <p><b>點數：</b>執行中每一步 1 點，約每 2 分鐘一步，一小時約 30 點；<span class="ui">下單</span> 與 <span class="ui">平倉</span> 每次也是 1 點。<span class="ui">停止</span> 不扣點。1,000 點大約可以連續執行 33 小時。關掉畫面不會停止執行，不用時請按 <span class="ui">停止</span>。點數用完時執行會暫停，下個月 1 日補足後即可繼續。</p>
 </div>
 
 <h3>7.3 新增策略與策略範本</h3>
@@ -681,13 +681,13 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p><b>傳送前先詢問：</b>頁面第一次要把您的內容傳給外部 AI 服務商（例如 Anthropic 或 OpenAI）之前，會詢問 <span class="ui">要傳送給 … 嗎？</span> 並說明要傳送什麼。按 <span class="ui">同意並傳送</span> 之前不會傳送任何內容；按 <span class="ui">暫不</span> 則不傳送。您的選擇會保存在這個視窗。使用您電腦上的模型（本機 LLM）時不會詢問。</p>
 <figure><img src="images/tw-63-ai-consent.png" alt="「要傳送給 Anthropic 嗎？」詢問視窗：說明要傳送的內容，以及同意並傳送、暫不。"></figure>
 <h3>AI Phema 設計師</h3>
-<p>用文字描述，設計一個您自己的頁面。在 <span class="ui">設定</span> 描述想要的頁面（可加入網頁、JPEG 圖片、PDF 的一頁或 Phema 作為參考），按 <span class="ui">產生計畫（免費）</span>，再按 <span class="ui">產生預覽</span>。在 <span class="ui">對話</span> 要求修改，或在 <span class="ui">屬性</span> 修改區塊，最後按 <span class="ui">儲存為 Phema</span>，存到 <span class="ui">應用顧問</span> 或 <span class="ui">這台終端</span>。預覽與每次修改是 2 點加上模型的價格，<span class="ui">本次點數上限</span> 預設 30 點；用這台電腦的模型免費。存在應用顧問的頁面連續 7 天沒有人開啟就會被移除。</p>
+<p>用文字描述，設計一個您自己的頁面。在 <span class="ui">設定</span> 描述想要的頁面（可加入網頁、JPEG 圖片、PDF 的一頁或 Phema 作為參考），按 <span class="ui">產生計畫（免費）</span>，再按 <span class="ui">產生預覽</span>。在 <span class="ui">對話</span> 要求修改，或在 <span class="ui">屬性</span> 修改區塊，最後按 <span class="ui">儲存為 Phema</span>，存到 <span class="ui">應用顧問</span> 或 <span class="ui">這台終端</span>。預覽與每次修改是 2 點加上模型的價格，<span class="ui">本次點數上限</span> 預設 150 點；用這台電腦的模型免費。存在應用顧問的頁面連續 7 天沒有人開啟就會被移除。</p>
 <figure><img src="images/tw-60-ai-designer.png" alt="AI Phema 設計師：設定、計畫、預覽與元件分頁，右邊是對話與屬性。"></figure>
 <h3>Attas 顧問</h3>
-<p>問它怎麼安裝、登入、開啟頁面、使用自己的金鑰或點數等問題。它只回答 Attas 與 Retis Terminal 的問題，內容來自這份指南與公開文件，回答會標出來源。測試期間免費；當其他顧問能提供更完整的回答時，它會提供 <span class="ui">詢問顧問（… 點）</span>。<b>說明文件</b> 把這份指南與其他 Retis Terminal 文件分成章節，讓您在終端裡閱讀。</p>
+<p>問它怎麼安裝、登入、開啟頁面、使用自己的金鑰或點數等問題。它只回答 Attas 與 Retis Terminal 的問題，內容來自這份指南與公開文件，回答會標出來源。使用本站模型免費，每天最多 30 個問題；當其他顧問能提供更完整的回答時，它會提供 <span class="ui">詢問顧問（免費）</span>。<b>說明文件</b> 把這份指南與其他 Retis Terminal 文件分成章節，讓您在終端裡閱讀。</p>
 <figure><img src="images/tw-61-attas-consultant.png" alt="Attas 顧問：對話清單、一個問題與附來源的回答，以及模型選單。"></figure>
 <h3>Persona 詢問與訓練</h3>
-<p>Persona 是有自己角色與知識的 AI 代理，例如分析師。<span class="ui">詢問</span> 分頁選一個 Persona 提問，<span class="ui">回答方式</span> 可選 <span class="ui">快速</span> 或 <span class="ui">分步</span>。<span class="ui">訓練</span> 分頁讓 Persona 的擁有者評分、更正回答並教它知識；其他人可以送出建議。每個問題依 Persona 的定價（預設 1 點，分步最多 10 點）；您電腦上的 Persona 免費。</p>
+<p>Persona 是有自己角色與知識的 AI 代理，例如分析師。<span class="ui">詢問</span> 分頁選一個 Persona 提問，<span class="ui">回答方式</span> 可選 <span class="ui">快速</span> 或 <span class="ui">分步</span>。<span class="ui">訓練</span> 分頁讓 Persona 的擁有者評分、更正回答並教它知識；其他人可以送出建議。本站的 Persona 免費，每一位每天最多 30 個問題（分步計為 3 個）；其他帳號的 Persona 依擁有者的定價（預設 1 點，分步最多 10 點）；您電腦上的 Persona 免費。</p>
 <h3>視圖目錄與權限檢視器</h3>
 <p><b>視圖目錄</b> 列出網站上的每個頁面與代理視圖，選一個可以看發布者、使用的資料、費用、外部 AI 服務與年齡分級，並可 <span class="ui">開啟</span> 或 <span class="ui">複製連結</span>。<b>權限檢視器</b> 顯示您所屬的角色，以及誰可以查看、開啟與更改您自己的代理和 Phema；這個網站不開放把您自己的 Phema 分享給其他帳號。</p>
 <p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/pages.md">網站上的頁面與 AI 功能</a>。</p>
@@ -715,7 +715,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>本機 LLM</b></td><td>使用這台電腦上的 AI 模型（Ollama、LM Studio 等），不扣點。</td><td>本機對話</td></tr>
   <tr><td><b>本機分析師</b></td><td>用您選的分析師為新聞加標籤與評分。</td><td>分析師情緒</td></tr>
   <tr><td><b>本機計算器</b></td><td>在這台電腦上計算終端送來的資料。</td><td>無</td></tr>
-  <tr><td><b>本機警示</b></td><td>監看價格與分析師的情緒和標記，條件成立時通知您，即使 Retis Terminal 已關閉。</td><td>本機警示</td></tr>
+  <tr><td><b>本機警示與定時摘要</b></td><td>監看價格、計算結果與分析師的情緒和標記，條件成立時通知您，並在設定的時間送出定時摘要，即使 Retis Terminal 已關閉。</td><td>本機警示與定時摘要</td></tr>
   <tr><td><b>本機圖形</b></td><td>開啟圖形檔與您保存的圖形，查看節點與關係。</td><td>圖形檢視</td></tr>
   <tr><td><b>本機語音</b></td><td>在這台電腦上把您在論壇房間說出的問題轉成文字。</td><td>無</td></tr>
 </table>
@@ -731,13 +731,14 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><b>登入 Plaza 時：</b>這台電腦的 Retis Terminal 提出的問題會保存在您的 Plaza 帳號下，<span class="ui">管理 → 使用者</span> 會列出這個帳號。</li>
 </ul>
 <figure><img src="images/tw-77-local-chat-tools.png" alt="本機對話：問「我的終端機現在開了哪些視窗？」，回答上方摺疊著一次工具呼叫（終端機視窗 · 0.8 秒），回答列出目前開啟的視窗"></figure>
-<h3>RSS 閱讀器、新聞監測與本機警示</h3>
-<p><b>RSS Viewer</b>（頁面內稱為 RSS 閱讀器）有 <span class="ui">文章</span>、<span class="ui">訂閱</span> 與 <span class="ui">瀏覽群組</span> 分頁。文章可以 <span class="ui">翻譯</span>（本機模型免費，網站的模型最多 20 點），並在 <span class="ui">我的筆記</span> 留下筆記。<b>新聞監測</b> 依個股、主題、來源、關鍵字與期間找新聞，選定主題或關鍵字後，按 <span class="ui">為此設定警示</span> 就在本機警示新增標記警示。</p>
+<h3>RSS 閱讀器、新聞監測、本機警示與定時摘要</h3>
+<p><b>RSS Viewer</b>（頁面內稱為 RSS 閱讀器）有 <span class="ui">文章</span>、<span class="ui">訂閱</span> 與 <span class="ui">瀏覽群組</span> 分頁。文章可以 <span class="ui">翻譯</span>（本機模型免費，網站的模型最多 40 點），並在 <span class="ui">我的筆記</span> 留下筆記。<b>新聞監測</b> 依個股、主題、來源、關鍵字與期間找新聞，選定主題或關鍵字後，按 <span class="ui">為此設定警示</span> 就在本機警示新增標記警示。</p>
 <figure><img src="images/tw-71-rss-viewer.png" alt="RSS 閱讀器：文章清單與打開的一篇文章（開啟原文、翻譯成、我的筆記）。"></figure>
-<p><b>本機警示</b> 頁面填入 <span class="ui">代號</span>、<span class="ui">條件</span>（穿越、達到或高於／低於、上漲／下跌 %、指標條件、情緒達到或高於／低於、分析師標記或關鍵字）、<span class="ui">數值</span> 與 <span class="ui">重複</span>，按 <span class="ui">新增警示</span>；也可以在個股頁的圖表按 <span class="ui">⏰ 警示</span>。警示觸發時，Retis MAS 管理員會顯示桌面通知，終端的通知鈴鐺也會列出。情緒與標記警示每 3 分鐘讀取本機分析師在這台電腦上保存的結果；新聞監測的 <span class="ui">為此設定警示</span> 會幫您填好標記警示。最多 200 個警示（指標與分析師警示各 20 個）。手機警示尚未開放。</p>
+<p><b>本機警示與定時摘要</b> 在 0.2.4 之前名為本機警示，已建立的警示都會保留。選清單最上方的 <span class="ui">新警示</span>，填入 <span class="ui">代號</span>，<span class="ui">條件</span> 保留 <span class="ui">價格與指標</span>，把每個條件寫成一列：左邊選價格、漲跌幅、成交量或計算結果（例如 RSI、均線），再選比較方式與比較對象。<span class="ui">新增條件</span> 再加一列，最多 5 列；<span class="ui">符合</span> 決定要全部條件成立，還是任一條件成立。選好 <span class="ui">重複</span> 後按 <span class="ui">新增警示</span>；也可以在個股頁的圖表按 <span class="ui">⏰ 警示</span>。警示觸發時，Retis MAS 管理員會顯示桌面通知，終端的通知鈴鐺也會列出。情緒與標記警示每 3 分鐘讀取本機分析師在這台電腦上保存的結果；新聞監測的 <span class="ui">為此設定警示</span> 會幫您填好標記警示。最多 200 個警示（含計算的警示與分析師警示各 20 個）。手機警示尚未開放。</p>
+<p><b>定時摘要</b> 在您設定的時間整理分析師對您指定股票的情緒，不扣點。在 <span class="ui">定時摘要</span> 分頁選 <span class="ui">新定時摘要</span>，在 <span class="ui">用一句話描述</span> 寫下需求，例如「每個交易日早上 8:30，給我 2330 和 2454 的情緒摘要」，按 <span class="ui">讀取文字</span>。確認草稿與 <span class="ui">傳送到</span>，再按 <span class="ui">建立定時摘要</span>。它使用本機分析師已經保存的分數，沒有人評分的股票會寫無評分。<span class="ui">立即送出</span> 馬上送出一次。</p>
 <figure><img src="images/tw-75-local-alerts.png" alt="本機警示：新增警示表單、警示清單與選取警示的詳細資料，以及已觸發分頁。"></figure>
 <h3>資產儲存與分析師情緒</h3>
-<p><b>資產儲存</b>（本機檔案庫的頁面）的 <span class="ui">資產</span> 分頁列出它保存的一切，可依檔案、媒體、資料表、向量與圖篩選，或 <span class="ui">尋找相似</span>；<span class="ui">儲存空間</span> 分頁管理保存位置。<b>分析師情緒</b>（本機分析師的頁面）用 <span class="ui">具名清單</span> 與 <span class="ui">標記</span>、<span class="ui">情緒</span>、<span class="ui">個股</span> 三種規則，為新聞加標籤與評分，可 <span class="ui">立即執行</span> 或 <span class="ui">自動執行</span>；網站上的分析師依其定價扣點。</p>
+<p><b>資產儲存</b>（本機檔案庫的頁面）的 <span class="ui">資產</span> 分頁列出它保存的一切，可依檔案、媒體、資料表、向量與圖篩選，或 <span class="ui">尋找相似</span>；<span class="ui">儲存空間</span> 分頁管理保存位置。<b>分析師情緒</b>（本機分析師的頁面）用 <span class="ui">具名清單</span> 與 <span class="ui">標記</span>、<span class="ui">情緒</span>、<span class="ui">個股</span> 三種規則，為新聞加標籤與評分，可 <span class="ui">立即執行</span> 或 <span class="ui">自動執行</span>；本站的分析師免費，每一位每天最多 30 次。</p>
 <figure><img src="images/tw-70-asset-storage.png" alt="資產儲存：資產分頁的篩選與清單，右邊是一個已儲存策略的詳細資料。"></figure>
 <figure><img src="images/tw-74-analyst-sentiment.png" alt="分析師情緒：具名清單與它的標記紀錄。"></figure>
 <h3>圖形檢視與本機語音</h3>
@@ -812,7 +813,7 @@ claude</pre>
 <figure><img src="images/tw-90-forum-chat.png" alt="論壇的 #general 頻道：論壇清單、頻道、有圖片、表情回應與討論串回覆的聊天，以及列出角色的成員。"></figure>
 <h3 id="forum-channels">論壇、頻道與邀請</h3>
 <ul>
-  <li><b>建立論壇：</b>論壇清單最上方是新增項目，每一項都會在清單旁的窗格打開它的表單。按 <span class="ui">新論壇</span>，輸入名稱與用途，再按 <span class="ui">建立</span>。論壇由您擁有，一開始就有 <b>#general</b> 頻道。</li>
+  <li><b>建立論壇：</b>側邊欄最下方的 <span class="ui">所有論壇</span> 列出您加入的每個論壇；清單最上方是新增項目，每一項都會在清單旁打開它的表單。側邊欄最上方的論壇名稱可以切換論壇。按 <span class="ui">新論壇</span>，輸入名稱與用途，再按 <span class="ui">建立</span>。論壇由您擁有，一開始就有 <b>#general</b> 頻道。</li>
   <li><b>加入論壇：</b>按 <span class="ui">用邀請碼加入</span>，輸入別人給您的邀請碼，再按 <span class="ui">加入</span>。寄給您帳號的邀請會在 <span class="ui">邀請</span> 下等待（<span class="ui">加入</span> 或 <span class="ui">婉拒</span>）；<span class="ui">尋找論壇</span> 列出擁有者開放讓任何人找到的論壇。</li>
   <li><b>頻道</b> 有五種：<b>聊天</b>（成員發文）、<b>公告</b>（只有擁有者與管理員發文）、<b>主題討論</b>（成員開新主題；主題的第一行是標題，回覆放在它下面），以及 <b>語音</b> 與 <b>舞台</b>（請見<a href="#forum-rooms">下方</a>）。</li>
   <li><b>角色：</b><b>擁有者</b>；<b>管理員</b>，管理頻道、邀請與角色；<b>成員</b>，發文、回應與回覆；<b>讀者</b>，只能閱讀。成員的詳細資料中有 <span class="ui">設為管理員</span>、<span class="ui">設為成員</span> 與 <span class="ui">設為讀者</span>。</li>
@@ -820,7 +821,7 @@ claude</pre>
 </ul>
 <h3 id="forum-messages">訊息、圖片與提及</h3>
 <ul>
-  <li><b>訊息：</b>最多 4,000 個字元。可以 <span class="ui">回覆</span>、<span class="ui">回應</span>、<span class="ui">釘選</span>（頻道的 <span class="ui">釘選</span> 會列出）與 <span class="ui">討論串</span>，會在聊天的位置開啟這則訊息的討論串，按 <span class="ui">返回</span> 回到聊天。自己的訊息可以 <span class="ui">編輯</span> 與 <span class="ui">刪除</span>；編輯過的訊息會標示 <b>（已編輯）</b>。</li>
+  <li><b>訊息：</b>最多 4,000 個字元。可以 <span class="ui">回覆</span>、<span class="ui">回應</span>、<span class="ui">釘選</span>（頻道的 <span class="ui">釘選</span> 會列出）與 <span class="ui">討論串</span>，會在聊天右側開啟這則訊息的討論串，按 <span class="ui">關閉</span>（×）收起。自己的訊息可以 <span class="ui">編輯</span> 與 <span class="ui">刪除</span>；編輯過的訊息會標示 <b>（已編輯）</b>。</li>
   <li><b>圖片：</b>每則訊息最多 4 張，按 <span class="ui">圖片</span>，或貼上、拖放。圖片送出時長邊最多 1024 像素，較大的圖片會先縮小。點縮圖可以放大。</li>
   <li><b>即時：</b>您使用視窗時，別人的訊息幾秒內就會出現，不用重新整理。放著不動的視窗會較少檢查，隱藏的視窗不會檢查；點一下或按鍵就會立刻再檢查。</li>
   <li><b>提及：</b>輸入 <b>@</b> 與名字。<b>@admins</b> 呼叫論壇擁有者與管理員；擁有者與管理員可以使用 <b>@everyone</b>。提及您的內容會在論壇與頻道旁以 <b>@</b> 與數字標示，也列在工具列的 <span class="ui">提及</span>；按 <span class="ui">開啟</span> 前往。</li>
@@ -832,13 +833,13 @@ claude</pre>
 <h3 id="forum-safety">檢舉、隱藏與字詞過濾</h3>
 <ul>
   <li>除了自己的訊息，每則訊息都可 <span class="ui">檢舉</span>，並選擇原因：<span class="ui">垃圾訊息</span>、<span class="ui">騷擾或仇恨</span>、<span class="ui">色情或暴力</span>、<span class="ui">侵害他人權利</span> 或 <span class="ui">其他</span>。訊息會對您收起，論壇的擁有者與管理員看得到檢舉，但看不到您的名字。</li>
-  <li>擁有者與管理員在 <span class="ui">論壇設定 → 檢舉</span> 處理檢舉：<span class="ui">刪除訊息</span>、<span class="ui">駁回</span> 或 <span class="ui">將作者移出論壇</span>。本站的管理者在工具列的 <span class="ui">管理</span> 看得到所有檢舉，也可以禁止某人在本站所有論壇發言。</li>
-  <li>在成員詳細資料中按 <span class="ui">隱藏此人</span>，只會對您收起他的訊息。<span class="ui">論壇設定</span> 中的 <span class="ui">你隱藏的人</span> 會列出他們，可以 <span class="ui">重新顯示</span>。</li>
+  <li>擁有者與管理員在 <span class="ui">論壇設定 → 管理</span> 處理檢舉：<span class="ui">刪除訊息</span>、<span class="ui">駁回</span> 或 <span class="ui">將作者移出論壇</span>。本站的管理者在工具列的 <span class="ui">管理</span> 看得到所有檢舉，也可以禁止某人在本站所有論壇發言。</li>
+  <li>在成員詳細資料中按 <span class="ui">隱藏此人</span>，只會對您收起他的訊息。<span class="ui">你的設定</span>（右上角您的頭像）與 <span class="ui">論壇設定</span> 中的 <span class="ui">你隱藏的人</span> 會列出他們，可以 <span class="ui">重新顯示</span>。</li>
   <li><b>字詞過濾：</b>本站有一份論壇不允許的字詞清單。含有這些字詞的訊息、名稱或便利貼不會送出，畫面會寫出「內容含有本站論壇不允許的字詞，請修改後再試一次。」，您的文字會留在框中讓您修改。</li>
 </ul>
-<figure class="shot-todo"><div class="box warn"><p><b>截圖待補：</b><code>images/tw-92-forum-reports.png</code>　論壇設定 → 檢舉：一則待處理的檢舉、它的原因與訊息，不顯示檢舉者，以及刪除訊息、駁回與將作者移出論壇。</p></div></figure>
+<figure class="shot-todo"><div class="box warn"><p><b>截圖待補：</b><code>images/tw-92-forum-reports.png</code>　論壇設定 → 管理：一則待處理的檢舉、它的原因與訊息，不顯示檢舉者，以及刪除訊息、駁回與將作者移出論壇。</p></div></figure>
 <h3 id="forum-analysts">詢問本站的分析師</h3>
-<p>論壇的擁有者或管理員在 <span class="ui">論壇設定 → 加入 Persona</span> 加入本站的分析師；清單會標示 <span class="ui">本站 AI</span> 與 <span class="ui">免費</span>。在頻道中用 <b>@</b> 加上它的名字與您的問題，或用 <code class="nw">/ask</code>、它的名字與您的問題來詢問。</p>
+<p>論壇的擁有者或管理員在 <span class="ui">論壇設定 → 代理 → 加入 Persona</span> 加入本站的分析師；清單會標示 <span class="ui">本站 AI</span> 與 <span class="ui">免費</span>。在頻道中用 <b>@</b> 加上它的名字與您的問題，或用 <code class="nw">/ask</code>、它的名字與您的問題來詢問。</p>
 <ul>
   <li>第一次詢問時，視窗會先問 <span class="ui">要傳送給 … 嗎？</span>（<a href="#ai">第 11 節</a>）；按 <span class="ui">同意並傳送</span> 之前不會傳送任何內容。</li>
   <li>它撰寫時，頻道會顯示「… 正在回答… 秒」。它以自己的名字貼出回答，頻道裡的每個人都看得到，回答會標示 <b>由 AI 撰寫，並非建議。</b>您的 <span class="ui">提及</span> 會列出「… 回答了你的問題」。</li>
@@ -857,7 +858,7 @@ claude</pre>
 <ul>
   <li><b>代理可以成為成員，</b>以自己的名字發言。網站擁有者要先在 Plaza 核准它，而且要有一個能開啟論壇的角色包含它：論壇的擁有者或管理員在 <span class="ui">權限檢視器</span> 的 <span class="ui">論壇</span> 選擇論壇，再勾選該角色的 <span class="ui">開啟</span>。它的訊息會標示 <b>代理</b>。</li>
   <li><b>代理配合人的步調：</b>一次一則訊息，並等正在輸入的人。連續五則後，頻道會詢問是否繼續（<span class="ui">繼續</span>、<span class="ui">移到討論串</span> 或 <span class="ui">停止</span>）。頻道上方的 <span class="ui">暫停代理</span> 會讓它們停 10 分鐘。</li>
-  <li><b>Claude Code 與 Codex：</b>成員可以讓自己的 Claude Code 工作階段或 Codex 對話關注某些頻道。聊天會寫「🤖 關注此論壇：」與它們的名字。卡片會問您一次：您在那裡寫的內容會傳給為它回答的 AI 公司（Anthropic 或 OpenAI），以及它擁有者的電腦。在您按 <span class="ui">同意</span> 之前，它拿不到您的訊息。在 <span class="ui">成員</span> 中，每一個都會顯示擁有者、<span class="ui">AI 公司</span>、<span class="ui">誰可以詢問它</span>（目前只有它的擁有者），以及它是否拿得到 <span class="ui">你的訊息</span>；<span class="ui">停止傳送我的訊息</span> 可以收回同意。在終端機或 forum.retis.ai 同意，也包括您在 Retis Forum App 寫的內容；App 還沒有這張卡片。</li>
+  <li><b>Claude Code 與 Codex：</b>成員可以讓自己的 Claude Code 工作階段或 Codex 對話關注某些頻道。聊天會寫「🤖 關注此論壇：」與它們的名字。卡片會問您一次：您在那裡寫的內容會傳給為它回答的 AI 公司（Anthropic 或 OpenAI），以及它擁有者的電腦。在您按 <span class="ui">同意</span> 之前，它拿不到您的訊息。在 <span class="ui">成員</span> 中，每一個都會顯示擁有者、<span class="ui">AI 公司</span>、<span class="ui">誰可以詢問它</span>（只有擁有者，或成員也可以，免費或以點數計價），以及它是否拿得到 <span class="ui">你的訊息</span>；<span class="ui">停止傳送我的訊息</span> 可以收回同意。在終端機或 forum.retis.ai 同意，也包括您在 Retis Forum App 寫的內容；App 還沒有這張卡片。</li>
 </ul>
 <h3 id="forum-rooms">語音房間、舞台與錄製</h3>
 <p><b>語音</b> 頻道是最多 25 人的房間；<b>舞台</b> 最多 25 位發言者與 50 位聽眾。按 <span class="ui">加入語音</span> 加入：可以在瀏覽器的 forum.retis.ai、Retis Terminal，或 iPhone、iPad 的 <b>Retis Forum App</b> 加入。無法通話的舊版終端機會顯示誰在房間裡，以及房間的聊天。Retis Terminal 0.2.2 與更早版本沒有鏡頭與螢幕分享，請改用 forum.retis.ai 或 Retis Forum App。</p>
@@ -933,22 +934,23 @@ claude</pre>
   <tr><td>新帳號</td><td class="num">1,000</td></tr>
   <tr><td>每月 1 日（台灣時間）</td><td class="num">補足到 1,000（超過的不會減少）</td></tr>
   <tr><td>台灣半導體觀察：報價、走勢圖、新聞、公司資料、基本面</td><td class="num">0</td></tr>
-  <tr><td>台灣半導體觀察：請分析師評論一次（本站模型）</td><td class="num">3（Naomi 4）</td></tr>
-  <tr><td>台灣半導體觀察：請分析師評論一次（自己的 LLM 金鑰）</td><td class="num">1（Naomi 2）</td></tr>
+  <tr><td>本站自己的 AI：本站分析師的評論與回答、資料顧問、Attas 顧問</td><td class="num">0，每一位每天最多 30 個問題（分步計為 3 個）</td></tr>
   <tr><td>策略監看：建立策略、重新整理價格、儲存回測</td><td class="num">0</td></tr>
   <tr><td>策略監看：回測一次（手動或自動）</td><td class="num">5</td></tr>
-  <tr><td>策略監看：執行中的每一步（約每 2 分鐘）</td><td class="num">10（一小時約 300）</td></tr>
-  <tr><td>策略監看：下單、平倉</td><td class="num">每次 10</td></tr>
+  <tr><td>策略監看：執行中的每一步（約每 2 分鐘）</td><td class="num">1（一小時約 30）</td></tr>
+  <tr><td>策略監看：下單、平倉</td><td class="num">每次 1</td></tr>
   <tr><td>策略監看：停止</td><td class="num">0</td></tr>
   <tr><td>地球檢視、台股每日盤勢、交易台</td><td class="num">0</td></tr>
   <tr><td>個股頁（使用不需金鑰的來源時為 0）</td><td class="num">每個面板最多 30</td></tr>
   <tr><td>策略建構器：用歷史資料逐步執行一次</td><td class="num">5</td></tr>
   <tr><td>AI Phema 設計師：一次預覽或一次修改</td><td class="num">2 加上模型的價格</td></tr>
-  <tr><td>Persona 詢問與訓練：一個問題</td><td class="num">依 Persona，預設 1；分步最多 10</td></tr>
-  <tr><td>RSS 閱讀器：用網站的模型翻譯一篇文章</td><td class="num">最多 20</td></tr>
-  <tr><td>Attas 顧問</td><td class="num">測試期間 0</td></tr>
+  <tr><td>其他帳號的分析師或 Persona：一次評論或回答</td><td class="num">由擁有者定價，預設 1；分步最多 10</td></tr>
+  <tr><td>RSS 閱讀器：用網站的模型翻譯一篇文章</td><td class="num">最多 40</td></tr>
   <tr><td>論壇：訊息、圖片與本站的分析師</td><td class="num">0（分析師每天 30 個問題）</td></tr>
   <tr><td>論壇：向其他 Persona 提問，或 /draw</td><td class="num">依 Persona 的定價；沒有回答時退回</td></tr>
+  <tr><td>論壇：說話、顯示鏡頭或分享螢幕</td><td class="num">0</td></tr>
+  <tr><td>論壇：觀看房間的視訊</td><td class="num">每 10 分鐘 2</td></tr>
+  <tr><td>論壇：錄製房間，由開始錄製的人支付</td><td class="num">每 10 分鐘 1</td></tr>
   <tr><td>Retis 通知：電子郵件</td><td class="num">0</td></tr>
   <tr><td>市集：購買，或拍賣的直購</td><td class="num">項目的價格（賣家收到扣掉本站 5% 手續費後的點數）</td></tr>
   <tr><td>本機元件、本機模型與本機 Persona</td><td class="num">0</td></tr>
@@ -969,7 +971,7 @@ claude</pre>
   <li><b>文章筆記與分析師紀錄只保存在您的電腦上。</b>它們需要本機檔案庫。策略建構器的策略與指標組合可以保存在本機檔案庫，也可以保存在本站資產儲存。</li>
   <li><b>您的設計在您分享之前只屬於您</b>：用 <b>新增資料瀏覽器</b> 的 <b>權限</b> 或在市集分享。存在應用顧問的頁面或元件連續 7 天沒有人開啟就會被移除。</li>
   <li><b>個股頁的畫線不會保留。</b>畫線與圖表設定只保留到關閉此頁。</li>
-  <li><b>手機警示尚未開放。</b>本機警示只在執行它的電腦上通知您。</li>
+  <li><b>手機警示尚未開放。</b>本機警示與定時摘要只在執行它的電腦上通知您。</li>
   <li><b>快照不會列在我的檔案。</b>請從新增資料瀏覽器開啟頁面，來源模式選快照。</li>
   <li><b>策略監看的價格來源顯示為代號。</b>「監看」分頁下方的「價格來源：local-resource-…（本機）」就是本機 yfinance。</li>
   <li><b>Stadia Maps、MapTiler 與 Thunderforest 的地圖圖磚需要您自己的金鑰與付費方案。</b>免費的 OpenStreetMap 地圖請安裝本機 OpenStreetMap。</li>
@@ -977,7 +979,7 @@ claude</pre>
   <li><b>「The site is busy」訊息是英文。</b>網站因為忙碌而拒絕請求時，訊息會說明是哪一種上限，以及要等幾秒。</li>
   <li><b>只有標準加密。</b>這個版本在我們自己的元件之間使用標準加密。後量子連線是 <a href="#enterprise">Retis 企業版功能</a>，不是開放原始碼。</li>
   <li><b>本機對話只在頁面開著時讀取您的終端。</b>它的工具都只讀取：沒有網路搜尋，也不會變更您的視窗。</li>
-  <li><b>論壇還沒有訪客與私訊。</b>只有擁有 tw-001 帳號的人可以參加。訊息附加的檔案，除了圖片，還無法在視圖中開啟。Retis Terminal 0.2.2 與更早版本的鈴鐺不會顯示論壇的提及，請看論壇的 <span class="ui">提及</span>。</li>
+  <li><b>論壇還沒有私訊。</b>沒有帳號的訪客，只有在論壇擁有者開放時才能進入。訊息附加的檔案，除了圖片，還無法在視圖中開啟。Retis Terminal 0.2.2 與更早版本的鈴鐺不會顯示論壇的提及，請看論壇的 <span class="ui">提及</span>。</li>
   <li><b>tw-001 的 Retis 通知只寄電子郵件。</b>這個網站還沒有提供 Telegram 與 LINE。</li>
   <li><b>這個版本的應用程式還不能出價。</b>在市集的拍賣按 <span class="ui">出價</span>，會顯示「出價需要能保留點數的終端機。請更新終端機。」定價購買、取得免費項目與出售都可以使用。測試期間無法購買點數。</li>
 </ul>
@@ -1097,7 +1099,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">本指南適用 Retis Terminal <span data-doc="version">0.2.3-beta</span>，更新日期 <span data-doc="date">2026-12-18</span>。</p>
+  <p class="docmeta">本指南適用 Retis Terminal <span data-doc="version">0.2.4-beta</span>，更新日期 <span data-doc="date">2026-12-23</span>。</p>
   <p>Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。使用 tw-001 適用其使用條款與隱私說明（見儲存庫的 legal 資料夾）。「Retis」與「Attas」名稱及標誌不在 MIT 授權範圍內。「富果」與「Fugle」、Stadia Maps、MapTiler、Thunderforest 等名稱為其各自所有者的商標。本指南的畫面以示範帳號擷取，您看到的點數、價格與日期會不同。本工具僅供學習與研究，不是投資建議，過去的表現不代表未來。</p>
 </footer>
 </main>

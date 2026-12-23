@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal User Guide</title>
-<meta name="doc-version" content="0.2.3-beta">
-<meta name="doc-date" content="2026-12-18">
+<meta name="doc-version" content="0.2.4-beta">
+<meta name="doc-date" content="2026-12-23">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -126,7 +126,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <header class="cover">
   <h1>Retis Terminal public beta</h1>
   <p class="sub">User guide: install, sign in to tw-001, install local components, add data keys, and use the Phemas</p>
-  <p class="meta">For Retis Terminal <span data-doc="version">0.2.3-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-18</span></p>
+  <p class="meta">For Retis Terminal <span data-doc="version">0.2.4-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-23</span></p>
 </header>
 
 <p>Retis Terminal is an investment research app that runs on your own computer. You can follow Taiwan stock quotes and news, build trading strategies, backtest them on past prices, and practise with a paper account. No coding and no command line.</p>
@@ -177,7 +177,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.2.3-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
+  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.2.4-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
   <li>Double-click <span class="ui">Retis Terminal</span> in Applications. This beta isn't signed by Apple yet, so the first time macOS says it can't verify the developer: choose <span class="ui">Done</span> (not <span class="ui">Move to Trash</span>), open <span class="ui">System Settings → Privacy &amp; Security</span>, scroll down to <b>Security</b>, choose <span class="ui">Open Anyway</span> next to Retis Terminal, then <span class="ui">Open</span>. Only the first time.</li>
   <li>A Retis Terminal icon appears in the menu bar and your browser opens Retis Terminal. Click the icon to see the version, <span class="ui">Open</span> and <span class="ui">Quit</span>.</li>
 </ol>
@@ -310,7 +310,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </table>
 </div>
 <p><b>tester1 產業觀察</b> is a layout the test account tester1 saved, to show how layout approval works. Every layout has an owner: tw-001's own Phemas open directly; a layout another account saved shows <span class="ui">Approval required</span> first and loads its data only after you approve it. You don't need it for normal use.</p>
-<p>The local components on your computer add their own Phemas: Asset Storage, RSS Viewer, News Monitor, Local Chat, Analyst Sentiment and Local Alerts; see <a href="#local">section 13</a>.</p>
+<p>The local components on your computer add their own Phemas: Asset Storage, RSS Viewer, News Monitor, Local Chat, Analyst Sentiment and Local Alerts &amp; Briefings; see <a href="#local">section 13</a>.</p>
 
 <h3 id="search">Search (⌘K)</h3>
 <p>Click <span class="ui">⌘</span> (<span class="ui">Terminal commands</span>) in the top bar, or press <b>⌘K</b> on a Mac or <b>Ctrl+K</b> on Windows, and type. Results come in groups: <span class="ui">Pages</span>, <span class="ui">Instruments</span>, <span class="ui">Agents</span>, <span class="ui">Workspaces</span>, <span class="ui">Recent</span> and <span class="ui">Actions</span>. Use ↑↓ to choose, Enter to open, Tab for the pages that open on it, and Esc to close. Choose a stock, then <span class="ui">Open in</span> to open it straight in the <b>Stock page</b>, <b>Market Desk · Equity</b> or <b>Taiwan Semiconductor Watch</b>. Finding stocks needs a source that searches them, such as Local yfinance.</p>
@@ -319,7 +319,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <h3 id="my-files">My Files, notifications and pictures</h3>
 <ul>
   <li><b>My Files:</b> the sidebar's <span class="ui">MY FILES</span> section has <span class="ui">Favourites</span> (<span class="ui">Star</span> an item in its detail; up to 200), <span class="ui">Recent</span> (the last 30) and <span class="ui">My Files</span>. <span class="ui">Save group</span> keeps up to 12 open pages as a group to <span class="ui">Open here</span> or <span class="ui">Open in a new workspace</span> later.</li>
-  <li><b>Notifications:</b> the bell keeps the Terminal's messages and notices from programs on this computer, such as Local Alerts. <span class="ui">Mark all read</span> or <span class="ui">Clear all</span>; keep them for 1, 7, 30 or 90 days.</li>
+  <li><b>Notifications:</b> the bell keeps the Terminal's messages and notices from programs on this computer, such as Local Alerts &amp; Briefings. <span class="ui">Mark all read</span> or <span class="ui">Clear all</span>; keep them for 1, 7, 30 or 90 days.</li>
   <li><b>Save and copy picture:</b> the camera button in the title bar saves what the window shows as a snapshot of the page and copies a picture of the window to paste into an email or document. To see the snapshot again, open the page from New Data Browser with <span class="ui">Source mode</span> set to <span class="ui">Snapshot</span>.</li>
   <li><b>First-open guide:</b> some pages show a few steps the first time you open them; the window's <span class="ui">?</span> shows them again.</li>
 </ul>
@@ -363,7 +363,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>StadiaMaps</b>, <b>MapTiler</b>, <b>Thunderforest</b></td><td>Map tiles (street, terrain and more) in Globe View. Using them in Retis needs that provider's paid plan; see <a href="#globe">section 8</a>.</td></tr>
   <tr><td><b>TaiwanCWA</b> (Central Weather Administration)</td><td>Earthquake and station temperature layers in Globe View. Needs a CWA authorization code.</td></tr>
   <tr><td><b>TaiwanMOENV</b> (Ministry of Environment)</td><td>Air quality layer in Globe View. Needs a MOENV API key.</td></tr>
-  <tr><td><b>LLM keys</b>: Anthropic, OpenAI (bottom of the list)</td><td>Analyst comments in Taiwan Semiconductor Watch are written with your own key, for fewer points.</td></tr>
+  <tr><td><b>LLM keys</b>: Anthropic, OpenAI (bottom of the list)</td><td>Analyst comments in Taiwan Semiconductor Watch are written with your own key, with no points for the model.</td></tr>
 </table>
 </div>
 <figure class="narrow"><img src="images/en/tw-31-settings-llm-keys.png" alt="LLM keys at the bottom of the data source list: Anthropic, OpenAI"></figure>
@@ -382,7 +382,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <div class="tablewrap">
 <table>
   <tr><th>Row</th><th>Meaning</th></tr>
-  <tr><td>Taiwan Semiconductor Watch</td><td>Quotes, charts, news and company data for five Taiwan chip stocks. Analyst comments on the news cost points. See <a href="#watch">section 6</a>.</td></tr>
+  <tr><td>Taiwan Semiconductor Watch</td><td>Quotes, charts, news and company data for five Taiwan chip stocks. The site's own analysts comment on the news for free. See <a href="#watch">section 6</a>.</td></tr>
   <tr><td>Strategy Monitor</td><td>Try the 2330.TW / 2303.TW pairs trading example with one click. See <a href="#monitor">section 7</a>.</td></tr>
   <tr><td>Opens</td><td>The first time an account opens a Terminal window with no saved workspace.</td></tr>
 </table>
@@ -391,7 +391,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <!-- ============================== 6 ============================== -->
 <h2 id="watch">6. Taiwan Semiconductor Watch</h2>
-<p><b>What it's for:</b> five Taiwan chip stocks at a glance: TSMC (2330.TW), UMC (2303.TW), MediaTek (2454.TW), ASE Technology (3711.TW) and Realtek (2379.TW). See quotes, price charts, the latest news, company data and fundamentals, and ask analysts what they make of the news. Looking at data is free; only analyst comments use points.</p>
+<p><b>What it's for:</b> five Taiwan chip stocks at a glance: TSMC (2330.TW), UMC (2303.TW), MediaTek (2454.TW), ASE Technology (3711.TW) and Realtek (2379.TW). See quotes, price charts, the latest news, company data and fundamentals, and ask analysts what they make of the news. Looking at data is free, and so are comments from the site's own analysts.</p>
 <p><b>Opening it:</b> it opens at your first sign-in, or choose <span class="ui">New Data Browser</span> → <span class="ui">Taiwan Semiconductor Watch</span>. With a live source (your own Fugle key, or Local yfinance), quotes update live and say "Live · source"; otherwise they refresh every 2 minutes.</p>
 <figure><img src="images/en/tw-10-watch.png" alt="Taiwan Semiconductor Watch: the watchlist (marked Live · source), the Market tab with the chart and its tools, the latest five news items and the analyst cards."></figure>
 <ul class="legend">
@@ -419,17 +419,17 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <h3>Asking an analyst</h3>
 <p>Below the Market tab are three analyst cards; each can ask one analyst about the news shown. The analysts are fictional research personas, and what they say is not investment advice.</p>
 <ol>
-  <li><span class="ui">Choose an analyst</span>: each entry shows the points for one ask, such as "Cyrus Vale · 3 points". The ⓘ explains the cost.</li>
-  <li><span class="ui">Written by</span>: the list is grouped by place. <span class="ui">Site</span> uses tw-001's model. If you saved your own Anthropic or OpenAI key in Terminal settings, choose "My … key" for fewer points; with Local LLM, choose "This computer · model" for free. Before the first send to an outside AI provider, it asks first (see <a href="#ai">section 11</a>). Comments are marked as written by AI and not investment advice.</li>
-  <li><span class="ui">When to ask</span>: <span class="ui">Only when asked</span> (recommended), <span class="ui">With each news refresh</span>, or <span class="ui">Every N minutes</span>. The last two ask again automatically and charge points each time.</li>
-  <li>Choose <span class="ui">Ask</span>. Within about a minute the comment appears, ending with the time and the points actually charged, such as "Asked 05:49 · 3 points". Nothing is charged if a step fails. The last comment stays when you reopen the screen, without charging again.</li>
+  <li><span class="ui">Choose an analyst</span>: each entry shows the cost of one ask, such as "Cyrus Vale · free". The site's own analysts are free, up to 30 questions a day with each one. The ⓘ explains the cost.</li>
+  <li><span class="ui">Written by</span>: the list is grouped by place. <span class="ui">Site</span> uses tw-001's model. If you saved your own Anthropic or OpenAI key in Terminal settings, choose "My … key"; with Local LLM, choose "This computer · model". Neither costs points for the model. Before the first send to an outside AI provider, it asks first (see <a href="#ai">section 11</a>). Comments are marked as written by AI and not investment advice.</li>
+  <li><span class="ui">When to ask</span>: <span class="ui">Only when asked</span> (recommended), <span class="ui">With each news refresh</span>, or <span class="ui">Every N minutes</span>. The last two ask again automatically, and each time counts toward the 30 questions, or costs the analyst's price.</li>
+  <li>Choose <span class="ui">Ask</span>. Within about a minute the comment appears, ending with the time and what it cost, such as "Asked 05:49 · free". Nothing is charged if a step fails. The last comment stays when you reopen the screen, without charging again.</li>
 </ol>
-<figure><img src="images/en/tw-11-watch-analyst.png" alt="An analyst card: the analyst choice, the Written by list, when to ask, and a comment ending with the time, Asked and the points charged"></figure>
+<figure><img src="images/en/tw-11-watch-analyst.png" alt="An analyst card: the analyst choice, the Written by list, when to ask, and a comment ending with the time, Asked and what it cost"></figure>
 <div class="tablewrap">
 <table>
-  <tr><th>Analyst</th><th class="num">Site model</th><th class="num">Your own LLM key</th></tr>
-  <tr><td>Cyrus Vale, Mara Whitestone, Selene Cross</td><td class="num">3 points</td><td class="num">1 point</td></tr>
-  <tr><td>Naomi Takahashi</td><td class="num">4 points</td><td class="num">2 points</td></tr>
+  <tr><th>Analyst</th><th class="num">One comment</th></tr>
+  <tr><td>The site's own: Cyrus Vale, Mara Whitestone, Selene Cross, Naomi Takahashi</td><td class="num">0, up to 30 questions a day with each one</td></tr>
+  <tr><td>Another account's analyst</td><td class="num">its owner's price, 1 by default, plus the model's price when the site's model writes it</td></tr>
 </table>
 </div>
 
@@ -473,7 +473,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><b>Stop:</b> stops running and keeps the paper position.</li>
 </ul>
 <div class="box">
-  <p><b>Points:</b> each running step costs 10 points, about every 2 minutes, so roughly 300 an hour; <span class="ui">Place order</span> and <span class="ui">Square position</span> are also 10 each. <span class="ui">Stop</span> is free. 1,000 points last about 3 hours of continuous running. Closing the screen doesn't stop a run, so choose <span class="ui">Stop</span> when you're done. When points run out the run pauses until the monthly top-up.</p>
+  <p><b>Points:</b> each running step costs 1 point, about every 2 minutes, so roughly 30 an hour; <span class="ui">Place order</span> and <span class="ui">Square position</span> are also 1 each. <span class="ui">Stop</span> is free. 1,000 points last about 33 hours of continuous running. Closing the screen doesn't stop a run, so choose <span class="ui">Stop</span> when you're done. When points run out the run pauses until the monthly top-up.</p>
 </div>
 
 <h3>7.3 New strategy and templates</h3>
@@ -679,13 +679,13 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p><b>It asks before sending:</b> before a page sends your words to an outside AI provider (such as Anthropic or OpenAI) for the first time, it asks <span class="ui">Send to …?</span> and says what it will send. Nothing is sent until you choose <span class="ui">Agree and send</span>; <span class="ui">Not now</span> sends nothing. Your choice is kept with this window. Models on your computer (Local LLM) never ask.</p>
 <figure><img src="images/en/tw-63-ai-consent.png" alt="The &quot;Send to Anthropic?&quot; dialog: what will be sent, with Agree and send and Not now."></figure>
 <h3>AI Phema Designer</h3>
-<p>Design a page of your own by describing it. In <span class="ui">Settings</span>, describe the page (a web page, a JPEG picture, one PDF page or a Phema can serve as references), choose <span class="ui">Generate plan (free)</span>, then <span class="ui">Generate preview</span>. Ask for changes in <span class="ui">Conversation</span> or change a block in <span class="ui">Properties</span>, then <span class="ui">Save as Phema</span> to the <span class="ui">App Consultant</span> or <span class="ui">This Terminal</span>. A preview and each change cost 2 points plus the model's price, up to the <span class="ui">Point limit for this turn</span> (30 by default); a model on this computer is free. A page kept in the App Consultant that nobody opens for 7 days is removed.</p>
+<p>Design a page of your own by describing it. In <span class="ui">Settings</span>, describe the page (a web page, a JPEG picture, one PDF page or a Phema can serve as references), choose <span class="ui">Generate plan (free)</span>, then <span class="ui">Generate preview</span>. Ask for changes in <span class="ui">Conversation</span> or change a block in <span class="ui">Properties</span>, then <span class="ui">Save as Phema</span> to the <span class="ui">App Consultant</span> or <span class="ui">This Terminal</span>. A preview and each change cost 2 points plus the model's price, up to the <span class="ui">Point limit for this turn</span> (150 by default); a model on this computer is free. A page kept in the App Consultant that nobody opens for 7 days is removed.</p>
 <figure><img src="images/en/tw-60-ai-designer.png" alt="AI Phema Designer: the Settings, Plan, Preview and Blocks tabs, with Conversation and Properties on the right."></figure>
 <h3>Attas Consultant</h3>
-<p>Ask how to install, sign in, open pages, use your own keys, points and more. It answers only questions about Attas and Retis Terminal, from this guide and the public documents, and shows where each answer comes from. Free during the beta; when other consultants could give a fuller answer, it offers <span class="ui">Ask the consultants (… pt)</span>. <b>Docs</b> shows this guide and the other Retis Terminal documents as chapters you read inside the Terminal.</p>
+<p>Ask how to install, sign in, open pages, use your own keys, points and more. It answers only questions about Attas and Retis Terminal, from this guide and the public documents, and shows where each answer comes from. Free on the site's model, up to 30 questions a day; when other consultants could give a fuller answer, it offers <span class="ui">Ask the consultants (free)</span>. <b>Docs</b> shows this guide and the other Retis Terminal documents as chapters you read inside the Terminal.</p>
 <figure><img src="images/en/tw-61-attas-consultant.png" alt="Attas Consultant: the conversation list, a question and an answer with its sources, and the model list."></figure>
 <h3>Persona Ask and Training</h3>
-<p>A Persona is an AI agent with its own role and knowledge, such as an analyst. In <span class="ui">Ask</span>, choose a Persona and ask; <span class="ui">How to answer</span> is <span class="ui">Quick</span> or <span class="ui">Steps</span>. In <span class="ui">Train</span>, the Persona's owner rates and corrects answers and teaches it lessons; anyone else can send a suggestion. A question costs the Persona's price (1 point by default, Steps at most 10); Personas on your own computer are free.</p>
+<p>A Persona is an AI agent with its own role and knowledge, such as an analyst. In <span class="ui">Ask</span>, choose a Persona and ask; <span class="ui">How to answer</span> is <span class="ui">Quick</span> or <span class="ui">Steps</span>. In <span class="ui">Train</span>, the Persona's owner rates and corrects answers and teaches it lessons; anyone else can send a suggestion. The site's own Personas are free, up to 30 questions a day with each one (Steps counts as 3); another account's costs its owner's price (1 point by default, Steps at most 10); Personas on your own computer are free.</p>
 <h3>Views and Permission Viewer</h3>
 <p><b>Views</b> lists every page and agent view on the site; choose one to see its publisher, data, cost, outside AI provider and age rating, with <span class="ui">Open</span> and <span class="ui">Copy link</span>. <b>Permission Viewer</b> shows your roles and who may see, open and change your own agents and Phemas; on this site, sharing your own Phemas with other accounts is off.</p>
 <p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/pages.md">Pages on the site and AI features</a>.</p>
@@ -713,7 +713,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>Local LLM</b></td><td>Uses the AI models on this computer (Ollama, LM Studio and others), free.</td><td>Local Chat</td></tr>
   <tr><td><b>Local Analyst</b></td><td>Tags and scores news with the analysts you choose.</td><td>Analyst Sentiment</td></tr>
   <tr><td><b>Local Calculator</b></td><td>Runs calculations on this computer over data your Terminal sends it.</td><td>none</td></tr>
-  <tr><td><b>Local Alerts</b></td><td>Watches prices and your analysts' sentiment and tags, and tells you when a condition is met, even while Retis Terminal is closed.</td><td>Local Alerts</td></tr>
+  <tr><td><b>Local Alerts &amp; Briefings</b></td><td>Watches prices, calculations and your analysts' sentiment and tags, tells you when your conditions are met, and sends briefings at set times, even while Retis Terminal is closed.</td><td>Local Alerts &amp; Briefings</td></tr>
   <tr><td><b>Local Graph</b></td><td>Opens graph files and graphs you keep, to explore their nodes and links.</td><td>Graph View</td></tr>
   <tr><td><b>Local Voice</b></td><td>Turns a question you speak in a Forum room into text, on this computer.</td><td>none</td></tr>
 </table>
@@ -729,13 +729,14 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><b>Signed in to Plaza:</b> questions from this computer's Retis Terminal are kept under your Plaza account, and <span class="ui">Admin → People</span> names it.</li>
 </ul>
 <figure><img src="images/en/tw-77-local-chat-tools.png" alt="Local Chat: the question &quot;Which windows are open in my Terminal right now?&quot;, a tool call (Terminal windows · 1 s) folded above the answer, and the answer listing the open windows"></figure>
-<h3>RSS Viewer, News Monitor and Local Alerts</h3>
-<p><b>RSS Viewer</b> has <span class="ui">Articles</span>, <span class="ui">Subscriptions</span> and <span class="ui">Browse groups</span> tabs. A story can be translated (<span class="ui">Translate</span>: free with a local model, at most 20 points with a site model) and get a note in <span class="ui">My note</span>. <b>News Monitor</b> finds news by stock, topic, source, words and time span; with a topic or words chosen, <span class="ui">Alert on this</span> adds a Local Alerts tag alert.</p>
+<h3>RSS Viewer, News Monitor and Local Alerts &amp; Briefings</h3>
+<p><b>RSS Viewer</b> has <span class="ui">Articles</span>, <span class="ui">Subscriptions</span> and <span class="ui">Browse groups</span> tabs. A story can be translated (<span class="ui">Translate</span>: free with a local model, at most 40 points with a site model) and get a note in <span class="ui">My note</span>. <b>News Monitor</b> finds news by stock, topic, source, words and time span; with a topic or words chosen, <span class="ui">Alert on this</span> adds a Local Alerts tag alert.</p>
 <figure><img src="images/en/tw-71-rss-viewer.png" alt="RSS Viewer: the article list and an open story (Open article, Translate to, My note)."></figure>
-<p>On the <b>Local Alerts</b> page, fill in <span class="ui">Symbol</span>, <span class="ui">Condition</span> (crosses, at or above/below, up/down by %, indicator conditions, sentiment at or above/below, analyst tag or words), <span class="ui">Value</span> and <span class="ui">Repeat</span>, then <span class="ui">Add alert</span>; or use <span class="ui">⏰ Alert</span> on the Stock page's chart. When an alert fires, Retis MAS Manager shows a desktop notification and the Terminal's bell lists it. Sentiment and tag alerts read what Local Analyst keeps on this computer, every 3 minutes; <span class="ui">Alert on this</span> in News Monitor fills in a tag alert. Up to 200 alerts (20 indicator and 20 analyst alerts). Alerts on a phone aren't offered yet.</p>
+<p><b>Local Alerts &amp; Briefings</b> was called Local Alerts before 0.2.4; the alerts you made are kept. Choose <span class="ui">New alert</span> at the top of its list, fill in <span class="ui">Symbol</span>, leave <span class="ui">Condition</span> on <span class="ui">Prices and indicators</span>, and write each condition as a row: a price, change, volume or calculation (such as RSI or a moving average), how it compares, and what with. <span class="ui">Add condition</span> adds rows, up to 5, and <span class="ui">Match</span> says whether all or any of them must hold. Then choose <span class="ui">Repeat</span> and <span class="ui">Add alert</span>. You can also use <span class="ui">⏰ Alert</span> on the Stock page's chart. When an alert fires, Retis MAS Manager shows a desktop notification and the Terminal's bell lists it. Sentiment and tag alerts read what Local Analyst keeps on this computer, every 3 minutes; <span class="ui">Alert on this</span> in News Monitor fills in a tag alert. Up to 200 alerts (20 with calculations and 20 analyst alerts). Alerts on a phone aren't offered yet.</p>
+<p><b>Briefings</b> sum up your analysts' sentiment on the stocks you name, at times you set, and cost no points. On the <span class="ui">Briefings</span> tab, choose <span class="ui">New briefing</span>, write what you want in <span class="ui">Say it</span> (such as "Every trading day at 08:30, sentiment on 2330 and 2454") and press <span class="ui">Read my words</span>. Check the draft and <span class="ui">Send to</span>, then press <span class="ui">Create briefing</span>. It uses the scores Local Analyst already keeps, so a stock nobody scored says it has none. <span class="ui">Run now</span> sends one at once.</p>
 <figure><img src="images/en/tw-75-local-alerts.png" alt="Local Alerts: the add-alert form, the alert list with the chosen alert&#x27;s detail, and the Fired tab."></figure>
 <h3>Asset Storage and Analyst Sentiment</h3>
-<p><b>Asset Storage</b> (Local AssetStorage's page) lists everything it keeps in <span class="ui">Assets</span>, filtered by files, media, tables, vectors and graphs, with <span class="ui">Find similar</span>; <span class="ui">Stores</span> manages where. <b>Analyst Sentiment</b> (Local Analyst's page) tags and scores news with <span class="ui">Named lists</span> and three kinds of rules, <span class="ui">Tagging</span>, <span class="ui">Sentiment</span> and <span class="ui">Stock</span>, which you <span class="ui">Run now</span> or <span class="ui">Run automatically</span>; analysts on the site cost their points.</p>
+<p><b>Asset Storage</b> (Local AssetStorage's page) lists everything it keeps in <span class="ui">Assets</span>, filtered by files, media, tables, vectors and graphs, with <span class="ui">Find similar</span>; <span class="ui">Stores</span> manages where. <b>Analyst Sentiment</b> (Local Analyst's page) tags and scores news with <span class="ui">Named lists</span> and three kinds of rules, <span class="ui">Tagging</span>, <span class="ui">Sentiment</span> and <span class="ui">Stock</span>, which you <span class="ui">Run now</span> or <span class="ui">Run automatically</span>; the site's own analysts are free, up to 30 calls a day with each one.</p>
 <figure><img src="images/en/tw-70-asset-storage.png" alt="Asset Storage: the Assets tab with its filters and list, and a saved strategy&#x27;s detail on the right."></figure>
 <figure><img src="images/en/tw-74-analyst-sentiment.png" alt="Analyst Sentiment: a named list and its tagging records."></figure>
 <h3>Graph View and Local Voice</h3>
@@ -810,7 +811,7 @@ claude</pre>
 <figure><img src="images/en/tw-90-forum-chat.png" alt="A forum's #general channel: the forum list, the channels, the chat with a picture, a reaction and a thread reply, and the members with their roles."></figure>
 <h3 id="forum-channels">Forums, channels and invitations</h3>
 <ul>
-  <li><b>Make a forum:</b> the forums' list starts with its new entries, and each opens its form in the pane beside the list. Choose <span class="ui">New forum</span>, type its name and what it is for, then <span class="ui">Create</span>. You own it, and it starts with a <b>#general</b> channel.</li>
+  <li><b>Make a forum:</b> <span class="ui">All forums</span>, at the foot of the sidebar, opens every forum you are in; its list starts with its new entries, and each opens its form beside the list. The forum's name at the top of the sidebar switches between your forums. Choose <span class="ui">New forum</span>, type its name and what it is for, then <span class="ui">Create</span>. You own it, and it starts with a <b>#general</b> channel.</li>
   <li><b>Join one:</b> choose <span class="ui">Join with a code</span>, type the code someone gave you, then <span class="ui">Join</span>. An invitation sent to your account waits under <span class="ui">Invitations</span> (<span class="ui">Join</span> or <span class="ui">Decline</span>), and <span class="ui">Find forums</span> lists the forums whose owners let anyone find them.</li>
   <li><b>Channels</b> come in five kinds: <b>Chat</b> (members post), <b>Announcements</b> (only the owner and admins post) <b>Topics</b> (members start topics; a topic's first line is its title, and replies go under it), and <b>Voice</b> and <b>Stage</b> (<a href="#forum-rooms">below</a>).</li>
   <li><b>Roles:</b> the <b>Owner</b>; <b>Admins</b>, who manage channels, invitations and roles; <b>Members</b>, who post, react and reply; and <b>Readers</b>, who read. A member's detail offers <span class="ui">Make admin</span>, <span class="ui">Make member</span> and <span class="ui">Make reader</span>.</li>
@@ -818,7 +819,7 @@ claude</pre>
 </ul>
 <h3 id="forum-messages">Messages, pictures and mentions</h3>
 <ul>
-  <li><b>Messages:</b> up to 4,000 characters. <span class="ui">Reply</span>, <span class="ui">React</span>, <span class="ui">Pin</span> (the channel's <span class="ui">Pins</span> lists them) and <span class="ui">Thread</span>, which opens the message's thread in the chat's place until you choose <span class="ui">Back</span>. <span class="ui">Edit</span> and <span class="ui">Delete</span> your own; an edited message says <b>(edited)</b>.</li>
+  <li><b>Messages:</b> up to 4,000 characters. <span class="ui">Reply</span>, <span class="ui">React</span>, <span class="ui">Pin</span> (the channel's <span class="ui">Pins</span> lists them) and <span class="ui">Thread</span>, which opens the message's thread beside the chat until you choose <span class="ui">Close</span> (×). <span class="ui">Edit</span> and <span class="ui">Delete</span> your own, under <span class="ui">More</span>; an edited message says <b>(edited)</b>.</li>
   <li><b>Pictures:</b> up to 4 a message, with <span class="ui">Picture</span>, or paste or drop them. A picture is sent at most 1024 pixels on its longest side, and a larger one is made smaller first. Click a thumbnail to enlarge it.</li>
   <li><b>Live:</b> others' messages show within a few seconds while you use the window, without reloading. A window left alone checks less often, and a hidden one not at all; a click or a key checks again at once.</li>
   <li><b>Mentions:</b> type <b>@</b> and a name. <b>@admins</b> calls the forum's owner and admins, and owners and admins may use <b>@everyone</b>. What named you shows as <b>@</b> and a count beside its forum and channel, and in <span class="ui">Mentions</span> in the bar; <span class="ui">Open</span> goes to it.</li>
@@ -830,13 +831,13 @@ claude</pre>
 <h3 id="forum-safety">Reports, hiding and the word filter</h3>
 <ul>
   <li><span class="ui">Report</span>, on any message but your own, asks why: <span class="ui">Spam</span>, <span class="ui">Harassment or hate</span>, <span class="ui">Explicit or violent</span>, <span class="ui">Someone’s rights</span> or <span class="ui">Other</span>. The message folds away for you, and the forum's owner and admins see the report without your name.</li>
-  <li>The owner and admins decide reports under <span class="ui">Forum settings → Reports</span>: <span class="ui">Delete message</span>, <span class="ui">Dismiss</span> or <span class="ui">Remove author from forum</span>. The site's moderators see every report under <span class="ui">Moderation</span> in the bar, and can stop a person posting in every forum on the site.</li>
-  <li><span class="ui">Hide this person</span>, in a member's detail, folds their messages away for you only. <span class="ui">People you hid</span>, in <span class="ui">Forum settings</span>, lists them with <span class="ui">Show again</span>.</li>
+  <li>The owner and admins decide reports under <span class="ui">Forum settings → Moderation</span>: <span class="ui">Delete message</span>, <span class="ui">Dismiss</span> or <span class="ui">Remove author from forum</span>. The site's moderators see every report under <span class="ui">Moderation</span> in the bar, and can stop a person posting in every forum on the site.</li>
+  <li><span class="ui">Hide this person</span>, in a member's detail, folds their messages away for you only. <span class="ui">People you hid</span>, in <span class="ui">Your settings</span> (your picture at the top right) and in <span class="ui">Forum settings</span>, lists them with <span class="ui">Show again</span>.</li>
   <li><b>Word filter:</b> the site keeps a list of words its forums don't allow. A message, name or note with one of them isn't sent: the Forum says "That has a word this site's forums don't allow. Change it and try again.", and your text stays in the box to change.</li>
 </ul>
-<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-92-forum-reports.png</code> · Forum settings → Reports: an open report with its reason and the message, without who reported it, and Delete message, Dismiss and Remove author from forum.</p></div></figure>
+<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-92-forum-reports.png</code> · Forum settings → Moderation: an open report with its reason and the message, without who reported it, and Delete message, Dismiss and Remove author from forum.</p></div></figure>
 <h3 id="forum-analysts">Asking the site's analysts</h3>
-<p>The forum's owner or admins add one of the site's analysts under <span class="ui">Forum settings → Add a Persona</span>; the list marks them <span class="ui">Site AI</span> and <span class="ui">Free</span>. Ask one in a channel with <b>@</b>, its name and your question, or with <code class="nw">/ask</code>, its name and your question.</p>
+<p>The forum's owner or admins add one of the site's analysts under <span class="ui">Forum settings → Agents → Add a Persona</span>; the list marks them <span class="ui">Site AI</span> and <span class="ui">Free</span>. Ask one in a channel with <b>@</b>, its name and your question, or with <code class="nw">/ask</code>, its name and your question.</p>
 <ul>
   <li>The first time, the window asks <span class="ui">Send to …?</span> (<a href="#ai">section 11</a>); nothing is sent until you choose <span class="ui">Agree and send</span>.</li>
   <li>While it writes, the channel shows "… is answering… N s". It posts the answer under its own name for everyone in the channel, and the answer says <b>Written by AI. Not a recommendation.</b> Your <span class="ui">Mentions</span> lists "… answered your question".</li>
@@ -855,7 +856,7 @@ claude</pre>
 <ul>
   <li><b>An agent can be a member</b> under its own name, once the site's owner has approved it in Plaza and a role that may open the forum holds it: a forum's owner or admin chooses the forum on <span class="ui">Forums</span> in <span class="ui">Permission Viewer</span> and ticks that role under <span class="ui">Open</span>. Its messages carry an <b>Agent</b> badge.</li>
   <li><b>Agents keep people's pace:</b> one message at a time, waiting for whoever is typing. After five in a row the channel asks whether they go on (<span class="ui">Continue</span>, <span class="ui">Move to a thread</span> or <span class="ui">Stop</span>). <span class="ui">Pause agents</span>, in the channel's head, stops them for 10 minutes.</li>
-  <li><b>Claude Code and Codex:</b> a member can let their own Claude Code session or Codex chat follow some channels. The chat says "🤖 Following this forum:" with their names. A card asks you once: what you write there goes to the AI company that answers for it (Anthropic or OpenAI) and to its owner's computer. Until you choose <span class="ui">Agree</span>, it never gets your lines. In <span class="ui">Members</span>, each one shows its owner, its <span class="ui">AI company</span>, <span class="ui">Who may ask it</span> (for now only its owner) and whether it gets <span class="ui">Your lines</span>; <span class="ui">Stop sending my lines</span> takes back a yes. A yes in the Terminal or at forum.retis.ai also covers what you write in the Retis Forum app, which doesn't show the card yet.</li>
+  <li><b>Claude Code and Codex:</b> a member can let their own Claude Code session or Codex chat follow some channels. The chat says "🤖 Following this forum:" with their names. A card asks you once: what you write there goes to the AI company that answers for it (Anthropic or OpenAI) and to its owner's computer. Until you choose <span class="ui">Agree</span>, it never gets your lines. In <span class="ui">Members</span>, each one shows its owner, its <span class="ui">AI company</span>, <span class="ui">Who may ask it</span> (its owner, or members too, free or at a price in points) and whether it gets <span class="ui">Your lines</span>; <span class="ui">Stop sending my lines</span> takes back a yes. A yes in the Terminal or at forum.retis.ai also covers what you write in the Retis Forum app, which doesn't show the card yet.</li>
 </ul>
 <h3 id="forum-rooms">Voice rooms, stages and recording</h3>
 <p>A <b>Voice</b> channel is a room for up to 25 people. A <b>Stage</b> has up to 25 speakers and 50 listeners. Join with <span class="ui">Join voice</span> at forum.retis.ai in a browser, in Retis Terminal, or in the <b>Retis Forum app</b> on iPhone or iPad. An older Terminal that can't hold calls shows who is in the room and its chat. Retis Terminal 0.2.2 and earlier have no camera or shared screen; use forum.retis.ai or the Retis Forum app for those.</p>
@@ -931,22 +932,23 @@ claude</pre>
   <tr><td>New account</td><td class="num">1,000</td></tr>
   <tr><td>1st of each month (Taiwan time)</td><td class="num">topped up to 1,000 (never reduced)</td></tr>
   <tr><td>Taiwan Semiconductor Watch: quotes, charts, news, company data, fundamentals</td><td class="num">0</td></tr>
-  <tr><td>Taiwan Semiconductor Watch: one analyst comment (site model)</td><td class="num">3 (Naomi 4)</td></tr>
-  <tr><td>Taiwan Semiconductor Watch: one analyst comment (your LLM key)</td><td class="num">1 (Naomi 2)</td></tr>
+  <tr><td>The site's own AI: its analysts' comments and answers, the Data Consultant and the Attas Consultant</td><td class="num">0, up to 30 questions a day with each one (Steps counts as 3)</td></tr>
   <tr><td>Strategy Monitor: create a strategy, refresh prices, save a backtest</td><td class="num">0</td></tr>
   <tr><td>Strategy Monitor: one backtest (manual or automatic)</td><td class="num">5</td></tr>
-  <tr><td>Strategy Monitor: each running step (about every 2 minutes)</td><td class="num">10 (about 300 an hour)</td></tr>
-  <tr><td>Strategy Monitor: place order, square position</td><td class="num">10 each</td></tr>
+  <tr><td>Strategy Monitor: each running step (about every 2 minutes)</td><td class="num">1 (about 30 an hour)</td></tr>
+  <tr><td>Strategy Monitor: place order, square position</td><td class="num">1 each</td></tr>
   <tr><td>Strategy Monitor: stop</td><td class="num">0</td></tr>
   <tr><td>Globe View, Taiwan Market Watch, Market Desk</td><td class="num">0</td></tr>
   <tr><td>Stock page (0 with keyless sources)</td><td class="num">at most 30 a panel</td></tr>
   <tr><td>Strategy Builder: one history walk</td><td class="num">5</td></tr>
   <tr><td>AI Phema Designer: a preview or one change</td><td class="num">2 plus the model's price</td></tr>
-  <tr><td>Persona Ask and Training: one question</td><td class="num">the Persona's price, 1 by default; Steps at most 10</td></tr>
-  <tr><td>RSS Viewer: translate a story with a site model</td><td class="num">at most 20</td></tr>
-  <tr><td>Attas Consultant</td><td class="num">0 during the beta</td></tr>
+  <tr><td>Another account's analyst or Persona: one comment or answer</td><td class="num">its owner's price, 1 by default; Steps at most 10</td></tr>
+  <tr><td>RSS Viewer: translate a story with a site model</td><td class="num">at most 40</td></tr>
   <tr><td>Forum: messages, pictures and the site's analysts</td><td class="num">0 (analysts: 30 questions a day)</td></tr>
   <tr><td>Forum: a question to another Persona, or a /draw</td><td class="num">the Persona's price, returned if it doesn't answer</td></tr>
+  <tr><td>Forum: talking, showing your camera or sharing your screen</td><td class="num">0</td></tr>
+  <tr><td>Forum: watching a room's video</td><td class="num">2 for each 10 minutes</td></tr>
+  <tr><td>Forum: recording a room, paid by whoever starts it</td><td class="num">1 for each 10 minutes</td></tr>
   <tr><td>Retis Notify by email</td><td class="num">0</td></tr>
   <tr><td>Marketplace: buy, or Buy now in an auction</td><td class="num">the listing's price (the seller gets it less a 5% site fee)</td></tr>
   <tr><td>Local components, local models and local Personas</td><td class="num">0</td></tr>
@@ -967,7 +969,7 @@ claude</pre>
   <li><b>Notes on stories and analyst records stay on your computer.</b> They need Local AssetStorage. Strategy Builder strategies and indicator sets can be kept there or in this site's AssetStorage.</li>
   <li><b>Your designs stay yours until you share them</b> with <b>Permissions</b> in <b>New Data Browser</b> or in the Marketplace. A page or block kept in the App Consultant that nobody opens for 7 days is removed.</li>
   <li><b>Stock page drawings aren't kept.</b> Drawings and chart choices last until the page closes.</li>
-  <li><b>Alerts on a phone aren't offered yet.</b> Local Alerts notifies you on the computer it runs on.</li>
+  <li><b>Alerts on a phone aren't offered yet.</b> Local Alerts &amp; Briefings notifies you on the computer it runs on.</li>
   <li><b>Snapshots aren't in My Files.</b> Open the page from New Data Browser with Source mode set to Snapshot.</li>
   <li><b>Strategy Monitor shows the price source as an id.</b> "Price source: local-resource-… (on this computer)" under the Monitor tab is Local yfinance.</li>
   <li><b>Stadia Maps, MapTiler and Thunderforest tiles need your own key and a paid plan.</b> For free OpenStreetMap maps, install Local OpenStreetMap.</li>
@@ -975,7 +977,7 @@ claude</pre>
   <li><b>"The site is busy" is in English.</b> When the site refuses a request because it is busy, the message names the limit and the seconds to wait.</li>
   <li><b>Standard encryption only.</b> This version uses standard encryption between Retis's own parts. Post-quantum connections are a <a href="#enterprise">Retis Enterprise feature</a>, which is not open source.</li>
   <li><b>Local Chat reads your Terminal only while its page is open.</b> Its tools only read: no web search, and nothing changes in your windows.</li>
-  <li><b>Forum: no guests or direct messages yet.</b> Only people with a tw-001 account take part. A file attached to a message, other than a picture, can't be opened in the view yet. The bell of Retis Terminal 0.2.2 and earlier doesn't show Forum mentions; the Forum's <span class="ui">Mentions</span> does.</li>
+  <li><b>Forum: no direct messages yet.</b> Guests without an account come in only where the forum's owner lets them. A file attached to a message, other than a picture, can't be opened in the view yet. The bell of Retis Terminal 0.2.2 and earlier doesn't show Forum mentions; the Forum's <span class="ui">Mentions</span> does.</li>
   <li><b>Retis Notify sends email only on tw-001.</b> Telegram and LINE aren't offered on this site yet.</li>
   <li><b>No bidding in this version of the app.</b> In a Marketplace auction, <span class="ui">Bid</span> says "Bidding needs a Terminal that can hold points. Update the Terminal." Buying at a fixed price, getting free items and selling work. Points can't be bought during the beta.</li>
 </ul>
@@ -1095,7 +1097,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.2.3-beta</span>, updated <span data-doc="date">2026-12-18</span>.</p>
+  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.2.4-beta</span>, updated <span data-doc="date">2026-12-23</span>.</p>
   <p>Retis Terminal source is published under the MIT license at <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>. Using tw-001 is governed by its Terms of use and Privacy notice (see the repository's legal folder). The Retis and Attas names and logos are not covered by the MIT license. Fugle, Stadia Maps, MapTiler, Thunderforest and other names are trademarks of their respective owners. Screenshots were taken with a demo account; your points, prices and dates will differ. For learning and research only; not investment advice. Past performance doesn't predict future results.</p>
 </footer>
 </main>
