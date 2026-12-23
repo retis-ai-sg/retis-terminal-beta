@@ -6,7 +6,16 @@ AGENTS.md, Alvin 2026-11-24). Nothing leaves this computer.
 
 What an alert remembers between prices (`watch`: the side of its level, the price when it was set) changes with almost
 every price, so it is written at most once a minute and whenever the alert fires or changes; after a restart an alert
-whose side was lost waits for one price before it can fire on a crossing.
+whose side was lost waits for one price before it can fire on a crossing. A crossing's watch also keeps `newest`, the
+time (in its source's own clock), price and source of the newest price it has seen, from the one it started from on
+(engine.py from_start). `watching_since` is when it last started afresh (_afresh): made, its condition, symbol or
+source changed, resumed, or given a later expiry once it expired (a name, note, Send to, or an active alert's expiry or
+cooldown changes none).
+
+An alert made on the alerts page also keeps the price the page showed for its symbol then (`shown_quote`: symbol, price,
+change percent, time and source), where a crossing starts when no newer price of its source is held (engine.py
+shown_start). Only a crossing on the price keeps it, and only until it knows its side; an alert an AI app or another
+caller adds has none.
 """
 from __future__ import annotations
 
@@ -14,6 +23,7 @@ import copy
 from datetime import datetime, timedelta, timezone
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import secrets
@@ -23,13 +33,51 @@ import time
 
 from phemacast.core.notices import DEFAULT_STYLE
 
-from .conditions import instant, stamp
-from .contracts import (DEFAULT_DELIVER, ANALYST_KINDS, DEFAULT_COOLDOWN, FIRED_DAYS, INDICATOR_KINDS, MAX_ALERTS, MAX_ANALYST_ALERTS, MAX_FIRED,
-                        MAX_INDICATOR_ALERTS, RETIRED_KINDS, TAG_KINDS)
+from .conditions import computed, instant, quote_text, quote_time, stamp
+from .contracts import (COMPARE, DEFAULT_DELIVER, ANALYST_KINDS, DEFAULT_COOLDOWN, EDGE_KINDS, FIRED_DAYS, MAX_ALERTS,
+                        MAX_ANALYST_ALERTS, MAX_FIRED, MAX_INDICATOR_ALERTS, RETIRED_KINDS, TAG_KINDS)
 
 LOG = logging.getLogger('local_alerts')
 SCHEMA = 'local-alerts/1'
 WATCH_EVERY = 60  # seconds between writes of what alerts remember between prices
+SHOWN_QUOTE = ('symbol', 'price', 'change_percent', 'observed_at', 'source')  # what an alert keeps of the price its page showed
+SKEW = timedelta(minutes=2)  # how far a shown price's time may be ahead of this computer's clock
+KEPT_SAME = ('symbol', 'condition', 'watching_since', 'watch')  # what an alert's copy must still match to write its side
+
+
+def shown_price(shown, made, symbol):
+    """The price the alerts page showed (`shown_quote`) as an alert keeps it, or None when it doesn't fit: the alert's
+    own symbol, a finite price above zero, a time with its offset no later than when the alert was made (`made`, give or
+    take SKEW), and the source it came from. Its time is read as a quote's is, and
+    kept as `instant` reads it (conditions.py quote_text)."""
+    if not isinstance(shown, dict) or not symbol or str(shown.get('symbol') or '').upper() != symbol.upper():
+        return None
+    price, source = shown.get('price'), shown.get('source')
+    try:
+        at = quote_time(shown['observed_at'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0 \
+            or at > made + SKEW or not isinstance(source, str) or not source:
+        return None
+    kept = {key: shown[key] for key in SHOWN_QUOTE if key in shown}
+    kept['symbol'], kept['observed_at'] = symbol.upper(), quote_text(shown['observed_at'])
+    change = kept.get('change_percent')
+    if isinstance(change, bool) or not isinstance(change, (int, float)) or not math.isfinite(change):
+        kept.pop('change_percent', None)
+    return kept
+
+
+def starts_shown(condition):
+    """Whether an alert with this condition can start from a shown price: a crossing of a level or a line by the price,
+    or a calculation's rules on the price alone (engine.py _held). An indicator's, a tag's or a sentiment's can't."""
+    return (condition.get('kind') in EDGE_KINDS or condition.get('kind') == COMPARE) and not computed(condition)
+
+
+def knows_side(alert):
+    """An alert that knows which side of its level, line or rules the price is on needs the shown price no more."""
+    if 'side' in alert['watch'] or 'sides' in alert['watch']:
+        alert.pop('shown_quote', None)
 
 
 class AlertError(ValueError):
@@ -147,12 +195,14 @@ class AlertStore:
         return fields
 
     def _room_for_indicator(self, condition, but=None):
-        """Each active indicator alert asks the Calculator once a minute: at most MAX_INDICATOR_ALERTS of them. Each
-        active analyst alert asks Local Analyst every few minutes: at most MAX_ANALYST_ALERTS of them."""
-        for kinds, most, what in ((INDICATOR_KINDS, MAX_INDICATOR_ALERTS, 'indicator'), (ANALYST_KINDS, MAX_ANALYST_ALERTS, 'analyst')):
-            if condition['kind'] not in kinds:
+        """Each active alert with an indicator or a calculation asks the Calculator once a minute: at most
+        MAX_INDICATOR_ALERTS of them. Each active analyst alert asks Local Analyst every few minutes: at most
+        MAX_ANALYST_ALERTS of them."""
+        analyst = lambda c: c['kind'] in ANALYST_KINDS
+        for needs, most, what in ((computed, MAX_INDICATOR_ALERTS, 'indicator'), (analyst, MAX_ANALYST_ALERTS, 'analyst')):
+            if not needs(condition):
                 continue
-            active = sum(1 for a in self.alerts if a['id'] != but and a['state'] == 'active' and a['condition']['kind'] in kinds)
+            active = sum(1 for a in self.alerts if a['id'] != but and a['state'] == 'active' and needs(a['condition']))
             if active >= most:
                 raise AlertError(f'Local Alerts watches at most {most} {what} alerts at once. Pause or remove one first.')
 
@@ -174,7 +224,11 @@ class AlertStore:
                      'deliver': list(fields.get('deliver') or DEFAULT_DELIVER), 'style': fields.get('style') or DEFAULT_STYLE,
                      'origin': fields.get('origin') or {'kind': 'view'},
                      'state': 'active', 'created_at': now, 'updated_at': now, 'fired_count': 0, 'last_fired_at': None,
-                     'watch': {}}
+                     'watch': {}, 'watching_since': now}
+            shown = shown_price(fields.get('shown_quote'), self.now(), alert['symbol']) \
+                if starts_shown(alert['condition']) else None
+            if shown is not None:  # one that doesn't fit is left out: the alert starts as one made without it
+                alert['shown_quote'] = shown
             self.alerts.append(alert)
             self._save()
             return copy.deepcopy(alert)
@@ -189,10 +243,15 @@ class AlertStore:
                 raise AlertError('This tag alert watches every stock; add a new alert to watch a price or a sentiment.')
             if 'condition' in fields and alert['state'] == 'active':
                 self._room_for_indicator(fields['condition'], but=identity)
+            moved = 'source' in fields and \
+                (fields['source'] or {}).get('resource') != (alert.get('source') or {}).get('resource')
             alert.update(fields)
-            if 'condition' in fields or 'symbol' in fields:
-                alert['watch'] = {}  # a new condition watches afresh
-            if alert['state'] == 'expired' and 'expires_at' in fields:
+            woken = alert['state'] == 'expired' and 'expires_at' in fields
+            if 'condition' in fields or 'symbol' in fields or moved or woken:
+                # A new condition or source, or an expired alert given a later expiry, watches afresh, as a new alert
+                # starts (engine.py _held): no side, no newest price, and the shown price is older than that start.
+                self._afresh(alert)
+            if woken:
                 alert['state'] = 'active'
             alert['updated_at'] = stamp(self.now())
             self._save()
@@ -208,7 +267,7 @@ class AlertStore:
                     raise AlertError('This alert has expired. Choose a later expiry, or none, to watch again.')
                 if alert['state'] != 'active':
                     self._room_for_indicator(alert['condition'], but=identity)
-                alert['watch'] = {}  # watching again starts from the next price
+                    self._afresh(alert)  # watching again starts afresh, as a new alert does; one watching goes on
             alert['state'] = state
             alert['updated_at'] = stamp(self.now())
             self._save()
@@ -221,13 +280,26 @@ class AlertStore:
             self._save()
             return copy.deepcopy(alert)
 
-    def remember(self, identity: str, watch: dict) -> None:
-        """What one alert remembers between prices; written within WATCH_EVERY seconds."""
+    def _afresh(self, alert):
+        alert['watch'] = {}
+        alert['watching_since'] = stamp(self.now())
+        alert.pop('shown_quote', None)
+
+    @staticmethod
+    def _moved_on(alert, was) -> bool:
+        """Whether the alert was paused, changed or started afresh since `was`, the copy a price was checked against."""
+        return was is not None and (alert['state'] != 'active' or any(alert.get(key) != was.get(key) for key in KEPT_SAME))
+
+    def remember(self, identity: str, watch: dict, was=None) -> None:
+        """What one alert remembers between prices; written within WATCH_EVERY seconds. With `was`, the copy of the
+        alert it was worked out from: nothing is written when the alert was paused, changed or started afresh since,
+        so an old copy's side never overwrites a newer one."""
         with self.lock:
             alert = next((a for a in self.alerts if a['id'] == identity), None)
-            if alert is None or alert.get('watch') == watch:
+            if alert is None or alert.get('watch') == watch or self._moved_on(alert, was):
                 return
             alert['watch'] = copy.deepcopy(watch)
+            knows_side(alert)
             self.watch_changed = True
             if self.clock() - self.watch_written >= WATCH_EVERY:
                 self._save()
@@ -255,12 +327,19 @@ class AlertStore:
 
     # ---- what fired -----------------------------------------------------------------------------------------------
 
-    def fired(self, identity: str, watch: dict, detail: dict, title: str, delivered: str) -> dict:
-        """Record one firing: the event, the alert's count and time, and a once-only alert's stop."""
+    def fired(self, identity: str, watch: dict, detail: dict, title: str, delivered: str, was=None) -> dict | None:
+        """Record one firing: the event, the alert's count and time, and a once-only alert's stop. With `was`, the copy
+        of the alert the price was checked against: when it was paused, changed, started afresh or removed since (as
+        for `remember`), nothing is recorded or written, and None is answered (the fifth review of #835)."""
         with self.lock:
+            if was is not None:
+                alert = next((a for a in self.alerts if a['id'] == identity), None)
+                if alert is None or self._moved_on(alert, was):
+                    return None
             alert = self._find(identity)
             now = stamp(self.now())
             alert['watch'] = copy.deepcopy(watch)
+            knows_side(alert)
             alert['fired_count'] = int(alert.get('fired_count') or 0) + 1
             alert['last_fired_at'] = now
             if alert.get('repeat', 'once') == 'once':

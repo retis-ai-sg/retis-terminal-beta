@@ -7,6 +7,9 @@
 const CONTROL='select,input,textarea';
 const deferred=new WeakSet();
 
+// A status line or toast drawn inside a dialog while it shows over it (above-dialogs.js marks each data-above-dialogs)
+// isn't the dialog's own markup: a redraw leaves it where it is, and matches up only the dialog's own children.
+const own=node=>!(node.nodeType===1&&node.hasAttribute('data-above-dialogs'));
 const parse=markup=>{const template=document.createElement('template');template.innerHTML=markup;return template.content;};
 const usedControl=root=>{const active=document.activeElement;return active&&active!==root&&root.contains(active)&&active.matches(CONTROL)?active:null;};
 const sameKind=(a,b)=>a.nodeType===b.nodeType&&a.nodeName===b.nodeName;
@@ -17,7 +20,7 @@ function takeAttributes(node,next){
 }
 // Whether all of `next` went in: false when something around the control was kept as it was.
 function patch(node,next,control){
- const old=[...node.childNodes],fresh=[...next.childNodes];
+ const old=[...node.childNodes].filter(own),fresh=[...next.childNodes];
  if(old.length!==fresh.length||old.some((child,i)=>!sameKind(child,fresh[i])))return false;
  let complete=true;
  old.forEach((child,i)=>{
@@ -35,7 +38,7 @@ function patch(node,next,control){
 export function redrawKeepingFocus(root,markup,again){
  const next=typeof markup==='string'?parse(markup):markup;
  const control=usedControl(root);
- if(!control){root.replaceChildren(...next.childNodes);return true;}
+ if(!control){for(const child of [...root.childNodes])if(own(child))child.remove();root.prepend(...next.childNodes);return true;}
  if(patch(root,next,control))return true;
  if(again&&!deferred.has(root)){
   deferred.add(root);

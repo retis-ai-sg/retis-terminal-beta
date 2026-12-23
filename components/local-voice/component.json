@@ -16,23 +16,23 @@
     "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
     "phemacast/network/discovery.py": "168e95d7a4d9e9c18613e66536cc6251db36e2372084b7f223e29ddb1dbd2819",
     "phemacast/network/pulser.py": "c9030e94d6b0c4c44bc2a3e25f86bc75adb82caf4fed2be286eca54eb36e497f",
-    "phemacast/network/records.py": "46834a269948481f0d316c79d8d9d8519dcfd34d363d2512585491b4c253a165",
+    "phemacast/network/records.py": "1a066d2db774d162bf903e218ca9bc4482ebd9db44df7b3d78ce741e4a19dade",
     "phemacast/network/resource_install.py": "b11af8767387b1d9cb5f54a87ab93a1606a163fe5972ae1e31e8b57e09f874f2",
-    "phemacast/network/service.py": "53ea96ca1dc850394d168936fcb3ad8568cb98f34ed708ee342279b203c8578b",
+    "phemacast/network/service.py": "5367be4a400e620f5df4fef16c932a376278f151c33459831411656e95c8fcea",
     "phemacast/practices/__init__.py": "f13b901a34fededd0e4ae6bd21b5d72a7ec2b082a58677e863ff08a4043d5f06",
     "phemacast/practices/pulser.py": "576472e6506b1dfcc43fddeba24b49b43e0b393ad3fed7fda044220ef5fb0ece",
     "phemacast/practices/quote.py": "fe47660a194957508805b7b390354e62a239ab6b3e945862c855a3d86c370efc",
     "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
-    "prompits/agents/base.py": "8cf949eed060405e533dea54f71b499964765e25fa2431dbd3b233162b46b533",
+    "prompits/agents/base.py": "b814c896276eacb9f3493f712639ec9242ee09dd072401eed161927eda5f0b50",
     "prompits/agents/standby.py": "bfd9a4035b4f214aa21609ef297ef1193ebd8835d14913ba738acdb95b9dad24",
     "prompits/channels/__init__.py": "b9717a01979ea61fc82466d9b976ec31e9a3919333be549b60bcaccfa37af82c",
     "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
     "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
-    "prompits/components/health.py": "748be991c313ea604c87212326f59a74d598760dc4fb831e8374c0104675c920",
+    "prompits/components/health.py": "544080c14a80fdfe4caa9f13d24bd49a22cb0094e87367647d09af7be9f5ff3c",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
-    "prompits/components/settings.py": "ee0485ae45c9df520bc4a22bd915f836ef78531e0c1f9d00a8be1633afbd1a97",
+    "prompits/components/settings.py": "11756525ed63fd933cd9a8ea2d177f649165d278d012eae445311dac81d024c6",
     "prompits/core/access_roles.py": "4882f3e80ca7044835bc93c96e0f18d07ea871d3ae587dfd4fece8b80fd9cba1",
-    "prompits/core/call_grants.py": "9af571c6989f589de4804a689e8d74b445b40dd17f6ed26778ec9ccec18a50e9",
+    "prompits/core/call_grants.py": "a8dc1da0ce133eb9600557f5739072e8b97f07c39a8bb1aff23f50d7d9661d49",
     "prompits/core/directory_runtime.py": "2df14cf60db67ea50af08c8fe22fcb8c5afd9d1f21c3d7bf1ffefe1db5cb2238",
     "prompits/core/directory_search.py": "d8ba6a1322e1aa87dc779bda918ff387d402e5b066712fbd7adc06d1b23035c0",
     "prompits/core/free_ports.py": "41c9b59031747f0bf5a0db6bd9daa00e5abfedf6fda165433ab38f9d0fc30242",
@@ -40,7 +40,7 @@
     "prompits/core/job_history.py": "6522f302538c46341eae1c2c6ba28ee30305ad06bf4462facd579990b2d47887",
     "prompits/core/log_rotation.py": "a4799de9d5c084a4d034329fb430660364da42ef829c0ff18d83a5987c236c7c",
     "prompits/core/message.py": "84ea326d812d9243c39650175fc5dbb8df4ae3185258842523f0fb83bfc6c241",
-    "prompits/core/observability.py": "a6a6fa26fd5630e7d8fa6896958ca63152ce660fbcc7987d4785bdbe7335d7ad",
+    "prompits/core/observability.py": "bd74dccea11ec091a318868abf8b6cf0ac6d50b94c790f2de9f6a59dcdcee89a",
     "prompits/core/observability_routes.py": "6d216d55cfd0068b369504c64cea8dba8cd256a6e9672b300843fd81a37b5c3e",
     "prompits/core/pit.py": "31903421d7c4e6f181fc745c9ebcb7bbc874a8725b0c56e8173e4dee2c82c39b",
     "prompits/core/pit_refs.py": "9c2ff1d45306a54c38ed710fae56f938888244d74a414238a2e1f9e71cb2ebcd",
@@ -381,6 +381,7 @@
       }
     ],
     "optional": true,
+    "pages": [],
     "platforms": [
       "macos-arm64",
       "windows-x86_64",
@@ -476,7 +477,7 @@
         "type": "choice"
       }
     ],
-    "version": "0.2.3-beta"
+    "version": "0.2.4-beta"
   },
-  "version": "0.2.3-beta"
+  "version": "0.2.4-beta"
 }

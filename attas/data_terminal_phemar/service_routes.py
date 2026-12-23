@@ -211,7 +211,8 @@ async def llm_others(network, store, user, agent, model, provider=''):
 
 def name(item):
     entry = item['entry']
-    return str(entry.get('name') or entry.get('id') or 'agent')[:80] + {'own': ' (own key)'}.get(item['connection'], '')
+    label = ' (this device)' if (item.get('own') or {}).get('device') else {'own': ' (own key)'}.get(item['connection'], '')
+    return str(entry.get('name') or entry.get('id') or 'agent')[:80] + label
 
 
 async def answer(routes, run, more=None):

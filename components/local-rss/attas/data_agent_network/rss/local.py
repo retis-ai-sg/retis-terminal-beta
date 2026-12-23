@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 import re
 import threading
 
-from phemacast.core import ai_consent
+from phemacast.core import ai_consent, llm_charge
 from phemacast.core.data_requests import AGENTS, LOCAL_RESOURCES, MAX_ITEMS, MODEL_DATA, REQUEST, SUPPLIED
 
 from .contracts import LOCAL_ENVELOPE, LOCAL_OPERATIONS, LOCAL_PULSE, checked
@@ -301,7 +301,8 @@ class Local:
             return self.request([story.llm_item('translate', params['llm'], messages)], receipt)
         title, text = story.translation_of(supplied['translate'], headline=part == 0)
         self.library.keep_translation(feed, item, language, part, title, text, params['llm']['model'])
-        return {**base, 'title': title, 'text': text, 'model': params['llm']['model'], 'kept': False}
+        return {**base, 'title': title, 'text': text, 'model': params['llm']['model'], 'kept': False,
+                'points': llm_charge.charged(supplied['translate'])}
 
     def _rss_stores(self, params, supplied, receipt):
         if 'stores' not in supplied:

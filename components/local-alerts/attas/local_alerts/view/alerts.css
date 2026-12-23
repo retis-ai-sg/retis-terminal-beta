@@ -1,4 +1,5 @@
-/* Local Alerts: a bar, then the alerts (or what fired) in phemacast's list-detail kit, which the release loads first.
+/* Local Alerts: a bar, then the alerts (or what fired, or the briefings) in phemacast's list-detail kit, which the
+   release loads first, with its declarative controls' stylesheet for the forms in the detail pane.
    The view runs in its own frame, transparent over the Terminal panel, in the Terminal's colours (the frame sets
    --host-background, --host-surface, --host-text and --host-accent). The page fills its frame and the view fills the
    page; the lists scroll inside their panes. */
@@ -41,7 +42,7 @@ body>main{height:100%}
 #local-alerts .al-help>span{flex:1 1 auto}#local-alerts .al-help>button{flex:none}
 /* Each tab takes the window below the bar. */
 #local-alerts>.al-list-box{flex:1 1 0;min-height:0;border:1px solid var(--line);border-radius:4px;background:var(--panel);padding:4px}
-#local-alerts .al-actions{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+#local-alerts .al-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline;margin:6px 0}
 #local-alerts .al-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:2px 0 4px}
 #local-alerts .al-head h3{margin:0;font-size:15px}
 #local-alerts .al-said{margin:0 0 6px;color:var(--muted)}
@@ -54,3 +55,38 @@ body>main{height:100%}
 #local-alerts .al-history time{color:var(--muted);margin-right:6px}
 /* The kit's parts in this view's look. */
 #local-alerts button.ld-col{border:0;border-radius:0;background:transparent;padding:1px 0}
+/* Each tab shows its own buttons and chips: what watches prices, or what writes the briefings. */
+#local-alerts:not([data-tab=briefings]) .al-briefing-part,#local-alerts[data-tab=briefings] .al-price-part{display:none}
+/* Briefings: any waiting line above the list, which takes the rest and scrolls inside. */
+#local-alerts>.al-briefings{display:flex;flex-direction:column;gap:4px}
+#local-alerts .al-briefings>*{flex:none}
+#local-alerts .al-briefings>.al-list-fill{flex:1 1 0;min-height:0}
+/* What Read my words understood, in New briefing's detail between the sentence and the fields it filled. */
+#local-alerts .al-draft{border-left:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--panel));padding:4px 10px;margin:4px 0;max-width:620px}
+#local-alerts .al-draft p{margin:0 0 4px}#local-alerts .al-draft .al-actions{margin:4px 0 2px}#local-alerts .al-draft .al-said{margin:0}
+#local-alerts .al-error{color:var(--alert)}
+#local-alerts .al-line{font-size:12px;color:var(--muted);padding:0 4px}#local-alerts .al-line p{margin:0}
+/* The alert and briefing forms in the detail pane (New alert or New briefing, or Change in an item's detail):
+   phemacast's declarative controls, each label beside its field in two columns, the fields as wide as the pane allows
+   up to a readable width; a list of choices wraps. */
+#local-alerts{--surface:var(--panel)}
+#local-alerts .al-form{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px 10px;align-items:center;max-width:900px;margin:4px 0 2px}
+/* A field keeps its compact width; a condition's row takes the form's whole width, so it reads in one line when the pane allows. */
+#local-alerts .al-form>.data-view-control:not(.data-view-control-label):not(.data-view-control-group){max-width:540px}
+#local-alerts .al-form .data-view-control{margin:0;font-size:13px}
+#local-alerts .al-form .data-view-control-label{color:var(--muted)}
+#local-alerts .al-form .data-view-control-checkedListBox{flex-wrap:wrap;row-gap:2px}
+#local-alerts .al-form .data-view-control-input{padding:3px 6px;border-color:var(--line)}
+#local-alerts .al-form .data-view-control-input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#local-alerts .al-form .data-view-control-input:disabled{opacity:.7}
+/* An alert's conditions: each row on one line that wraps, left · comparison · right with each side's settings beside it,
+   and its remove mark at the end. The rows are the alert form's panels, with the line under an analyst condition
+   (where its tags and scores come from), which wraps under its field in the form's muted words. */
+#local-alerts .al-form .data-view-control-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;border:0;margin:0;padding:0;min-width:0}
+#local-alerts .al-form .data-view-control-group>.data-view-control{flex:0 1 auto;min-width:0}
+#local-alerts .al-form .data-view-control-group .data-view-control-comboBox .data-view-control-input{max-width:15em}
+#local-alerts .al-form .data-view-control-group .data-view-control-numericUpDown .data-view-control-input{flex:0 0 auto;width:6.5em}
+#local-alerts .al-form .data-view-control-group button.data-view-control-button{padding:1px 7px;line-height:1.3}
+#local-alerts .ld-row[data-state=new] .ld-first{color:var(--accent);font-weight:600}
+/* A narrow window gives the chips a row of their own, where they wrap, rather than cutting each to a stub. */
+@media (max-width:820px){#local-alerts .al-chips{order:1;flex:1 1 100%;flex-wrap:wrap}}

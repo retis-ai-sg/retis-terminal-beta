@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import math
+import re
 from urllib.parse import parse_qsl, urlencode
 import httpx
 from fastapi import HTTPException
@@ -46,6 +47,38 @@ def request_operation(path,body):
     return path
 
 
+# A Host header is a name or address and perhaps a port, nothing else.
+HOST_HEADER = re.compile(r"(?:\[[0-9A-Za-z:.%_~-]+\]|[A-Za-z0-9._~-]+)?(?::[0-9]{1,5})?")
+
+
+def refuse_malformed_hosts(app) -> None:
+    """Refuse a request whose Host header is no host, before any middleware of `app`, whenever it is added.
+
+    Starlette builds `request.url` from the Host header as sent, so `Host: x/ok?` makes `request.url.path` read `/ok`
+    while the router serves the real path: every check of that path is then made on a path the caller chose
+    (enterprise agent security, S0)."""
+    build = app.build_middleware_stack
+
+    def build_guarded():
+        inner = build()
+
+        async def guarded(scope, receive, send):
+            if scope["type"] in ("http", "websocket"):
+                hosts = [value for key, value in scope.get("headers") or () if key.lower() == b"host"]
+                if len(hosts) > 1 or hosts and not HOST_HEADER.fullmatch(hosts[0].decode("latin-1")):
+                    if scope["type"] == "websocket":
+                        await send({"type": "websocket.close", "code": 1008})
+                    else:
+                        await JSONResponse({"detail": "The Host header is malformed."}, status_code=400,
+                                           headers={"Cache-Control": "no-store"})(scope, receive, send)
+                    return
+            await inner(scope, receive, send)
+
+        return guarded
+
+    app.build_middleware_stack = build_guarded
+
+
 def install_agent_call_grants(agent):
     timeout = float(os.environ.get('PROMPITS_CALL_GRANT_TIMEOUT_SECONDS', '10'))
     if not math.isfinite(timeout) or not 1 <= timeout <= 90:
@@ -69,7 +102,8 @@ def install_agent_call_grants(agent):
             response=await agent._plaza_request_async('post','/api/call-grants/consume',
                 headers=agent._ensure_token_valid(),json={'token':token,'binding':binding(request.method,request.url.path,body,request.url.query),
                     'exact_binding':operation_binding(request.method,request.url.path,body,request.url.query),'operation':request_operation(request.url.path,body),
-                    'operations':operations},timeout=timeout,retries=0)
+                    'operations':operations,**({'site_admin':True} if getattr(agent,'SITE_ADMINS_ACT',False) is True else {})},
+                timeout=timeout,retries=0)
             if response.status_code!=200: raise HTTPException(403,'Call grant rejected.')
             verified=response.json()
             agent_id=agent.agent_id() if callable(agent.agent_id) else agent.agent_id
@@ -95,7 +129,9 @@ def verified_context():
     user=grant.get('user') or {}
     context={'agent_id':grant['actor'],'agent_name':grant.get('actorName'),'auth_mode':'scoped_call','plaza_url':grant.get('plaza'),
         'user_id':user.get('id'),'user_auth_mode':'scoped_call','user_role':'user','user':user,
-        'email':user.get('email'),'username':user.get('username'),'delegation':grant}
+        'email':user.get('email'),'username':user.get('username'),'delegation':grant,
+        # Plaza's word, for an agent that asked, that this person is one of the site's admins now (caller_is_site_admin).
+        'site_admin':grant.get('site_admin') is True}
     if grant.get('child'):
         # A child agent's call (child_agents.py): the caller is the child, vouched for by its registered parent.
         context.update(agent_id=grant['child'],agent_name=grant.get('child_name') or '',parent_agent_id=grant['actor'],

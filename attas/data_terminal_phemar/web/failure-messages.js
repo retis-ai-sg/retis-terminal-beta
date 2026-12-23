@@ -1,5 +1,5 @@
 /** The closed failure categories a panel reports (phemacast/core/composition_resolution.py), as plain sentences. */
-import {t} from './i18n.js';
+import {t,message,currentLocale} from './i18n.js';
 import {terminalPresence} from './terminal-presence.js';
 const MESSAGES={
  'source-failed':'The data source could not answer. Try ↻ again later.',
@@ -33,21 +33,65 @@ const PAIRED=/^(.{1,80}) on (.{1,80}) is not answering\. Check that \2 is on and
 const MANAGER='Retis MAS Manager is not answering on this computer. Try again in a few minutes; if it still does not answer, restart the computer.';
 // A program this Terminal never saw (local_resources.UNSEEN_NOT_RUNNING): no advice to start it again.
 const UNSEEN='The program that shows this view is not running for this Terminal. Check in Retis MAS Manager that it is installed and running, then open the page again from New Data Browser.';
-// A kept page whose component is not installed on this computer (local_resources.NOT_INSTALLED).
-const NOT_INSTALLED='The component that shows this view is not installed on this computer. Install it in Retis MAS Manager if it is listed there, or remove this page in New Data Browser.';
+// A kept page this Terminal's Retis MAS Manager says no component offers, offers only for other computers, or whose
+// component it says is not installed or not ready (local_resources.PAGE_NOT_OFFERED, PAGE_NOT_HERE,
+// COMPONENT_NOT_INSTALLED, COMPONENT_STOPPED, COMPONENT_NOT_READY). The component is named in English there; the window
+// shows its name in its own language from the names beside the sentence, and the state in its own words.
+const NOT_OFFERED='This version no longer includes this page. Remove it in New Data Browser.';
+const NOT_HERE='This page is not available on this computer. Remove it in New Data Browser.';
+const NOT_INSTALLED='Install {0} in Retis MAS Manager to show this view.';
+const NOT_INSTALLED_TEXT=/^Install (.{1,80}) in Retis MAS Manager to show this view\.$/;
+const STOPPED='{0} is stopped in Retis MAS Manager. Start it there, then open this page again.';
+const STOPPED_TEXT=/^(.{1,80}) is stopped in Retis MAS Manager\. Start it there, then open this page again\.$/;
+const NOT_READY='{0} is not ready in Retis MAS Manager ({1}). Check it there, then open this page again.';
+const NOT_READY_TEXT=/^(.{1,80}) is not ready in Retis MAS Manager \(([A-Za-z ]{1,40})\)\. Check it there, then open this page again\.$/;
+// Each other state a component may be in, in the words Retis MAS Manager's page uses (local_resources.STATE_WORDS).
+const STATE_WORDS={installing:'Installing',waiting:'Waiting',needs_settings:'Needs settings',starting:'Starting',
+ needs_data:'Needs data',needs_server:'Needs its server',unhealthy:'Unhealthy',restarting:'Restarting'};
+/** A component's state as a message key: its MAS Manager's word for it, "Component stopped" for a stopped one, or "Not
+ * running" for one this Terminal has no word for. */
+export function componentState(state){return state==='stopped'?'Component stopped':Object.hasOwn(STATE_WORDS,state)?STATE_WORDS[state]:'Not running';}
+const LANGUAGES=['en','zh-Hant','zh-Hans','ja','es','fr'];
+// A name a sentence can carry as its argument: short, and with no markup or placeholder.
+const shown=text=>typeof text==='string'&&text.trim().length>0&&text.trim().length<=80&&!/[<>&{}]/.test(text);
+/** A component's name in a language, from its names in each language (its English one, else the one given). */
+export function componentName(names,given,locale=currentLocale()){
+ const pick=code=>shown(names?.[code])?names[code].trim():'';
+ return pick(locale)||pick('en')||given;
+}
 // A program this Terminal sees ships the current version of the page (local_resources.newer_page): the panel offers it.
 const NAMED_NEWER='{0} ships a newer version of this page. The current version loads without approval.';
 const NAMED_NEWER_TEXT=/^(.{1,80}) ships a newer version of this page\. The current version loads without approval\.$/;
 const NEWER='A program on this computer ships a newer version of this page. The current version loads without approval.';
-/** The Terminal's not-answering sentence as a message key and its arguments; any other text reads as the unnamed one. */
-export function notAnswering(message){
- if(message===PROGRAM||message===MANAGER||message===UNSEEN||message===NOT_INSTALLED||message===NEWER)return {key:message,args:[]};
- const newer=typeof message==='string'&&NAMED_NEWER_TEXT.exec(message);
+/** The Terminal's not-answering sentence as a message key and its arguments; any other text reads as the unnamed one.
+ * `names`: the names in each language of the component it names, beside the sentence (browser/engine.py); `locale`:
+ * the language the name is given in. `component`: the name the sentence gave, when it names a component. */
+export function notAnswering(said,names,locale=currentLocale()){
+ if(said===PROGRAM||said===MANAGER||said===UNSEEN||said===NOT_OFFERED||said===NOT_HERE||said===NEWER)return {key:said,args:[]};
+ const missing=typeof said==='string'&&NOT_INSTALLED_TEXT.exec(said);
+ if(missing)return {key:NOT_INSTALLED,args:[componentName(names,missing[1],locale)],component:missing[1]};
+ const stopped=typeof said==='string'&&STOPPED_TEXT.exec(said);
+ if(stopped)return {key:STOPPED,args:[componentName(names,stopped[1],locale)],component:stopped[1]};
+ const waiting=typeof said==='string'&&NOT_READY_TEXT.exec(said);
+ if(waiting&&[...Object.values(STATE_WORDS),'Not running'].includes(waiting[2]))
+  return {key:NOT_READY,args:[componentName(names,waiting[1],locale),message(waiting[2])],component:waiting[1]};
+ const newer=typeof said==='string'&&NAMED_NEWER_TEXT.exec(said);
  if(newer)return {key:NAMED_NEWER,args:[newer[1]]};
- const paired=typeof message==='string'&&PAIRED.exec(message);
+ const paired=typeof said==='string'&&PAIRED.exec(said);
  if(paired)return {key:PAIRED_PROGRAM,args:[paired[1],paired[2]]};
- const named=typeof message==='string'&&NAMED.exec(message);
+ const named=typeof said==='string'&&NAMED.exec(said);
  return named?{key:NAMED_PROGRAM,args:[named[1]]}:{key:PROGRAM,args:[]};
+}
+/** The sentence as a panel's note says it: its message key and arguments, the component it names as a message of its
+ * own, and `bundle`, a Phema UI catalog giving that name in each language (null for none). The note carries the
+ * catalog (data-phema-ui), so it names the component in its window's language, as it says the sentence, and again
+ * after that language changes (i18n.applyUI). */
+export function notAnsweringNote(said,names){
+ const value=notAnswering(said,names,'en');
+ if(!value.component||!shown(value.component))return {key:value.key,args:value.args,bundle:null};
+ const given=value.component.trim(),each={};
+ for(const code of LANGUAGES)if(shown(names?.[code]))each[code]=names[code].trim();
+ return {key:value.key,args:[message(given),...value.args.slice(1)],bundle:{version:1,defaultLocale:'en',messages:{[given]:each}}};
 }
 // The site gateway refused at one of its limits before anything ran (public_transport.site_refusal): the window, a
 // refused item and a check all say so in the window's language, with the limit as the gateway names it.
@@ -56,8 +100,8 @@ const SITE_BUSY=/^The site is busy \(its ([a-z][a-z-]{0,31}) limit\)\. Try again
 /** The site-busy sentence in the window's language, or null for any other text. */
 export function siteBusy(text){const found=typeof text==='string'&&SITE_BUSY.exec(text);return found?t(SITE_BUSY_KEY,found[1],found[2]):null;}
 /** Tooltip text: the sentence with the code kept for reports, or any other reason as it is. */
-export function failureText(reason,message){
- if(reason===NOT_ANSWERING){const said=notAnswering(message);return t(said.key,...said.args);}
+export function failureText(reason,text,names){
+ if(reason===NOT_ANSWERING){const said=notAnswering(text,names);return t(said.key,...said.args);}
  const busy=siteBusy(reason);if(busy)return busy;
  const key=failureMessage(reason);return key?t(key)+' ('+reason+')':String(reason||'');
 }
@@ -68,10 +112,20 @@ export function failureText(reason,message){
 export const NOT_APPROVED='This account has not approved this Terminal yet. Open Terminal settings → Plaza account and choose Request access.';
 const WRONG_ACCOUNT='Another account requested access for this window. Sign in to Plaza as this window’s account, then request access again.';
 const KIT_ACCESS='Open this Terminal from the address that "python3 terminal.py up" printed, or run "python3 terminal.py open".';
-// A page value the page doesn't take, named by the Terminal (browser/nested.py REFUSED).
+// Page values the page doesn't take, each named by the Terminal (browser/nested.py refused_text).
 const REFUSED_SETTING=/^This page does not accept the setting “(.{1,120})”, so it was not kept\.$/;
-/** The setting a refused page value was for, or null for any other answer. */
-export function refusedSetting(detail){const found=typeof detail==='string'&&REFUSED_SETTING.exec(detail);return found?found[1]:null;}
+const REFUSED_SETTINGS=/^This page does not accept the settings “(.+)”, so they were not kept\.$/s;
+/** The settings refused page values were for, as the Terminal names them, or null for any other answer. */
+export function refusedSettings(detail){
+ if(typeof detail!=='string')return null;
+ const one=REFUSED_SETTING.exec(detail);if(one)return [one[1]];
+ const several=REFUSED_SETTINGS.exec(detail);return several?several[1].split('”, “'):null;
+}
+/** Those settings in the window's language. */
+export function refusedText(names){
+ return names.length===1?t('This page does not accept the setting “{0}”, so it was not kept.',names[0])
+  :t('This page does not accept the settings {0}, so they were not kept.',names.map(name=>t('“{0}”',name)).join(t(', ')));
+}
 /** The settings a window left out when it opened, because its page no longer takes them. */
 export function leftOutText(names){return t('This page no longer accepts the setting “{0}”, so it was left out.',names.join(', '));}
 // Plaza's answers about the devices on Plaza (prompits/core/pipeline_access.py), said to the owner in the window's
@@ -93,7 +147,7 @@ export function requestFailure(detail){
   // A Terminal answer with its own plain sentence above (a snapshot that no longer matches its layout) reads as that
   // sentence, in the window's language; the window title and the Browser showed the raw answer.
   const known=failureMessage(detail);if(known)return t(known);
-  const setting=refusedSetting(detail);if(setting)return t('This page does not accept the setting “{0}”, so it was not kept.',setting);
+  const settings=refusedSettings(detail);if(settings)return refusedText(settings);
   if(detail==='Registered upstream is unavailable.')return t('An agent or Plaza is temporarily unreachable. Try again in a moment; the Plaza status at the top shows whether Plaza itself is connected.');
   // A panel the Terminal no longer has, usually because the Terminal restarted under this tab.
   // A panel the Terminal no longer has. Once this tab has seen its Terminal stop or restart, the notice at the top of the

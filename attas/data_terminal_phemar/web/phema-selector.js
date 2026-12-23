@@ -3,6 +3,7 @@ import {validateUIBundle,resolveUIMessage} from "./phema-i18n.js";
 import {createOwnerBusy} from './owner-busy.js';
 import {displayDateTime} from './time-display.js';
 import {TERMINAL_STORAGE as TERMINAL} from './phema-storages.js';
+import {componentName,componentState} from './failure-messages.js';
 // A Phema's panels and their places on its grid, as the chooser's diagram draws them.
 export function layoutOutline(phema){
  try{
@@ -17,6 +18,11 @@ const composition = phema => {
  if(parts?.length!==1)throw Error('A resolved selection Phema is required.');
  return parts[0];
 };
+// The owner answered an open with no Phema it resolved. The error carries its key, so where it shows (the chooser's
+// status line, a link's or a page's note) it reads in the viewer's language and redraws in another; `text`, where the
+// caller has it, also puts the message itself in that language, for a toast that shows only the message.
+const UNRESOLVED='The owner did not return a resolved Phema.';
+const unresolved=(text=key=>key)=>Object.assign(Error(text(UNRESOLVED)),{uiKey:UNRESOLVED,uiArgs:[]});
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);node.textContent=text;node.className=className;return node;};
 // A saved value on one line: a list joined with commas, an object's own entries as "name value".
 const shown=value=>Array.isArray(value)?value.map(shown).join(', '):value&&typeof value==='object'?Object.entries(value).map(([k,v])=>k+' '+shown(v)).join(', '):String(value??'');
@@ -90,7 +96,7 @@ export async function readStarterWorkspace({phema,request,toEntry,workspaceId,lo
   if(catalog?.schema!=='phemacast:selection-catalog/1'||!Array.isArray(catalog.items)||catalog.items.length>200)throw Error('The owner returned an invalid Phema list.');
   const open=async item=>{
    const value=await session.read(picker.openReference,{key:item.key,revision:item.revision,source_mode:'parameters',parameters:{}});
-   if(!value?.phema||value.resolved!==true||value.source_mode!=='parameters')throw Error('The owner did not return a resolved Phema.');
+   if(!value?.phema||value.resolved!==true||value.source_mode!=='parameters')throw unresolved();
    toEntry(value.phema);return value.phema;
   };
   const starters=catalog.items.filter(item=>item?.phemaId===STARTER_PHEMA&&item.available===true);
@@ -191,7 +197,7 @@ export async function openWorkspaceTemplate({phema,request,toEntry,workspaceId,t
     try{onProgress({index,total});}catch{}
     try{
      const value=await session.read(picker.openReference,{key:item.key,revision:item.revision,source_mode:'parameters',parameters:parameters||{}});
-     if(!value?.phema||value.resolved!==true||value.source_mode!=='parameters')throw Error('The owner did not return a resolved Phema.');
+     if(!value?.phema||value.resolved!==true||value.source_mode!=='parameters')throw unresolved();
      toEntry(value.phema);phemas.push({phema:value.phema,key:item.key});
     }catch(error){skipped.push(key);console.warn('Workspace template:',key,error.message);}
    }
@@ -216,8 +222,10 @@ async function ownerLibrary({phema,request,toEntry,workspaceId}){
 }
 
 // The agent libraries this account may use now, as the dialog's storage list names them (not this Terminal's own).
-// Why a library could not be asked, as the window reads it (the Terminal's own sentence, or the owner's).
-const reasonOf=error=>String(error?.message||error||'').slice(0,300);
+// Why a library could not be asked, as the window reads it (the Terminal's own sentence, or the owner's): by its key in
+// the viewer's language when the error carries one (as the chooser's notes say it), else its message as it came.
+const reasonOf=(error,text=key=>key)=>{const args=Array.isArray(error?.uiArgs)?error.uiArgs:[];
+ return String(error?.uiKey?String(text(error.uiKey,...args)).replace(/\{(\d+)\}/g,(match,i)=>args[i]??match):error?.message||error||'').slice(0,300);};
 /** A library that did not answer when nothing else offered what was asked: an error that names it
  * and says why, the site's "busy, try again in N s" included, instead of the "not offered" a null would turn into. */
 export function notAsked(failures){
@@ -259,12 +267,36 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
    const listed=await setup.session.read(setup.picker.catalogReference,{query:item.name});
    const entry=(listed?.items||[]).find(row=>row?.key===item.key);
    if(!entry)throw Error('That Phema is no longer in its library; search again.');
-   const value=await setup.session.read(setup.picker.openReference,{key:entry.key,revision:entry.revision,source_mode:'parameters',parameters});
-   if(!value?.phema||value.resolved!==true||value.source_mode!=='parameters')throw Error('The owner did not return a resolved Phema.');
-   toEntry(value.phema);
-   await onOpen({phema:value.phema,sourceMode:'parameters',target:'new',selectionKey:entry.key,...options});
+   await openEntry(setup,entry,options,parameters);
    return {name:item.name,library:item.library};
   }finally{setup.session.close().catch(()=>{});}
+ }
+ // The owner resolves one entry of its catalog through the library's open session, and the window opens it.
+ async function openEntry(setup,entry,options,parameters){
+  const value=await setup.session.read(setup.picker.openReference,{key:entry.key,revision:entry.revision,source_mode:'parameters',parameters});
+  if(!value?.phema||value.resolved!==true||value.source_mode!=='parameters')throw unresolved(text);
+  toEntry(value.phema);
+  await onOpen({phema:value.phema,sourceMode:'parameters',target:'new',selectionKey:entry.key,...options});
+ }
+ // Open a key in the one library whose owner is known (universal search's row names the agent that answered
+ // it): only that library is resolved and listed, and that same session opens it. Undefined when that
+ // library isn't among this account's, or answered without the key; the caller then asks every library.
+ async function openInOwnersLibrary({wanted,prefixes,storage,name,say,options,parameters}){
+  say('Finding {0} on {1}…',name||wanted,storage.name);
+  let setup=null,entry=null;
+  try{
+   try{
+    setup=await ownerLibrary({phema:await storage.selector(),request,toEntry,workspaceId:workspaceId()});
+    const listed=await setup.session.read(setup.picker.catalogReference,{query:''});
+    if(listed?.schema!=='phemacast:selection-catalog/1'||!Array.isArray(listed.items))throw Error('The owner returned an invalid Phema list.');
+    const items=listed.items.slice(0,200).filter(row=>typeof row?.key==='string'&&typeof row.name==='string'&&row.available!==false);
+    entry=prefixes.map(prefix=>items.find(row=>row.key===prefix+wanted)).find(Boolean);
+   }catch(error){throw notAsked([{library:storage.name,reason:reasonOf(error,text)}]);}  // as an open over every library says it
+   if(!entry)return undefined;
+   say('Opening {0}…',entry.name);
+   await openEntry(setup,entry,options,parameters);
+   return {name:entry.name,library:storage.name};
+  }finally{setup?.session.close().catch(()=>{});}
  }
  return {
  /** For an AI app (mcp_access.py search_phemas, open_phema): the Phemas each agent library lists for `query`, by
@@ -288,7 +320,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
      found.push({name:item.name,description:typeof item.description==='string'?item.description:'',library:storage.name,storage:storage.id,key:item.key,
       ...(Number.isFinite(Number(item.savedAt))&&Number(item.savedAt)>0?{savedAt:Number(item.savedAt)}:{}),
       ...(opened.has(storage.id+'\n'+item.key)?{lastOpened:Math.round(opened.get(storage.id+'\n'+item.key)/1000)}:{})});
-   }catch(error){unanswered.push(storage.name);failures.push({library:storage.name,reason:reasonOf(error)});}
+   }catch(error){unanswered.push(storage.name);failures.push({library:storage.name,reason:reasonOf(error,text)});}
    finally{setup?.session.close().catch(()=>{});}
   }
   // The chooser's order: newest opened or saved first, each library's own order after that, or by name if the person
@@ -314,9 +346,14 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   * openFromLibrary opens one. The key goes to the owner as its own catalog listed it. Null when none offers it.
   * `prefixes` narrows the catalogs tried, in order: a view's openPhema names the one its page is listed under. The owner
   * opens it with `parameters` (its page values), else with its defaults. */
- async openByKey({key,prefixes=['library:','template:'],storages=discover,options={},parameters={}}){
+ async openByKey({key,prefixes=['library:','template:'],storages=discover,options={},parameters={},owner=null,name='',onStep=null}){
   const wanted=String(key||'');
   if(!wanted)return null;
+  // `owner`: the agent whose search answered this key (universal search); `onStep(key,...args)` hears each step as it
+  // starts. A link or a Recent item knows only the key, and every library is asked as before.
+  const say=(...args)=>{try{onStep?.(...args);}catch{}};
+  const mine=owner?(await librariesOf(storages)).find(row=>row.id==='agent:'+owner):null;
+  if(mine){const opened=await openInOwnersLibrary({wanted,prefixes,storage:mine,name,say,options,parameters});if(opened!==undefined)return opened;}
   const {found,failures}=await this.searchLibraries({query:'',storages});
   const item=prefixes.map(prefix=>found.find(row=>row.key===prefix+wanted)).find(Boolean);
   // Not found while a library didn't answer (the site gateway refused it, say): its reason, never "not offered".
@@ -367,7 +404,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   const attribute=(node,name,key,item)=>{node.setAttribute(name,say(key,item));node.setAttribute('data-ui-attr-'+name,JSON.stringify({key,args:[]}));};
   const scoped=(node,bundle)=>{if(bundle)node.dataset.phemaUi=JSON.stringify(bundle);else delete node.dataset.phemaUi;};
   const dialog=el('dialog','','phema-selector');attribute(dialog,'aria-label','Phema layouts');
-  const busy=createOwnerBusy(dialog,{label:()=>say('Loading Phemas…')});
+  const busy=createOwnerBusy(dialog,{label:()=>say('Loading Phemas…'),elapsed:seconds=>say('{0} s',undefined,[seconds])});
   const header=el('header'),heading=label('strong',pick?'Choose a Phema to copy':'Phema layouts'),dismiss=el('button','×');
   dismiss.type='button';attribute(dismiss,'aria-label','Close dialog');header.append(heading,dismiss);
   const searchForm=el('form','','ps-search'),search=el('input'),find=label('button','Search'),refresh=el('button','↻');
@@ -416,6 +453,8 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   // Choosing a Phema opens nothing: no window to open it in, and one button that hands it over.
   if(pick){targetLabel.hidden=true;replaces.hidden=true;arrangeBox.hidden=true;open.replaceChildren(label('span','Use this Phema'));}
   let closed=false,opening=false,picked=false,selection,controls=[],mode,shot,chosen=null,savedRows=[],discovery=null,discovering=false;
+  // When the list began waiting for its places, and the timer that counts its seconds while it says so.
+  let loadingSince=0,loadingTick=null;
   // Plaza's lists on this account's own Phemas (who may see, open and change each), read once per dialog.
   const permissions=request('/api/phema-permissions').catch(()=>null);
   // Each library's default list as it last answered, kept as a hint for the next opening (see readListCache).
@@ -744,8 +783,9 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   // A local Phema (shipped by a component on this computer) is updated by the Terminal; a library one from its library.
   const savedItem=row=>({key:'saved:'+row.id,name:row.name||row.id,description:row.description||'',available:true,sourceModes:['parameters'],
    parameterSchema:{},saved:row,update:row.source?.kind==='local'?(row.update?{local:true,revision:row.update.revision}:null):newer(row),
-   // A page of this computer whose component is not installed here (phema_library.not_installed).
-   ...(row.installed===false?{notInstalled:true}:{}),
+   // A page of this computer that is missing something here (phema_library.page_marks): this version doesn't include
+   // it, it isn't for this computer, its component isn't installed, or its component isn't ready.
+   ...(['not-offered','not-here','not-installed','not-ready'].includes(row.missing?.reason)?{missing:row.missing}:{}),
    ...(row.extensions?{extensions:row.extensions}:{})});
   // Local matches what a Phema is called, as kept and as shown in the window's language.
   const matches=(item,query)=>{const q=query.toLocaleLowerCase();return !q||[item.name,item.description,say(item.name,item),item.description?say(item.description,item):'']
@@ -770,16 +810,32 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   async function keep(item,parameters){
    const {picker,session}=await storageOf.get(item).setup;
    const value=await session.read(picker.openReference,{key:item.key,revision:item.revision,source_mode:'parameters',parameters});
-   if(!value?.phema||value.resolved!==true)throw Error('The owner did not return a resolved Phema.');
+   if(!value?.phema||value.resolved!==true)throw unresolved(text);
    toEntry(value.phema);
    await request('/api/kept-phemas',{method:'PUT',body:{phema:value.phema,key:item.key,revision:Number(item.revision)||1,name:item.name,description:item.description||''}});
    await loadSaved();renderList();
+  }
+  // What a kept page of this computer is missing here, said on its own: the component by its name in the window's
+  // language, its state in the words of Retis MAS Manager's page.
+  const missingBadge=item=>({'not-offered':'Not in this version','not-here':'Not on this computer','not-installed':'Not installed'})[item.missing.reason]
+   ||componentState(item.missing.state);
+  function missingNote(item){
+   const {reason,names,state}=item.missing,name=componentName(names,'',lang());
+   if(reason==='not-offered')return label('p','This version no longer includes this page. You can remove it from this Terminal.','ps-error ps-missing-note');
+   if(reason==='not-here')return label('p','This page is not available on this computer. You can remove it from this Terminal.','ps-error ps-missing-note');
+   if(!name)return el('span');
+   if(reason==='not-installed')return label('p','Install {0} in Retis MAS Manager.','ps-error ps-missing-note',undefined,[name]);
+   if(state==='stopped')return label('p','{0} is stopped in Retis MAS Manager. Start it there.','ps-error ps-missing-note',undefined,[name]);
+   // Its state in the window's language, kept as a message so a change of language says it again.
+   const word=componentState(state),note=label('p','{0} is not ready in Retis MAS Manager ({1}). Check it there.','ps-error ps-missing-note',undefined,[name,say(word)]);
+   note.dataset.uiArgs=JSON.stringify([name,{uiMessage:word,args:[]}]);
+   return note;
   }
   // Keeping a library's Phema here, or updating, opening and removing one kept here.
   function keepTools(item){
    const tools=el('div','','ps-keep');
    if(item.saved){
-    if(item.notInstalled)tools.append(label('p','Its component is not installed on this computer. Install it in Retis MAS Manager if it is listed there, or remove this page.','ps-error ps-not-installed-note'));
+    if(item.missing)tools.append(missingNote(item));
     tools.append(label('p','Kept in this Terminal; it opens without asking the catalog.','ps-description'));
     if(item.update?.local){const update=label('button','Update');update.type='button';
      update.onclick=busy.bind(update,async()=>{try{await request('/api/kept-phemas/'+encodeURIComponent(item.saved.id)+'/update',{method:'POST',body:{}});put(status,'Updated in this Terminal');await loadSaved();renderList();}catch(error){report(error);}});tools.append(update);}
@@ -806,7 +862,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
    if(item.saved?.source?.kind==='block')head.append(label('span','Block','ps-source'));
    // An update says so beside the name, so a row stays two lines: its name, then its description.
    if(item.update)head.append(label('span','Update available','ps-badge'));
-   else if(item.notInstalled){head.append(label('span','Not installed','ps-badge ps-missing'));button.classList.add('ps-not-installed');}
+   else if(item.missing){head.append(label('span',missingBadge(item),'ps-badge ps-missing'));button.classList.add('ps-not-installed');}
    button.append(head);
    if(typeof item.description==='string'&&item.description.trim()){button.append(label('small',item.description,'',item));attribute(button,'title',item.description,item);}
    button.onclick=()=>{if(pending&&!sameEntry(pending.item,item))pending.settle(quiet());picked=true;show(item);};
@@ -815,9 +871,12 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   function paintStatus(){
    if(closed)return;
    const included=states.filter(s=>s.included),count=included.reduce((n,s)=>n+s.items.length,0);
+   const loading=!!included.length&&!count&&(included.some(s=>s.phase==='loading')||discovering);
+   if(!loading){loadingSince=0;clearInterval(loadingTick);loadingTick=null;}
+   else{loadingSince||=Date.now();loadingTick??=setInterval(paintStatus,1000);}
    if(!included.length)put(status,'Choose where to search.');
    else if(count)put(status,'{0} Phemas',undefined,[String(count)]);
-   else if(included.some(s=>s.phase==='loading')||discovering)put(status,'Loading Phemas…');
+   else if(loading)put(status,'Loading Phemas… {0} s',undefined,[String(Math.floor((Date.now()-loadingSince)/1000))]);
    // A place that could not be searched (its reason is in the note beside this) leaves "none" unknown there.
    else if(discovery||included.some(s=>s.phase==='failed'))put(status,'No matching Phemas in the places that answered.');
    else put(status,'No matching Phemas.');
@@ -1007,7 +1066,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
     const value=await session.read(picker.openReference,{key:item.key,revision:item.revision,source_mode:mode.value,parameters:snapshot?openedWith(snapshot,item.parameterSchema):parameters})
      .catch(error=>{throw error?.uiKey?Object.assign(error,{beside:true}):error;});
     if(closed)return;
-    if(!value?.phema||value.resolved!==true||!['parameters','snapshot'].includes(value.source_mode))throw Error('The owner did not return a resolved Phema.');
+    if(!value?.phema||value.resolved!==true||!['parameters','snapshot'].includes(value.source_mode))throw unresolved(text);
     toEntry(value.phema);
     await onOpen({phema:value.phema,sourceMode:value.source_mode,target:target.value,selectionKey:item.key,...(snapshot?{snapshotId:snapshot.id}:{}),...placed});noteOpened(item);dialog.close();
    }catch(error){stop();notOpen(error);}finally{stop();opening=false;update();}
@@ -1016,7 +1075,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   searchForm.onsubmit=event=>{event.preventDefault();load();};
   refresh.onclick=()=>{if(typeof storages!=='function'||phema){load();return;}searchStorage(states[0]);discover();};dismiss.onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{
-   closed=true;active=null;pending?.settle(quiet());unwatch?.();busy.dispose();dialog.remove();
+   closed=true;clearInterval(loadingTick);active=null;pending?.settle(quiet());unwatch?.();busy.dispose();dialog.remove();
    for(const state of states){clearTimeout(state.slow);state.setup?.then(({session})=>session.close()).catch(error=>console.error('Selection cleanup:',error.message));}
   },{once:true});
   if(!document.querySelector('link[data-phema-selector-style]')){const link=document.createElement('link');link.rel='stylesheet';link.href=new URL('./phema-selector.css',import.meta.url).href;link.dataset.phemaSelectorStyle='true';document.head.append(link);}

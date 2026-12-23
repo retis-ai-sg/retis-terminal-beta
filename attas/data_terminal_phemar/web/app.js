@@ -12,6 +12,9 @@ import {openBrowserLanguageDialog,openLanguageChoice} from './browser-language.j
 import {closeOnOutsideClick} from './dialog-dismiss.js';
 import {redrawKeepingFocus} from './redraw-keeping-focus.js';
 import {ui as uiHTML,label,attribute,message,t,applyUI,validLocale,setUIAttribute,setLocale,scopedTranslate,currentLocale} from './i18n.js';
+import {keepAboveDialogs,writeAboveDialogs} from './above-dialogs.js';
+// The toast shows over any open dialog: while it shows, it is drawn inside the topmost one (above-dialogs.js).
+const toastNode=document.getElementById('toast'),toastAbove=keepAboveDialogs(toastNode,{shown:()=>toastNode.classList.contains('visible')});
 // A workspace keeps the default name as saved and shows it in the window's language.
 const DEFAULT_WORKSPACE='Research desk';
 const workspaceName=w=>w?.name===DEFAULT_WORKSPACE?t(DEFAULT_WORKSPACE):(w?.name||'');
@@ -29,8 +32,11 @@ import {captureOperationDrafts,restoreOperationDrafts} from './operation-form-dr
 const operationDraftScopes=new WeakMap();
 import {normalizeInstrumentOverrides,browserSymbol} from './browser-instruments.js';
 import {providerOrigin,consultantURL} from './host-context.js';
-import {runtime, accountName, connect, api, scopedStorage, statusHTML, settingsHTML, syncBrowsers, setBrowserLanguage, browserState, browserCompany, panelHTML, loadCatalog, discussionHTML, remoteIdOf, releaseBrowser, followBrowser, setBrowserParameters, browserSaved} from './connected.js';
-import {installAICommands,askToSpend,askToAllow,askToConfirm,undoToast,viewUndo,titleIn,viewPanel} from './ai-commands.js';
+import {runtime, accountName, connect, api, scopedStorage, statusHTML, settingsHTML, syncBrowsers, setBrowserLanguage, browserState, browserCompany, panelHTML, loadCatalog, discussionHTML, remoteIdOf, releaseBrowser, followBrowser, setBrowserParameters} from './connected.js';
+import {installAICommands,newPageName,askToSpend,askToAllow,askToConfirm,undoToast,viewUndo,titleIn,viewPanel} from './ai-commands.js';
+import {startPageSocket,pageSocket,socketURL} from './page-socket.js';
+import {browserKey} from './browser-key.js';
+import {terminalPresence} from './terminal-presence.js';
 import {mountedAgentViews} from './agent-view-renderer-adapter.js';
 import {createUnsavedWork,guardLeaving} from './unsaved-work.js';
 import {confirmClose,confirmRemove} from './unsaved-prompt.js';
@@ -76,7 +82,7 @@ const phemaWindows=createPhemaWindows({read:()=>runtime.settings?.preferences?.p
 const phemaSelector=installPhemaSelector({request:api,toEntry:phemaToEntry,workspaceId:()=>currentWorkspace().id,text:t,onOpen:args=>openChosenPhema(args),previews:layoutPreviews,trustOwner,
  // A workspace on this canvas showing one page maximized, where Arrange windows tiles the others out of sight (#760).
  singlePage:()=>!RETIS&&!SEPARATE()&&ui.focus===true&&ui.browsers.length>0,
- storages:()=>agentStorages({request:api,toEntry:phemaToEntry,workspaceId:()=>currentWorkspace().id}),preference:chooserPreference,
+ storages:()=>agentStorages({request:api,toEntry:phemaToEntry,workspaceId:()=>currentWorkspace().id,text:t}),preference:chooserPreference,
  // The libraries' lists as last shown, for this Terminal tab only; each opening asks the libraries again and replaces them.
  cache:{read:()=>chooserLists().getItem('phema-chooser-lists'),write:value=>chooserLists().setItem('phema-chooser-lists',value)}});
 // In Separate windows the chooser opens in a new Retis Window each time, and a window's own session store is a copy
@@ -186,7 +192,8 @@ function forwardTabValues(values){
   const id=crypto.randomUUID();
   return bus.request('tab-values',{id,key:retisKey,values},'tab-values-taken',{match:m=>m.id===id,timeoutMs:30000}).then(answer=>{
     if(!answer)throw new Error(t('Its Terminal window did not take the change. Try again.'));
-    if(!answer.ok)throw new Error(String(answer.error||''));
+    // A value the page refused: its keys, with the values that page has now.
+    if(!answer.ok)throw Object.assign(new Error(String(answer.error||'')),answer.refused?{refused:answer.refused,values:answer.values}:{});
     return answer.values;
   });
 }
@@ -240,7 +247,7 @@ if(HOST){
   const rects=selector=>[...document.querySelectorAll(selector)].map(node=>node.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0)
     .map(r=>[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)]);
   const regions=()=>{
-    timer=0;const bar=':is(.retis-body .browser-chrome,.retis-toolbar)',drag=rects(bar);
+    timer=0;const bar=':is(.retis-body .browser-chrome,.retis-toolbar,.phema-selector.fills-window>header)',drag=rects(bar);
     const controls=drag.length?[...document.querySelectorAll(`${bar} :is(button,a,select,input,textarea,label,form,[role=button],[contenteditable])`)]:[];
     const noDrag=controls.map(node=>node.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0).map(r=>[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)]);
     // Which control each is (its action), for the app's own checks.
@@ -331,7 +338,10 @@ function createBrowser(command,customLayout=null){
 function openWorkspacePhema(entry){
   let browser=ui.browsers.find(b=>b.customLayout?.id===entry.id),maximized=true;
   if(!browser){
-    if(ui.browsers.length>=12)throw new Error('Close a browser before opening '+entry.name+'.');
+    // Its name, in the viewer's language when the Phema carries one, says which Phema waits: an agent's operation may open
+    // it on its own (phemacast:open-result). The key goes with it, so a place that shows it can redraw it.
+    if(ui.browsers.length>=12){const name=resolveUIMessage([uiBundle(entry)],currentLocale(),String(entry.name||entry.design?.title||''),(_locale,key)=>t(key));
+     throw Object.assign(new Error(t('Close a browser before opening {0}.',name)),{uiKey:'Close a browser before opening {0}.',uiArgs:[name]});}
     browser=createBrowser('CONTENT',entry);browser.sourceMode='parameters';
     // An entry opens maximized, unless the viewer last left its window somewhere else.
     const saved=placeRemembered(browser);if(saved){maximized=saved.maximized;ui.arrange=false;}
@@ -414,7 +424,7 @@ async function openStarterWorkspace(){
     const plaza=(()=>{try{return new URL(runtime.plaza.url).host;}catch{return 'Plaza';}})();
     const starter=await workspaceLauncher.openPreferred({name:'App Consultant',where:plaza,
       resolve:(entry,say)=>{owner=entry.name||owner;say?.('Asking {0} for the starter workspace…',owner);
-        return resolveWorkspaceEntry({entry,request:api,toEntry:phemaToEntry,workspaceId:workspace.id});},
+        return resolveWorkspaceEntry({entry,request:api,toEntry:phemaToEntry,workspaceId:workspace.id,text:t});},
       present:(detail,say)=>readStarterWorkspace({phema:detail.phema,request:api,toEntry:phemaToEntry,workspaceId:workspace.id,
         locale:document.documentElement.lang||'en',limit:12,
         onProgress:({name,index,total})=>say?.('Reading {0} from {1} ({2} of {3})…',name||owner,owner,String(index),String(total))})});
@@ -547,7 +557,9 @@ function submitWorkspaceName(form, create) {
 }
 const active = () => ui.browsers.find(b => b.id === ui.activeId);
 // Every pop-up is also kept in the notification centre, except passing ones such as waiting seconds ({keep:false}).
-function toast(message,{keep=true}={}) { $('#toast').textContent = message; $('#toast').classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => $('#toast').classList.remove('visible'), 3500); if(keep)recordNotice(message); }
+// It goes where it will be read first (inside an open dialog) and takes its words there, a frame later when it had to
+// move, so a screen reader announces them (above-dialogs.js writeAboveDialogs); its words and its showing come together.
+function toast(message,{keep=true}={}) { writeAboveDialogs(toastNode,()=>{ toastNode.textContent = message; toastNode.classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => toastNode.classList.remove('visible'), 3500); }); if(keep)recordNotice(message); }
 
 function canvasBounds() {
   const canvas = $('.window-canvas');
@@ -1168,7 +1180,9 @@ if(STRIP||HOST&&!RETIS){
     const menus=[...document.querySelectorAll('.retis-toolbar :is(.arrange-panel,[data-window-menu-list]:not([hidden]),details[open]>:not(summary),.terminal-command-panel),.universal-search')];
     const card=document.querySelector(AI_CARDS),row=Math.ceil(document.querySelector('.retis-toolbar')?.getBoundingClientRect().bottom||TOOLBAR_HEIGHT);
     // The card sits under the row, not in the middle of the strip (its style isn't watched, so this doesn't come back).
-    if(card){card.style.top=row+12+'px';card.style.transform='translateX(-50%)';}
+    // The Allow card is never taller than the strip can grow to: its words scroll, and Allow and Deny stay in view.
+    if(card){card.style.top=row+12+'px';card.style.transform='translateX(-50%)';
+      if(card.matches('[data-ai-app-request]'))card.style.maxHeight=Math.max(120,(screen.availHeight||800)-20-row-24)+'px';}
     const want=document.querySelector('dialog[open]')?Math.min(760,(screen.availHeight||800)-20)
       :card?Math.min((screen.availHeight||800)-20,Math.ceil(row+12+card.getBoundingClientRect().height+12))
       :menus.length?Math.min((screen.availHeight||800)-20,Math.ceil(Math.max(...menus.map(m=>m.getBoundingClientRect().bottom)))+12):0;
@@ -1417,7 +1431,12 @@ function renderRequirements(def) {
 
 // One search over every Phema storage; one that does not answer gets a note while the others' Phemas still open.
 function requestWorkspaceSearch(command='',target='new',current=null){closeModal();previews.capture(true).catch(()=>{});
- try{return phemaSelector.open({target,current});}catch(error){toast(error.message);}}
+ try{
+  const dialog=phemaSelector.open({target,current});
+  // A new Retis Window that has no Phema yet is its chooser: the chooser fills it, with no frame around it.
+  if(CHOOSE&&!ui.browsers.length)dialog?.classList?.add('fills-window');
+  return dialog;
+ }catch(error){toast(error.message);}}
 // The open layout's Phema and its current parameter values, so Change layout starts from them.
 function currentLayout(b){
  const entry=b?.customLayout;if(!entry?.id)return null;
@@ -1534,8 +1553,9 @@ const universalSearch=installUniversalSearch({request:api,text:t,notice:toast,
  actions:()=>[{id:'new',title:'New Data Browser',keywords:['open','phema']},{id:'workspaces',title:'Workspaces'},{id:'settings',title:'Terminal settings',keywords:['preferences']},
   {id:'plaza',title:'Plaza account',keywords:['sign in','points']},{id:'agent-workspaces',title:'Agent workspaces'},{id:'save-current-workspace',title:'Save current workspace'},
   {id:'send-feedback',title:'Send feedback'}],
- openPage:async({key,parameters={}})=>{const at=String(key||'').indexOf(':'),clear=openingIndicator(t,'Opening Phema…');
-  try{if(!await phemaSelector.openByKey({key:key.slice(at+1),prefixes:[key.slice(0,at+1)],parameters,options:{arrange:false}}))throw new Error(t('That page is no longer in its library; search again.'));}finally{clear();}},
+ // A row names the owner that answered it (`from`), so only that library is asked and the step shows while it waits (#331).
+ openPage:async({key,parameters={},from=null,name=''})=>{const at=String(key||'').indexOf(':'),clear=openingIndicator(t,'Opening Phema…');
+  try{if(!await phemaSelector.openByKey({key:key.slice(at+1),prefixes:[key.slice(0,at+1)],parameters,owner:from,name,onStep:clear.say,options:{arrange:false}}))throw new Error(t('That page is no longer in its library; search again.'));}finally{clear();}},
  openAgent:({name})=>workspaceLauncher.open({query:name}),
  fallback:query=>workspaceLauncher.open({query}),after:()=>closeTerminalCommands()});
 function runCommand(command){return universalSearch.submit(String(command||'').trim());}
@@ -1839,7 +1859,12 @@ document.addEventListener('click',async event=>{
 });
 document.addEventListener('change',async event=>{
  if(!event.target.matches('[data-workspace-import]'))return;
- try{const f=event.target.files[0];if(!f||f.size>500000)throw new Error('Workspace must be smaller than 500 KB.');const doc=JSON.parse(await f.text());if(ui.workspaces.length>=32)throw new Error('Workspace limit reached.');if(doc.contract!=='attas.workspace/1')throw new Error('Unsupported workspace format.');const w=doc.workspace;if(!Array.isArray(w.browsers)||w.browsers.length>12)throw new Error('Invalid browser list.');const browsers=w.browsers.map(b=>{const unsupported=b.unsupportedLayout||(b.customLayout&&!normalizeLayoutEntry(b.customLayout)?b.customLayout:null);return {...createBrowser(typeof b.command==='string'?b.command:'AAPL',unsupported?null:b.customLayout),uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null,frame:b.frame&&['x','y','width','height'].every(k=>Number.isFinite(b.frame[k])&&b.frame[k]>=0)?b.frame:null,range:['1D','1W','1M','3M','1Y'].includes(b.range)?b.range:'1M',messages:normalizeMessages(b.messages),discussionDrafts:normalizeDiscussionDrafts(b.discussionDrafts),interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs,layoutPublication:b.layoutPublication,consultantId:b.consultantId,unsupportedLayout:unsupported};});const imported={id:crypto.randomUUID(),name:String(w.name||'Imported workspace').slice(0,60),browsers,activeId:browsers[0]?.id,focus:false,arrange:false,updatedAt:Date.now()};while(ui.workspaces.some(x=>x.name===imported.name))imported.name+=' copy';captureWorkspace();ui.workspaces.push(imported);selectWorkspace(imported);render();renderModal();}catch(error){toast(error.message);}
+ // Why a file can't be imported is a catalog sentence, in the viewer's language; never the browser's own error text (a
+ // file that can't be read, one that isn't JSON, JSON with no workspace in it, or any other shape that isn't one).
+ let imported;
+ try{const f=event.target.files[0];if(!f||f.size>500000)throw new Error(t('Workspace must be smaller than 500 KB.'));let text;try{text=await f.text();}catch{throw new Error(t("This file couldn't be read."));}let doc;try{doc=JSON.parse(text);}catch{throw new Error(t("This file isn't a workspace. Choose a file saved with “Export workspace”."));}if(ui.workspaces.length>=32)throw new Error(t('Workspace limit reached.'));if(doc?.contract!=='attas.workspace/1')throw new Error(t('Unsupported workspace format.'));const w=doc.workspace;if(!w||typeof w!=='object'||Array.isArray(w))throw new Error(t("This file isn't a workspace. Choose a file saved with “Export workspace”."));if(!Array.isArray(w.browsers)||w.browsers.length>12)throw new Error(t('Invalid browser list.'));const browsers=w.browsers.map(b=>{const unsupported=b.unsupportedLayout||(b.customLayout&&!normalizeLayoutEntry(b.customLayout)?b.customLayout:null);return {...createBrowser(typeof b.command==='string'?b.command:'AAPL',unsupported?null:b.customLayout),uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null,frame:b.frame&&['x','y','width','height'].every(k=>Number.isFinite(b.frame[k])&&b.frame[k]>=0)?b.frame:null,range:['1D','1W','1M','3M','1Y'].includes(b.range)?b.range:'1M',messages:normalizeMessages(b.messages),discussionDrafts:normalizeDiscussionDrafts(b.discussionDrafts),interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs,layoutPublication:b.layoutPublication,consultantId:b.consultantId,unsupportedLayout:unsupported};});imported={id:crypto.randomUUID(),name:String(w.name||'Imported workspace').slice(0,60),browsers,activeId:browsers[0]?.id,focus:false,arrange:false,updatedAt:Date.now()};}
+ catch(error){toast(error?.constructor===Error?error.message:t("This file isn't a workspace. Choose a file saved with “Export workspace”."));return;}  // the sentences above are plain Errors; what the browser throws isn't shown
+ while(ui.workspaces.some(x=>x.name===imported.name))imported.name+=' copy';captureWorkspace();ui.workspaces.push(imported);selectWorkspace(imported);render();renderModal();
 });
 
 document.addEventListener('browser:interaction',()=>persist());
@@ -2096,7 +2121,7 @@ const aiCommands={
   if(value&&typeof value==='object'&&!Array.isArray(value)&&Object.hasOwn(value,'undo')){value={...value};delete value.undo;}
   if(undo&&by)undoToast({text:t('{0} changed {1}.',by,title),onUndo:undo.parameters?async()=>{
    const now=b.parameterValues||{},patch={...before};for(const key of Object.keys(now))if(!Object.hasOwn(before,key))patch[key]=null;
-   try{setCompositionViewParameters(view.root,patch);}catch(error){toast(error.message);return;}
+   try{await setCompositionViewParameters(view.root,patch);}catch(error){toast(error.message);return;}
    document.querySelector('[data-action="reload-phema"][data-id="'+CSS.escape(b.id)+'"]')?.click();
   }:async()=>{
    try{await view.handle.action(undo.action,undo.input,{timeoutMs:120000});}catch(error){toast(error.message);}
@@ -2188,7 +2213,7 @@ const aiCommands={
   await aiSave(by);return aiDescribe();
  },
 };
-if(!RETIS)installAICommands({api,signedIn:()=>!!runtime.user&&!!terminalWindow(),run:(kind,args,by,options)=>{
+const pageCommands=RETIS?null:installAICommands({api,signedIn:()=>!!runtime.user&&!!terminalWindow(),socket:pageSocket,run:(kind,args,by,options)=>{
  if(!Object.hasOwn(aiCommands,kind))throw new Error('This Terminal does not know that command.');
  // A Browser shown in a Retis Window answers in that window, with the same command (window-bus.js).
  const own=RELAYED.has(kind)&&args?.window?ui.browsers.find(b=>ownWindow(b)&&(b.id===args.window||retisRemote.get(b.previewId)===args.window)):null;
@@ -2201,6 +2226,20 @@ if(!RETIS)installAICommands({api,signedIn:()=>!!runtime.user&&!!terminalWindow()
  if(front)return relayCommand(front,kind,args,by,options);
  return aiCommands[kind](args,by,options);
 },withdrawn:by=>toast(t('{0} stopped waiting, so nothing was done.',by||t('An AI app')))});
+// One WebSocket per page for what it would hold open over HTTP: this window's AI commands (not a Retis Window's, which
+// takes none) and its Phema windows' live rows (page-socket.js). It opens once the page is signed
+// in and holds its window; until then, and while it can't open, the page uses the HTTP routes as before.
+// A page served another way (a proxy's path, or an app's own scheme) keeps the HTTP routes.
+if(/^https?:$/.test(location.protocol)&&!location.pathname.startsWith('/phemar-proxy/')){
+ const socketPage=pageCommands?.page||newPageName();
+ startPageSocket({url:()=>socketURL(location,terminalWindow()),
+  hello:()=>({window:terminalWindow(),browserKey:browserKey(),page:socketPage,visible:document.visibilityState!=='hidden',commands:!!pageCommands}),
+  allowed:()=>!!runtime.user&&!!terminalWindow()&&!windowHandedOver()&&terminalPresence()!=='moved',
+  onCommand:command=>pageCommands?.take(command),
+  // As for a 401: one ordinary request says whether the window is signed out, and signs the page out if it is.
+  onSignedOut:()=>{api('/api/settings').catch(()=>{});}});
+ onWindowHandedOver(()=>pageSocket()?.stop());
+}
 
 // Retis Windows (window-bus.js). The Terminal page opens them, answers them and keeps watch on which are still open;
 // a Retis Window shows its one Browser, sends its changes back and runs the AI app commands that are about it.
@@ -2558,8 +2597,8 @@ if(RETIS){
   bus.on('tab-values',async({id,key,values})=>{
     if(typeof id!=='string'||!values||typeof values!=='object'||Array.isArray(values)||windowHandedOver())return;
     const b=poppedTab(key)?.b||ui.browsers.find(x=>x.id===dockedTabs.get(key));
-    try{setBrowserParameters(b?.id,values);await browserSaved(b.id);bus.send('tab-values-taken',{id,ok:true,values:b.parameterValues||{}});}
-    catch(error){bus.send('tab-values-taken',{id,ok:false,error:String(error?.message||error)});}
+    try{await setBrowserParameters(b?.id,values);bus.send('tab-values-taken',{id,ok:true,values:b.parameterValues||{}});}
+    catch(error){bus.send('tab-values-taken',{id,ok:false,error:String(error?.message||error),...(error?.refused?{refused:error.refused,values:b?.parameterValues||{}}:{})});}
   });
   // A role workspace chosen in a Retis Window opens here, as a new workspace; checked again as the chooser checked it.
   bus.on('open-template',({id,template,bundles})=>{
@@ -2637,7 +2676,7 @@ async function openedEntry(detail){
  const entry={phema:detail.phema,source_mode:detail.sourceMode};
  if(!workspaceEntryReference(entry))return detail;
  const clear=openingIndicator(t,'Opening workspace…');
- try{return {...detail,...await resolveWorkspaceEntry({entry,request:api,toEntry:phemaToEntry,workspaceId:currentWorkspace().id})};}
+ try{return {...detail,...await resolveWorkspaceEntry({entry,request:api,toEntry:phemaToEntry,workspaceId:currentWorkspace().id,text:t})};}
  catch(error){toast(error.message);return detail;}
  finally{clear();}
 }
@@ -2646,7 +2685,7 @@ async function openedEntry(detail){
 document.addEventListener('phemacast:open-result',async event=>{
  try{
   let {phema,sourceMode}=event.detail||{};
-  if(!phema||!['parameters','snapshot'].includes(sourceMode))throw new Error('Resolved owner Phema required.');
+  if(!phema||!['parameters','snapshot'].includes(sourceMode))throw new Error(t('Resolved owner Phema required.'));
   ({phema,sourceMode}=await openedEntry({phema,sourceMode}));
   const next=phemaToEntry(phema),browser=openWorkspacePhema(next);
   browser.customLayout=toComposableEntry(normalizeLayoutEntry(next));
@@ -2681,7 +2720,7 @@ async function appConsultantEntry(request=api){
   if(!Array.isArray(value?.entries))throw new Error(t('Workspace discovery returned an invalid response.'));
   const matches=value.entries.filter(e=>typeof e?.name==='string'&&e.name.trim().toLocaleLowerCase()==='app consultant'&&e.source_mode==='parameters'&&e.phema);
   if(matches.length!==1)throw new Error(matches.length?t('More than one matching owner entry is available. Choose it in Agent workspaces.'):'App Consultant: '+t('No accessible owner entry is available.'));
-  return resolveWorkspaceEntry({entry:matches[0],request,toEntry:phemaToEntry,workspaceId:currentWorkspace().id});
+  return resolveWorkspaceEntry({entry:matches[0],request,toEntry:phemaToEntry,workspaceId:currentWorkspace().id,text:t});
 }
 const roleText=(item,text)=>resolveUIMessage(item.bundles||[],currentLocale(),text,(_locale,key)=>key);
 function roleWorkspacesHTML(){
@@ -2786,13 +2825,15 @@ async function openTemplateWorkspace({template,bundles=[]}){
 }
 // The generic selector returns only an explicitly chosen, owner-resolved Phema.
 async function openSelectedPhema({phema,sourceMode,target,snapshotId=null,selectionKey=null,arrange,frame=null}){
- if(!phema||!['parameters','snapshot'].includes(sourceMode))throw new Error('Resolved owner Phema required.');
+ // In the viewer's language for the toasts, and with their keys, so the chooser's status line redraws them in another language.
+ if(!phema||!['parameters','snapshot'].includes(sourceMode))throw Object.assign(new Error(t('Resolved owner Phema required.')),{uiKey:'Resolved owner Phema required.',uiArgs:[]});
  // Snapshot mode opens this account's own saved Browser snapshot, chosen in New Data Browser.
- if(sourceMode==='snapshot'&&!/^[a-f0-9]{64}$/.test(snapshotId||''))throw new Error('Choose a saved snapshot.');
+ if(sourceMode==='snapshot'&&!/^[a-f0-9]{64}$/.test(snapshotId||''))throw Object.assign(new Error(t('Choose a saved snapshot.')),{uiKey:'Choose a saved snapshot.',uiArgs:[]});
  ({phema,sourceMode}=await openedEntry({phema,sourceMode}));
  // A Retis Window shows one Browser: what it opens takes its place.
  const previous=target==='current'||(RETIS&&ui.browsers.length)?active()||ui.browsers[0]||null:null;
- if(!previous&&ui.browsers.length>=12)throw new Error('Close a browser before opening another.');
+ // In the viewer's language for the toasts, and with its key, so the chooser's status line redraws it in another language.
+ if(!previous&&ui.browsers.length>=12)throw Object.assign(new Error(t('Close a browser before opening another.')),{uiKey:'Close a browser before opening another.',uiArgs:[]});
  const entry=phemaToEntry(phema),browser=createBrowser('CONTENT',entry);
  // Opening it is the request for its data; panels that wait for ↻ load once (never saved).
  browser.sourceMode=sourceMode;browser.contentSnapshotId=sourceMode==='snapshot'?snapshotId:null;browser.loadOnOpen=sourceMode==='parameters';

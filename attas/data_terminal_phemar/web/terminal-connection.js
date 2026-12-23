@@ -9,8 +9,13 @@ let busy=false,timer=null;
 // that chose it signs itself in once Plaza approves; other windows still choose Sign in. The mark is this tab's
 // own, discardable UI state.
 const WANT='plaza-signin-wanted';
+// The mark signs this window in only when Plaza approves a request this page saw still open. A
+// mark left from an earlier request, or one set while this Terminal was already approved, signs nobody in: Sign in
+// names its account, and Use another account opens the form.
+const OPEN=['draft','pending','scheduled'];
+let waited=false;
 const wanted=()=>{try{const at=Number(sessionStorage.getItem(WANT));return !!at&&Date.now()-at<86400000;}catch{return false;}};
-const want=on=>{try{on?sessionStorage.setItem(WANT,String(Date.now())):sessionStorage.removeItem(WANT);}catch{}};
+const want=on=>{waited=false;try{on?sessionStorage.setItem(WANT,String(Date.now())):sessionStorage.removeItem(WANT);}catch{}};
 // The tab opens inside the click, before Plaza answers, so a pop-up blocker lets it through.
 let plazaTab=null;
 function openPlazaTab(){try{const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;return tab;}catch{return null;}}
@@ -69,6 +74,8 @@ function render(state,panel,status,button){
   // account uses Use another account.
   const account=state.status==='approved'?state.signInAccount??state.ownerEmail:null;
   const signInAs=panel.matches('[data-plaza-access]')&&!state.blocked?account:null;
+  // Sign in never uses an account it can't name: an approved login Plaza gave no name for signs in with the form.
+  const unnamed=state.status==='approved'&&!account;
   // Plaza refused this window's latest sign-in, or signed the window out, for a reason of its own (an account the
   // Plaza owner blocked): that reason leads the panel in place of this Terminal's own access step.
   const refused=panel.matches('[data-plaza-access]')&&!state.blocked&&(refusedHere?{title:'Plaza refused this sign-in',reason:refusedHere}
@@ -94,9 +101,10 @@ function render(state,panel,status,button){
   }
   // A signed-out window signs in here, with the account and password typed into the Terminal (password-signin.js).
   const actions=panel.querySelector('[data-access-actions]');
-  const typed=!!actions&&panel.matches('[data-plaza-access]')&&!state.blocked&&!state.offline&&REQUEST.includes(state.status);
-  if(typed&&state.status!=='not-requested'&&!refused)parts.push(t('Sign in to request access again.'));
-  if(state.notifications?.some(x=>x.status==='retrying'))parts.push(t('Email delayed; Plaza will retry.'));
+  const typed=!!actions&&panel.matches('[data-plaza-access]')&&!state.blocked&&!state.offline&&(REQUEST.includes(state.status)||unnamed);
+  if(typed&&REQUEST.includes(state.status)&&state.status!=='not-requested'&&!refused)parts.push(t('Sign in to request access again.'));
+  // The access request's mail went to its approver: only a request still waiting says it is delayed.
+  if(state.status==='pending'&&state.notifications?.some(x=>x.status==='retrying'))parts.push(t('Email delayed; Plaza will retry.'));
   if(state.checking)parts.push(t('Checking with Plaza…'));
   status.textContent=parts.filter(Boolean).join(' ');
   button.textContent=signInAs?t('Sign in as {0}',signInAs):t(stage.action,plazaHost());button.dataset.stage=state.status;
@@ -119,7 +127,7 @@ function render(state,panel,status,button){
     if(!actions)status.append(' ',link);else if(state.status==='draft')button.before(link);else button.after(link);
   }
   // Other accounts sign in only once this Terminal is approved.
-  if(actions&&state.status==='approved'&&!opened){
+  if(actions&&state.status==='approved'&&!opened&&!typed){
     const other=document.createElement('button');other.type='button';other.className='button';other.textContent=t('Use another account');
     Object.assign(other.dataset,{passwordToggle:'',accessAlternate:''});button.after(other);
   }
@@ -159,9 +167,11 @@ async function check(action){
       else tab?.close();
     }
     if(['rejected','cancelled','revoked','expired'].includes(state.status))want(false);
-    // Approval signs in the window that chose Sign in to …; any other window chooses Sign in.
+    if(wanted()&&OPEN.includes(state.status))waited=true;
+    else if(wanted()&&!waited&&state.status==='approved')want(false);
+    // Approval signs in the window that chose Sign in to … and waited for it; any other window chooses Sign in.
     // Sign in reuses the Terminal's approved login in any browser window.
-    if((action==='signin'||wanted())&&state.status==='approved'&&!state.offline){
+    if((action==='signin'||wanted()&&waited)&&state.status==='approved'&&!state.offline){
       if(!state.enabled)state=await api('/api/auth/connect',{});
       // A window already signed in to another account approved this Terminal for that account: it keeps its own login.
       if(state.enabled&&state.status==='approved'){state=await api('/api/auth/connect/poll',{});if(state.status==='signed-in'){want(false);if(!state.account)await api('/api/auth/window-signin/approved',{});await activateWindowSession();return;}}
@@ -174,6 +184,8 @@ async function check(action){
   finally{busy=false;button.disabled=false;}
 }
 document.addEventListener('click',event=>{
+  // Sign out (connected.js) ends this tab's wish to sign in: nothing signs the window in again by itself.
+  if(event.target.closest('[data-connected-action=signout]')){want(false);return;}
   if(event.target.closest('[data-access-retry]')){clearTimeout(timer);check();return;}
   // Use another account opens the sign-in form in this window, starting with the account this window last used.
   const toggle=event.target.closest('[data-password-toggle]');
@@ -194,7 +206,8 @@ document.addEventListener('click',event=>{
   }
   const button=event.target.closest('[data-connect-plaza]');if(!button)return;
   clearTimeout(timer);
-  const stage=button.dataset.stage||'not-requested',blocked=!!shown?.blocked;
+  // A button whose status isn't known yet only checks it: it never requests access or signs in.
+  const stage=button.dataset.stage,blocked=!!shown?.blocked;
   if(REQUEST.includes(stage)&&!blocked&&!busy){plazaTab=openPlazaTab();want(true);}
   check(REQUEST.includes(stage)&&!blocked?'request':stage==='approved'?'signin':undefined);
 });

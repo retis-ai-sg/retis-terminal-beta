@@ -9,8 +9,9 @@ const declares=phema=>phema?.sections?.flatMap(s=>s.content||[]).filter(n=>n.typ
  .some(node=>node.extensions?.[LIBRARY]?.version==='1.0.0');
 
 /** The agents' Phema libraries, each {id, name, selector()}: `selector` resolves the agent's entry now and returns
- * the Phema that declares its `phemacast:selector-entry`. */
-export async function agentStorages({request,toEntry,workspaceId}){
+ * the Phema that declares its `phemacast:selector-entry`. `text`, the Terminal's t(), says why an entry did not open in
+ * the viewer's language (each such error also carries its key). */
+export async function agentStorages({request,toEntry,workspaceId,text=key=>key}){
  const value=await request('/api/agent-workspaces');
  if(!Array.isArray(value?.entries))throw Error('Workspace discovery returned an invalid response.');
  const storages=[],seen=new Set();
@@ -20,7 +21,7 @@ export async function agentStorages({request,toEntry,workspaceId}){
   if(typeof agent!=='string'||!agent||seen.has(agent))continue;
   seen.add(agent);
   storages.push({id:'agent:'+agent,name:entry.name.trim().slice(0,150),
-   async selector(){return (await resolveWorkspaceEntry({entry,request,toEntry,workspaceId:workspaceId()})).phema;}});
+   async selector(){return (await resolveWorkspaceEntry({entry,request,toEntry,workspaceId:workspaceId(),text})).phema;}});
  }
  return storages;
 }

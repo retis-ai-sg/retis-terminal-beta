@@ -11,6 +11,7 @@ const noteHTML=id=>{const note=notes.get(id);return !note?'':note.key?label(note
 
 function status(source){
  if(!source.accessible)return 'Not accessible';
+ if(source.deviceFetch)return 'Fetched by this Terminal · no key';
  return source.credential==='none'?'Public · no key required':'Ready to request';
 }
 
@@ -25,7 +26,16 @@ function keyNote(source){
  return text?`<small class="source-key-note">${esc(text)}</small>`:'';
 }
 
+// A device source takes no key: this Terminal fetches it from the vendor itself, from this device.
+function deviceFields(source){
+ if(!source.deviceFetching)return html`<p>${label('Fetched by Retis Terminal on iPhone or iPad, from the device itself.')}</p>`;
+ const hosts=source.vendorHosts.join(', ');
+ if(!source.hostMoved)return html`<p>${label('This Terminal fetches this source straight from {0}, with no key.',hosts)}</p>`;
+ return html`<p>${label('The source now names {0}.',source.publishedHosts.join(', '))}</p><input type="hidden" name="acceptHosts" value="1"><button class="button" type="submit" ${saving.has(source.sourceId)?'disabled':''}>${label('Accept new host')}</button>`;
+}
+
 function keyFields(source){
+ if(source.deviceFetch)return deviceFields(source);
  if(!source.ownKeySupported)return html`<p>${label(source.credential==='none'?'This source provides public data without a key.':'This source does not publish a vendor API your Terminal can call yet.')}</p>`;
  const hosts=source.vendorHosts.join(', ');
  return html`<details class="manual-connection" ${source.keyConfigured?'':'open'}><summary>Advanced: manual API key connection</summary><label>API key<input type="password" name="apiKey" autocomplete="new-password" value="" aria-label="API key"></label>${keyNote(source)}${source.keyConfigured?html`<small>${label('Saved key: {0} · Leave blank to keep the saved key.',source.maskedKey)}</small>`:source.keyInOtherWindow?html`<small class="source-key-elsewhere">${label('Your key for this source is saved in another Terminal window. Switch to that tab, or enter the key here for this window.')}</small>`:html`<small>${label(source.credential==='required'?'No key configured in this Terminal.':'Optional for this public source.')}</small>`}${hosts?html`<small class="source-vendor-hosts">${label('Sent only to {0}',hosts)}</small>`:''}${source.keyConfigured?html`<label class="source-remove-key"><input type="checkbox" name="removeKey"> Remove saved key</label>`:''}</details>`;
@@ -138,17 +148,18 @@ export function installSourceSettings(deps){
   const id=form.dataset.sourceConfig,source=(rows||[]).find(r=>r.sourceId===id);
   if(saving.has(id))return;
   const data=new FormData(form),body={mode:data.get('mode')||'own'};
-  if(data.get('removeKey'))body.removeKey=true;
+  if(data.get('acceptHosts'))body.acceptHosts=true;
+  else if(data.get('removeKey'))body.removeKey=true;
   else if(body.mode==='own'&&data.get('apiKey')?.trim())body.apiKey=data.get('apiKey').trim();
   // With no key saved, an empty key field would store nothing and still say 已儲存: ask for the key instead.
-  if(body.mode==='own'&&!body.apiKey&&!body.removeKey&&source?.ownKeySupported&&!source.keyConfigured&&source.mode!=='source'){tell(id,{key:'Paste your key, then save.'});return;}
+  if(body.mode==='own'&&!body.apiKey&&!body.removeKey&&!body.acceptHosts&&source?.ownKeySupported&&!source.keyConfigured&&source.mode!=='source'){tell(id,{key:'Paste your key, then save.'});return;}
   saving.add(id);tell(id,{key:'Saving…'});
   try{
    const answer=await api('/api/sources/'+encodeURIComponent(id),{method:'PUT',body});
    for(const shown of formsOf(id))if(shown.elements.apiKey)shown.elements.apiKey.value='';
    // 已儲存 only for what the Terminal's own answer shows: the key there after one was sent, gone after Remove.
    const now=answer&&answer.sourceId===id?answer:null;
-   const confirmed=!!now&&(body.apiKey?now.keyConfigured===true:body.removeKey?now.keyConfigured===false:true);
+   const confirmed=!!now&&(body.apiKey?now.keyConfigured===true:body.removeKey?now.keyConfigured===false:body.acceptHosts?now.hostMoved===false:true);
    saving.delete(id);
    notes.set(id,{key:!confirmed?'The Terminal did not confirm the save. Refresh the list and try again.':body.removeKey?'Key removed.':'Saved.'});
    if(now)keep(now);

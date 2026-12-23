@@ -1,5 +1,6 @@
 /* Isolated adoption candidate. Generic mounting only; never imported by Terminal. */
 import {previewLimits,checkedPreview} from '../confined/preview.mjs';
+import {TIMED_OUT,CHANNEL_WORDS,namesSentence} from '../confined/channel_words.mjs';
 import {CallSession,callDeclaration,callWord} from './call.mjs';
 import {fileOffer,saveBlob,saveCard,saveWord} from './save_file.mjs';
 const PROTOCOL='phemacast:agent-view-message/1';
@@ -71,26 +72,71 @@ export function viewPlaces(value){
 /** Points a view asks its container to hold (`holdPoints`) for one resource its own agent keeps, such as a bid: the
  * agent's id, the resource (an id of up to 200 letters, digits or ._:/@+-), a whole number of points from 1 to
  * 1,000,000 and an ISO time when the hold ends, at most 15 days ahead. The container asks the person first; its server
- * holds the points on its Plaza for the mounted view's own agent, and refuses any other agent. */
-const HOLD_RESOURCE=/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/,HOLD_DAYS=15;
+ * holds the points on its Plaza for the mounted view's own agent, and refuses any other agent.
+ * A hold may also name a payee (`payeeAgentId`, with `payeeName` for the person): another agent, whose owner the view's
+ * agent pays from the hold when it settles it, such as a forum session asked a question at its price (plan
+ * consultants-are-personas.md, section 6). The container's question names the payee; only the view's agent settles. */
+const HOLD_RESOURCE=/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/,HOLD_DAYS=15,HOLD_AGENT=/^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,199}$/;
 export function pointHold(value,now=Date.now()){
  const refuse=()=>{throw Error('Send the agent, the resource, whole points and an end time within 15 days.');};
  if(!value||typeof value!=='object'||Array.isArray(value))refuse();
- const {agentId,resource,points,until}=value;
+ const {agentId,resource,points,until,payeeAgentId,payeeName}=value;
  if(typeof agentId!=='string'||!agentId||agentId.length>200||typeof resource!=='string'||!HOLD_RESOURCE.test(resource)
   ||!Number.isInteger(points)||points<1||points>1000000||typeof until!=='string'||until.length>40)refuse();
  const end=Date.parse(until);
  if(!Number.isFinite(end)||end<=now||end>now+HOLD_DAYS*86400000)refuse();
- return {agentId,resource,points,until};
+ if(payeeAgentId===undefined||payeeAgentId===null)return {agentId,resource,points,until};
+ const name=typeof payeeName==='string'?payeeName.replace(UNSAFE_ALL,'').trim().slice(0,120):'';
+ if(typeof payeeAgentId!=='string'||!HOLD_AGENT.test(payeeAgentId)||payeeAgentId===agentId||!name)
+  throw Error('Name the agent paid from the hold, other than the view\'s own, and its name.');
+ return {agentId,resource,points,until,payeeAgentId,payeeName:name};
+}
+/** An agent a view asks its container to name on one of its own agent's resources' lists in Plaza (`allowAgent`), or to
+ * take off them: the resource (an id, as for a hold) and its name, the agent by its Plaza id (a child agent as its
+ * parent's id, "/" and its key) and its name, and whether it is allowed. Such an agent may see and open the resource,
+ * never change it (AGENTS.md, 2026-12-21: adding a Persona to a forum). The container asks the person first; its server
+ * changes the lists as the person, for the mounted view's own agent only. */
+const LIST_AGENT=/^[A-Za-z0-9][A-Za-z0-9._:@+\/-]{0,299}$/;
+export function agentAccess(value){
+ const refuse=()=>{throw Error('Send the resource and its name, the agent and its name, and whether it is allowed.');};
+ if(!value||typeof value!=='object'||Array.isArray(value))refuse();
+ const {resource,resourceName,agentId,agentName,allow}=value;
+ const clean=text=>typeof text==='string'?text.replace(UNSAFE_ALL,'').trim().slice(0,120):'';
+ if(typeof resource!=='string'||!HOLD_RESOURCE.test(resource)||typeof agentId!=='string'||!LIST_AGENT.test(agentId)
+  ||!clean(agentName)||typeof allow!=='boolean')refuse();
+ return {resource,resourceName:clean(resourceName),agentId,agentName:clean(agentName),allow};
+}
+// The container's own words for naming an agent on a resource's lists, in the person's language.
+const ACCESS_WORDS={
+ en:{allow:'Let {agent} see and open {resource}? Plaza adds it to the lists of {resource}.',remove:'Take {agent} off the lists of {resource} in Plaza?',hold:'Allow',take:'Remove',cancel:'Cancel',declined:'Not changed.'},
+ 'zh-Hant':{allow:'要讓「{agent}」查看並開啟「{resource}」嗎？Plaza 會把它加入「{resource}」的名單。',remove:'要把「{agent}」從 Plaza 上「{resource}」的名單中移除嗎？',hold:'允許',take:'移除',cancel:'取消',declined:'未變更。'},
+ 'zh-Hans':{allow:'要让“{agent}”查看并打开“{resource}”吗？Plaza 会把它加入“{resource}”的名单。',remove:'要把“{agent}”从 Plaza 上“{resource}”的名单中移除吗？',hold:'允许',take:'移除',cancel:'取消',declined:'未变更。'},
+ ja:{allow:'「{agent}」に「{resource}」の閲覧と使用を許可しますか？Plaza が「{resource}」のリストに追加します。',remove:'Plaza の「{resource}」のリストから「{agent}」を外しますか？',hold:'許可',take:'外す',cancel:'キャンセル',declined:'変更していません。'},
+ es:{allow:'¿Permitir que {agent} vea y abra {resource}? Plaza lo añade a las listas de {resource}.',remove:'¿Quitar a {agent} de las listas de {resource} en Plaza?',hold:'Permitir',take:'Quitar',cancel:'Cancelar',declined:'Sin cambios.'},
+ fr:{allow:'Autoriser {agent} à voir et ouvrir {resource} ? Plaza l’ajoute aux listes de {resource}.',remove:'Retirer {agent} des listes de {resource} dans Plaza ?',hold:'Autoriser',take:'Retirer',cancel:'Annuler',declined:'Aucun changement.'}};
+export function accessWords(locale){
+ const code=String(locale||'en');
+ return ACCESS_WORDS[/^zh[-_](hant|tw|hk|mo)/i.test(code)?'zh-Hant':/^zh/i.test(code)?'zh-Hans':code.slice(0,2).toLowerCase()]||ACCESS_WORDS.en;
+}
+/** The question the container asks before it names an agent on a resource's lists, or takes it off. */
+export function accessQuestion(access,{locale='en',title}={}){
+ const resource=access.resourceName||String(title||'').replace(UNSAFE_ALL,'').trim().slice(0,200)||access.resource,words=accessWords(locale);
+ return (access.allow?words.allow:words.remove).replace('{agent}',()=>access.agentName).replaceAll('{resource}',()=>resource);
 }
 // The container's own words for a hold, in the person's language.
 const HOLD_WORDS={
- en:{ask:'Hold {points} points for {view} until {until}? They come back to you by then unless the agent uses them.',hold:'Hold points',cancel:'Cancel',declined:'Points not held.'},
- 'zh-Hant':{ask:'要為「{view}」保留 {points} 點，直到 {until} 嗎？若未被使用，點數會在那之前退回給你。',hold:'保留點數',cancel:'取消',declined:'未保留點數。'},
- 'zh-Hans':{ask:'要为“{view}”保留 {points} 点，直到 {until} 吗？若未被使用，点数会在那之前退回给你。',hold:'保留点数',cancel:'取消',declined:'未保留点数。'},
- ja:{ask:'「{view}」のために {points} ポイントを {until} まで確保しますか？使われなかったポイントはそれまでに戻ります。',hold:'ポイントを確保',cancel:'キャンセル',declined:'ポイントは確保されませんでした。'},
- es:{ask:'¿Reservar {points} puntos para {view} hasta el {until}? Si el agente no los usa, vuelven a ti antes de esa hora.',hold:'Reservar puntos',cancel:'Cancelar',declined:'No se reservaron puntos.'},
- fr:{ask:'Réserver {points} points pour {view} jusqu’au {until} ? Si l’agent ne les utilise pas, ils vous reviennent d’ici là.',hold:'Réserver les points',cancel:'Annuler',declined:'Aucun point réservé.'}};
+ en:{ask:'Hold {points} points for {view} until {until}? They come back to you by then unless the agent uses them.',
+  pay:'Hold {points} points for {payee}, asked in {view}, until {until}? Its owner gets them if it answers; otherwise they come back to you by then.',hold:'Hold points',cancel:'Cancel',declined:'Points not held.'},
+ 'zh-Hant':{ask:'要為「{view}」保留 {points} 點，直到 {until} 嗎？若未被使用，點數會在那之前退回給你。',
+  pay:'要為「{payee}」保留 {points} 點（在「{view}」中提問），直到 {until} 嗎？若它回答，點數歸其擁有者；否則會在那之前退回給你。',hold:'保留點數',cancel:'取消',declined:'未保留點數。'},
+ 'zh-Hans':{ask:'要为“{view}”保留 {points} 点，直到 {until} 吗？若未被使用，点数会在那之前退回给你。',
+  pay:'要为“{payee}”保留 {points} 点（在“{view}”中提问），直到 {until} 吗？若它回答，点数归其拥有者；否则会在那之前退回给你。',hold:'保留点数',cancel:'取消',declined:'未保留点数。'},
+ ja:{ask:'「{view}」のために {points} ポイントを {until} まで確保しますか？使われなかったポイントはそれまでに戻ります。',
+  pay:'「{payee}」のために {points} ポイントを {until} まで確保しますか（「{view}」での質問）？回答すればその所有者に支払われ、回答がなければそれまでに戻ります。',hold:'ポイントを確保',cancel:'キャンセル',declined:'ポイントは確保されませんでした。'},
+ es:{ask:'¿Reservar {points} puntos para {view} hasta el {until}? Si el agente no los usa, vuelven a ti antes de esa hora.',
+  pay:'¿Reservar {points} puntos para {payee}, preguntado en {view}, hasta el {until}? Su propietario los recibe si responde; si no, vuelven a ti antes de esa hora.',hold:'Reservar puntos',cancel:'Cancelar',declined:'No se reservaron puntos.'},
+ fr:{ask:'Réserver {points} points pour {view} jusqu’au {until} ? Si l’agent ne les utilise pas, ils vous reviennent d’ici là.',
+  pay:'Réserver {points} points pour {payee}, sollicité dans {view}, jusqu’au {until} ? Son propriétaire les reçoit s’il répond ; sinon, ils vous reviennent d’ici là.',hold:'Réserver les points',cancel:'Annuler',declined:'Aucun point réservé.'}};
 export function holdWords(locale){
  const code=String(locale||'en');
  return HOLD_WORDS[/^zh[-_](hant|tw|hk|mo)/i.test(code)?'zh-Hant':/^zh/i.test(code)?'zh-Hans':code.slice(0,2).toLowerCase()]||HOLD_WORDS.en;
@@ -98,12 +144,18 @@ export function holdWords(locale){
 /** The question the container asks before it holds points, with the points and the end time in the person's format. */
 export function holdQuestion(hold,{locale='en',timezone,title}={}){
  const until=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',...(timezone?{timeZone:timezone}:{})}).format(new Date(hold.until));
- const view=String(title||'').replace(UNSAFE_ALL,'').trim().slice(0,200)||hold.agentId;
- return holdWords(locale).ask.replace('{points}',new Intl.NumberFormat(locale).format(hold.points)).replace('{view}',view).replace('{until}',until);
+ const view=String(title||'').replace(UNSAFE_ALL,'').trim().slice(0,200)||hold.agentId,words=holdWords(locale);
+ return (hold.payeeAgentId?words.pay:words.ask).replace('{points}',new Intl.NumberFormat(locale).format(hold.points))
+  .replace('{payee}',()=>hold.payeeName||'').replace('{view}',()=>view).replace('{until}',()=>until);
 }
+/** How long the container's dialog waits for the person before it answers Cancel by itself: less than the view waits
+ * for its answer (confined/frame.mjs PERSON_WAIT_MS, 5 minutes), so a late click never acts after the view stopped
+ * waiting. */
+export const DIALOG_MS=290000;
 /** The container's dialog for a hold (marked data-point-hold-request), drawn in the colors the container gives its
- * views (host-surface, host-text, host-accent): true only on the person's Hold; Cancel has focus. */
-export function holdDialog(question,words,colors={}){return new Promise(resolve=>{
+ * views (host-surface, host-text, host-accent): true only on the person's Hold; Cancel has focus; Cancel by itself
+ * after `waitMs`. */
+export function holdDialog(question,words,colors={},{waitMs=DIALOG_MS}={}){return new Promise(resolve=>{
  const color=(name,fallback)=>/^#[0-9a-f]{3,8}$/i.test(colors?.[name]||'')?colors[name]:fallback;
  const surface=color('host-surface','Canvas'),text=color('host-text','CanvasText'),accent=color('host-accent','AccentColor');
  const dialog=document.createElement('dialog');dialog.setAttribute('data-point-hold-request','');
@@ -114,8 +166,10 @@ export function holdDialog(question,words,colors={}){return new Promise(resolve=
  yes.textContent=words.hold;no.textContent=words.cancel;
  const button={font:'inherit',padding:'4px 12px',borderRadius:'4px',cursor:'pointer',border:'1px solid '+accent};
  Object.assign(yes.style,button,{background:accent,color:surface});Object.assign(no.style,button,{background:'transparent',color:text,borderColor:text});
- const done=value=>{dialog.close();dialog.remove();resolve(value);};
+ let settled=false,timer=null;
+ const done=value=>{if(settled)return;settled=true;clearTimeout(timer);dialog.close();dialog.remove();resolve(value);};
  yes.onclick=()=>done(true);no.onclick=()=>done(false);dialog.oncancel=event=>{event.preventDefault();done(false);};
+ timer=setTimeout(()=>done(false),waitMs);
  row.append(no,yes);dialog.append(message,row);document.body.append(dialog);dialog.showModal();no.focus();
 });}
 /** What a view may say about itself in its container: its title, and a short status (work under way or a
@@ -205,6 +259,10 @@ export function presentationContext(value={}){
 export async function sha256(value){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,'0')).join('');}
 const sdk=`(()=>{
  const decode=${decode};let port=null,sequence=0,context=null,unsaved=null,saver=null,keeps=null;const pending=new Map(),actions=new Map();
+ // A call with no answer in time says so in the viewer's language (confined/channel_words.mjs). LATE holds no words
+ // when the view's own script names the English sentence, so a view keyed on that English gets it as written.
+ const LATE=__LATE_WORDS__,late=()=>{const code=String(context&&context.locale||'en');
+  return LATE[/^zh[-_](hant|tw|hk|mo)/i.test(code)?'zh-Hant':/^zh/i.test(code)?'zh-Hans':code.slice(0,2).toLowerCase()]||'${TIMED_OUT}';};
  // Unsaved work: the view says what, and gives its own save step; the container asks before it closes.
  const tellUnsaved=()=>{if(port)send('unsaved',unsaved?{what:unsaved,canSave:!!saver}:null).catch(()=>{});};
  // What closing removes: content the view keeps in its window, which goes with it; the container asks before it closes.
@@ -231,7 +289,7 @@ const sdk=`(()=>{
   }catch(error){reply={ok:false,error:String(error&&error.message||error||'${ACTION_WORDS.failed}')};}
   port.postMessage({schema:'${PROTOCOL}',type:'action-reply',id:data.id,...reply});
  }
- function send(type,value){if(!port)throw Error('View channel is not ready');const id='request-'+(++sequence);return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(Error('Operation timed out; inspect status before retrying'));},35000);pending.set(id,{resolve,reject,timer});port.postMessage({schema:'${PROTOCOL}',type,id,value});});}
+ function send(type,value){if(!port)throw Error('View channel is not ready');const id='request-'+(++sequence);return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(Error(late()));},35000);pending.set(id,{resolve,reject,timer});port.postMessage({schema:'${PROTOCOL}',type,id,value});});}
  Object.defineProperty(globalThis,'phemacastAgentView',{value:Object.freeze({
   requestKey:()=>Array.from(crypto.getRandomValues(new Uint8Array(16))).map(x=>x.toString(16).padStart(2,'0')).join(''),
   invoke:value=>send('invoke',value),setMode:value=>send('set-mode',value),
@@ -286,7 +344,8 @@ export class AgentView {
    if(await sha256(runtimeText)!==spec.runtime.digest)throw Error('Confined runtime integrity mismatch');
   }
   if(this.compositionChannel&&!runtimeText)throw Error('Composition channels require the verified confined runtime.');
-  const bootstrap=runtimeText||sdk.replace('__OWNER_SCRIPT__',encoded(spec.assets.script.text));
+  const late=JSON.stringify(namesSentence(spec.assets.script.text,TIMED_OUT)?{}:CHANNEL_WORDS[TIMED_OUT]);
+  const bootstrap=runtimeText||sdk.replace('__LATE_WORDS__',()=>late).replace('__OWNER_SCRIPT__',encoded(spec.assets.script.text));
   const csp="default-src 'none'; script-src 'nonce-"+nonce+"' "+(runtimeText?"'wasm-unsafe-eval'":"'unsafe-eval'")+"; style-src "+(runtimeText?"'unsafe-inline'":"'nonce-"+nonce+"'")+"; connect-src 'none'; img-src 'none'; media-src 'none'; font-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
   const frame=document.createElement('iframe');frame.title=spec.title||'Agent view';frame.setAttribute('sandbox','allow-scripts allow-forms');frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('credentialless','');frame.style.cssText='display:block;border:0;width:100%;height:100%;min-height:0;background:transparent';
   if(runtimeText)frame.src=spec.runtime.path.replace(/\/frame\.js$/,'/frame');
@@ -308,7 +367,7 @@ export class AgentView {
     if(data?.schema===PROTOCOL&&data.type==='save-reply'){if(this.frame===frame&&epoch===this.epoch)this.saveReply(data,frame);return;}
     // Where the view marked its call tiles, as the confined frame measured it; it answers nothing.
     if(data?.schema===PROTOCOL&&data.type==='call-surface'){if(this.frame===frame&&epoch===this.epoch&&spec.runtime)this.callSession?.place(data.value);return;}
-    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
+    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
     try{
@@ -359,7 +418,23 @@ export class AgentView {
       if(this.running)throw Error(ACTION_WORDS.fenced);
       const hold=pointHold(value),words=holdWords(this.context.locale);
       if(!await this.confirmHold(holdQuestion(hold,{...this.context,title:frame.title||spec.title}),words,this.context.colors))throw Error(words.declined);
-      const result=await this.transport('hold-points',{requestId:'view:'+crypto.randomUUID(),...hold},spec.mountId);
+      // The payee's name is only for the question: the server passes on the payee's id, and Plaza checks it.
+      const {payeeName,...sent}=hold;
+      const result=await this.transport('hold-points',{requestId:'view:'+crypto.randomUUID(),...sent},spec.mountId);
+      response={schema:PROTOCOL,id:data.id,ok:true,value:result};
+      if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
+      return;
+     }
+     if(data.type==='allow-agent'){
+      // An agent named on one of the view's own agent's resources' lists in Plaza, or taken off them (adding a Persona
+      // to a forum): only a confined view asks, never while an AI app's action runs, and only after the person's yes in
+      // the container's own dialog. The server changes the lists as the person, for this mount's agent only.
+      if(!spec.runtime)throw Error('Only a confined view may change who may open its resources.');
+      if(this.running)throw Error(ACTION_WORDS.fenced);
+      const access=agentAccess(value),words=accessWords(this.context.locale);
+      // The yes button says what it does: Allow, or Remove when the agent is taken off.
+      if(!await this.confirmHold(accessQuestion(access,{...this.context,title:frame.title||spec.title}),access.allow?words:{...words,hold:words.take},this.context.colors))throw Error(words.declined);
+      const result=await this.transport('allow-agent',{resource:access.resource,member:access.agentId,allow:access.allow},spec.mountId);
       response={schema:PROTOCOL,id:data.id,ok:true,value:result};
       if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
       return;

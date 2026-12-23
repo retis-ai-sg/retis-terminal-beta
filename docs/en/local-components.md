@@ -11,7 +11,7 @@ Local components are programs that run on your own computer. **Retis MAS Manager
 | [Local LLM](local-chat.md) | Uses the AI models on this computer | **Local Chat** |
 | [Local Analyst](#local-analyst) | Tags and scores news with the analysts you choose | **Analyst Sentiment** |
 | [Local Calculator](#local-calculator) | Runs calculations on this computer | none |
-| [Local Alerts](#local-alerts) | Watches prices and your analysts' sentiment and tags, and tells you when your conditions are met | **Local Alerts** |
+| [Local Alerts & Briefings](#local-alerts--briefings) | Watches prices, calculations and your analysts' sentiment and tags, tells you when your conditions are met, and sends you briefings at set times | **Local Alerts & Briefings** |
 | [Local Graph](#local-graph) | Opens graph files and graphs you keep, to explore their nodes and links | **Graph View** |
 | [Local Voice](#local-voice) | Turns a question you speak in a Forum room into text | none |
 
@@ -87,7 +87,7 @@ Inside a story:
 - **Translate to** a language, then **Translate**. Choose the model: one on this computer (free), your own key, or a model on the site (up to 20 points).
 - **My note** keeps a note on the story. Choose the **Note store** (Local AssetStorage), then **Save note**.
 
-**News Monitor** finds news across your feeds. Fill in **Stock**, **Topic**, **Source**, words and the time span. With a topic or words chosen, **Alert on this** adds a tag alert in [Local Alerts](#local-alerts).
+**News Monitor** finds news across your feeds. Fill in **Stock**, **Topic**, **Source**, words and the time span. With a topic or words chosen, **Alert on this** adds a tag alert in [Local Alerts & Briefings](#local-alerts--briefings).
 
 ## Local Analyst
 
@@ -98,25 +98,27 @@ Local Analyst tags and scores recent news with the analysts you choose. Its page
 - **Run now** runs a rule once. **Run automatically** runs it on a schedule, as one of your Terminal's scheduled runs.
 - The records are kept in Local AssetStorage.
 
-Analysts are Personas: one on the site costs its points, and one on this computer is free. Strategy Monitor's sentiment templates and RSS Viewer's tags can use Local Analyst's results.
+Analysts are Personas: the site's own are free, up to 30 calls a day with each one; another account's costs its points; and one on this computer is free. Strategy Monitor's sentiment templates and RSS Viewer's tags can use Local Analyst's results.
 
 ## Local Calculator
 
 Local Calculator runs calculations on this computer, over the data your Terminal sends it. It fetches no data and keeps no results. It has no page of its own; **Terminal settings → Connections** lists it under **This device**. Its only setting is its **Name**.
 
-## Local Alerts
+## Local Alerts & Briefings
 
-Local Alerts watches prices and your analysts' sentiment and tags on this computer, even while Retis Terminal is closed, and tells you when a condition is met.
+Local Alerts & Briefings (called Local Alerts before 0.2.4) watches prices, calculations and your analysts' sentiment and tags on this computer, even while Retis Terminal is closed, and tells you when a condition is met. It also sends you [briefings](#briefings) at times you set. Alerts you made before the new name are kept.
 
-**Add a price alert** on the **Local Alerts** page: fill in **Symbol**, **Condition**, **Value**, **Repeat** and an optional **Note**, then **Add alert**. You can also add one from a chart's **⏰ Alert** on the [Stock page](market-pages.md#the-chart).
+**Add a price alert** on its page: choose **New alert** at the top of the list, fill in **Symbol**, leave **Condition** on **Prices and indicators**, write each condition as a row, choose **Repeat**, then **Add alert**. You can also add one from a chart's **⏰ Alert** on the [Stock page](market-pages.md#the-chart).
 
-| Condition | Fires when |
+A condition is a row: left, comparison, right.
+
+| Part | What you can choose |
 | --- | --- |
-| Crosses above, Crosses below, Crosses | The price moves through the value |
-| At or above, At or below | The price is there |
-| Up by %, Down by %, Moves by % | The price has moved that much from the previous close (or from when the alert was set) |
-| Indicator conditions | RSI, SMA, EMA, MACD or Bollinger bands cross or reach a value (needs this computer linked to a Plaza) |
-| Line alerts | The price crosses a line drawn on a chart |
+| Left and right | **Price**, **Change %**, **Volume**, or a calculation on daily bars: moving averages, RSI, MACD, KD, Bollinger bands, ATR, ADX and more, with its settings beside it. The right side may also be a number |
+| Comparison | **Crosses above**, **Crosses below** and **Crosses** fire when the left side moves through the right. **>**, **≥**, **<**, **≤** fire while that holds, and **=** within the **Margin** you give |
+| **Add condition** | Another row, up to 5. **Match** says whether all of them must hold, or any one |
+
+So "the 5-day average crosses above the 20-day average, and the volume is above 10,000,000" is one alert with two rows. Calculations need this computer linked to a Plaza. An alert on a line comes from a chart: it fires when the price crosses the line.
 
 **Analyst alerts** read what [Local Analyst](#local-analyst) keeps on this computer, every 3 minutes:
 
@@ -125,12 +127,27 @@ Local Alerts watches prices and your analysts' sentiment and tags on this comput
 
 News alerts that matched any story's text are retired: one that named a topic or words became a tag alert, and any other is paused.
 
-- You can keep up to 200 alerts, of which up to 20 indicator alerts and 20 analyst alerts.
+- You can keep up to 200 alerts, of which up to 20 with calculations and 20 analyst alerts.
 - When an alert fires, Retis MAS Manager shows a desktop notification and Retis Terminal's **Notifications** bell lists it. The **Fired** tab keeps the history. **Test notification** shows what a notice looks like.
-- Prices come from a source on this computer, such as Local yfinance. For real-time prices, open Retis MAS Manager → **Local Alerts** → **Settings**, type your own **Data-provider key** and choose, in **Key's source**, the source it is for: one on this computer, or one a site this computer is linked to lists. The symbols that source streams then come from it; the key goes only to that source's vendor. Each alert's **Source** picks where its prices come from: **Automatic**, the key's source, or a source on this computer.
+- Prices come from a source on this computer, such as Local yfinance. For real-time prices, open Retis MAS Manager → **Local Alerts & Briefings** → **Settings**, type your own **Data-provider key** and choose, in **Key's source**, the source it is for: one on this computer, or one a site this computer is linked to lists. The symbols that source streams then come from it; the key goes only to that source's vendor. Each alert's **Source** picks where its prices come from: **Automatic**, the key's source, or a source on this computer.
 - Alerts on a phone are not offered yet.
 
-If Local Alerts isn't running, the chart says so and offers to look for it again.
+If Local Alerts & Briefings isn't running, the chart says so and offers to look for it again.
+
+### Briefings
+
+A briefing is a message at set times that sums up your analysts' sentiment on the stocks you name. It is sent from this computer, while Retis Terminal is closed too, and costs no points.
+
+1. On the **Briefings** tab, choose **New briefing** at the top of the list.
+2. Write what you want in **Say it**, such as "Every trading day at 08:30, sentiment on 2330 and 2454", and press **Read my words**. The form fills in, and a draft shows what was understood and the next three times. You can also fill in the form yourself.
+3. Check it, choose where it goes in **Send to**, and press **Create briefing**. Nothing is made before that.
+
+- At each time it reads the scores [Local Analyst](#local-analyst) already keeps for your stocks. It never starts scoring, so a stock nobody scored says it has none.
+- With [Local LLM](local-chat.md) running, a model on this computer writes a short summary from the scores alone. Without it, or with **AI summary** off, you get the plain list.
+- **Days** is every day, weekdays, chosen days of the week, trading days or chosen dates. Trading days follow the Taiwan Stock Exchange's market schedule.
+- If this computer was asleep, the newest briefing is sent late when it is less than 12 hours old. Older ones are listed as missed.
+- **Run now** sends one at once. **Change** edits a briefing, and **Last run** and **Earlier runs** keep what was sent.
+- A message sent off this computer carries the summary and the scores, never a headline.
 
 ## Local Graph
 

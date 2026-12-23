@@ -123,6 +123,15 @@ _OPERATIONS = {
                                    # the form's Refresh: the component reads again now what it lists
                                    'refresh': {'type': 'boolean'}},
                                   ['component', 'field']),
+    # A row a component lists on its settings form that the owner chose to fix now (the form's popup; Alvin, 2026-12-19:
+    # "it should popup a dialog to ask user if want to solve now, not just display it"): the rows by the keys the
+    # component listed them with, and what it said it did.
+    'mas_setting_fix': record({'component': COMPONENT, 'field': {'type': 'string', 'pattern': '^[a-z][a-z0-9_]{0,39}$'},
+                               'fix': {'type': 'string', 'pattern': '^[a-z][a-z0-9_-]{0,39}$'},
+                               'rows': {'type': 'array', 'minItems': 1, 'maxItems': 50,
+                                        'items': {'type': 'string', 'minLength': 1, 'maxLength': 200}},
+                               'language': LANGUAGE},
+                              ['component', 'field', 'fix', 'rows']),
     # Paired devices (devices.py, door.py): the owner's decisions, on this computer only. A device is paired or it
     # isn't (the open version, Alvin, 2026-12-06).
     'mas_devices': record({'language': LANGUAGE}),
@@ -260,12 +269,17 @@ _OPERATIONS = {
                               'params': {'type': 'object', 'maxProperties': 32},
                               'note': {'type': 'string', 'minLength': 1, 'maxLength': 2000}},
                              ['sender', 'pulse', 'note']),
+    # The sites a program here may call through as itself or a child (`mas_child_call`): those this computer is connected
+    # to now, while the owner shares the program on Plaza. Signed like a call (Alvin, 2026-12-19: "mas manager should not
+    # linked to forum, just discover and join. try to discover from plaza").
+    'mas_child_sites': record({'sender': COMPONENT, 'note': {'type': 'string', 'minLength': 1, 'maxLength': 2000}},
+                              ['sender', 'note']),
 }
 # Only the owner, on this computer, decides who pairs and what is shared; the door never runs these for a device.
 OWNER_OPERATIONS = frozenset({'mas_devices', 'mas_device_approve', 'mas_device_deny', 'mas_device_revoke',
                               'mas_device_rename', 'mas_notice_seen', 'mas_sharing', 'mas_component_share',
                               'mas_plaza_connect', 'mas_plaza_disconnect', 'mas_plaza_location', 'mas_plaza_share',
-                              'mas_manager_name', 'mas_folders', 'mas_setting_options',
+                              'mas_manager_name', 'mas_folders', 'mas_setting_options', 'mas_setting_fix',
                               'mas_relay_devices', 'mas_relay_device', 'mas_relay_limit',
                               'mas_computers', 'mas_computer_pair', 'mas_computer_forget', 'mas_computer_confirm',
                               'mas_computer_send_file', 'mas_device_files', 'mas_device_pair_back', 'mas_files_to',
@@ -276,7 +290,7 @@ RELAY_OPERATIONS = frozenset({'mas_relay_devices', 'mas_relay_device', 'mas_rela
                               'mas_relay_agents', 'mas_relay_agent_find', 'mas_relay_agent'})
 # Asked only by programs on this computer (127.0.0.1), never through the door or Plaza.
 LOCAL_OPERATIONS = frozenset({'mas_notify', 'mas_notify_destinations', 'mas_read_plaza', 'mas_terminal_key', 'mas_remote_components', 'mas_remote_call',
-                              'mas_file_send', 'mas_child_call'})
+                              'mas_file_send', 'mas_child_call', 'mas_child_sites'})
 # What a paired device may ask of this Manager through the door: only what shows a shared component (its status, its
 # licences); managing it is this computer's. Never a problem report, which carries this computer's logs and its
 # Terminal's.

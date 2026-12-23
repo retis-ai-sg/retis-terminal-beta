@@ -37,7 +37,8 @@ RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
 # on one call (one part of a story), which the viewer allows in the Phema's permission review (♧). Every other call is free.
 # 7: its name and description in Traditional Chinese (DOCUMENT_UI), so the Terminal's Phema chooser shows them.
 # 8: its settings' titles in Traditional Chinese.
-PHEMA_REVISION = 8
+# 9: TRANSLATE_POINTS is 40: a model on the site charges by tokens, up to about 10 points a part on Claude Sonnet.
+PHEMA_REVISION = 9
 NAME = 'RSS Viewer'
 DESCRIPTION = 'Read the RSS and Atom feeds you subscribe to in Local RSS; browse and follow feed groups.'
 # The Phema's own name and description in the viewer's language (the chooser and the window title read them).
@@ -46,7 +47,7 @@ DOCUMENT_UI = {'version': 1, 'defaultLocale': 'en', 'messages': {
     DESCRIPTION: {'zh-Hant': '閱讀您在 Local RSS 訂閱的 RSS 與 Atom 新聞來源；瀏覽並追蹤訂閱群組。'},
     'RSS source': {'zh-Hant': 'RSS 來源'}, 'Groups to follow': {'zh-Hant': '要追蹤的群組'},
     'Feeds (before revision 5)': {'zh-Hant': '新聞來源（版本 5 以前）'}, 'Groups (before revision 5)': {'zh-Hant': '群組（版本 5 以前）'}}}
-TRANSLATE_POINTS = 20
+TRANSLATE_POINTS = 40
 MAX_FEEDS = 100  # the viewer reads them INPUT's 20 at a time; 100 feeds stay well under a panel value's 32 KB
 MAX_GROUPS = 40
 PLACEHOLDER = '/*rss-defaults*/[]'
@@ -189,9 +190,9 @@ READER_ACTIONS = (
     # A Plaza model only: the user's own key and models on this computer stay in the window (keys are never offered).
     ai_action('translate', 'Translate a story',
               'Translates the story open (or the one named) with a Plaza model, as the Model and Translate to menus and '
-              'Translate do, and the window shows it. Each part of a story costs the model\'s points; one action spends '
+              'Translate do, and the window shows it. Each part of a story costs what the model used; one action spends '
               f'at most {TRANSLATE_POINTS}, so a long story may need translate again to go on, and parts already translated '
-              'cost nothing. Answers with the translated title and text, the parts done and the points by the model\'s price. '
+              'cost nothing. Answers with the translated title and text, the parts done and the points they cost. '
               'Refused until the person agrees in the window to send stories to its AI provider.',
               'run', {'article': TITLE,
                       'language': {'enum': list(LANGUAGES), 'description': 'The language to translate into, as the Translate '

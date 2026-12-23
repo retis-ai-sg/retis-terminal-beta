@@ -34,7 +34,10 @@ several keeps the one chosen. A choice listed `{"source": "component"}` offers w
 `details.options`, by field id, `<records id>.<field id>` for an entry's field), such as the models a tool's sign-in
 lists; for an entry's own records, `<records id>.<its records id>.<field id>`. With `"by": "<field id>"` the options
 follow that field of the same entry: an option the component gives with `when` (`{field id: value}`) is offered only
-while the entry holds that value, such as a session listed only for its app. A manager shows them as ordinary form controls, never as JSON. What the component says about them while it runs (its health
+while the entry holds that value, such as a session listed only for its app. An option it gives with `group` (a
+heading) is listed under that heading, one menu in two layers (the place an option comes from first), and a records
+field's `filter_by` (one of its entries' choice fields) draws a filter above its entries by those headings, with
+`filter_connect` adding Other site…, which connects this computer to one more site. A manager shows them as ordinary form controls, never as JSON. What the component says about them while it runs (its health
 answer's `details`: each group's state, each list entry's state, values to suggest, each section's state with
 `sections: {id: {"state": "ready" | "attention" | "unavailable", "text", "texts": {language: text}}}`) shows beside
 them; a section that is unavailable can't be switched on. The values live beside the component's data, in `component-settings.json` in
@@ -122,6 +125,12 @@ def parse_fields(component_id: str, raw: Any, *, entry: bool = False, nested: bo
                 if entry:
                     raise SettingsError(f'{where}: an entry\'s field has no {what}')
                 field[part] = _named(item[part], where, what)
+        # An entry's field may name its part: the heading its manager page draws it under, with the entry's other
+        # fields of that part (a session's channels, then who may ask it).
+        if item.get('part') is not None:
+            if not entry:
+                raise SettingsError(f'{where}: only an entry\'s field names a part')
+            field['part'] = _named(item['part'], where, 'part')
         if item.get('required') is not None:
             if item['required'] is not True or kind in ('boolean', 'number', 'secret'):
                 raise SettingsError(f'{where}: only a text, folder, list, choice or records may be required')
@@ -142,6 +151,18 @@ def parse_fields(component_id: str, raw: Any, *, entry: bool = False, nested: bo
                 if not any(sub['id'] == grouped and sub['type'] == 'choice' for sub in field['fields']):
                     raise SettingsError(f'{where}: group_by names the choice field the list is grouped by')
                 field['group_by'] = grouped
+            # A filter above the entries by the heading (`group`) of one choice's options, such as the place each
+            # option comes from; `filter_connect` adds Other site… there, which connects this computer to one more.
+            filtered = item.get('filter_by')
+            if filtered is not None:
+                if not any(sub['id'] == filtered and sub['type'] == 'choice' for sub in field['fields']):
+                    raise SettingsError(f'{where}: filter_by names the choice field whose option groups filter the list')
+                field['filter_by'] = filtered
+            if item.get('filter_connect') is not None:
+                if not isinstance(item['filter_connect'], bool) or filtered is None:
+                    raise SettingsError(f'{where}: filter_connect is true or false, beside filter_by')
+                if item['filter_connect']:
+                    field['filter_connect'] = True
             if item.get('listed') is not None:
                 if item['listed'] is not True or entry:
                     raise SettingsError(f'{where}: listed is true on a records of the form itself, whose entries the '
@@ -432,12 +453,14 @@ def shown(fields: Iterable[Mapping[str, Any]], values: Mapping[str, Any], langua
                 row[key] = field[key]
         if 'options_from' in field:
             row['options_from'] = dict(field['options_from'])
-        for part in ('group', 'section'):
+        for part in ('group', 'section', 'part'):
             if part in field:
                 row[part] = {'id': field[part]['id'], 'name': say(field[part]['names']) or field[part]['id']}
         if field['type'] == 'records':
             row.update(fields=shown(field['fields'], {}, language), title=field['title'],
                        **({'group_by': field['group_by']} if field.get('group_by') else {}),
+                       **({'filter_by': field['filter_by']} if field.get('filter_by') else {}),
+                       **({'filter_connect': True} if field.get('filter_connect') else {}),
                        **({'listed': True} if field.get('listed') else {}))
         if field['type'] == 'choice':
             row['options'] = [{'value': option['value'], 'name': say(option['names']) or option['value']} for option in field['options']]

@@ -53,6 +53,7 @@ from prompits.core.deleted_accounts import agent_request
 from prompits.core.deleted_accounts_sync import SyncDeletedAccounts, agent_owner
 
 FILE_PULSES = ('asset_put', 'asset_put_part', 'asset_get', 'asset_list', 'asset_update', 'asset_delete', 'asset_usage')
+QUERIES = 50  # the most reads one `asset_rows_query` carries (`queries`)
 COLLECTION_PULSES = ('asset_rows_put', 'asset_rows_query', 'asset_vectors_put', 'asset_vectors_search', 'asset_graph_put',
                      'asset_graph_query')
 PULSES = FILE_PULSES + COLLECTION_PULSES + ('asset_stores', CONSOLE)
@@ -308,6 +309,8 @@ class AssetStoragePulser(Pulser):
             return self._console(caller, data, asked)
         principal = self._principal(caller)
         with self._track_pulser_work(f'{name} request', f'Serving {name}.'):
+            if name == 'asset_rows_query' and 'queries' in data:
+                return self._asset_rows_queries(principal, data, asked)
             try:
                 return getattr(self, '_' + name)(principal, dict(data))
             except AssetError as exc:
@@ -394,6 +397,23 @@ class AssetStoragePulser(Pulser):
         self._only(data, {'asset_id', 'rows', 'delete'})
         return self._written(self.asset_store.rows_put(principal, data.get('asset_id'), data.get('rows'),
                                                        data.get('delete')), principal)
+
+    def _asset_rows_queries(self, principal: Principal, data: Dict[str, Any], asked: Any) -> Dict[str, Any]:
+        """Several reads in one call (`queries`), each run, checked and recorded as its own `asset_rows_query`, so an
+        agent whose answer takes thirty small reads makes one call with one Plaza grant. One that is refused refuses
+        the call."""
+        try:
+            self._only(data, {'queries'})
+            queries = data['queries']
+            if not isinstance(queries, list) or not 1 <= len(queries) <= QUERIES or \
+                    not all(isinstance(query, dict) for query in queries):
+                raise AssetError(422, f'queries is 1 to {QUERIES} reads.')
+            answers = []
+            for query in queries:
+                answers.append(self._asset_rows_query(principal, dict(query)))
+        except AssetError as exc:
+            raise HTTPException(exc.status, exc.message) from None
+        return {'answers': answers}
 
     def _asset_rows_query(self, principal: Principal, data: Dict[str, Any]) -> Dict[str, Any]:
         self._only(data, {'asset_id', 'filters', 'order_by', 'descending', 'offset', 'limit'})

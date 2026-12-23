@@ -520,6 +520,24 @@ def as_date(value, round_up=False):
     return instant.date().isoformat()
 
 
+def as_unix_seconds(value, round_up=False):
+    """An ISO date or instant as whole Unix seconds (UTC); an end keeps the whole day it falls in.
+
+    A date is that day's start, and with round_up the next day's start. An instant inside a day rounds up to the next
+    day's start, as an end date does in `as_date`."""
+    from datetime import datetime, timedelta, timezone
+    text = str(value)
+    try:
+        instant = datetime.fromisoformat(text.replace('Z', '+00:00'))
+    except ValueError:
+        raise HTTPException(422, 'Request dates must be ISO dates or times.') from None
+    instant = instant.replace(tzinfo=timezone.utc) if instant.tzinfo is None else instant.astimezone(timezone.utc)
+    date_only = re.fullmatch(r'\d{4}-\d{2}-\d{2}', text) is not None
+    if round_up and (date_only or (instant.hour, instant.minute, instant.second, instant.microsecond) != (0, 0, 0, 0)):
+        instant = instant.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    return int(instant.timestamp())
+
+
 def argument_parameters(projection, arguments):
     """Canonical request arguments (start, end, interval) as the vendor parameters the mapping names."""
     rules = projection.get('arguments') if isinstance(projection.get('arguments'), dict) else {}
@@ -538,6 +556,8 @@ def argument_parameters(projection, arguments):
             value = rule['values'][value]
         if rule.get('format') == 'date':
             value = as_date(value, rule.get('roundUp') is True)
+        elif rule.get('format') == 'unixSeconds':
+            value = as_unix_seconds(value, rule.get('roundUp') is True)
         output[rule['parameter']] = value
     return output
 
@@ -729,6 +749,9 @@ async def fetch_plan(network, agent, user, inputs, own, model, records, source_i
     a gap. A generated plan that failed is reported once and the reviewed recipe's plan runs instead.
     """
     from prompits.core.pulse_models import validate_payload
+    # A device source is fetched by its mapping alone: a plan's calls carry the person's key, and a device source has none.
+    if own.get('device'):
+        return None
     query, tickers, fields = requested_model(inputs, model)
     arguments = query.get('arguments') if isinstance(query.get('arguments'), dict) else {}
     if not arguments.get('start') or not arguments.get('end'):
@@ -812,9 +835,10 @@ async def fetch_plan(network, agent, user, inputs, own, model, records, source_i
     return table_view(redact(result, own['key']), query.get('table'))
 
 
-def stamp(result):
+def stamp(result, own=None):
     result['_billing'] = {'points': 0, 'state': 'free', 'basis': 'direct-user-vendor-connection'}
-    result['_connection'] = {'mode': 'own', 'transport': 'direct-vendor'}
+    # A device source is fetched by the person's own program with no key; an own-key source with their key.
+    result['_connection'] = {'mode': 'device' if (own or {}).get('device') else 'own', 'transport': 'direct-vendor'}
     return result
 
 
@@ -827,11 +851,11 @@ async def resolve_own_key(network, agent, user, inputs, own, *, transport=None):
         model, records = await model_resource(network, inputs['target_model'], user['token'])
         planned = await fetch_plan(network, agent, user, inputs, own, model, records, source_id, transport=transport)
         if planned is not None:
-            return stamp(planned)
+            return stamp(planned, own)
         choices = await mapped_endpoints(network, agent, user['token'], source_id, inputs['target_model'], 'https')
         if not choices:
             raise HTTPException(409, f"The Data Consultant publishes no mapping {WORDS['yours']} can run for this source and model. Your key was not sent anywhere.")
-        return stamp(await fetch_model(choices, inputs, own, model, records, source_id, transport=transport))
+        return stamp(await fetch_model(choices, inputs, own, model, records, source_id, transport=transport), own)
     endpoint_id = inputs.get('endpoint_id') or inputs.get('dataset_id')
     if not isinstance(endpoint_id, str) or not endpoint_id:
         raise HTTPException(422, 'Name the vendor endpoint or the canonical model.')
@@ -840,8 +864,8 @@ async def resolve_own_key(network, agent, user, inputs, own, *, transport=None):
         raise HTTPException(409, 'The source no longer publishes this vendor endpoint.')
     if endpoint.get('transport') == 'websocket':
         # A stream endpoint answers through the live connection, not a request.
-        return stamp({'status': 'completed', 'endpoint_id': endpoint_id, 'data': {'status': 'waiting', 'rows': []}})
-    return stamp(await fetch_endpoint(endpoint, inputs.get('parameters') or {}, own['key'], own['hosts'], transport=transport))
+        return stamp({'status': 'completed', 'endpoint_id': endpoint_id, 'data': {'status': 'waiting', 'rows': []}}, own)
+    return stamp(await fetch_endpoint(endpoint, inputs.get('parameters') or {}, own['key'], own['hosts'], transport=transport), own)
 
 
 def fill(template, values, key=''):

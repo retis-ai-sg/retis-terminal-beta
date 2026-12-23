@@ -5,13 +5,14 @@ import {openPhemaPermissions} from './phema-permissions.js';
 import {localResourcesHTML} from './local-resources.js';
 import {chatForm,selectTarget,parseArguments,targetKey} from './pulse-chat.js';
 import {normalizeContentOverrides} from './content-policies.js';
-import {requestFailure,NOT_APPROVED,NOT_ANSWERING,refusedSetting,leftOutText} from './failure-messages.js';
+import {requestFailure,NOT_APPROVED,NOT_ANSWERING,refusedSettings,leftOutText} from './failure-messages.js';
 import {noteSignedOut,clearSignedOut} from './window-signed-out.js';
+import {writeAboveDialogs} from './above-dialogs.js';
 import {installRendererModules} from './composition-renderers.js';
 import {ui as uiHTML,label,message,t,configureLocale,languageSettingsHTML,setUIText,clearUIText,attribute,setUIAttribute,validLocale,applyUI,currentLocale,scopedTranslate} from './i18n.js';
 import {entryToPhema,phemaToEntry,browserCapabilities,hydratePhemaPayload,setBrowserAdvertisement} from './phema-transfer.js';
 import {contentPanel,mountContent,openContentSnapshots,openContentPolicy} from './phema-browser.js';
-import {screenshot} from './workspace-previews.js';
+import {snapshotPicture} from './workspace-previews.js';
 import {normalizeFieldBindings} from './field-bindings.js';
 import {applyDisplayTimezone,displayTime,displayDateTime,displayTimeTitle,timezoneSettingsHTML} from './time-display.js';
 import {applyMarketAppearance,marketSettingsHTML,MARKET_DEFAULTS,valueDirection} from './market-appearance.js';
@@ -39,6 +40,7 @@ import {watchRefresh,failedRefreshes} from './refresh-outcome.js';
 import {observeLinks,publishPort,setPanelParameters} from './link-groups.js';
 import {configureAgentChoices} from './agent-choices.js';
 import {waitForPlaza} from './plaza-unreachable.js';
+import {pageSocket,liveInstance} from './page-socket.js';
 export const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 import './terminal-connection.js';
 import './window-signin.js';
@@ -82,19 +84,36 @@ export async function api(path, options={}) {
 }
 
 /** A Terminal route that answers in JSON lines (an open view's live rows, browser/live.py): each line to `onLine` until
- * the answer ends or `signal` aborts. Resolves when it ends; a refused or failed request rejects as api() does. */
+ * the answer ends or `signal` aborts. Resolves when it ends; a refused or failed request rejects as api() does.
+ * A Phema window's live rows come over the page's socket while it is open (page-socket.js), so
+ * they hold none of the browser's six connections to the Terminal; a stream read over HTTP ends once the socket opens,
+ * and the view joins it there. */
 export async function apiLines(path,{signal,onLine}={}){
   if(terminalPresence()==='moved'){const error=new Error(movedText(runtime.launcherApp));error.status=0;error.windowMoved=true;throw error;}
-  let response;
-  try{response=await fetch(path,{credentials:'same-origin',signal,headers:terminalHeaders({'Accept':'application/x-ndjson'})});}
-  catch(error){if(error?.name!=='AbortError'&&unreachable(error))throw terminalStopped(error);throw error;}
-  if(!response.ok){let detail='';try{const body=await response.json();detail=typeof body.detail==='string'?body.detail:'';}catch{}
-   const error=new Error(requestFailure(detail||String(response.status)));error.status=response.status;throw error;}
-  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
-  for(;;){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});
-   let end;while((end=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,end).trim();buffer=buffer.slice(end+1);
-    if(line.length>400000)throw Error('A live line exceeds its limit.');if(line)onLine?.(JSON.parse(line));}}
+  const socket=pageSocket(),live=liveInstance(path);
+  if(socket&&live&&await socket.ready(LIVE_SOCKET_WAIT)){
+    if(signal?.aborted)throw signal.reason;
+    try{return await socket.follow(live,{signal,onLine});}
+    catch(error){if(error?.status)error.message=requestFailure(error.detail||String(error.status));throw error;}
+  }
+  const own=new AbortController(),stop=()=>own.abort(signal?.reason);let moved=false;
+  if(signal?.aborted)stop();else signal?.addEventListener('abort',stop,{once:true});
+  const handOver=socket&&live?socket.onOpen(()=>{moved=true;own.abort();}):null;
+  try{
+    let response;
+    try{response=await fetch(path,{credentials:'same-origin',signal:own.signal,headers:terminalHeaders({'Accept':'application/x-ndjson'})});}
+    catch(error){if(moved)return;if(error?.name!=='AbortError'&&unreachable(error))throw terminalStopped(error);throw error;}
+    if(!response.ok){let detail='';try{const body=await response.json();detail=typeof body.detail==='string'?body.detail:'';}catch{}
+     const error=new Error(requestFailure(detail||String(response.status)));error.status=response.status;throw error;}
+    const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
+    for(;;){let chunk;try{chunk=await reader.read();}catch(error){if(moved)return;throw error;}
+     const {value,done}=chunk;if(done)break;buffer+=decoder.decode(value,{stream:true});
+     let end;while((end=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,end).trim();buffer=buffer.slice(end+1);
+      if(line.length>400000)throw Error('A live line exceeds its limit.');if(line)onLine?.(JSON.parse(line));}}
+  }finally{handOver?.();signal?.removeEventListener('abort',stop);}
 }
+// How long a view's live rows wait for the page's socket to open before they take HTTP instead.
+const LIVE_SOCKET_WAIT=3000;
 
 // Sign-in needs this computer's user: the printed address carries the proof (terminal-session.js).
 function localAccessNotice(){
@@ -430,14 +449,16 @@ document.addEventListener('change',async event=>{
 export function settingsHTML(tab='all') {
  const p=runtime.settings.preferences||{},hosted=location.pathname.startsWith('/phemar-proxy/');
  const canConfigure=runtime.permissions?.canConfigure===true;
- const account=runtime.plaza.localOnly?uiHTML`<p>Local device · Plaza is not required</p>`:hosted&&!terminalWindow()?uiHTML`<p>${esc(runtime.user?.name||'Sign in through Attas')}</p><p>Plaza login is managed by Attas.</p><a class="button" href="/" target="_top">Open Attas account</a>${runtime.kind==='data-terminal'?uiHTML`<p><a href="${esc(hostedPath("/settings.html",location))}" target="_blank" rel="noopener">Open Terminal account settings</a> to disconnect this Terminal before switching accounts.</p>`:''}`:runtime.user?uiHTML`<p>${esc(accountName(runtime.user))}</p><button class="button" data-connected-action="signout">Sign out</button> <button class="button" data-account-delete>Delete account…</button><p data-account-delete-status role="status"></p>${newsletterHTML()}${runtime.plaza.delegatedLogin?uiHTML`<p><label><input type="checkbox" data-network-local checked> Prefer verified sources on this local network</label></p><p data-network-status role="status">Direct HTTPS · no tunnel</p>`:''}`:runtime.plaza.delegatedLogin?uiHTML`<section class="plaza-access" data-plaza-access><p><small data-access-step></small><br><strong data-access-title>Checking Plaza access…</strong></p><p data-connect-status role="status"></p><div data-access-actions><button class="button primary" data-connect-plaza>Request access</button><p data-window-signin-status role="status"></p></div></section>`:uiHTML`<button class="button primary" data-window-signin>Sign in to Plaza</button><button class="button" data-window-signin data-alternate>Use another account</button><p data-window-signin-status role="status"></p><details class="manual-connection"><summary>Advanced: manual sign-in</summary><form data-connected-form="signin"><label>Plaza identifier<input name="identifier" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary">Sign in to Plaza</button></form></details>`;
+ // Its Plaza access button stays hidden until terminal-connection.js knows the status: no Request access shows before
+ // Plaza answers.
+ const account=runtime.plaza.localOnly?uiHTML`<p>Local device · Plaza is not required</p>`:hosted&&!terminalWindow()?uiHTML`<p>${esc(runtime.user?.name||'Sign in through Attas')}</p><p>Plaza login is managed by Attas.</p><a class="button" href="/" target="_top">Open Attas account</a>${runtime.kind==='data-terminal'?uiHTML`<p><a href="${esc(hostedPath("/settings.html",location))}" target="_blank" rel="noopener">Open Terminal account settings</a> to disconnect this Terminal before switching accounts.</p>`:''}`:runtime.user?uiHTML`<p>${esc(accountName(runtime.user))}</p><button class="button" data-connected-action="signout">Sign out</button> <button class="button" data-account-delete>Delete account…</button><p data-account-delete-status role="status"></p>${newsletterHTML()}${runtime.plaza.delegatedLogin?uiHTML`<p><label><input type="checkbox" data-network-local checked> Prefer verified sources on this local network</label></p><p data-network-status role="status">Direct HTTPS · no tunnel</p>`:''}`:runtime.plaza.delegatedLogin?uiHTML`<section class="plaza-access" data-plaza-access><p><small data-access-step></small><br><strong data-access-title>Checking Plaza access…</strong></p><p data-connect-status role="status"></p><div data-access-actions><button class="button primary" data-connect-plaza hidden>Request access</button><p data-window-signin-status role="status"></p></div></section>`:uiHTML`<button class="button primary" data-window-signin>Sign in to Plaza</button><button class="button" data-window-signin data-alternate>Use another account</button><p data-window-signin-status role="status"></p><details class="manual-connection"><summary>Advanced: manual sign-in</summary><form data-connected-form="signin"><label>Plaza identifier<input name="identifier" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary">Sign in to Plaza</button></form></details>`;
  const restricted=runtime.user?uiHTML`<h3>Agent settings</h3><p>Only this agent’s owner can change its configuration, layouts, and data-source connections.</p>`:uiHTML`<p>Sign in to Plaza to manage connections and save settings.</p>`;
  const sections={
   workspace:languageSettingsHTML()+(canConfigure?uiHTML`${timezoneSettingsHTML(p.displayTimezone,p.specifiedTimezone)}${displayFormatSettingsHTML(p.displayFormat)}${marketSettingsHTML(p.marketAppearance)}${workspaceHistorySettingsHTML(p.workspaceHistory)}`:''),
   connections:(runtime.user&&!runtime.plaza.localOnly?agentAccessHTML()+relayDevicesHTML()+agentTrustHTML():uiHTML`<p>Sign in to Plaza to see the agents you trust and your connection history.</p>`)+uiHTML`<p>Open an agent workspace to manage its connections and data policy.</p>`,
   sources:runtime.user||runtime.plaza.localOnly?sourceSettingsHTML():uiHTML`<p>Sign in to Plaza to manage connections and save settings.</p>`,
   runs:runtime.user||runtime.plaza.localOnly?scheduledRunsHTML():uiHTML`<p>Sign in to Plaza to see this window's scheduled runs.</p>`,
-  plaza:uiHTML`<h3>Plaza account</h3>${!runtime.plaza.localOnly&&(runtime.plaza.url||runtime.plaza.canChangeAddress)?(runtime.plaza.canChangeAddress&&!hosted?uiHTML`<form class="plaza-address-form" data-plaza-address-form><label>Plaza address<input name="url" type="url" value="${esc(runtime.plaza.url)}" data-plaza-address required autocomplete="url" spellcheck="false" ${runtime.user?'disabled':''}></label><button type="submit" class="button" ${runtime.user?'disabled':''}>Connect</button><p data-plaza-address-status role="status">${runtime.user?label('Sign out of this window before changing its Plaza address.'):!runtime.plaza.url?label('Enter a Plaza address to connect this Terminal.'):''}</p></form>`:uiHTML`<dl class="plaza-login-address"><dt>Plaza address</dt><dd data-plaza-address>${esc(runtime.plaza.url)}</dd></dl>`):''}${runtime.plaza.delegatedLogin?uiHTML`<section data-trusted-plazas><h3>Trusted Plazas</h3><div data-trusted-plazas-list></div><p data-trusted-plazas-status role="status"></p><details><summary>How to connect</summary><p>Request access, wait for the Plaza owner to approve this Terminal, then sign in. Each window uses one Plaza at a time; choose Connect beside a trusted Plaza to switch this window. Each Plaza keeps its own approval and credentials.</p></details></section>`:''}${runtime.kind==='data-terminal'?uiHTML`<p>Each Terminal window has its own Plaza login, settings and open Phemas.</p>`:''}${account}${runtime.user&&runtime.plaza.delegatedLogin&&!runtime.plaza.trusted?uiHTML`<button class="button" data-connect-plaza>Request access</button><p data-connect-status role="status"></p>`:''}${runtime.user?uiHTML`<p><a class="button" href="./account.html#profile" target="_blank" rel="noopener">Account profile ↗</a> <a class="button" href="./account.html#transactions" target="_blank" rel="noopener">Transaction history ↗</a></p>`:''}${canConfigure?uiHTML`<h3 data-points-spending>Points spending</h3><p>Execution payments use Plaza points. Each owning agent controls its operations, permissions and data policy.</p>${pointsSpendingHTML()}`:''}${runtime.plaza.localOnly?'':legalLinksHTML()}`
+  plaza:uiHTML`<h3>Plaza account</h3>${!runtime.plaza.localOnly&&(runtime.plaza.url||runtime.plaza.canChangeAddress)?(runtime.plaza.canChangeAddress&&!hosted?uiHTML`<form class="plaza-address-form" data-plaza-address-form><label>Plaza address<input name="url" type="url" value="${esc(runtime.plaza.url)}" data-plaza-address required autocomplete="url" spellcheck="false" ${runtime.user?'disabled':''}></label><button type="submit" class="button" ${runtime.user?'disabled':''}>Connect</button><p data-plaza-address-status role="status">${runtime.user?label('Sign out of this window before changing its Plaza address.'):!runtime.plaza.url?label('Enter a Plaza address to connect this Terminal.'):''}</p></form>`:uiHTML`<dl class="plaza-login-address"><dt>Plaza address</dt><dd data-plaza-address>${esc(runtime.plaza.url)}</dd></dl>`):''}${runtime.plaza.delegatedLogin?uiHTML`<section data-trusted-plazas><h3>Trusted Plazas</h3><div data-trusted-plazas-list></div><p data-trusted-plazas-status role="status"></p><details><summary>How to connect</summary><p>Request access, wait for the Plaza owner to approve this Terminal, then sign in. Each window uses one Plaza at a time; choose Connect beside a trusted Plaza to switch this window. Each Plaza keeps its own approval and credentials.</p></details></section>`:''}${runtime.kind==='data-terminal'?uiHTML`<p>A new Terminal window starts signed in to the account last used here, unless you signed out since. Each window keeps its own Plaza login, settings and open Phemas; Sign out signs out only this window.</p>`:''}${account}${runtime.user&&runtime.plaza.delegatedLogin&&!runtime.plaza.trusted?uiHTML`<button class="button" data-connect-plaza hidden>Request access</button><p data-connect-status role="status"></p>`:''}${runtime.user?uiHTML`<p><a class="button" href="./account.html#profile" target="_blank" rel="noopener">Account profile ↗</a> <a class="button" href="./account.html#transactions" target="_blank" rel="noopener">Transaction history ↗</a></p>`:''}${canConfigure?uiHTML`<h3 data-points-spending>Points spending</h3><p>Execution payments use Plaza points. Each owning agent controls its operations, permissions and data policy.</p>${pointsSpendingHTML()}`:''}${runtime.plaza.localOnly?'':legalLinksHTML()}`
  };
  // Built only when shown: it asks this Terminal for the window's approved AI apps.
  if(tab==='ai')sections.ai=runtime.user||runtime.plaza.localOnly?aiAppsHTML():uiHTML`<p>Sign in to Plaza to let AI apps control this window.</p>`;
@@ -490,7 +511,9 @@ export function followBrowser(b,remoteId,forward){
  if(known){known.cancelled=true;known.events?.close();}
  const entry={viewOnly:true,followed:remoteId,remoteId,browser:b,writing:0,state:known?.state||{status:'loading',results:{}}};nodes.set(b.id,entry);
  // Until that page answers, the instance's older values don't replace the ones shown; a control's run waits for it (update).
- entry.forward=values=>{entry.writing+=1;const sent=forward(values).then(taken=>{b.parameterValues=structuredClone(taken||{});rendering();return structuredClone(taken||{});}).finally(()=>{entry.writing-=1;});entry.update=sent.catch(()=>{});return sent;};
+ entry.forward=values=>{entry.writing+=1;const take=taken=>{b.parameterValues=structuredClone(taken||{});rendering();return structuredClone(taken||{});};
+  // A value the page refused isn't kept here either: that page answers with the values it has.
+  const sent=forward(values).then(take,error=>{if(error.refused)take(error.values);throw error;}).finally(()=>{entry.writing-=1;});noteSave(entry,sent.catch(()=>{}));return sent;};
  if(!remoteId||!runtime.user)return;
  entry.events=watchBrowserInstance(api,'/api/instances/'+encodeURIComponent(remoteId),state=>{entry.state=state;if(!entry.writing)b.parameterValues=state.parameterValues||{};b.sourceMode=state.sourceMode||'parameters';
   if(state.phema){const current=phemaToEntry(state.phema);if(JSON.stringify(current)!==JSON.stringify(b.customLayout)){b.customLayout=current;b.design=browserDesign(current.design,state.instrumentOverrides);}}
@@ -501,8 +524,74 @@ export function followBrowser(b,remoteId,forward){
   rendering();
  });
 }
-/** The save of Browser `id`'s page values on its way, if any. */
-export const browserSaved=id=>Promise.resolve(nodes.get(id)?.update).catch(()=>{});
+// Each save of a Browser's page values is noted on its entry, for the views on the page (composition-channel.mjs):
+// `saving` is the one on its way (null once it answered; it never rejects), and `saves` changes as one starts and as it
+// answers, so a view waits for a field the person just filled in and never takes a read of the page from before it.
+let saveCount=0;
+function noteSave(entry,save){
+ entry.saves=++saveCount;
+ // Since when this Browser's saves have gone unanswered: a wait for them ends 30 s after that (savedValues).
+ if(!entry.saving)entry.waitingSince=Date.now();
+ const own=entry.update=entry.saving=save.finally(()=>{entry.saves=++saveCount;if(entry.saving===own){entry.saving=null;entry.waitingSince=null;}});
+}
+/** What the page refused, from the Terminal's answer to a save of `sent`; null for any other failure. The Terminal names
+ * every setting it refused, by its title or else its key (browser/nested.py setting_name), among the ones this save
+ * changed from what the instance `held`; when a name fits none of them, every one is refused. */
+function refusal(error,entry,design,sent,held){
+ const names=refusedSettings(error.detail),keys=Object.keys(sent);if(!names||!keys.length)return null;
+ const changed=keys.filter(key=>JSON.stringify(sent[key])!==JSON.stringify(held[key])),among=changed.length?changed:keys;
+ const titled=key=>design?.params?.[key]?.title||entry.state?.phema?.input_schema?.properties?.[key]?.title||key;
+ const named=among.filter(key=>names.includes(titled(key)));
+ return {refused:names.every(name=>named.some(key=>titled(key)===name))?named:among,error};
+}
+/** `sent` with each refused value as the instance `held` it before (a setting it didn't hold goes), and whether anything
+ * else in it still has to be saved: the Terminal kept nothing of a save it refused. */
+function acceptedPart(sent,held,refused){
+ const values=structuredClone(sent);
+ for(const key of refused){if(Object.hasOwn(held,key)&&JSON.stringify(held[key])!==JSON.stringify(sent[key]))values[key]=structuredClone(held[key]);else delete values[key];}
+ const keys=new Set([...Object.keys(values),...Object.keys(held)]);
+ return {values,unsaved:[...keys].some(key=>JSON.stringify(values[key])!==JSON.stringify(held[key]))};
+}
+/** Wait for the save that carries the page values `keys`. It rejects at once, with the Terminal's reason and the keys in
+ * `refused`, when the page refuses one of them. A save refused for another view's value is followed by the one that sends
+ * the rest again. Any other failure leaves the window showing it. Still unanswered at `until`, it rejects saying the
+ * values may still be saved: they went out, so whoever asked is answered without being told they weren't. */
+async function savedValues(entry,keys,until=Date.now()+30000){
+ for(let saving=entry?.saving;saving;saving=entry.saving){
+  let timer;const late=new Promise(resolve=>{timer=setTimeout(()=>resolve({late:true}),Math.max(0,until-Date.now()));});
+  const outcome=await Promise.race([saving,late]);clearTimeout(timer);
+  if(outcome?.late)throw new Error(t('The Terminal has not answered yet, so these values may still be saved. Check the page in a moment.'));
+  if(!outcome?.refused)return;
+  const own=outcome.refused.filter(key=>keys.includes(key));
+  if(own.length)throw Object.assign(outcome.error,{refused:own});
+ }
+}
+/** Wait until Browser `entry` has no save of its page values on its way (the one that sends again what a refused save
+ * carried, and any a field started meanwhile, included); no longer than 30 s since its saves began going unanswered.
+ * True when none is on its way. It never rejects. */
+async function settledSaves(entry){
+ const until=(entry?.waitingSince||Date.now())+30000;
+ for(let saving=entry?.saving;saving;saving=entry.saving){
+  let timer;const late=new Promise(resolve=>{timer=setTimeout(()=>resolve({late:true}),Math.max(0,until-Date.now()));});
+  const outcome=await Promise.race([Promise.resolve(saving).catch(()=>{}),late]);clearTimeout(timer);
+  if(outcome?.late)break;
+ }
+ return !entry?.saving;
+}
+/** A view's page values go out only after a field's save on its way has answered, so they never wait behind it: once
+ * that save has gone unanswered for 30 s they are not sent, and the view is told they weren't saved, which is so. */
+async function afterFieldSaves(entry){
+ if(entry?.saving&&!await settledSaves(entry))throw new Error(t('The Terminal has not saved the page’s values yet. Try again in a moment.'));
+}
+/** The Terminal's requests for a view on a Browser (agent-view-renderer.js). A read of the view's Browser instance first
+ * waits for the save of its page values on its way, if any (settledSaves), so no view reads the page from before a field
+ * the person just filled in: a view's write, which starts from that read, then keeps the field's value instead of
+ * waiting for a page that never shows what it expected. This holds for every view host release. */
+export async function viewRequest(path,options){
+ const id=!options?.method||options.method==='GET'?/^\/api\/instances\/([^/?#]+)$/.exec(path)?.[1]:null;
+ if(id){const remoteId=decodeURIComponent(id),entry=[...nodes.values()].find(item=>item.remoteId===remoteId&&item.saving);if(entry)await settledSaves(entry);}
+ return api(path,options);
+}
 export function syncBrowsers(browsers,workspaceId,onUpdate) {
  latest=browsers;currentWorkspace=workspaceId;rendering=onUpdate;
  // A page value a Browser publishes to its link group goes out as it changes (link-groups.js).
@@ -529,11 +618,12 @@ export function syncBrowsers(browsers,workspaceId,onUpdate) {
     // Kept so a control's runReference runs only once the instance has its new page values. The values sent and the
     // sequence that answered them let a slower read of the instance be told apart from a newer one (keptValues).
     const sent=entry.sentValues=JSON.stringify(b.parameterValues||{});entry.inflight=(entry.inflight||0)+1;
-    entry.update=api('/api/instances/'+entry.remoteId,{method:'PUT',body:{entry:{...b.customLayout,design},layoutTabs:b.layoutTabs,parameterValues:b.parameterValues,instrumentOverrides:b.instrumentOverrides}}).then(remote=>{entry.putSequence=Math.max(entry.putSequence??-1,remote?.sequence??-1);entry.state=remote;
+    noteSave(entry,api('/api/instances/'+entry.remoteId,{method:'PUT',body:{entry:{...b.customLayout,design},layoutTabs:b.layoutTabs,parameterValues:b.parameterValues,instrumentOverrides:b.instrumentOverrides}}).then(remote=>{entry.putSequence=Math.max(entry.putSequence??-1,remote?.sequence??-1);entry.state=remote;
       followAgent(b,entry);if(remote?.leftOutSettings?.length&&keepAccepted(b,entry,remote.parameterValues,sent))notice(leftOutText(remote.leftOutSettings));rendering();}).catch(error=>{
-      // A value the page refused is taken back and named; the window keeps working with what the page accepted.
-      if(refusedSetting(error.detail)){keepAccepted(b,entry,entry.state?.parameterValues,sent);notice(error.message);rendering();return;}
-      entry.state.error=error.message;rendering();}).finally(()=>{entry.inflight-=1;});continue;
+      // A value the page refused is taken back and named; the window keeps the others it holds, and sends them again.
+      const held=entry.state?.parameterValues||{},refused=refusal(error,entry,design,JSON.parse(sent),held);
+      if(refused){keepAccepted(b,entry,held,sent,refused.refused);notice(error.message);rendering();return refused;}
+      entry.state.error=error.message;rendering();}).finally(()=>{entry.inflight-=1;}));continue;
   }
   if(entry){entry.cancelled=true;entry.events?.close();if(entry.remoteId)released=api('/api/instances/'+entry.remoteId,{method:'DELETE'}).catch(()=>{});}
   entry={signature,designSignature:JSON.stringify(design),range:b.range,state:{status:'loading',results:{}},sentValues:JSON.stringify(b.parameterValues||{}),inflight:0};nodes.set(b.id,entry);
@@ -568,11 +658,16 @@ const contentChanged=b.sourceMode!==(entry.state.sourceMode||'parameters')||(ent
  }
 }
 /** The page values the Terminal accepted become this window's again: a value its page refused
- * is not kept, and the workspace saves what the page took. Only when the window still holds the values it sent;
- * otherwise a newer value is on its way, and its own answer decides. */
-function keepAccepted(b,entry,values,sent){
+ * is not kept, and the workspace saves what the page took. `refused` names the keys of a save the page refused: only
+ * they go back to the `values` the instance holds, which may be older than this window's others, so those stay and are
+ * sent again. Only when the window still holds the values it sent; otherwise a newer value is on its way, and its own
+ * answer decides. */
+function keepAccepted(b,entry,values,sent,refused=null){
  if(JSON.stringify(b.parameterValues||{})!==sent)return false;
- b.parameterValues=structuredClone(values||{});entry.sentValues=JSON.stringify(b.parameterValues);
+ const left=refused?acceptedPart(b.parameterValues||{},values||{},refused):{values:structuredClone(values||{}),unsaved:false};
+ b.parameterValues=left.values;
+ if(left.unsaved){syncBrowsers(latest,currentWorkspace,rendering);document.dispatchEvent(new CustomEvent('browser:interaction'));return true;}
+ entry.sentValues=JSON.stringify(b.parameterValues);
  entry.signature=JSON.stringify([browserDesign(b.design,b.instrumentOverrides),b.customLayout?.composition,b.instrumentOverrides,b.parameterValues,b.layoutTabs]);
  document.dispatchEvent(new CustomEvent('browser:interaction'));
  return true;
@@ -586,11 +681,16 @@ export function keptValues(entry,b,state){
  if(local===JSON.stringify(state?.parameterValues||{}))return false;
  return (entry.inflight||0)>0||local!==entry.sentValues||(entry.putSequence!=null&&(state?.sequence??-1)<entry.putSequence);
 }
-/** The picture saved with a Browser snapshot, shown when New Data Browser offers that snapshot. */
-async function saveSnapshotScreenshot(browserId,snapshotId){
+/** Where a Browser's content stands in the Terminal's record: its instance, and the generation and sequence that every
+ * change of its content, page values or mode moves. */
+const contentPlace=(remoteId,state)=>remoteId&&state?JSON.stringify([remoteId,state.generation??null,state.sequence??null]):null;
+/** The picture saved with a Browser snapshot, shown when New Data Browser offers that snapshot: taken only while the
+ * window still shows what the snapshot saved, where its content stood when the save was asked (`shown`). */
+async function saveSnapshotScreenshot(browserId,snapshotId,shown=null){
  const node=document.querySelector(`[data-browser="${CSS.escape(browserId)}"]`);
  if(!/^[a-f0-9]{64}$/.test(snapshotId||'')||!node?.isConnected||!node.clientWidth||!node.clientHeight||node.classList.contains('focus-hidden'))return;
- const image=await screenshot(node);
+ const now=()=>{const entry=nodes.get(browserId);return contentPlace(entry?.remoteId,entry?.state);};
+ const image=await snapshotPicture(node,shown,{shown:now,held:async()=>{const id=nodes.get(browserId)?.remoteId;return id?contentPlace(id,await api('/api/instances/'+encodeURIComponent(id))):null;}});
  if(image)await api('/api/snapshot-previews/'+snapshotId,{method:'PUT',body:{image,capturedAt:Date.now()},signal:AbortSignal.timeout(8000)});
 }
 /** Once per Phema opened from New Data Browser, its panels that wait for ↻ load together, as one ↻ for each. */
@@ -673,8 +773,9 @@ function replyText(value) {
  return JSON.stringify(value,null,2);
 }
 
-// A short note in the Terminal's toast line.
-function notice(text){const toast=document.getElementById('toast');if(!toast)return;toast.textContent=text;toast.classList.add('visible');clearTimeout(notice.timer);notice.timer=setTimeout(()=>toast.classList.remove('visible'),3500);}
+// A short note in the Terminal's toast line. Written where it will be read, as app.js's toast() writes it: inside an open
+// dialog, a frame after the toast moved there (above-dialogs.js writeAboveDialogs).
+function notice(text){const toast=document.getElementById('toast');if(!toast)return;writeAboveDialogs(toast,()=>{toast.textContent=text;toast.classList.add('visible');clearTimeout(notice.timer);notice.timer=setTimeout(()=>toast.classList.remove('visible'),3500);});}
 // Plaza did not answer the trust check: the panels say so, and the Browser reloads once, a few seconds later, as ↻ would.
 const trustRetries=new Map();
 const refreshWatches=new Map();
@@ -784,7 +885,7 @@ document.addEventListener('click',async event=>{
   if(!entry?.remoteId){notice(entry?.state?.error||t('This layout is still opening. Press ↻ again in a moment.'));return;}
  }
  if(!entry?.remoteId){if(button.dataset.phemaPermissions)notice(t('Permissions open once this layout has loaded.'));else if(button.dataset.contentRefresh)notice(t('This layout is still opening. Press ↻ again in a moment.'));return;}
- try{if(button.dataset.phemaPermissions){await openPhemaPermissions(entry.remoteId,api,change=>reloadAfterPermission(entry,latest.find(b=>b.id===browserId),change),button.closest('[data-browser]'));}else if(button.dataset.contentConfig){await openContentPolicy(entry.remoteId,reference,api,values=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);document.dispatchEvent(new CustomEvent('browser:interaction'));}});}else if(reference){button.disabled=true;const answer=await api('/api/instances/'+entry.remoteId+'/content',{method:'POST',body:{references:[reference]}});watchRefresh(refreshWatches,browserId,entry.remoteId,reference,answer);rendering();}else await openContentSnapshots(entry.remoteId,api,snapshotId=>saveSnapshotScreenshot(browserId,snapshotId),(values,sources)=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);if(sources?.byPanel)b.panelSources=sources.byPanel;document.dispatchEvent(new CustomEvent('browser:interaction'));rendering();}},pageName(browserId,button),pageTitle(browserId));}
+ try{if(button.dataset.phemaPermissions){await openPhemaPermissions(entry.remoteId,api,change=>reloadAfterPermission(entry,latest.find(b=>b.id===browserId),change),button.closest('[data-browser]'));}else if(button.dataset.contentConfig){await openContentPolicy(entry.remoteId,reference,api,values=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);document.dispatchEvent(new CustomEvent('browser:interaction'));}});}else if(reference){button.disabled=true;const answer=await api('/api/instances/'+entry.remoteId+'/content',{method:'POST',body:{references:[reference]}});watchRefresh(refreshWatches,browserId,entry.remoteId,reference,answer);rendering();}else await openContentSnapshots(entry.remoteId,api,(snapshotId,shown)=>saveSnapshotScreenshot(browserId,snapshotId,shown),(values,sources)=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);if(sources?.byPanel)b.panelSources=sources.byPanel;document.dispatchEvent(new CustomEvent('browser:interaction'));rendering();}},pageName(browserId,button),pageTitle(browserId),()=>{const shown=nodes.get(browserId);return contentPlace(shown?.remoteId,shown?.state);});}
  catch(error){button.title=error.message;
   // A ↻ that can't reach its data says so, and the layout shows it still has the earlier data.
   if(button.dataset.contentRefresh&&reference){notice(t('Couldn’t get new data. The panel still shows earlier data; press ↻ again once the connection is back.'));if(entry.state&&(!error.status||error.status>=500)){entry.state.transport='Reconnecting';rendering();}}}
@@ -900,7 +1001,11 @@ document.addEventListener('click',async event=>{
 
 document.addEventListener('click',event=>{if(!event.target.closest('[data-market-defaults]'))return;const form=event.target.closest('form');for(const [key,value] of Object.entries(MARKET_DEFAULTS)){const field=form.elements[key==='flashDurationMs'?'flashDuration':key];if(typeof value==='boolean')field.checked=value;else field.value=key==='flashDurationMs'?value/1000:value;}setUIText(form.querySelector('[data-market-feedback]'),'Defaults restored. Save to apply.');});
 window.addEventListener('storage',event=>{if(event.key===`retis-terminal:${new URL(runtime.plaza.url||location.origin).port}:${runtime.user?.id||'guest'}:${terminalWindow()}:market-appearance`){try{applyMarketAppearance(JSON.parse(event.newValue||'{}'));}catch{}}});
-window.addEventListener('focus',async()=>{if(!runtime.user)return;try{const settings=await api('/api/settings');runtime.settings.preferences.displayTimezone=settings.preferences.displayTimezone;runtime.settings.preferences.specifiedTimezone=settings.preferences.specifiedTimezone;applyDisplayTimezone(settings.preferences.displayTimezone);runtime.settings.preferences.displayFormat=settings.preferences.displayFormat;applyDisplayFormat(settings.preferences.displayFormat);rendering();runtime.settings.preferences.marketAppearance=settings.preferences.marketAppearance;applyMarketAppearance(settings.preferences.marketAppearance);}catch{}});
+// A window that loaded signed out reloads when it comes forward after its Terminal window signed in in another of
+// its windows (Terminal settings opened before the sign-in, for one).
+window.addEventListener('focus',async()=>{if(!runtime.user){if(runtime.plaza.localOnly||!terminalWindow())return;
+ try{if((await api('/api/auth/window-signin/status')).status==='signed-in')location.reload();}catch{}return;}
+ try{const settings=await api('/api/settings');runtime.settings.preferences.displayTimezone=settings.preferences.displayTimezone;runtime.settings.preferences.specifiedTimezone=settings.preferences.specifiedTimezone;applyDisplayTimezone(settings.preferences.displayTimezone);runtime.settings.preferences.displayFormat=settings.preferences.displayFormat;applyDisplayFormat(settings.preferences.displayFormat);rendering();runtime.settings.preferences.marketAppearance=settings.preferences.marketAppearance;applyMarketAppearance(settings.preferences.marketAppearance);}catch{}});
 
 window.addEventListener('storage',async event=>{if(event.key===`retis-terminal:${new URL(runtime.plaza.url||location.origin).origin}:${runtime.user?.id||'guest'}:${terminalWindow()}:display-timezone`&&runtime.user){try{const settings=await api('/api/settings');runtime.settings.preferences.displayTimezone=settings.preferences.displayTimezone;runtime.settings.preferences.specifiedTimezone=settings.preferences.specifiedTimezone;applyDisplayTimezone(settings.preferences.displayTimezone);rendering();}catch{}}});
 
@@ -1008,17 +1113,35 @@ document.addEventListener('click',event=>{
  const entry=nodes.get(button.dataset.agentTabRetry);if(entry?.failed)nodes.delete(button.dataset.agentTabRetry);rendering();
 });
 // A tab's page values (a view's own, such as the item it last opened) stay on the tab's instance while the window is open.
-function setTabParameters(entry,values){
- const tb=entry.browser;if(!tb||!entry.remoteId)throw new Error('This view is not open in a Browser.');
+async function setTabParameters(entry,values){
+ const started=Date.now();
+ if(!entry.browser||!entry.remoteId)throw new Error('This view is not open in a Browser.');
+ await afterFieldSaves(entry);
+ const tb=entry.browser;if(!tb||!entry.remoteId||entry.cancelled)throw new Error('This view is not open in a Browser.');
  const next={...(tb.parameterValues||{})};
  for(const [key,value] of Object.entries(values)){if(value===null)delete next[key];else next[key]=structuredClone(value);}
- tb.parameterValues=next;entry.writing=(entry.writing||0)+1;
- const parent=latest.find(item=>item.id===entry.tabOf);if(parent)parent.agentTabValues={...(parent.agentTabValues||{}),[entry.tab]:structuredClone(next)};
- api('/api/instances/'+entry.remoteId,{method:'PUT',body:{entry:{...tb.customLayout,design:tb.design},layoutTabs:{},parameterValues:next,instrumentOverrides:{}}})
+ saveTabValues(entry,next);
+ await savedValues(entry,Object.keys(values),started+30000);
+ return structuredClone(tb.parameterValues||{});
+}
+function keepTabValues(entry,values){
+ entry.browser.parameterValues=values;
+ const parent=latest.find(item=>item.id===entry.tabOf);if(parent)parent.agentTabValues={...(parent.agentTabValues||{}),[entry.tab]:structuredClone(values)};
+}
+function saveTabValues(entry,next){
+ const tb=entry.browser,sent=JSON.stringify(next);
+ keepTabValues(entry,next);entry.writing=(entry.writing||0)+1;
+ noteSave(entry,api('/api/instances/'+entry.remoteId,{method:'PUT',body:{entry:{...tb.customLayout,design:tb.design},layoutTabs:{},parameterValues:next,instrumentOverrides:{}}})
   .then(remote=>{if(!entry.cancelled){entry.state=remote;entry.events?.accept(remote);rendering();}})
-  .catch(error=>{if(!entry.cancelled){entry.state={...entry.state,error:error.message};rendering();}})
-  .finally(()=>{entry.writing-=1;});
- return structuredClone(next);
+  .catch(error=>{
+   if(entry.cancelled)return;
+   // As in the window's own Browser (syncBrowsers): only the value the page refused is taken back.
+   const held=entry.state?.parameterValues||{},refused=refusal(error,entry,tb.design,next,held);
+   if(!refused){entry.state={...entry.state,error:error.message};rendering();return;}
+   if(JSON.stringify(tb.parameterValues||{})===sent){const left=acceptedPart(next,held,refused.refused);if(left.unsaved)saveTabValues(entry,left.values);else keepTabValues(entry,left.values);}
+   notice(error.message);rendering();return refused;
+  })
+  .finally(()=>{entry.writing-=1;}));
 }
 function viewPlace(root){
  const surface=root.closest('[data-content-interaction]');
@@ -1031,23 +1154,30 @@ export function compositionViewInstance(root){
  return {instance:nodes.get(browserId),prefix};
 }
 // A mounted view's parameter values are Browser state: save them with the workspace and
-// let the ordinary sync re-run the instance with them. Null removes a value.
-export function setCompositionViewParameters(root,values){
+// let the ordinary sync re-run the instance with them. Null removes a value. It resolves with the page's values once
+// they are saved, and rejects at once, with the Terminal's reason, when the page refuses one of `values`.
+export async function setCompositionViewParameters(root,values){
  const {browserId}=viewPlace(root);
  const tab=nodes.get(browserId);if(tab?.tabOf)return setTabParameters(tab,values);
  return setBrowserParameters(browserId,values);
 }
 /** Page values for Browser `id`, merged into the ones it has (null removes one), as a view on it sets them; also the
- * ones a tab of it in a window of its own sends this page, the only one that writes them. */
-export function setBrowserParameters(id,values){
+ * ones a tab of it in a window of its own sends this page, the only one that writes them. They are sent at once; the
+ * answer is their save's, as setCompositionViewParameters gives it. */
+export async function setBrowserParameters(id,values){
  // A tab in a window of its own: the Terminal page, which shows the rest of its Browser, writes them (followBrowser).
  const follower=nodes.get(id);if(follower?.forward)return follower.forward(values);
+ const started=Date.now();
+ if(!latest.some(item=>item.id===id))throw new Error('This view is not open in a Browser.');
+ await afterFieldSaves(nodes.get(id));
  const b=latest.find(item=>item.id===id);if(!b)throw new Error('This view is not open in a Browser.');
  const next={...(b.parameterValues||{})};
  for(const [key,value] of Object.entries(values)){if(value===null)delete next[key];else next[key]=structuredClone(value);}
  b.parameterValues=next;syncBrowsers(latest,currentWorkspace,rendering);
  document.dispatchEvent(new CustomEvent('browser:interaction'));
- return structuredClone(next);
+ // 30 s from the view's call, within the 35 s its frame waits for an answer.
+ await savedValues(nodes.get(id),Object.keys(values),started+30000);
+ return structuredClone(b.parameterValues||{});
 }
 // A viewer panel (a web page or picture the person chooses) keeps the choice as its page setting, as a view does.
 document.addEventListener('phemacast:viewer-change',event=>{

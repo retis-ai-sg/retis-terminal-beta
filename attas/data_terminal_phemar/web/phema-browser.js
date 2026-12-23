@@ -7,9 +7,12 @@ import {MEDIA_TYPES,mediaHTML,mountScenes,mountMedia} from './composition-media.
 import {ui as uiHTML,label,applyUI,translate,currentLocale,resolvedLocale,scopedTranslate,setUIText,attribute} from './i18n.js';
 import {valueFormatter,currentDisplayFormat} from './display-format.js';
 import {displayTimezone,displayTime,displayDateTime,displayTimeTitle} from './time-display.js';
-import {failureMessage,failureText,notAnswering,NOT_ANSWERING} from './failure-messages.js';
+import {failureMessage,failureText,notAnsweringNote,NOT_ANSWERING} from './failure-messages.js';
 // A panel whose program on this computer is not answering says so in the window's language, with what to do.
-const notAnsweringLabel=message=>{const said=notAnswering(message);return label(said.key,...said.args);};
+// The note names a component in its window's language from the names it carries (failure-messages.notAnsweringNote),
+// also after that window's language changes.
+const notAnsweringPanelNote=(message,names)=>{const said=notAnsweringNote(message,names);
+ return uiHTML`<p class="panel-note" role="status" data-phema-ui="${esc(JSON.stringify(said.bundle||{}))}">${label(said.key,...said.args)}</p>`;};
 configureRendererUI((host,context={})=>{const locale=host?resolvedLocale(host):context.locale||currentLocale();return {locale,formatValue:valueFormatter(locale),getLocale:()=>host?resolvedLocale(host):locale,label,setMessage:setUIText,translate:(key,...args)=>host?scopedTranslate(host,key,...args):translate(locale,key,...args),attribute};});
 // A kept result names when it was fetched: the time today, the date and time before today.
 const keptTime=at=>displayDateTime(at).slice(0,10)===displayDateTime(Date.now()).slice(0,10)?displayTime(at):displayDateTime(at);
@@ -94,7 +97,7 @@ export function contentPanel(panel,browser,state,style){
  const referenceStatus=result?.status||(panel.referenceId?(state.error?'unavailable':'pending'):null);
  const waiting=panel.referenceId&&!value&&['pending','resolving'].includes(referenceStatus);
  const missing=panel.referenceId&&!value&&['unavailable','failed'].includes(referenceStatus);
- const body=referenceStatus==='unavailable'&&result?.reason===NOT_ANSWERING?uiHTML`<p class="panel-note" role="status">${notAnsweringLabel(result.message)}</p>${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}`:referenceStatus==='blocked'&&result?.reason==='trust-unconfirmed'?uiHTML`<div class="panel-approval" role="status"><strong>Can’t confirm trust, retrying…</strong><p>Plaza hasn’t confirmed this layout’s agents yet. It reloads by itself in a few seconds.</p></div>`:referenceStatus==='blocked'?uiHTML`<div class="panel-approval" role="note"><strong>Approval required</strong><p>Approve this layout in Phema permissions to load its panels.</p><button type="button" class="button" data-phema-permissions="${esc(browser.id)}">Approve</button>${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}</div>`:unavailable&&result?.reason==='manual'?uiHTML`<p class="panel-note">Refresh content</p>`:unavailable&&panel.fallback?mediaHTML('text',panel.fallback):waiting?uiHTML`<div class="content-loading" role="status" aria-live="polite"><span class="content-loading-spinner" aria-hidden="true"></span><span>Loading data…</span></div>`:missing?failureMessage(result?.reason||state.error)?uiHTML`<p class="panel-note">${label(failureMessage(result?.reason||state.error))}</p>`:result?.reason||state.error?mediaHTML('text',{text:result?.reason||state.error}):uiHTML`<p class="panel-note">Data unavailable. Refresh to try again.</p>`:custom?customBody||uiHTML`<p class="panel-note">Renderer unavailable</p>`:mediaHTML(panel.type,value,{label:key=>translate(browser.uiLanguage||currentLocale(),key),uiLabel:label,uiAttribute:attribute,resourcePolicy:state.security});
+ const body=referenceStatus==='unavailable'&&result?.reason===NOT_ANSWERING?uiHTML`${notAnsweringPanelNote(result.message,result.names)}${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}`:referenceStatus==='blocked'&&result?.reason==='trust-unconfirmed'?uiHTML`<div class="panel-approval" role="status"><strong>Can’t confirm trust, retrying…</strong><p>Plaza hasn’t confirmed this layout’s agents yet. It reloads by itself in a few seconds.</p></div>`:referenceStatus==='blocked'?uiHTML`<div class="panel-approval" role="note"><strong>Approval required</strong><p>Approve this layout in Phema permissions to load its panels.</p><button type="button" class="button" data-phema-permissions="${esc(browser.id)}">Approve</button>${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}</div>`:unavailable&&result?.reason==='manual'?uiHTML`<p class="panel-note">Refresh content</p>`:unavailable&&panel.fallback?mediaHTML('text',panel.fallback):waiting?uiHTML`<div class="content-loading" role="status" aria-live="polite"><span class="content-loading-spinner" aria-hidden="true"></span><span>Loading data…</span></div>`:missing?failureMessage(result?.reason||state.error)?uiHTML`<p class="panel-note">${label(failureMessage(result?.reason||state.error))}</p>`:result?.reason||state.error?mediaHTML('text',{text:result?.reason||state.error}):uiHTML`<p class="panel-note">Data unavailable. Refresh to try again.</p>`:custom?customBody||uiHTML`<p class="panel-note">Renderer unavailable</p>`:mediaHTML(panel.type,value,{label:key=>translate(browser.uiLanguage||currentLocale(),key),uiLabel:label,uiAttribute:attribute,resourcePolicy:state.security});
  // A panel showing a result kept from an earlier fetch says when it was fetched, until ↻ fetches it anew.
  const keptAt=sourceMode!=='snapshot'&&result?.status==='ready'&&result.kept===true&&result.resolvedAt?result.resolvedAt:null;
  // A not-answering panel draws again when what it says or offers changes (its message, the current page's key).
@@ -105,15 +108,15 @@ export function contentPanel(panel,browser,state,style){
  // for any block draws it anew; kept, it lost its Phema connection at its next read.
  const renderKey=JSON.stringify([panel,value,referenceStatus,result?.reason,result?.reason===NOT_ANSWERING?[result.message,state.security?.componentUpdate?.key||null]:null,state.error,browser.editMode,style,sourceMode,currentDisplayFormat(),displayTimezone(),keptAt,block?browser.panelSources?.[block]:null,browser.panelSources?.[PHEMA]||null,agentView?browser.contentOverrides||{}:null]);
  const viewSources=agentView&&block?JSON.stringify({sources:panelSourceChoices(browser.panelSources?.[block]),showSource:!!browser.panelSources?.[PHEMA]?.showSource}):'';
- return uiHTML`<section data-panel-id="${esc(panel.id)}" data-content-render="${esc(renderKey)}" data-content-interaction="${esc(browser.id+'/'+(panel.referenceId||''))}" ${viewSources?uiHTML`data-view-sources="${esc(viewSources)}"`:''} class="template-panel composition-content panel-${esc(panel.type)}" style="${esc(style)}"><div class="panel-heading">${uiHTML`<h3>${label(panel.title)}</h3>`}${panel.referenceId&&!agentView?uiHTML`<button type="button" class="block-refresh-button" data-content-refresh="${esc(browser.id+'/'+panel.referenceId)}" title="Refresh content" aria-label="Refresh content" ${sourceMode==='snapshot'||result?.status==='resolving'?'disabled':''}>↻</button>`:''}${sourceMenu(panel,browser,sourceMode)}${browser.editMode?uiHTML`<button type="button" class="block-refresh-button" data-content-config="${esc(browser.id+'/'+(panel.referenceId||''))}" title="Configure component" aria-label="Phema content">⚙</button>`:''}${agentView&&panel.referenceId?'':uiHTML`<span class="muted" title="${esc(keptAt?displayTimeTitle(keptAt):failureText(result?.reason,result?.message))}">${keptAt?label('Updated {0}',keptTime(keptAt)):label(sourceMode==='snapshot'?'Snapshot':({pending:'Pending',resolving:'Resolving',ready:'Ready',stale:'Stale',unavailable:'Unavailable',failed:'Failed'})[referenceStatus]||'Static content')}</span>`}</div>${body}${unavailable&&panel.fallback?uiHTML`<small class="panel-note">Fallback content</small>`:''}</section>`;
+ return uiHTML`<section data-panel-id="${esc(panel.id)}" data-content-render="${esc(renderKey)}" data-content-interaction="${esc(browser.id+'/'+(panel.referenceId||''))}" ${viewSources?uiHTML`data-view-sources="${esc(viewSources)}"`:''} class="template-panel composition-content panel-${esc(panel.type)}" style="${esc(style)}"><div class="panel-heading">${uiHTML`<h3>${label(panel.title)}</h3>`}${panel.referenceId&&!agentView?uiHTML`<button type="button" class="block-refresh-button" data-content-refresh="${esc(browser.id+'/'+panel.referenceId)}" title="Refresh content" aria-label="Refresh content" ${sourceMode==='snapshot'||result?.status==='resolving'?'disabled':''}>↻</button>`:''}${sourceMenu(panel,browser,sourceMode)}${browser.editMode?uiHTML`<button type="button" class="block-refresh-button" data-content-config="${esc(browser.id+'/'+(panel.referenceId||''))}" title="Configure component" aria-label="Phema content">⚙</button>`:''}${agentView&&panel.referenceId?'':uiHTML`<span class="muted" title="${esc(keptAt?displayTimeTitle(keptAt):failureText(result?.reason,result?.message,result?.names))}">${keptAt?label('Updated {0}',keptTime(keptAt)):label(sourceMode==='snapshot'?'Snapshot':({pending:'Pending',resolving:'Resolving',ready:'Ready',stale:'Stale',unavailable:'Unavailable',failed:'Failed'})[referenceStatus]||'Static content')}</span>`}</div>${body}${unavailable&&panel.fallback?uiHTML`<small class="panel-note">Fallback content</small>`:''}</section>`;
 }
 export function mountContent(root=document){mountScenes(root);mountMedia(root);mountCustom(root);}
 const SNAPSHOT_STATUS={ready:'Ready',partial:'Partial',completed:'Complete',loading:'Loading',waiting:'Waiting',unavailable:'Unavailable'};
-export async function openContentSnapshots(id,request,onSaved=null,onSources=null,page='',title=''){
+export async function openContentSnapshots(id,request,onSaved=null,onSources=null,page='',title='',shows=null){
  const dialog=document.createElement('dialog');dialog.className='config-dialog';
- dialog.innerHTML=uiHTML`<div class="config-dialog-header"><h2>Phema content</h2><button type="button" data-close aria-label="Close">×</button></div><div class="config-dialog-body"><fieldset class="default-sources" data-source-choice hidden><legend>Default sources</legend><div class="default-source-rows"></div><small>Each list holds only sources that have that data. Blocks follow these unless they choose their own.</small><label class="default-source-show"><input type="checkbox" name="show-source"> Show source on blocks</label></fieldset><label>Source mode<select name="mode"><option value="parameters">Parameters</option><option value="snapshot">Snapshot</option></select></label><label>Snapshot<select name="snapshot"></select></label><div class="phema-snapshot-actions"><button type="button" data-view>View Content</button><button type="button" data-save>Save snapshot</button><button type="button" data-use>Apply</button></div><p role="status"></p><pre hidden></pre></div>`;
+ dialog.innerHTML=uiHTML`<div class="config-dialog-header"><h2>Phema content</h2><button type="button" data-close aria-label="Close">×</button></div><div class="config-dialog-body"><fieldset class="default-sources" data-source-choice hidden><legend>Default sources</legend><div class="default-source-rows"></div><small>Each list holds only sources that have that data. Blocks follow these unless they choose their own.</small><label class="default-source-show"><input type="checkbox" name="show-source"> Show source on blocks</label></fieldset><label>Source mode<select name="mode"><option value="parameters">Parameters</option><option value="snapshot">Snapshot</option></select></label><label>Snapshot<select name="snapshot"></select></label><div class="phema-snapshot-actions"><button type="button" data-view>View Content</button><button type="button" data-save>Save snapshot</button><button type="button" data-use>Apply</button></div><p role="status"></p><p class="muted" data-list-note aria-live="polite" hidden></p><pre hidden></pre></div>`;
  document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.showModal();
- const route='/api/instances/'+id+'/content',sources=dialog.querySelector('[data-source-choice]'),mode=dialog.querySelector('[name=mode]'),select=dialog.querySelector('[name=snapshot]'),status=dialog.querySelector('[role=status]'),preview=dialog.querySelector('pre');
+ const route='/api/instances/'+id+'/content',sources=dialog.querySelector('[data-source-choice]'),mode=dialog.querySelector('[name=mode]'),select=dialog.querySelector('[name=snapshot]'),status=dialog.querySelector('[role=status]'),note=dialog.querySelector('[data-list-note]'),preview=dialog.querySelector('pre');
  // Each saved snapshot reads as the page's name, when it was saved and its state: 「個股頁 · 2026-12-14 15:43:12 · 部分資料」.
  // `page` is the window's Phema name in the window's language, as its title bar shows it; saved
  // times read like Find layouts' list, in the Terminal's time zone, and the state in the interface language.
@@ -136,29 +139,76 @@ export async function openContentSnapshots(id,request,onSaved=null,onSources=nul
   try{await post(control.name==='show-source'?{operation:'source-display',show:control.checked}:{operation:'source-default',schema:control.dataset.defaultSchema,source:control.value||null});}
   catch(e){status.textContent=e.message;}finally{control.disabled=false;}
  });
- async function load(){const result=await request(route);showSources(result.dataSources);mode.value=result.sourceMode||'parameters';select.innerHTML=result.snapshots.map(s=>`<option value="${esc(s.id)}">${page?esc(page)+' · ':''}${named(s)?esc(named(s))+' · ':''}${esc(displayDateTime(new Date(s.createdAt*1000).toISOString()))} · ${esc(translate(currentLocale(),SNAPSHOT_STATUS[s.status]||s.status))}</option>`).join('');if(result.snapshots.some(s=>s.id===result.current?.snapshotId))select.value=result.current.snapshotId;}
+ // The list is the Terminal's newest answer, with a snapshot saved here put at its top and chosen as soon as its save
+ // answers; its state follows with the list read again. Only the newest read counts, and no read
+ // changes the mode or the snapshot the person chose, so Apply and View Content act on what the list shows. The first
+ // answer also fills the default sources, and the mode the dialog opens in unless the person chose one already.
+ let reads=0,filled=false,modeChosen=false,listed=[],wanted=null;
+ const rowText=s=>[page,named(s),displayDateTime(new Date(s.createdAt*1000).toISOString()),s.status?translate(currentLocale(),SNAPSHOT_STATUS[s.status]||s.status):''].filter(Boolean).join(' · ');
+ function drawList(){select.innerHTML=listed.map(s=>`<option value="${esc(s.id)}">${esc(rowText(s))}</option>`).join('');if(listed.some(s=>s.id===wanted))select.value=wanted;}
+ async function load(){
+  const turn=++reads,result=await request(route);
+  if(!filled){filled=true;showSources(result.dataSources);if(!modeChosen)mode.value=result.sourceMode||'parameters';}
+  if(turn!==reads)return;
+  const snapshots=Array.isArray(result.snapshots)?result.snapshots:[];
+  // A snapshot the person chose that this answer doesn't hold stays listed: a read never takes their choice away.
+  const kept=listed.find(s=>s.id===wanted&&!snapshots.some(row=>row.id===s.id));
+  if(wanted===null&&snapshots.some(s=>s.id===result.current?.snapshotId))wanted=result.current.snapshotId;
+  listed=kept?[kept,...snapshots]:snapshots;drawList();
+ }
  // One action at a time: the dialog stays locked until it finishes, so a result always belongs to the action that asked for it.
  let busy=false;
  const controls=()=>dialog.querySelectorAll('.config-dialog-body button,.config-dialog-body select');
  // View Content needs a chosen snapshot, and so does Apply in snapshot mode.
  const guard=()=>{if(busy)return;dialog.querySelector('[data-view]').disabled=!select.value;dialog.querySelector('[data-use]').disabled=mode.value==='snapshot'&&!select.value;};
- select.addEventListener('change',guard);mode.addEventListener('change',guard);
+ select.addEventListener('change',()=>{wanted=select.value;guard();});mode.addEventListener('change',()=>{modeChosen=true;guard();});
  const say=(key,...args)=>{status.textContent=translate(currentLocale(),key,...args);};
+ // Each read of the list, the first one as the dialog opens and each one after a save: the line
+ // under the status counts its seconds and says so when it fails. The first read, with the 快照 menu still empty, says
+ // 「載入中… 0 秒」 at once; a save's read counts after the first second, which "Snapshot saved" and the new row fill.
+ // Only the newest read tells; the line ends when it answers, and the count stops when the dialog closes. A read asked
+ // once the dialog has closed (a save answering late) is never made. It answers whether the read came back.
+ let waiting=null;
+ const tell=(key,...args)=>{note.textContent=translate(currentLocale(),key,...args);note.hidden=false;};
+ function read(first=false){
+  if(!dialog.isConnected||!dialog.open)return Promise.resolve(false);
+  clearInterval(waiting);note.hidden=true;
+  const started=Date.now(),turn=reads+1,settle=error=>{if(turn!==reads)return;clearInterval(waiting);
+   if(error)tell('The snapshot list couldn’t be updated: {0}',error.message||String(error));else note.hidden=true;guard();};
+  const count=()=>tell(first?'Loading… {0} s':'Updating the snapshot list… {0} s',Math.floor((Date.now()-started)/1000));
+  if(first)count();
+  waiting=setInterval(()=>{if(!dialog.isConnected){clearInterval(waiting);return;}if(turn===reads)count();},1000);
+  return load().then(()=>{settle(null);return true;},error=>{settle(error);return false;});
+ }
+ dialog.addEventListener('close',()=>clearInterval(waiting));
+ // After a save: the new snapshot heads the list at once and is chosen, from the save's own answer. In the background,
+ // the picture New Data Browser shows for it (onSaved, with `shown`: what the window showed when the save was asked;
+ // a failed one keeps the snapshot), and the list read again for its state. Neither holds the dialog, and "Snapshot
+ // saved" stays as it is.
+ function afterSave(id,at,shown){
+  listed=[{id,createdAt:at/1000},...listed.filter(s=>s.id!==id)];wanted=id;drawList();
+  Promise.resolve().then(()=>onSaved?.(id,shown)).catch(()=>{});
+  read();
+ }
  dialog.addEventListener('click',async event=>{
   const action=event.target.closest('[data-view],[data-save],[data-use]');if(!action||busy)return;
-  busy=true;controls().forEach(c=>{c.disabled=true;});dialog.setAttribute('aria-busy','true');
+  // What the window shows when a save is asked, for its picture to be checked against.
+ const shown=action.matches('[data-save]')?shows?.()??null:null;
+ busy=true;controls().forEach(c=>{c.disabled=true;});dialog.setAttribute('aria-busy','true');
   try{
    if(action.matches('[data-view]')){say('Loading…');const data=await request(route,{method:'POST',body:{operation:'view',snapshotId:select.value}});preview.textContent=JSON.stringify(data,null,2);preview.hidden=false;status.textContent='';}
    if(action.matches('[data-save]')){say('Saving snapshot…');const saved=await request(route,{method:'POST',body:{operation:'capture'}});
-    // The screenshot taken now is what New Data Browser shows for this snapshot; a failed capture keeps the snapshot.
-    try{await onSaved?.(saved.snapshotId);}catch{}
-    await load();if([...select.options].some(o=>o.value===saved.snapshotId))select.value=saved.snapshotId;
-    say('Snapshot saved · {0}',displayDateTime(new Date().toISOString()));}
+    // Saved once the Terminal answers: the dialog says so and unlocks now, and the picture and the
+    // list's new row follow.
+    const at=Date.now();say('Snapshot saved · {0}',displayDateTime(new Date(at).toISOString()));afterSave(saved.snapshotId,at,shown);}
    if(action.matches('[data-use]')){say('Loading…');await request(route,{method:'POST',body:{sourceMode:mode.value,snapshotId:select.value}});dialog.close();}
   }catch(e){status.textContent=e.message;}
   finally{busy=false;if(dialog.isConnected){controls().forEach(c=>{c.disabled=false;});dialog.removeAttribute('aria-busy');guard();}}
  });
- try{await load();applyUI(dialog);}catch(e){status.textContent=e.message;}
+ // The first read counts and fails on the line under the status, as a save's does; one a save's own read took over from
+ // says nothing: that one tells. Until the list comes, the buttons that need a snapshot wait for it.
+ guard();
+ if(await read(true))applyUI(dialog);
  guard();
 }
 

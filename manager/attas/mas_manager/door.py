@@ -73,9 +73,10 @@ import secrets
 import socket
 import ssl
 import time
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
+import anyio
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -85,7 +86,7 @@ from phemacast.network import paired
 from phemacast.network.discovery import PROTOCOL as LOCAL_PROTOCOL
 from phemacast.network.service import CALLER_ENV, CALLER_HEADER, COMPONENT_ENV, TERMINAL_ENV, component_terminal_key
 from phemacast.network.caller_notes import sign_caller
-from phemacast.network.service import CALLS_AT_ONCE as LOCAL_CALLS, STREAMS_AT_ONCE as LOCAL_STREAMS
+from phemacast.network.service import CALLS_AT_ONCE as LOCAL_CALLS, STREAM_CLOSE_SECONDS, STREAMS_AT_ONCE as LOCAL_STREAMS
 from prompits.core.approved_access import SAME_OWNER
 from . import devices as D, files as F
 
@@ -254,6 +255,19 @@ class Limits:
             self.window[:] = [now, 0]
         self.window[1] += 1
         return self.window[1] <= CALLS_PER_MINUTE
+
+
+class MadeWhenSent(Response):
+    """An answer made only when it is sent, by `making` (a context manager that gives the answer to send). What it takes
+    for that is given back when the sending ends, however it ends: also when the caller left before the first byte."""
+
+    def __init__(self, making):
+        super().__init__()
+        self.making = making
+
+    async def __call__(self, scope, receive, send):
+        async with self.making as answer:
+            await answer(scope, receive, send)
 
 
 class Door:
@@ -804,8 +818,8 @@ class Door:
             if not isinstance(operation, str) or not isinstance(parameters, dict):
                 raise HTTPException(422, 'Invalid stream request.')
             port, _ = await self._allowed(request, component, None, operation=operation, parameters=parameters)
-            return await self._stream(request.state.limit, port, request.state.body, component=component,
-                                      caller=self.caller_header(request, component, request.state.body))
+            return self._stream(request.state.limit, port, request.state.body, component=component,
+                                caller=self.caller_header(request, component, request.state.body))
 
     # ----- files from the owner's other computers (files.py)
     def _file_sender(self, request) -> str:
@@ -1086,7 +1100,12 @@ class Door:
         except httpx.TransportError as error:
             raise HTTPException(503, 'That program is not answering on this computer.') from error
 
-    async def _stream(self, device: str, port: int, body: bytes, *, component: str = '', caller: str | None = None):
+    def _stream(self, device: str, port: int, body: bytes, *, component: str = '', caller: str | None = None) -> Response:
+        return MadeWhenSent(self._streaming(device, port, body, component=component, caller=caller))
+
+    @asynccontextmanager
+    async def _stream_slot(self, device: str, component: str):
+        """The device's stream slot and one of those every device shares for the component, until the stream ends."""
         limits = self.limits[device]
         shared = self.component_streams.setdefault(component, asyncio.Semaphore(COMPONENT_STREAMS))
         try:
@@ -1094,52 +1113,66 @@ class Door:
         except asyncio.TimeoutError:
             raise HTTPException(429, 'This device already has a stream open here.') from None
         try:
-            await asyncio.wait_for(shared.acquire(), timeout=0.05)
-        except asyncio.TimeoutError:
-            limits.streams.release()
-            raise HTTPException(429, 'That component has as many streams open to devices as it takes here.') from None
-        closed = asyncio.Event()
-        self.closers.setdefault(device, set()).add(closed)
-        client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(30, read=None))  # tls: loopback (a component on 127.0.0.1)
-        try:
-            request = client.build_request('POST', f'http://127.0.0.1:{port}/local/v2/stream', content=body,
-                                           headers={'host': f'127.0.0.1:{port}', 'content-type': 'application/json',
-                                                    **({CALLER_HEADER: caller} if caller else {})})
-            answer = await client.send(request, stream=True)
-        except BaseException as error:  # not answering, or the caller left: give both slots back
-            await client.aclose()
-            self.closers[device].discard(closed)
-            shared.release()
-            limits.streams.release()
-            if isinstance(error, httpx.TransportError):
-                raise HTTPException(503, 'That program is not answering on this computer.') from error
-            raise
-
-        async def events():
-            chunks = answer.aiter_raw()
-            waiter = asyncio.create_task(closed.wait())
             try:
-                while True:
-                    piece = asyncio.create_task(anext(chunks))
-                    done, _ = await asyncio.wait({piece, waiter}, return_when=asyncio.FIRST_COMPLETED)
-                    if waiter in done:
-                        piece.cancel()
-                        await asyncio.gather(piece, return_exceptions=True)
-                        yield b'data: {"status":"unavailable","error":"This device\'s access changed."}\n\n'
-                        return
-                    try:
-                        yield piece.result()
-                    except StopAsyncIteration:
-                        return
+                await asyncio.wait_for(shared.acquire(), timeout=0.05)
+            except asyncio.TimeoutError:
+                raise HTTPException(429, 'That component has as many streams open to devices as it takes here.') from None
+            try:
+                yield
             finally:
-                waiter.cancel()
-                await answer.aclose()
-                await client.aclose()
-                self.closers.get(device, set()).discard(closed)
                 shared.release()
-                limits.streams.release()
-        return StreamingResponse(events(), status_code=answer.status_code, media_type='text/event-stream',
-                                 headers={'X-Accel-Buffering': 'no'})
+        finally:
+            limits.streams.release()
+
+    @asynccontextmanager
+    async def _streaming(self, device: str, port: int, body: bytes, *, component: str, caller: str | None):
+        """The component's stream on its way to the device, with its slots and its connection to the component."""
+        async with self._stream_slot(device, component):
+            closed = asyncio.Event()
+            self.closers.setdefault(device, set()).add(closed)
+            client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(30, read=None))  # tls: loopback (a component on 127.0.0.1)
+            answer = stream = None
+
+            async def events():
+                chunks = answer.aiter_raw()
+                waiter, piece = asyncio.create_task(closed.wait()), None
+                try:
+                    while True:
+                        piece = asyncio.create_task(anext(chunks))
+                        done, _ = await asyncio.wait({piece, waiter}, return_when=asyncio.FIRST_COMPLETED)
+                        if waiter in done:
+                            yield b'data: {"status":"unavailable","error":"This device\'s access changed."}\n\n'
+                            return
+                        try:
+                            yield piece.result()
+                        except StopAsyncIteration:
+                            return
+                finally:
+                    reading = [task for task in (waiter, piece) if task]
+                    for task in reading:
+                        task.cancel()
+                    with anyio.move_on_after(STREAM_CLOSE_SECONDS, shield=True):
+                        await asyncio.gather(*reading, return_exceptions=True)
+            try:
+                request = client.build_request('POST', f'http://127.0.0.1:{port}/local/v2/stream', content=body,
+                                               headers={'host': f'127.0.0.1:{port}', 'content-type': 'application/json',
+                                                        **({CALLER_HEADER: caller} if caller else {})})
+                try:
+                    answer = await client.send(request, stream=True)
+                except httpx.TransportError as error:
+                    raise HTTPException(503, 'That program is not answering on this computer.') from error
+                stream = StreamingResponse(events(), status_code=answer.status_code, media_type='text/event-stream',
+                                           headers={'X-Accel-Buffering': 'no'})
+                yield stream
+            finally:
+                self.closers.get(device, set()).discard(closed)
+                # When the device leaves, this is cancelled again at every await; the component's stream still closes.
+                with anyio.move_on_after(STREAM_CLOSE_SECONDS, shield=True):
+                    if stream is not None:
+                        await stream.body_iterator.aclose()
+                    if answer is not None:
+                        await answer.aclose()
+                    await client.aclose()
 
     # ----- listening
     async def start(self):

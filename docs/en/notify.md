@@ -4,9 +4,14 @@ Retis Notify sends what a site agent has for you, such as a Forum mention, to yo
 
 ## Link your email
 
-1. Type the address in **Email** in the form above the view, and a **Label** if you like. Choose **Email me a code**.
-2. Type the 6 digits from the email in **Code** and choose **Confirm email**. The code lasts 15 minutes.
-3. The address shows under **Destinations**. **Test** sends it a message with no content.
+Your sign-in email is linked by itself the first time you open Retis Notify, if this site has confirmed it. **Unlink** removes it, and it isn't linked again unless you ask.
+
+To link another address:
+
+1. On **Destinations**, choose **New destination** at the top of the list, then **Email**. **Use my sign-in email** links that address again if you unlinked it.
+2. For another address, type it in **Email**, add a **Label** if you like, and choose **Email me a code**.
+3. Type the 6 digits from the email in **Code** and choose **Confirm email**. The code lasts 15 minutes.
+4. The address shows under **Destinations**. **Test** sends it a message with no content.
 
 ## Allow a sender
 

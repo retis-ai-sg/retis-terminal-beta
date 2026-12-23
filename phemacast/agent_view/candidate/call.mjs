@@ -153,14 +153,23 @@ export function sayRequest(value,locale){
  const lang=typeof value?.lang==='string'&&/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8}){0,3}$/.test(value.lang)?value.lang.replace(/_/g,'-'):'';
  return {text,lang};
 }
+/** Apple devices list joke voices (Albert, Bells) and robotic ones (Eddy, Fred) among the plain ones, the first of them on
+ * top: 2 for a joke voice, 1 for a robotic one, 0 for a plain one, -1 for one the person downloaded for its quality. */
+const JOKES=/^(?:Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Hysterical|Jester|Organ|Pipe Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox)(?=$| \()/;
+const ROBOTS=/^(?:Eddy|Flo|Fred|Grandma|Grandpa|Junior|Kathy|Ralph|Reed|Rocko|Sandy|Shelley)(?=$| \()/;
+const voiceRank=voice=>{const name=String(voice.name||'');return JOKES.test(name)?2:ROBOTS.test(name)?1:/\((?:Enhanced|Premium)\)/.test(name)?-1:0;};
 /** This device's own voice for a language (`localService`, never a network voice): the exact language, else one of its
- * family (Traditional Chinese for zh-TW, zh-HK and zh-Hant; Simplified for the rest), else none. */
+ * family (Traditional Chinese for zh-TW, zh-HK and zh-Hant; Simplified for the rest), else none. Of those that fit, the
+ * plainest (`voiceRank`), then the device's default. English with no region is read as in the United States. */
 export function localVoice(voices,lang){
  const own=[...(voices||[])].filter(voice=>voice&&voice.localService===true&&typeof voice.lang==='string');
- const code=String(lang||'').toLowerCase().replace(/_/g,'-');if(!code)return own.find(voice=>voice.default)||null;
- const family=tag=>{const t=tag.toLowerCase().replace(/_/g,'-'),base=t.split('-')[0];
+ const tag=value=>String(value||'').toLowerCase().replace(/_/g,'-');
+ const asked=tag(lang),code=asked==='en'?'en-us':asked;if(!code)return own.find(voice=>voice.default)||null;
+ const family=value=>{const t=tag(value),base=t.split('-')[0];
   return base!=='zh'?base:/(hant|tw|hk|mo)/.test(t)?'zh-hant':'zh-hans';};
- return own.find(voice=>voice.lang.toLowerCase().replace(/_/g,'-')===code)||own.find(voice=>family(voice.lang)===family(code))||null;
+ // A joke voice comes last of all; else the exact language comes before a plainer voice of another region.
+ const order=voice=>{const rank=voiceRank(voice);return (rank===2?100:0)+(tag(voice.lang)===code?0:10)+rank*2+(voice.default?0:1);};
+ return own.filter(voice=>family(voice.lang)===family(code)).sort((one,other)=>order(one)-order(other))[0]||null;
 }
 const base64=bytes=>{let text='';for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(text);};
 /** Where the view marked its tiles, as the confined frame measured it: a box in the frame's own viewport, clamped to the

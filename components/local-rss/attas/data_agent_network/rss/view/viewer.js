@@ -63,6 +63,10 @@ function mount(root,bridge){
  // An AI app's action (`raise`) gets the error back as well as the note.
  const action=(fn,raise=false)=>async()=>{while(busy&&!disposed)await idle();if(disposed){if(raise)throw Error('The view closed.');return;}busy=true;refresh.disabled=true;try{return await fn();}catch(error){note(t(error.message),true);if(raise)throw error;}finally{busy=false;refresh.disabled=false;schedule();}};
  const serial=fn=>action(fn,true)();
+ // A control's action with its value read at the click: a click during a read waits for it, and the read draws the
+ // feeds again, leaving the control off the page, where the confined surface forgets it on a long-open view
+ // (surface.mjs sweep).
+ const atClick=(read,fn)=>()=>{const value=read();return action(()=>fn(value))();};
  function resetForm(){editing=-1;url.value='';name.value='';groupName.value='';frequency.value='900';add.textContent=t('Add feed');cancel.hidden=true;}
  cancel.onclick=resetForm;
  // Add a feed (index -1) or save the one at `index`, as the feed form does.
@@ -90,12 +94,12 @@ function mount(root,bridge){
    const section=el('section','rss-group'),head=el('div','rss-group-head'),all=el('input');
    all.type='checkbox';all.checked=members.every(({feed})=>feed.enabled!==false);all.setAttribute('aria-label',group||t('Other'));
    head.append(all,el('strong','rss-group-name',group||t('Other')),el('small','',members.length+' '+t('feeds')));
-   all.onchange=action(async()=>{const next=settings();for(const {index} of members)next[index].enabled=all.checked;await save(next);});
+   all.onchange=atClick(()=>all.checked,async on=>{const next=settings();for(const {index} of members)next[index].enabled=on;await save(next);});
    if(group){
     const field=el('input','rss-rename'),rename=btn('Rename'),drop=btn('Remove group');
     field.type='text';field.maxLength=60;field.value=group;field.hidden=true;field.setAttribute('aria-label',t('Group name'));renames.push([field,group]);
     rename.onclick=()=>{field.hidden=!field.hidden;if(!field.hidden)field.focus();};
-    field.onchange=action(()=>renameGroup(group,field.value));
+    field.onchange=atClick(()=>field.value,value=>renameGroup(group,value));
     drop.onclick=action(async()=>{for(const {feed} of members){delete rows[feed.url];delete last[feed.url];}
      await save(settings().filter(f=>f.group!==group),groups.filter(g=>g.name!==group));resetForm();await keep();render();});
     head.append(field,rename,drop);
@@ -110,8 +114,8 @@ function mount(root,bridge){
    const row=el('div','rss-feed'),enabled=el('input');enabled.type='checkbox';enabled.checked=feed.enabled!==false;enabled.setAttribute('aria-label',feed.name||feed.url);
    const label=el('span','rss-feed-name',feed.name||feed.url),detail=el('small','',rows[feed.url]?.error?feedError(rows[feed.url].error):feed.url);if(rows[feed.url]?.error)detail.className='rss-error';label.append(detail);
    const every=selectFrequency(feed.refresh_seconds),edit=btn('Edit'),remove=btn('Remove');
-   enabled.onchange=action(async()=>{const next=settings();next[index].enabled=enabled.checked;await save(next);});
-   every.onchange=action(async()=>{const next=settings();next[index].refresh_seconds=Number(every.value);await save(next);});
+   enabled.onchange=atClick(()=>enabled.checked,async on=>{const next=settings();next[index].enabled=on;await save(next);});
+   every.onchange=atClick(()=>Number(every.value),async seconds=>{const next=settings();next[index].refresh_seconds=seconds;await save(next);});
    edit.onclick=()=>{editing=index;url.value=feed.url;name.value=feed.name||'';groupName.value=feed.group||'';frequency.value=String(feed.refresh_seconds??900);add.textContent=t('Save feed');cancel.hidden=false;};
    remove.onclick=action(async()=>{const next=settings();next.splice(index,1);await save(next);delete rows[feed.url];delete last[feed.url];resetForm();await keep();render();});
    row.append(enabled,label,every,edit,remove);return row;

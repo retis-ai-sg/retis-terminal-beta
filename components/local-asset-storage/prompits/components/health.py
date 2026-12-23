@@ -17,6 +17,13 @@ parts list names a component: the manager shows the one in the viewer's language
 `details` (optional, an object of at most 32 KB) is what the component tells its settings form now:
 `{"groups": {group id: {"state", "count"}}, "items": {field id: {value: {"state", "count"}}},
 "suggestions": {field id: [values]}}`, such as which model servers it found (prompits.components.settings).
+
+A row a component lists on its settings form (a `listed` records field's `records`) may name one thing the owner can
+have it fix (`fix`: {"id", "key", "text", "texts", "action", "actions", "asked"}: `key` names the row to the component,
+`asked` when it was last asked, 0 if never). The form asks the owner whether to fix the rows never asked now, and the
+manager asks the component with `POST <health_path>/fix` and a JSON body {"field", "fix", "rows": [keys], "language"}
+(`ask_fix`), which a component that serves `fix` answers with {"said": [lines]} (Alvin, 2026-12-19: "it should popup a
+dialog to ask user if want to solve now, not just display it").
 """
 from __future__ import annotations
 
@@ -24,6 +31,7 @@ import asyncio
 import json
 import re
 import socket
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
@@ -31,8 +39,14 @@ from typing import Callable, Iterable
 SCHEMA = "prompits.component-health/1"
 
 
-MAX_DETAILS = 32 * 1024
+# A component's details for its settings form (its choices' names, its tabs' rows), counted as JSON with every
+# non-ASCII character escaped. 32 KB was too little for a coding consultant listing 24 Codex chats and its Inbox
+# rows in two languages (Alvin, 2026-12-20: "Fix it and raise the 32k limit"). Every status row carries them.
+MAX_DETAILS = 128 * 1024
+MAX_BODY = MAX_DETAILS + 64 * 1024  # a health answer is read whole when its details fit, never cut mid-JSON
 REFRESH_SECONDS = 20.0  # how long a component may take to read again what its settings form lists
+FIX_SECONDS = 20.0  # how long a component may take to fix what the owner asked of its settings form
+MAX_FIX_BODY = 16 * 1024
 MAX_REASONS = 8
 MAX_REASON = 600
 LANGUAGE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")
@@ -109,7 +123,7 @@ def probe(port: int, path: str = "/health", *, timeout: float = 2.0, refresh: bo
         path, timeout = path + "?refresh=1", max(timeout, REFRESH_SECONDS)
     try:
         with _LOCAL.open(f"http://127.0.0.1:{port}{path}", timeout=timeout) as response:
-            body = json.loads(response.read(64 * 1024).decode("utf-8"))
+            body = json.loads(response.read(MAX_BODY).decode("utf-8"))
     except Exception as error:  # an unanswered or malformed check is reported, never raised
         return HealthReport(reachable=True, reason=f"health check failed: {type(error).__name__}")
     if not isinstance(body, dict) or body.get("schema") != SCHEMA:
@@ -121,39 +135,104 @@ def probe(port: int, path: str = "/health", *, timeout: float = 2.0, refresh: bo
                         reasons=_reasons(body.get("reasons")))
 
 
-async def serve_health(port: int, report: Callable[[], dict], *, path: str = "/health", host: str = "127.0.0.1"):
+class FixError(Exception):
+    """A component that couldn't be asked to fix something, or refused it."""
+
+
+def ask_fix(port: int, path: str, body: dict, *, timeout: float = FIX_SECONDS) -> dict:
+    """Ask the component on 127.0.0.1:`port` to fix what the owner chose on its settings form (`POST <path>/fix`):
+    `body` is {"field", "fix", "rows", "language"}. Answers its {"said": [lines]}; raises FixError when it can't be
+    asked or refuses."""
+    if not port_open(port, timeout=0.5):
+        raise FixError("It isn't running.")
+    data = json.dumps(body).encode("utf-8")
+    if len(data) > MAX_FIX_BODY:
+        raise FixError("Too many rows at once.")
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}/fix", data=data, method="POST",
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with _LOCAL.open(request, timeout=timeout) as response:
+            answer = json.loads(response.read(MAX_BODY).decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        try:
+            said = json.loads(error.read(4096).decode("utf-8")).get("error")
+        except Exception:  # noqa: BLE001 - an answer that says nothing is refused as it is
+            said = None
+        raise FixError(str(said) if isinstance(said, str) and said else "It can't fix that.") from error
+    except Exception as error:  # noqa: BLE001 - one that doesn't answer in time is said as such
+        raise FixError(f"It didn't answer: {type(error).__name__}") from error
+    said = answer.get("said") if isinstance(answer, dict) else None
+    return {"said": [str(line)[:600] for line in (said if isinstance(said, list) else [])][:50]}
+
+
+async def serve_health(port: int, report: Callable[[], dict], *, path: str = "/health", host: str = "127.0.0.1",
+                       fix: Callable[[dict], dict] | None = None):
     """Answer `GET <path>` on 127.0.0.1:`port` with `report()` (a `health_payload`); return the asyncio server.
 
     It reads one request line and its headers, runs `report` off the event loop, answers and closes.
     `<path>?refresh=1` calls `report(refresh=True)` when `report` takes it: the manager asks the component to read again
-    now what its settings form lists. Anything else gets 404. It listens on loopback only, for the manager on this
-    computer.
+    now what its settings form lists. With `fix`, `POST <path>/fix` and a JSON body calls `fix(body)` off the event loop
+    and answers what it returns (a ValueError's text is a refusal): the owner asked to fix a row of its settings form.
+    Anything else gets 404. It listens on loopback only, for the manager on this computer, and keeps the browser guards
+    for the one request that changes something: no `Origin`, `Host: 127.0.0.1:<port>`, a JSON body.
     """
     import inspect
     try:
         takes_refresh = "refresh" in inspect.signature(report).parameters
     except (TypeError, ValueError):
         takes_refresh = False
+
+    def answered(status: str, body: bytes) -> bytes:
+        return (f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+                f"Cache-Control: no-store\r\nConnection: close\r\n\r\n").encode() + body
+
+    async def fixed(reader: asyncio.StreamReader, headers: dict) -> bytes:
+        kind = headers.get("content-type", "").split(";")[0].strip().lower()
+        if "origin" in headers or headers.get("host") != f"127.0.0.1:{port}" or kind != "application/json":
+            return answered("403 Forbidden", b'{"error": "Only Retis MAS Manager on this computer asks this."}')
+        try:
+            length = int(headers.get("content-length", ""))
+        except ValueError:
+            return answered("411 Length Required", b"{}")
+        if not 0 < length <= MAX_FIX_BODY:
+            return answered("413 Payload Too Large", b"{}")
+        try:
+            body = json.loads((await asyncio.wait_for(reader.readexactly(length), 5)).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, asyncio.IncompleteReadError):
+            return answered("400 Bad Request", b"{}")
+        if not isinstance(body, dict):
+            return answered("400 Bad Request", b"{}")
+        try:
+            return answered("200 OK", json.dumps(await asyncio.to_thread(fix, body)).encode())
+        except ValueError as error:  # what it refuses, said as it said it
+            return answered("400 Bad Request", json.dumps({"error": str(error)[:600]}).encode())
+        except Exception as error:  # noqa: BLE001 - a fix that failed is said, never left unanswered
+            return answered("500 Internal Server Error", json.dumps({"error": type(error).__name__}).encode())
+
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         try:
             line = await asyncio.wait_for(reader.readline(), 5)
+            headers: dict = {}
             for _ in range(100):
                 header = await asyncio.wait_for(reader.readline(), 5)
                 if header in (b"\r\n", b"\n", b""):
                     break
+                name, _, value = header.decode("latin-1").partition(":")
+                headers[name.strip().lower()] = value.strip()
             parts = line.decode("latin-1").split()
             target = parts[1] if len(parts) >= 2 else ""
             if len(parts) >= 2 and parts[0] == "GET" and target in (path, path + "?refresh=1"):
                 again = target != path and takes_refresh
                 try:
                     answer = await (asyncio.to_thread(report, refresh=True) if again else asyncio.to_thread(report))
-                    body, status = json.dumps(answer).encode(), "200 OK"
+                    reply = answered("200 OK", json.dumps(answer).encode())
                 except Exception as error:  # a failing report is itself the health answer
-                    body, status = json.dumps(health_payload(ready=False, version="", up=False, reason=type(error).__name__)).encode(), "200 OK"
+                    reply = answered("200 OK", json.dumps(health_payload(ready=False, version="", up=False, reason=type(error).__name__)).encode())
+            elif fix is not None and len(parts) >= 2 and parts[0] == "POST" and target == path + "/fix":
+                reply = await fixed(reader, headers)
             else:
-                body, status = b"{}", "404 Not Found"
-            writer.write(f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n"
-                         f"Cache-Control: no-store\r\nConnection: close\r\n\r\n".encode() + body)
+                reply = answered("404 Not Found", b"{}")
+            writer.write(reply)
             await writer.drain()
         except (asyncio.TimeoutError, ConnectionError):
             pass

@@ -28,18 +28,20 @@ const mountScope=state=>encoded([state.generation??null,...scopeParts(state)]);
 // answer up to 2 s old (15 s while the Terminal is hidden), a call waiting for its result one up to 250 ms old, so a
 // page reads at most once each 2 s for its values and four times a second while calls wait, however many views poll.
 // Every other read (a call's own checks, a snapshot, a run) reads afresh, and any write by a view on the page drops
-// the shared answer, so a view still sees its own change. A page value the Terminal itself changes (its settings
-// panel, a linked page) reaches the views within the cap.
+// the shared answer, so a view still sees its own change. So does a save of page values by the Terminal itself (a field
+// the person filled in, its settings panel, a linked page): its instance counts them (`saves`), as each starts and as
+// it answers. A value changed on its server alone reaches the views within the cap.
 export const PAGE_VALUES_MS=2000,HIDDEN_PAGE_VALUES_MS=15000,RESULT_MS=250;
 const pageValuesAge=()=>globalThis.document?.hidden===true?HIDDEN_PAGE_VALUES_MS:PAGE_VALUES_MS;
-const shared=new WeakMap();  // the container's request adapter -> Map(instance id -> {at, promise})
-function sharedRead(request,id,maxAge){
+const shared=new WeakMap();  // the container's request adapter -> Map(instance id -> {at, saves, promise})
+function sharedRead(request,id,maxAge,saves=0){
  let reads=shared.get(request);if(!reads)shared.set(request,reads=new Map());
  const now=Date.now(),known=reads.get(id);
- // An answer, or a read on its way, started less than maxAge ago serves this read too.
- if(known&&now-known.at<maxAge)return known.promise;
+ // An answer, or a read on its way, started less than maxAge ago serves this read too, unless the container saved page
+ // values since.
+ if(known&&known.saves===saves&&now-known.at<maxAge)return known.promise;
  for(const [key,entry] of reads)if(now-entry.at>60000)reads.delete(key);
- const entry={at:now};
+ const entry={at:now,saves};
  entry.promise=Promise.resolve().then(()=>request('/api/instances/'+encodeURIComponent(id))).catch(error=>{if(reads.get(id)===entry)reads.delete(id);throw error;});
  reads.set(id,entry);return entry.promise;
 }
@@ -84,7 +86,24 @@ const boundScope=state=>{
   isBound(key)||!schema||typeof schema!=='object'||Array.isArray(schema)?schema:Object.fromEntries(Object.entries(schema).filter(([name])=>name!=='default'))]));
  return encoded([bound,state.instrumentOverrides||{},state.contentOverrides||{},declared]);
 };
+// The bound part of a page's mount (boundScope) with the values a view wrote, and their declarations, as `before` had
+// them: what the view's own write leaves unchanged. Anything else that changed there is someone else's change.
+function boundBesides(state,before,keys){
+ const values={...(state.parameterValues||{})},params={...(state.entry?.design?.params||{})};
+ const was=before.parameterValues||{},declared=before.entry?.design?.params||{};
+ for(const key of keys){
+  if(Object.hasOwn(was,key))values[key]=was[key];else delete values[key];
+  if(Object.hasOwn(declared,key))params[key]=declared[key];else delete params[key];
+ }
+ return boundScope({...state,parameterValues:values,entry:{...(state.entry||{}),design:{...(state.entry?.design||{}),params}}});
+}
 const STALE='The selected Phema has changed or closed. Reload this view.';
+const MOUNT_CHANGED='The mounted parameters or generation changed. Reload this view before another operation.';
+// How long a starting view waits while its container shows no instance of its page at all. While the container is
+// opening one, the view waits as long as that takes, so the time before an instance shows is the only time counted:
+// a workspace restored on a slow computer took over a minute to start its pages, and its views,
+// which had stopped waiting at 30 s, kept saying the Phema did not finish initializing after the page was ready.
+export const NO_INSTANCE_MS=30000;
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 // A setting a view keeps for itself starts from the page's own default until the window saves a value for it.
 const defaults=state=>Object.fromEntries(Object.entries(state?.entry?.design?.params||{}).filter(([key,schema])=>NAME.test(key)&&schema&&typeof schema==='object'&&Object.hasOwn(schema,'default')).map(([key,schema])=>[key,structuredClone(schema.default)]));
@@ -151,8 +170,7 @@ export class CompositionViewChannel{
   this.replyTimeoutMs=Math.min(270000,this.timeoutMs+15000);
  }
  async initialize(){
-  let selected;
-  const deadline=Date.now()+30000;
+  let selected,since=Date.now();
   while(!selected?.remoteId){
    const current=this.instance();
    // A replacement is never adopted here; a moment with no instance at all (the container moving the view aside
@@ -161,7 +179,9 @@ export class CompositionViewChannel{
    if(current?.cancelled||current?.state?.status==='unavailable')throw Error(current?.state?.error||'The Phema could not initialize.');
    if(current)selected=current;
    if(selected?.remoteId)break;
-   if(Date.now()>=deadline)throw Error('The Phema did not finish initializing. Reload this view.');
+   // The container is still opening the page: it gives the instance, or says it failed, closed or replaced it.
+   if(current)since=Date.now();
+   else if(Date.now()-since>=NO_INSTANCE_MS)throw Error('The Phema did not finish initializing. Reload this view.');
    await new Promise(resolve=>setTimeout(resolve,50));
   }
   this.remoteId=selected.remoteId;
@@ -193,15 +213,28 @@ export class CompositionViewChannel{
  /** This instance's Phema parameter values, kept by the Terminal, over the page's own defaults.
   * A read does not wait behind the view's calls, which can take a minute or more (a chart's rows, a page's picture),
   * so a view follows its page's values while one runs. It waits only for this view's own writes still on their way, so
-  * a read after a write sees it. While the view is still bound to its instance it reads at once; after the instance
-  * changed, the read takes its turn so the view rebinds first. */
+  * a read after a write sees it, and for the container's own save of page values, so a view asked just after the person
+  * filled in a field reads what the field shows. While the view is still bound to its instance it reads at once; after
+  * the instance changed, the read takes its turn so the view rebinds first. */
  async parameters(){
   if(this.closed)throw this.stale();
   await this.writing;
+  await this.savedByContainer();
   // The page's values, as the views on the page share them (sharedRead): at most PAGE_VALUES_MS old.
   const read=async()=>{const state=await this.read(pageValuesAge());return {values:withDefaults(state,state.parameterValues)};};
   if((await this.current()).remoteId===this.remoteId)return read();
   return this.queued(read);
+ }
+ /** Wait for the container's own save of page values on its way, if any (its instance's `saving`). One save at most, for
+  * at most 30 s: neither a person who keeps changing a field nor a save that never answers holds a view's read. A save
+  * the page refused saved nothing (it resolves to what was `refused`), so the one that sends its other values counts. */
+ async savedByContainer(){
+  let timer;const late=new Promise(resolve=>{timer=setTimeout(resolve,30000);});
+  for(let saving=this.instance()?.saving;saving;){
+   const outcome=await Promise.race([Promise.resolve(saving).catch(()=>{}),late]);
+   saving=outcome?.refused?this.instance()?.saving:null;
+  }
+  clearTimeout(timer);
  }
  /** Set named parameter values (null removes one). The Terminal saves them with its workspace. */
  async setParameters(values){
@@ -210,11 +243,29 @@ export class CompositionViewChannel{
   if(encoded(values).length>280000)throw Error('Parameter values exceed the bound.');noSecrets(values);
   if(typeof this.updateParameters!=='function')throw Error('This Terminal cannot save view parameters.');
   const write=this.queued(async()=>{
+   // A field on the page still saving is saved first, so the write starts from its value, not one from before it.
+   await this.savedByContainer();
    const before=await this.read(),expected={...(before.parameterValues||{})};
    for(const [key,value] of Object.entries(values)){if(value===null)delete expected[key];else expected[key]=structuredClone(value);}
+   // 30 s for the container's save and the read that shows it, so one that never answers holds no later write for longer.
+   const deadline=Date.now()+30000;
    forgetRead(this.request,this.remoteId);
-   try{await this.updateParameters(structuredClone(values));}finally{forgetRead(this.request,this.remoteId);}
-   return {values:withDefaults(before,await this.adopt(expected))};
+   // The container answers once its save does, and rejects the values the page refuses with its reason: the write fails
+   // then, at once. `refused` names their keys; the write's others stay, and the view follows its page to them before
+   // its next operation, in the background. A page that never shows them ends that wait, not the view.
+   try{await this.updateParameters(structuredClone(values));}
+   catch(error){
+    if(Array.isArray(error?.refused)){
+     const held=before.parameterValues||{},kept={...expected};
+     for(const key of error.refused){if(Object.hasOwn(held,key))kept[key]=held[key];else delete kept[key];}
+     if(encoded(kept)!==encoded(held)){
+      const follow=this.queued(()=>this.adopt(kept,deadline,true,Object.keys(values).filter(key=>!error.refused.includes(key)),before)).catch(()=>{});
+      this.writing=Promise.all([this.writing,follow]).then(()=>{});
+     }
+    }
+    throw error;
+   }finally{forgetRead(this.request,this.remoteId);}
+   return {values:withDefaults(before,await this.adopt(expected,deadline,false,Object.keys(values),before))};
   });
   // A read waits for the writes before it (parameters), never for the view's calls.
   const settled=write.then(()=>{},()=>{});this.writing=Promise.all([this.writing,settled]).then(()=>{});
@@ -246,22 +297,30 @@ export class CompositionViewChannel{
   if(access.allowed!==true)throw Error('Allow this Phema to see your other panels in its permissions (♧).');
   return access.declared;
  }
- async adopt(expected){
-  // The Terminal re-runs the instance with the new values; accept only that change.
-  const deadline=Date.now()+30000,want=encoded(expected);
+ async adopt(expected,deadline,quiet=false,keys=null,before=null){
+  // The Terminal re-runs the instance with the new values; accept only that change. `quiet`: a page that doesn't show
+  // them in time ends the wait and leaves the view as it is (null), instead of asking for a reload. `keys`: the values
+  // this view wrote, over the page as `before` had it. The page's settings nothing binds may be newer than the ones it
+  // read (a field the person filled in meanwhile), and are taken as the page has them; a bound one (a page's
+  // instruments) that changed besides is part of the view's mount, so the view is asked to reload at once, as a read
+  // would ask, and its next call never goes out against the changed mount.
+  const want=keys?encoded(Object.fromEntries(keys.map(key=>[key,expected[key]??null]))):encoded(expected);
+  const mount=keys&&before?boundScope(before):null;
   for(;;){
    if(this.closed)throw this.stale();
    const current=await this.current();
-   const value=await sharedRead(this.request,current.remoteId,0);
+   const value=await sharedRead(this.request,current.remoteId,0,current.saves);
    const state=value.state||value;
    if((state.sourceMode||'parameters')!==this.reference.sourceMode)throw this.stale('The Phema source mode changed. Reload this view.');
-   if(encoded(state.parameterValues||{})===want){
+   if(mount!==null&&boundBesides(state,before,keys)!==mount)throw this.stale(MOUNT_CHANGED);
+   const has=state.parameterValues||{};
+   if((keys?encoded(Object.fromEntries(keys.map(key=>[key,has[key]??null]))):encoded(has))===want){
     await this.verify(state);
     this.remoteId=current.remoteId;this.phemaDigest=await sha256(encoded(state.phema));
     this.scopeDigest=await sha256(mountScope(state));this.generation=state.generation??null;this.mountDigest=await sha256(encoded(scopeParts(state)));this.boundDigest=await sha256(boundScope(state));
     return structuredClone(state.parameterValues||{});
    }
-   if(Date.now()>=deadline)throw this.stale('The Terminal did not apply the parameter values. Reload this view.');
+   if(Date.now()>=deadline){if(quiet)return null;throw this.stale('The Terminal did not apply the parameter values. Reload this view.');}
    await new Promise(resolve=>setTimeout(resolve,250));
   }
  }
@@ -414,7 +473,7 @@ export class CompositionViewChannel{
   if(this.closed)throw this.stale();
   const current=await this.current();
   if(current.remoteId!==this.remoteId)await this.rebind(current);
-  const value=await sharedRead(this.request,this.remoteId,maxAge);
+  const value=await sharedRead(this.request,this.remoteId,maxAge,current.saves);
   const state=value.state||value;
   if((state.sourceMode||'parameters')!==this.reference.sourceMode)throw this.stale('The Phema source mode changed. Reload this view.');
   if(this.phemaDigest&&await phemaHash(state)!==this.phemaDigest)throw this.stale('The Phema changed. Reload this view before another operation.');

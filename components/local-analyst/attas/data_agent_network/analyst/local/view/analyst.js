@@ -151,6 +151,11 @@ function mount(root,bridge){
  const OPERATION={tag:'analyst_tag',sent:'analyst_score',stock:'analyst_stock_score'},FIELD={tag:'tagging_rules',sent:'sentiment_rules',stock:'stock_rules'};
  const stockList2=rule=>keptLists().filter(l=>l.id===rule.list);  // a stock rule's one list, while it is kept
  const runKey=(kind,rule)=>kind+'-'+rule.id;
+ // The lists being checked and the rules being run (by run key): their Check and Run now buttons are drawn disabled
+ // until it ends. An edit meanwhile draws the rules again, which takes the button clicked off the page, and the confined
+ // surface forgets it on a long-open page (surface.mjs sweep); so the end touches only the button drawn now.
+ const checking=new Set(),running=new Set();
+ const runButton=(kind,rule)=>{const b=btn('Run now');b.dataset.run=runKey(kind,rule);b.disabled=running.has(runKey(kind,rule));return b;};
  const runInput=(kind,rule)=>({operation:OPERATION[kind],parameters:{rule,store:values.store,language:language2(),
   ...(kind==='tag'&&usedLists(rule).length?{lists:usedLists(rule)}:{}),...(kind==='stock'?{lists:stockList2(rule)}:{})},request_key:requestKey()});
  const complete=(kind,rule)=>!!(rule.analyst&&(kind==='tag'?rule.news&&((rule.tags||[]).length||usedLists(rule).length):kind==='stock'?stockList2(rule).length:rule.tag));
@@ -182,7 +187,7 @@ function mount(root,bridge){
   const tags=typed(el('input'),'Rule '+number);tags.type='text';tags.maxLength=400;tags.placeholder=t('Taiwan Stock, FX');tags.value=(rule.tags||[]).join(', ');
   const every=el('select');for(const [v,label] of EVERY)every.append(option(t(label),v));every.value=String(rule.every_minutes||60);
   const auto=el('input');auto.type='checkbox';auto.checked=!!rule.enabled;
-  const now=btn('Run now'),drop=btn('Remove');
+  const now=runButton('tag',rule),drop=btn('Remove');
   who.onchange=()=>{const a=c.analysts.find(x=>x.agentId===who.value);if(a)change('tag',index,{analyst:keep(a,['agentId','name','local'])});};
   news.onchange=()=>{const s=c.news.find(x=>x.agentId===news.value);if(s)change('tag',index,{news:keep(s,['agentId','name','local','modelRef'])});};
   tags.onchange=()=>{const list=[...new Set(tags.value.split(/[,，、]+/).map(s=>s.trim()).filter(Boolean))];
@@ -208,7 +213,7 @@ function mount(root,bridge){
   for(const name of [...offered,...(rule.tag&&!offered.includes(rule.tag)?[rule.tag]:[])])tag.append(option(name,name));tag.value=rule.tag||'';
   const period=el('select');for(const h of PERIODS)period.append(option(t('{0} h',h),h));period.value=String(rule.period_hours||6);
   const auto=el('input');auto.type='checkbox';auto.checked=!!rule.enabled;
-  const now=btn('Run now'),drop=btn('Remove');
+  const now=runButton('sent',rule),drop=btn('Remove');
   who.onchange=()=>{const a=c.analysts.find(x=>x.agentId===who.value);if(a)change('sent',index,{analyst:keep(a,['agentId','name','local'])});};
   tag.onchange=()=>{if(tag.value)change('sent',index,{tag:tag.value});};
   period.onchange=()=>change('sent',index,{period_hours:Number(period.value)});
@@ -224,7 +229,7 @@ function mount(root,bridge){
   const list=select('List to score',keptLists(),keptLists().find(l=>l.id===rule.list)||null,l=>l.name,l=>l.id);
   const every=el('select');for(const [v,label] of EVERY)every.append(option(t(label),v));every.value=String(rule.every_minutes||60);
   const auto=el('input');auto.type='checkbox';auto.checked=!!rule.enabled;
-  const now=btn('Run now'),drop=btn('Remove');
+  const now=runButton('stock',rule),drop=btn('Remove');
   who.onchange=()=>{const a=c.analysts.find(x=>x.agentId===who.value);if(a)change('stock',index,{analyst:keep(a,['agentId','name','local'])});};
   list.onchange=()=>{if(list.value)change('stock',index,{list:list.value});};
   every.onchange=()=>change('stock',index,{every_minutes:Number(every.value)});
@@ -252,11 +257,11 @@ function mount(root,bridge){
   return t('{0} entries',String(c.entries).replace(/\B(?=(\d{3})+(?!\d))/g,','))+(c.fetched_at?' · '+t('read {0}',fmt(c.fetched_at)):'')+((c.notes||[]).length?' — '+c.notes[0]:'');};
  async function checkList(l,button,raise=false){
   if(!TAG.test(l.name||'')){note(t('A list name is up to 30 letters, digits, spaces, dots or dashes.'),true);if(raise)throw Error(status.textContent);return null;}
-  if(button)button.disabled=true;note(t('Checking…'));
+  if(button){checking.add(l.id);button.disabled=true;}note(t('Checking…'));
   let found=null,failure=null;
   try{found=await call('analyst_list_check',{list:l});checked[l.id]=found;for(const s of found.sources||[])columns[s.url]=s.columns||[];
    note(found.status==='ready'?l.name+': '+listStatus(l):said(found.reason||''),found.status!=='ready');}
-  catch(error){failure=error;note(error.message,true);}finally{if(button)button.disabled=false;}
+  catch(error){failure=error;note(error.message,true);}finally{if(button)checking.delete(l.id);}
   if(!disposed)renderRules();
   if(failure&&raise)throw failure;
   return found;
@@ -299,7 +304,7 @@ function mount(root,bridge){
   name.onchange=()=>{if(!TAG.test(name.value.trim())){note(t('A list name is up to 30 letters, digits, spaces, dots or dashes.'),true);return;}changeList(index,{name:name.value.trim()});};
   kind.onchange=()=>changeList(index,kind.value==='dynamic'?{kind:'dynamic',entries:undefined,sources:l.sources||[{url:''}],refresh_hours:l.refresh_hours||24}:{kind:'static',sources:undefined,refresh_hours:undefined,entries:l.entries||[]});
   every.onchange=()=>changeList(index,{refresh_hours:Number(every.value)});
-  check.onclick=()=>checkList(clean(l),check);
+  check.disabled=checking.has(l.id);check.onclick=()=>checkList(clean(l),check);
   edit.onclick=()=>{if(editing.has(l.id))editing.delete(l.id);else editing.add(l.id);renderRules();};
   drop.onclick=()=>{editing.delete(l.id);changeList(index,{},true);};
   const again=field('Read the URLs again every',every);again.hidden=l.kind!=='dynamic';
@@ -387,9 +392,10 @@ function mount(root,bridge){
  }
  async function runOnce(kind,rule,button,raise=false){
   if(!ready(kind,rule)){note(t(kind==='tag'?'Choose an analyst, news and tags or lists, and an AssetStorage.':kind==='stock'?'Choose an analyst and a list, and an AssetStorage.':'Choose an analyst and a tag, and an AssetStorage.'),true);if(raise)throw Error(status.textContent);return null;}
-  if(button)button.disabled=true;note(t('Running…'));
+  const key=runKey(kind,rule);if(button){running.add(key);button.disabled=true;}note(t('Running…'));
   try{const result=await call(OPERATION[kind],runInput(kind,rule).parameters);if(!disposed){note(summary(kind,result));await history();}return result;}
-  catch(error){if(!disposed)note(error.message,true);if(raise)throw error;return null;}finally{if(button)button.disabled=false;}
+  catch(error){if(!disposed)note(error.message,true);if(raise)throw error;return null;}
+  finally{if(button){running.delete(key);const drawn=!disposed&&ruleList.querySelector('[data-run="'+key+'"]');if(drawn)drawn.disabled=false;}}
  }
  const fmt=value=>{try{return new Intl.DateTimeFormat(context.locale||undefined,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(value).getTime());}catch{return String(value||'');}};
  const tone=score=>score==null?'la-none':score>=20?'la-up':score<=-20?'la-down':'la-flat';

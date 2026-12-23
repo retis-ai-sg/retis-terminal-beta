@@ -491,6 +491,9 @@ class MasManager(Pulser):
             return self.manager.setting_options(component, parameters['field'], parameters.get('values') or {},
                                                 language=parameters.get('language', 'en'), item=parameters.get('item'),
                                                 refresh=parameters.get('refresh') is True)
+        if operation == 'mas_setting_fix':
+            return self.manager.setting_fix(component, parameters['field'], parameters['fix'], parameters['rows'],
+                                            language=parameters.get('language', 'en'))
         if operation in OWNER_OPERATIONS:
             return self.devices_view() if operation == 'mas_devices' and self.devices and self.door else \
                 self.owner_devices(operation, parameters)
@@ -573,6 +576,8 @@ class MasManager(Pulser):
             return self.remote(operation, parameters)
         if operation == child_agents.NAME:
             return child_agents.call(self, parameters)
+        if operation == child_agents.SITES:
+            return child_agents.sites(self, parameters)
         if operation in RUN_OPERATIONS:
             kind = operation.removeprefix('mas_')
             if component in self.operations:

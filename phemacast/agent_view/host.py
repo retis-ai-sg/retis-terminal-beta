@@ -20,6 +20,9 @@ SHOWN_SECONDS=180
 async def result(value):
     return await value if inspect.isawaitable(value) else value
 
+# What approve() answers for a review it no longer holds; candidate/node.mjs matches these exact words.
+REVIEW_GONE='Review unavailable for this user/window.'
+
 
 class AgentViewHost:
     """Required host adapters supply identity, CSRF, origin, ACL and transport.
@@ -30,7 +33,7 @@ class AgentViewHost:
     """
     def __init__(self, *, principal, verify_csrf, recent_action, load_view,
                  resolver, authorize, issue_grant, journal, advertisement,
-                 approval_seconds=600, max_mounts=8, hard_mounts=None, hold_points=None):
+                 approval_seconds=600, max_mounts=8, hard_mounts=None, hold_points=None, allow_agent=None):
         self.principal,self.verify_csrf,self.recent_action=principal,verify_csrf,recent_action
         self.load_view,self.resolver,self.authorize=load_view,resolver,authorize
         self.issue_grant,self.journal,self.advertisement=issue_grant,journal,advertisement
@@ -38,6 +41,9 @@ class AgentViewHost:
         self.hard_mounts=hard_mounts if hard_mounts is not None else max_mounts*4
         # `hold_points(context, agent_id, hold)`: points the window's account holds for one resource an agent keeps.
         self.hold_points=hold_points
+        # `allow_agent(context, agent_id, access)`: the window's account names an agent on the lists of one resource
+        # `agent_id` keeps, in Plaza, or takes it off them (adding a Persona to a forum).
+        self.allow_agent=allow_agent
         self.reviews={};self.mounts={}
 
     async def context(self,request):
@@ -87,16 +93,18 @@ class AgentViewHost:
         review={'actor':context['actor'],'window':context['window'],'plan':plan,'manifest':manifest,
             'parameters':parameters,'material':material,'reviewDigest':digest(material),
             'expiresAt':time.time()+self.approval_seconds}
-        # Pending reviews are also bounded; they never load active owner code. A page that reloads or closes while its
+        # Pending reviews are also bounded; they never load active owner code. The bound is the window's hard one: a busy
+        # window that reloads reviews all its views before the first is approved, and with max_mounts here the 17th
+        # dropped the first, which then never opened. A page that reloads or closes while its
         # review is on the way leaves that review pending, so a full window makes room instead of refusing, as approve()
         # does for mounts: this view's oldest pending review first, then the window's oldest. A dropped review runs no
-        # code and grants nothing; approving it later only answers that it is unavailable.
+        # code and grants nothing; approving it later answers REVIEW_GONE, and its page asks for a new one (node.mjs).
         mine=[key for key,r in self.reviews.items() if r['actor']==context['actor'] and r['window']==context['window']]
-        if len(mine)>=self.max_mounts:
+        if len(mine)>=self.hard_mounts:
             view=(manifest['publisher']['agentId'],manifest['viewId'])
             same=[key for key in mine if (self.reviews[key]['manifest']['publisher']['agentId'],
                 self.reviews[key]['manifest']['viewId'])==view]
-            for key in (same+[key for key in mine if key not in same])[:len(mine)-self.max_mounts+1]:del self.reviews[key]
+            for key in (same+[key for key in mine if key not in same])[:len(mine)-self.hard_mounts+1]:del self.reviews[key]
         self.reviews[identity]=review
         return {'reviewId':identity,'reviewDigest':review['reviewDigest'],'manifestDigest':value['manifestDigest'],
             'publisher':manifest['publisher'],'viewId':manifest['viewId'],'origin':manifest['origin'],'release':manifest['release'],
@@ -109,7 +117,7 @@ class AgentViewHost:
         self.prune();exact(value,['reviewDigest','codeExecution','privateData','localNetwork'])
         review=self.reviews.get(identity)
         if not review or (review['actor'],review['window'])!=(context['actor'],context['window']):
-            raise PermissionError('Review unavailable for this user/window.')
+            raise PermissionError(REVIEW_GONE)
         if value['reviewDigest']!=review['reviewDigest'] or not await result(self.recent_action(request,context)):
             raise PermissionError('Exact reviewed input and a recent explicit host action are required.')
         if any(type(value[key]) is not bool for key in ('codeExecution','privateData','localNetwork')):
@@ -198,8 +206,8 @@ class AgentViewHost:
         if mount['session'].approval['expiresAt']<=time.time() and operation!='close':
             # Renewal only precedes a new proposal or a receipt observation.
             # Never resend an invocation or carry old write confirmations over. A hold is asked once, after the
-            # person's yes, so it may renew too.
-            if operation not in ('propose','mode-propose','status','hold-points'):
+            # person's yes, so it may renew too, as may a change to who may open a resource.
+            if operation not in ('propose','mode-propose','status','hold-points','allow-agent'):
                 raise PermissionError('View session expired while confirming. Review this action again.')
             await self.renew_interface(context,identity,mount)
         broker=mount['session']
@@ -214,17 +222,37 @@ class AgentViewHost:
         if operation=='status':return await broker.status(value)
         if operation=='hold-points':
             # Points the person holds for one resource the view's own agent keeps (a bid), after their yes in the
-            # container's own dialog. The agent is the mount's publisher: a view never names another.
+            # container's own dialog. The agent is the mount's publisher: a view never names another. A hold may name
+            # a payee, another agent whose owner the view's agent pays from it when it settles (a forum session asked
+            # at its price); only the view's agent settles or releases it.
             if self.hold_points is None:raise PermissionError('This Terminal cannot hold points.')
             if not await result(self.recent_action(request,context)):
                 raise PermissionError('A recent explicit host action is required.')
-            exact(value,['requestId','agentId','resource','points','until'])
+            exact(value,['requestId','agentId','resource','points','until'],['payeeAgentId'])
             if value['agentId']!=mount['view'][0]:raise PermissionError('A view holds points only for its own agent.')
             if (not isinstance(value['requestId'],str) or not re.fullmatch(r'view:[A-Za-z0-9-]{1,100}',value['requestId'])
                     or type(value['points']) is not int or not 0<value['points']<=1_000_000):
                 raise ValueError('Provide one hold.')
+            payee=value.get('payeeAgentId')
+            if 'payeeAgentId' in value and (not isinstance(payee,str) or payee==value['agentId']
+                    or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:@+-]{0,199}',payee)):
+                raise ValueError('Provide one hold.')
             return await result(self.hold_points(context,mount['view'][0],
-                {key:value[key] for key in ('requestId','resource','points','until')}))
+                {key:value[key] for key in ('requestId','resource','points','until','payeeAgentId') if key in value}))
+        if operation=='allow-agent':
+            # An agent named on one of the view's own agent's resources' lists in Plaza, or taken off them, after the
+            # person's yes in the container's own dialog. Such an agent may see and open the resource, never change it;
+            # Plaza decides whether the person may change the lists. A view never names another keeper.
+            if self.allow_agent is None:raise PermissionError('This Terminal cannot change who may open a resource.')
+            if not await result(self.recent_action(request,context)):
+                raise PermissionError('A recent explicit host action is required.')
+            exact(value,['resource','member','allow'])
+            if (not isinstance(value['resource'],str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}',value['resource'])
+                    or not isinstance(value['member'],str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:@+/-]{0,299}',value['member'])
+                    or value['member']==mount['view'][0] or type(value['allow']) is not bool):
+                raise ValueError('Name one resource, one agent and whether it is allowed.')
+            return await result(self.allow_agent(context,mount['view'][0],
+                {key:value[key] for key in ('resource','member','allow')}))
         if operation=='close':
             broker.close();del self.mounts[identity];return {'closed':True}
         raise ValueError('Undeclared host interaction.')

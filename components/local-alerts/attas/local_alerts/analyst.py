@@ -163,6 +163,8 @@ class AnalystWatcher:
         return answer.get('data') if isinstance(answer.get('data'), dict) else {}
 
     def current(self, identity, kinds):
+        """The alert as it is now, read again after Local Analyst answered; it fires only if it is still so when its
+        firing is recorded (store.fired `was`): the person may pause or change it on the pulse's thread meanwhile."""
         try:
             alert = self.store.get(identity)
         except ValueError:
@@ -178,7 +180,7 @@ class AnalystWatcher:
         watch['opinions'] = 0 if not row else int(row['opinions'])
         latest = str((row or {}).get('latest_at') or '')
         if holds(alert['condition'], row) and latest != watch.get('told') and ready_again(alert, self.store.now()):
-            await self.fire(alert, {**watch, 'told': latest}, sentiment_detail(alert, row))
+            await self.fire(alert, {**watch, 'told': latest}, sentiment_detail(alert, row), was=alert)
         else:
             self.store.remember(identity, watch)
 
@@ -190,7 +192,7 @@ class AnalystWatcher:
         if not found:
             self.store.remember(identity, watch)
         elif ready_again(alert, self.store.now()):
-            await self.fire(alert, watch, tag_detail(alert, found))
+            await self.fire(alert, watch, tag_detail(alert, found), was=alert)
         # else: still cooling down; the stories stay new and are told together once it has passed
 
     def report(self):

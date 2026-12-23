@@ -24,7 +24,7 @@ import time
 from phemacast.core import model_plans as plans
 from phemacast.core import own_key
 
-from .conditions import instant
+from .conditions import quote_time
 from .contracts import QUOTES
 
 LOG = logging.getLogger('local_alerts')
@@ -38,13 +38,13 @@ PREFIX = 'latest'
 
 
 def newer(observed_at, than) -> bool:
-    """Whether a quote's time is later than the last one's; one without a readable time never is."""
+    """Whether a quote's time is later than the last one's; one without a readable time never is (quote_time)."""
     try:
-        at = instant(observed_at)
+        at = quote_time(observed_at)
     except (ValueError, TypeError):
         return False
     try:
-        return at > instant(than)
+        return at > quote_time(than)
     except (ValueError, TypeError):
         return True
 

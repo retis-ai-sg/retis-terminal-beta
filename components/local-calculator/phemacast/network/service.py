@@ -52,6 +52,7 @@ from pathlib import Path
 import re
 import time
 
+import anyio
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
@@ -194,6 +195,8 @@ REQUESTS_PER_MINUTE = 1200
 # this computer's own callers (attas/mas_manager/door.py).
 CALLS_AT_ONCE = 4
 STREAMS_AT_ONCE = 4
+# How long an ended stream keeps its slot while what it read from closes; after that the slot is free either way.
+STREAM_CLOSE_SECONDS = 5
 
 
 def endpoint(config):
@@ -228,6 +231,24 @@ def phema_summary(phema_id, value):
     from prompits.core.capabilities import digest
     return {'id': phema_id, 'name': str(value.get('name') or phema_id)[:120], 'revision': int(value.get('revision') or 1),
             'digest': digest(value['phema'])}
+
+
+class SlotStream(StreamingResponse):
+    """A stream that holds one of the resource's slots only while it is sent, so the slot comes back however the
+    request ends: read to its end, dropped partway, or gone before the first byte, when `content` never begins. With no
+    slot free it answers 429 instead."""
+    def __init__(self, content, slots, **options):
+        super().__init__(content, **options)
+        self.slots = slots
+
+    async def __call__(self, scope, receive, send):
+        try:await asyncio.wait_for(self.slots.acquire(), timeout=.05)
+        except asyncio.TimeoutError:
+            return await JSONResponse({'detail': 'Stream capacity reached.'}, 429)(scope, receive, send)
+        try:await super().__call__(scope, receive, send)
+        finally:
+            try:await self.body_iterator.aclose()  # dropped while an event was being sent: it is still open
+            finally:self.slots.release()
 
 
 class LocalResource:
@@ -358,8 +379,6 @@ class LocalResource:
             if set(value) != {'operation', 'parameters'} or not isinstance(value['parameters'], dict):raise HTTPException(422, 'Invalid stream request.')
             handler = self.streams.get(value['operation'])
             if handler is None:raise HTTPException(403, 'This resource has no such stream.')
-            try:await asyncio.wait_for(stream_limit.acquire(), timeout=.05)
-            except asyncio.TimeoutError:raise HTTPException(429, 'Stream capacity reached.')
             asked = dict(getattr(request.state, 'caller', None) or CALLER)
             async def events():
                 iterator = handler(value['parameters'], asked)
@@ -379,11 +398,12 @@ class LocalResource:
                 except (HTTPException, ValueError):
                     yield 'data: {"status":"unavailable","error":"Local stream ended. Check the provider connection."}\n\n'
                 finally:
-                    if pending:
-                        pending.cancel(); await asyncio.gather(pending, return_exceptions=True)
-                    await iterator.aclose()
-                    stream_limit.release()
-            return StreamingResponse(events(), media_type='text/event-stream', headers={'X-Accel-Buffering':'no'})
+                    # When the caller leaves, this is cancelled again at every await; what it reads from still closes.
+                    with anyio.move_on_after(STREAM_CLOSE_SECONDS, shield=True):
+                        if pending:
+                            pending.cancel(); await asyncio.gather(pending, return_exceptions=True)
+                        await iterator.aclose()
+            return SlotStream(events(), stream_limit, media_type='text/event-stream', headers={'X-Accel-Buffering':'no'})
 
         @self.app.post('/local/v2/call')
         async def call(request: Request):

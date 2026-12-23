@@ -148,7 +148,7 @@ async def live_reference(network, store, user, ref, inputs, deliver):
     agent = await network.agent(ref['target']['agentId'], user['token'], keys=('data_source',))
     await network.require_trusted(agent, user['token'])
     own = own_key_route(store, user, agent) if ref['kind'] == 'pulse' and ref['target']['pulse'] == 'data_fetch' else None
-    if not own:
+    if not own or own.get('device'):  # a device source publishes no stream: its value stays as it resolved
         return
     version = (own['record'] or {}).get('credentialVersion')
     async for value in live_values(network, agent, user, inputs, own):

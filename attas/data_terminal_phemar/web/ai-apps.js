@@ -26,8 +26,20 @@ const CONNECT_COMMANDS=[
  url=>`claude mcp add --transport http retis-terminal ${url}`,
  url=>`codex mcp add retis-terminal --url ${url}`,
  url=>`hermes mcp add retis-terminal --url ${url} --auth oauth`];
-// This window's name for the How to connect example (session-name.js keeps it); a placeholder when it has none.
-const sessionLabel=()=>{const name=String(preferences().sessionName||'').trim();return name||t('Terminal window name');};
+// This window's name for the How to connect example (session-name.js keeps it); a placeholder when it has none. The name
+// goes in a header, and AI apps send a header only in plain ASCII (Node's fetch and Python's httpx refuse other
+// letters), so a name in other letters shows a placeholder and a line asking for a new name.
+const ownName=()=>String(preferences().sessionName||'').trim();
+const sendable=name=>/^[\x20-\x7e]*$/.test(name);
+const sessionLabel=()=>{const name=ownName();return !name?t('Terminal window name'):sendable(name)?name:'<'+t('Terminal window name')+'>';};
+// Codex keeps its servers in ~/.codex/config.toml, and `codex mcp add` takes no header: its server's table there takes
+// `http_headers`. JSON's quoting writes a TOML string.
+// One shell word: in double quotes when it holds none of " $ ` \ ! (as typed in POSIX shells, cmd.exe and PowerShell);
+// else in single quotes, each ' written as '\'' (POSIX shells).
+const shellWord=text=>/["$`\\!]/.test(text)?"'"+String(text).replace(/'/g,"'\\''")+"'":'"'+text+'"';
+// A command line keeps its spaces as they are, so a copied "Desk  2" keeps both.
+const MONO='<p class="mono" style="white-space:pre-wrap">';
+const codexServer=()=>`[mcp_servers.retis-terminal]\nurl = ${JSON.stringify(address())}\nhttp_headers = { "X-Retis-Window" = ${JSON.stringify(sessionLabel())} }`;
 
 function paint(){
  for(const container of document.querySelectorAll('[data-ai-apps]')){
@@ -63,7 +75,7 @@ function remoteHTML(){
  if(!remote)return problem||waitingFor('Loading… {0} s',outside.asked);
  const {on,connected,available,address}=remote;
  let out=html`<label><input type="checkbox" data-ai-remote-switch ${on?'checked':''} ${busy||!available&&!on?'disabled':''}><span>${label('AI apps outside this computer can use this account\'s Terminal windows')}</span></label>`;
- out+=html`<p class="muted">${remote.reason?label(remote.reason):label('Each app needs your Allow here, and can\'t trade, paper trading included. Retis\'s servers carry the apps\' requests and answers.')}</p>`;
+ out+=html`<p class="muted">${remote.reason?label(remote.reason):label('Each app needs your Allow here. Retis\'s servers carry the apps\' requests and answers.')}</p>`;
  if(busy==='switch')out+=waitingFor(on?'Connecting… {0} s':'Turning off… {0} s',outside.since);
  else if(on&&!connected)out+=waitingFor('Connecting… {0} s',outside.since)+(remote.problem?html`<p role="alert">${label(remote.problem)}</p>`:'');
  if(on&&address){
@@ -169,27 +181,50 @@ export function aiAppsHTML(){
  return html`<section data-ai-apps><p>${label('AI apps on this computer, such as Claude Code or Codex, can control this account\'s Terminal windows once you allow them here.')}</p>
 <form class="ai-app-budget" data-ai-app-budget><label>${label('Points AI apps may spend per day')}<input name="points" type="number" min="0" max="1000000" step="1" value="${budget}" required></label><button class="button subtle" type="submit">${label('Save')}</button></form>
 <p class="muted">${label('0 means AI apps can use only free actions.')}</p>
-<details><summary>${label('How to connect')}</summary><p>${label('Connect an AI app at {0}. Allowing it in one window allows it for that account\'s windows.',address())}</p>${CONNECT_COMMANDS.map(command=>`<p class="mono">${esc(command(address()))}</p>`).join('')}<p>${label('It acts in the window each call names, or else in the last used open window. To keep it in one window, name it in the setting:')}</p><p class="mono">claude mcp add --transport http --header "X-Retis-Window: ${esc(sessionLabel())}" retis-terminal ${esc(address())}</p></details>
+<details><summary>${label('How to connect')}</summary><p>${label('Connect an AI app at {0}. Allowing it in one window allows it for that account\'s windows.',address())}</p>${CONNECT_COMMANDS.map(command=>`${MONO}${esc(command(address()))}</p>`).join('')}<p>${label('It acts in the window each call names, or else in the last used open window. To have it use one window unless a call names another, name that window in the setting:')}</p>${sendable(ownName())?'':html`<p role="note">${label('AI apps can send only a window name in A–Z letters, digits and spaces. To use it this way, rename this window.')}</p>`}${MONO}claude mcp add --transport http --header ${esc(shellWord('X-Retis-Window: '+sessionLabel()))} retis-terminal ${esc(address())}</p><p>${label('Codex: add the last line under its server in ~/.codex/config.toml:')}</p>${MONO}${esc(codexServer())}</p><p>${label('Other MCP apps: send this header with each request:')}</p>${MONO}X-Retis-Window: ${esc(sessionLabel())}</p></details>
 <h3>${label('Approved AI apps')}</h3><table class="scheduled-runs"><thead><tr><th>${label('AI app')}</th><th>${label('Approved · last used')}</th><th></th></tr></thead><tbody data-ai-app-list></tbody></table>
 <p data-ai-app-warning role="status"></p>
 <h3>${label('Outside this computer')}</h3><div class="ai-remote" data-ai-remote>${remoteHTML()}</div></section>`;
 }
 
 // --- "<app> wants to control this account's Terminal windows": Allow / Deny ------------------------------------------------------------
+// What the card says an Allow gives, only as far as mcp_access.py enforces it: one Allow covers
+// every window of this account in this Terminal (this Terminal keeps the approval of an app on this computer, Plaza
+// that of an app outside it); some of what an app may do; what no tool does (read keys, approve access, change its
+// budget, take an agent view's delete, send or schedule actions, which view_action refuses); the daily AI points the
+// window it works in allows (each window sets its own; it may name any window, and spending in all of them counts
+// together), and what counts (refresh, ask, use_control and view_action; an agent may use only the last two); and where
+// to revoke it. An agent (an `agent-r-` request) reads, and each change it asks for waits for its own Allow.
+const MAY=['Read windows, panels, workspaces and Phemas','Open Phemas, set parameters, and arrange or close windows',
+ 'Click and fill page controls, and take the actions agent views offer AI apps',
+ 'Change the settings of the windows it works in, such as language and theme','Ask Personas and run steps that cost points'];
+function allowing(r,budget){
+ const agent=/^agent-r-/.test(r.id),may=agent?html`<p>${label('It reads this account\'s windows; each change it asks for waits for your Allow.')}</p>`
+  :html`<div><p>${label('Among other things, it can:')}</p><ul style="margin:2px 0 0;padding-left:18px">${MAY.map(key=>html`<li>${label(key)}</li>`).join('')}</ul></div>`;
+ return html`<div style="display:grid;gap:6px;margin-top:8px;font-size:12px"><p>${label('One Allow covers every window of this account in this Terminal.')}</p>${may}<p>${label('It can\'t read keys, approve access, change its points budget, or take an agent view\'s delete, send or schedule actions.')}</p><p class="muted">${label('Each window sets how many points AI apps may spend per day while working there; this window: {0}. It may work in any of this account\'s windows, and spending in all of them counts together.',budget)} ${agent?label('What counts: controls and agent view actions. Going over needs your Allow.'):label('What counts: refreshes, Persona questions, controls and agent view actions. Going over needs your Allow.')}</p><p class="muted">${label('Revoke it any time in Terminal settings › AI apps.')}</p></div>`;
+}
 function prompt(requests,budget){
  let card=document.querySelector('[data-ai-app-request]');
  const open=requests.filter(r=>!asking.has(r.id));
  if(!open.length){card?.remove();return;}
  if(!card){card=document.createElement('div');card.dataset.aiAppRequest='';card.setAttribute('role','alertdialog');
   // In the middle of the window, where the person looks, not a corner they may miss (Alvin, 2026-11-26).
-  card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1000;width:min(24rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35)';
+  card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1000;width:min(24rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35);display:flex;flex-direction:column';
   document.body.append(card);}
+ // Never taller than the window: its words scroll, and a refusal and Allow and Deny stay in view. On a toolbar strip
+ // app.js places it under the toolbar's row and caps it at what the strip can grow to; out of one (Separate windows
+ // turned off while it waits), it comes back to the middle at the next check.
+ if(!document.documentElement?.hasAttribute?.('data-toolbar-strip'))Object.assign(card.style,{top:'50%',transform:'translate(-50%,-50%)',maxHeight:'calc(100vh - 16px)'});
  const r=open[0],name=r.clientName;  // label() writes its values as text
  // An app outside this computer: say so, where its sign-in goes back to, and who carries what it asks and gets. Its name
  // is its own word for itself, so the person allows only a sign-in they started.
  const asked=r.remote?html`<p><strong>${label('{0} wants to control this account\'s Terminal windows from outside this computer.',name)}</strong></p><p>${label('Allow it only if you just started this sign-in. It goes back to {0}.',r.redirect)}</p><p class="muted">${label('Retis\'s servers carry this app\'s requests and answers.')}</p>`
   :html`<p><strong>${label('{0} wants to control this account\'s Terminal windows.',name)}</strong></p>`;
- card.innerHTML=html`${asked}<p class="muted">${label('AI points budget: {0} per day',budget)}</p>${refusedAnswers.has(r.id)?html`<p role="alert">${label(refusedAnswers.get(r.id))}</p>`:''}<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="button subtle" data-ai-app-decision="deny" data-request="${esc(r.id)}">${label('Deny')}</button><button type="button" class="button primary" data-ai-app-decision="allow" data-request="${esc(r.id)}">${label('Allow')}</button></div>`;
+ // Why Plaza refused the last Allow sits outside the words that scroll, just above the buttons, so it is always seen.
+ const refused=refusedAnswers.has(r.id)?html`<p role="alert" style="flex:none;margin-top:8px">${label(refusedAnswers.get(r.id))}</p>`:'';
+ const next=html`<div style="overflow:auto;min-height:0;flex:0 1 auto">${asked}${allowing(r,budget)}</div>${refused}<div style="display:flex;flex:none;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="button subtle" data-ai-app-decision="deny" data-request="${esc(r.id)}">${label('Deny')}</button><button type="button" class="button primary" data-ai-app-decision="allow" data-request="${esc(r.id)}">${label('Allow')}</button></div>`;
+ // Drawn again only when it changed: each check every 3 s keeps where the person scrolled to and the focus.
+ if(card._drawn!==next)card.innerHTML=card._drawn=next;
 }
 
 // "● <app> is waiting for your Allow" in the tab title while this window is hidden and a request waits. The title's own

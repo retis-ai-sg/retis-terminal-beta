@@ -1,6 +1,10 @@
-.workspace-opening-status{position:fixed;z-index:1000;top:74px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;max-width:calc(100vw - 24px);padding:10px 14px;border:1px solid var(--line,#26303b);border-radius:6px;background:var(--raised,#171e28);color:var(--text,#e7ecf2);box-shadow:0 5px 18px #0003;font:13px var(--sans,system-ui,sans-serif);pointer-events:none}
-.workspace-opening-spinner{flex:none;width:15px;height:15px;border:2px solid var(--line,#26303b);border-top-color:var(--accent,#e0b577);border-radius:50%;animation:workspace-opening-spin .8s linear infinite}
-/* The time so far, after a few seconds: quieter than the step itself. */
-.workspace-opening-elapsed{flex:none;color:var(--muted,#8b98a7);font-variant-numeric:tabular-nums}
+/* Its own look holds inside a dialog too, where above-dialogs.js draws it while one is open: each rule weighs as much as
+   an id (:not(#_) matches every element), above a dialog's own rules for what it holds (such as `[role=status]` or
+   `small` in the Phema edit, field mapping and table columns dialogs), and states what those set, as it is on the page
+   (min-height; the seconds' display, margin, size and line height). */
+.workspace-opening-status:not(#_){position:fixed;z-index:1000;top:74px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;max-width:calc(100vw - 24px);padding:10px 14px;border:1px solid var(--line,#26303b);border-radius:6px;background:var(--raised,#171e28);color:var(--text,#e7ecf2);box-shadow:0 5px 18px #0003;font:13px var(--sans,system-ui,sans-serif);pointer-events:none;min-height:auto}
+.workspace-opening-spinner:not(#_){flex:none;width:15px;height:15px;border:2px solid var(--line,#26303b);border-top-color:var(--accent,#e0b577);border-radius:50%;animation:workspace-opening-spin .8s linear infinite}
+/* The time so far, counted from 0: quieter than the step itself. */
+.workspace-opening-elapsed:not(#_){display:inline;flex:none;margin:0;color:var(--muted,#8b98a7);font-size:smaller;line-height:inherit;font-variant-numeric:tabular-nums}
 @keyframes workspace-opening-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.workspace-opening-spinner{animation:none;border-right-color:var(--accent,#e0b577)}}
+@media(prefers-reduced-motion:reduce){.workspace-opening-spinner:not(#_){animation:none;border-right-color:var(--accent,#e0b577)}}

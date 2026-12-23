@@ -1,5 +1,10 @@
 /** Generic discovery and mounting of inert entries declared by owning agents. */
 import {createOwnerBusy} from './owner-busy.js';
+/** The status line while a workspace opens: its step, then the seconds it has waited, counted from 0 at once, as every
+ * query shows its time elapsed while it waits. Each open has its own line and its own count, ticking on its own whole
+ * seconds. Only the step is announced: the seconds are hidden from screen readers, so a polite live region doesn't read
+ * a number every second, and the step is written once. Both keep their message keys (data-ui-key, data-ui-args), so a
+ * host that redraws its messages in another language redraws them. Returns the function that removes it. */
 function openingIndicator(text){
  if(!document.querySelector('link[data-workspace-launcher-style]')){
   const link=document.createElement('link');link.rel='stylesheet';
@@ -11,8 +16,17 @@ function openingIndicator(text){
  indicator.setAttribute('aria-live','polite');indicator.setAttribute('aria-busy','true');
  const spinner=document.createElement('span');spinner.className='workspace-opening-spinner';spinner.setAttribute('aria-hidden','true');
  const message=document.createElement('span');message.textContent=text('Loading layouts…');message.dataset.uiKey='Loading layouts…';
- indicator.append(spinner,message);document.body.append(indicator);
- return ()=>indicator.remove();
+ const elapsed=document.createElement('small');elapsed.className='workspace-opening-elapsed';elapsed.setAttribute('aria-hidden','true');
+ indicator.append(spinner,message,elapsed);document.body.append(indicator);
+ const started=Date.now();let timer=0;
+ const count=()=>{
+  const seconds=String(Math.round((Date.now()-started)/1000));
+  elapsed.textContent=text('{0} s').replace(/\{(\d+)\}/g,(match,i)=>[seconds][i]??match);
+  elapsed.dataset.uiKey='{0} s';elapsed.dataset.uiArgs=JSON.stringify([seconds]);
+  timer=setTimeout(count,1000-((Date.now()-started)%1000));
+ };
+ count();
+ return ()=>{clearTimeout(timer);indicator.remove();};
 }
 
 export function installWorkspaceLauncher({request,text=x=>x,showButton=true}){

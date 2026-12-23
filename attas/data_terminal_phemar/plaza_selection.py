@@ -12,6 +12,7 @@ import httpx
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from .page_socket import PATH as PAGE_SOCKET
 from .trusted_plazas import plaza_key
 from .window_sessions import window_context, window_scope
 
@@ -271,9 +272,12 @@ class PlazaSelectionMiddleware:
     def __init__(self, app, manager):self.app, self.manager = app, manager
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] != 'http' or scope['path'] == '/api/plaza-connection':
+        # A page's socket (page_socket.py) goes to its window's Plaza connection too, as the page's requests do.
+        is_socket = scope['type'] == 'websocket' and scope['path'] == PAGE_SOCKET
+        if not (scope['type'] == 'http' or is_socket) or scope['path'] == '/api/plaza-connection':
             return await self.app(scope, receive, send)
-        request = Request(scope)
+        # Read as the request its handshake is, so its own address and Origin compare as a page's requests do.
+        request = Request({**scope, 'type': 'http', 'scheme': 'https' if scope.get('scheme') == 'wss' else 'http'}) if is_socket else Request(scope)
         try:
             window = window_context(request)
             origin = self.manager.selected(window)
@@ -282,6 +286,9 @@ class PlazaSelectionMiddleware:
             app = await self.manager.context(origin)
             return await app(scope, receive, send)
         except HTTPException as exc:
+            if is_socket:
+                from starlette.websockets import WebSocket
+                return await WebSocket(scope, receive, send).close(code=4403, reason=str(exc.detail)[:120])
             response = JSONResponse({'detail':exc.detail}, status_code=exc.status_code,
                                     headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})
             return await response(scope, receive, send)

@@ -114,6 +114,16 @@
       "attas/data_agent_network/catalogs/bloomberg_event_feeds/manifest.json"
     ]
   },
+  "brave_search": {
+    "contract_version": "source-symbology/1",
+    "status": "not_applicable",
+    "input_types": [],
+    "output_types": [],
+    "notes": "Searches by words; no instrument symbology.",
+    "evidence": [
+      "attas/data_agent_network/catalogs/brave_search/manifest.json"
+    ]
+  },
   "ceic": {
     "contract_version": "source-symbology/1",
     "status": "not_applicable",
@@ -1067,6 +1077,50 @@
     "notes": "Uses country, region, area and dataset parameters; no instrument symbology.",
     "evidence": [
       "attas/data_agent_network/catalogs/google_maps/manifest.json"
+    ]
+  },
+  "yahoo": {
+    "contract_version": "source-symbology/1",
+    "status": "supported",
+    "input_types": [
+      "YAHOO_TICKER"
+    ],
+    "output_types": [
+      "YAHOO_TICKER"
+    ],
+    "notes": "Yahoo tickers such as AAPL, 2330.TW, 6488.TWO and ^TWII on the chart route; search returns Yahoo tickers. No automatic conversion from other identifiers.",
+    "evidence": [
+      "attas/data_agent_network/catalogs/yahoo/manifest.json"
+    ]
+  },
+  "analyst": {
+    "contract_version": "source-symbology/1",
+    "status": "delegated",
+    "input_types": [],
+    "output_types": [],
+    "notes": "Stored symbols come from event or packet parameters. FinMind explicitly maps a requested Taiwan ticker to its stock data_id; the original vendor ID remains in news_content.",
+    "evidence": [
+      "attas/data_agent_network/analyst/catalog.json"
+    ]
+  },
+  "portfolio": {
+    "contract_version": "source-symbology/1",
+    "status": "delegated",
+    "input_types": [],
+    "output_types": [],
+    "notes": "Preserves stored symbols verbatim; no identifier conversion.",
+    "evidence": [
+      "attas/data_agent_network/portfolio/contracts.py"
+    ]
+  },
+  "rss": {
+    "contract_version": "source-symbology/1",
+    "status": "not_applicable",
+    "input_types": [],
+    "output_types": [],
+    "notes": "Reads feeds by their public address; no instrument symbology.",
+    "evidence": [
+      "attas/data_agent_network/catalogs/rss/manifest.json"
     ]
   }
 }

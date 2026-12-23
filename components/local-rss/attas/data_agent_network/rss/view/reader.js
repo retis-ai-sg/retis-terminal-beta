@@ -5,10 +5,10 @@
 (()=>{
 'use strict';
 const REF='rss-local',WAKE_MS=30000;
-// The most an AI app's translate spends in one action by the model's price (release.py TRANSLATE_POINTS, the Phema's
+// The most an AI app's translate spends in one action: what its parts cost (release.py TRANSLATE_POINTS, the Phema's
 // grant for one call), and how long it starts new parts: the Terminal waits 280 s for a run action's answer, and one
 // part may take the reference's 120 s.
-const TRANSLATE_POINTS=20,TRANSLATE_MS=120000;
+const TRANSLATE_POINTS=40,TRANSLATE_MS=120000;
 // What a translation sends an outside AI provider, in the consent question's languages (phemacast kit/ai-consent.mjs).
 const SENDS={en:"the story's headline and text",'zh-Hant':'這則新聞的標題與內文','zh-Hans':'这则新闻的标题与正文',ja:'記事の見出しと本文',
  es:'el titular y el texto de la noticia',fr:'le titre et le texte de l’article'};
@@ -34,7 +34,7 @@ const ZH={'About':'概要','Language':'語言','Topics':'主題','Source':'來�
  'waiting':'等待讀取','error':'錯誤','Directory':'目錄',
  'Open article':'開啟原文','Translate':'翻譯','Translating…':'翻譯中…','Show original':'顯示原文','Show translation':'顯示譯文',
  'Translated with':'譯文 · 模型','Model':'模型','Loading models…':'載入模型…','No model found':'找不到可用的模型','Translate to':'翻譯成',
- 'This computer':'本機','Your key':'自有金鑰','Plaza (points)':'Plaza（點數）','points':'點','My note':'我的筆記','Note store':'筆記儲存位置',
+ 'This computer':'本機','Your key':'自有金鑰','Plaza (points)':'Plaza（點數）','points':'點','usually up to':'每段通常最多','My note':'我的筆記','Note store':'筆記儲存位置',
  'Choose a store…':'選擇儲存空間…','No AssetStorage found':'找不到 AssetStorage','Write a note…':'寫下筆記…','Save note':'儲存筆記',
  'Saved':'已儲存','Note removed':'已刪除筆記','Any time':'不限時間','Today':'今天','Last 24 hours':'24 小時內','Last 3 days':'3 天內',
  'Last 7 days':'7 天內','Last 30 days':'30 天內','Newest first':'最新優先','Oldest first':'最舊優先','Date':'日期','Sort':'排序','Resize':'調整寬度',
@@ -191,6 +191,10 @@ function mount(root,bridge){
  // An AI app's action (`raise`) gets the error back as well as the note.
  const action=(fn,raise=false)=>async()=>{while(busy&&!disposed)await idle();if(disposed){if(raise)throw Error('The view closed.');return;}busy=true;refresh.disabled=true;try{return await fn();}catch(error){note(say(error.message),true);if(raise)throw error;}finally{busy=false;refresh.disabled=false;schedule();}};
  const serial=fn=>action(fn,true)();
+ // A control's action with its value read at the click: a click while another action runs waits for it, and by then
+ // an answer may have drawn the control's pane again, leaving the control off the page, where the confined surface
+ // forgets it on a long-open view (surface.mjs sweep).
+ const atClick=(read,fn)=>()=>{const value=read();return action(()=>fn(value))();};
  const picked=()=>source&&source!==self?source:undefined;
  // Each feed's status after a read: a feed that failed shows why under it at once, not at the next change.
  const statuses=()=>call('rss_subscriptions').catch(()=>{});
@@ -219,15 +223,19 @@ function mount(root,bridge){
   const defaultEvery=frequencySelect(group.refresh_seconds,false);defaultEvery.setAttribute('aria-label',t('Default frequency')+' · '+group.name);
   const rename=el('input'),renameButton=btn('Rename'),drop=btn(group.source==='directory'?'Unfollow':'Remove group');
   rename.type='text';rename.maxLength=60;rename.value=group.name;rename.setAttribute('aria-label',t('Group name'));renames.push([rename,group]);
-  onBox.onchange=action(()=>call('rss_set_group',{key:group.key,enabled:onBox.checked}));
-  defaultEvery.onchange=action(()=>call('rss_set_group',{key:group.key,refresh_seconds:Number(defaultEvery.value)}));
-  renameButton.onclick=action(async()=>{const value=rename.value.trim();if(value&&value!==group.name)await call('rss_set_group',{key:group.key,name:value});});
+  onBox.onchange=atClick(()=>onBox.checked,on=>call('rss_set_group',{key:group.key,enabled:on}));
+  defaultEvery.onchange=atClick(()=>Number(defaultEvery.value),seconds=>call('rss_set_group',{key:group.key,refresh_seconds:seconds}));
+  renameButton.onclick=atClick(()=>rename.value.trim(),async value=>{if(value&&value!==group.name)await call('rss_set_group',{key:group.key,name:value});});
   drop.onclick=action(async()=>{await call('rss_set_group',{key:group.key,remove:true});await loadArticles();});
   controls.append(onLabel,defaultEvery,rename,renameButton,drop);
   // list-detail: none, the chosen group's feeds with their switches: a grid inside its detail
   const feeds=el('div','rsr-feed-grid');
   for(const feed of group.feeds)feeds.append(feedRow(feed));
   pane.append(controls,feeds);
+  // The kit calls this when it takes the group off the page (another choice, or a filter that leaves none): the rows
+  // and name fields go with it, so no later answer paints them and no AI action reads them, as the confined surface
+  // forgets nodes kept off the page (surface.mjs sweep).
+  return ()=>{rows.clear();renames.length=0;};
  }
  function feedRow(feed){
   const row=el('div','rss-feed'),onBox=el('input');onBox.type='checkbox';onBox.checked=feed.enabled;onBox.setAttribute('aria-label',feed.name||feed.url);
@@ -236,8 +244,8 @@ function mount(root,bridge){
    detail.textContent=problem||now.url;detail.className=problem?'rss-error':'';};
   paint(feed);rows.set(feed.url,paint);
   const own=frequencySelect(feed.refresh_seconds,true);own.setAttribute('aria-label',t('Frequency')+' · '+(feed.name||feed.url));
-  onBox.onchange=action(()=>call('rss_update_feed',{url:feed.url,enabled:onBox.checked}));
-  own.onchange=action(()=>call('rss_update_feed',{url:feed.url,refresh_seconds:own.value===''?null:Number(own.value)}));
+  onBox.onchange=atClick(()=>onBox.checked,on=>call('rss_update_feed',{url:feed.url,enabled:on}));
+  own.onchange=atClick(()=>own.value===''?null:Number(own.value),seconds=>call('rss_update_feed',{url:feed.url,refresh_seconds:seconds}));
   row.append(onBox,label,own);
   if(feed.origin!=='directory'){const remove=btn('Remove');remove.onclick=action(()=>call('rss_remove_feed',{url:feed.url}));row.append(remove);}
   return row;
@@ -414,7 +422,7 @@ function mount(root,bridge){
   else{
    const heading={local:t('This computer'),own:t('Your key'),site:t('Plaza (points)')};
    for(const kind of ['local','own','site']){const rows=llms.filter(m=>m.source===kind);if(!rows.length)continue;const box=el('optgroup');box.setAttribute('label',heading[kind]);
-    for(const m of rows)box.append(option(m.name+' · '+m.by+(m.points!=null?' · '+m.points+' '+t('points'):''),llmKey(m)));model.append(box);}
+    for(const m of rows)box.append(option(m.name+' · '+m.by+(m.points?' · '+t('usually up to')+' '+m.points+' '+t('points'):''),llmKey(m)));model.append(box);}
    model.value=llms.some(m=>llmKey(m)===llmKey(prefs.llm))?llmKey(prefs.llm):llmKey(llms[0]);
   }
   model.onchange=()=>{prefs.llm=(llms||[]).find(m=>llmKey(m)===model.value)||null;keepPrefs();};
@@ -517,7 +525,8 @@ function mount(root,bridge){
   }
   pick.onchange=()=>{prefs.store=pick.value;keepPrefs();renderArticles();};
   text.oninput=()=>{drafts.set(key,text.value);};
-  save.onclick=action(()=>saveNote(item,key,pick.value,text.value,notes.get(noteKey)||{}));
+  // A translation draws this pane again part by part, so a Save that waits for one reads the note at its click.
+  save.onclick=atClick(()=>[pick.value,text.value],([store,value])=>saveNote(item,key,store,value,notes.get(noteKey)||{}));
   row.append(save,said);
   return [pick,text,row];
  }
@@ -891,10 +900,11 @@ function mount(root,bridge){
      const held=translated.get(slot);
      if(held&&part>=held.total)break;
      if(held?.parts[part]!=null)continue;
-     // Within TRANSLATE_POINTS by the model's price (one paid part when it lists none), and in time for the answer.
+     // Within TRANSLATE_POINTS: what the parts so far cost and the most the next one usually may (one paid part when the
+     // model lists no price), and in time for the answer.
      if(paid&&(price===null||spent+price>TRANSLATE_POINTS||Date.now()-began>TRANSLATE_MS))break;
      const result=await serial(()=>translateOne(item,key,chosen,language,part));
-     if(!result.kept){paid++;spent+=price||0;}
+     if(!result.kept){paid++;spent+=typeof result.points==='number'?result.points:price||0;}
      if(selected===key)renderArticles();
     }
    }finally{translating.delete(slot);if(selected===key)renderArticles();}

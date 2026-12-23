@@ -163,7 +163,7 @@ class NetworkBroker:
         if len(self.live)>=16:return  # Bounded vendor sockets per Terminal; the view keeps polling.
         hub=self.live_hub;hub.start(child,path,streams)
         async def one(stream):
-            publish=lambda part,status,rows,error,stream_id=stream['id']:hub.publish(child,path,stream_id,part,status,rows,error)
+            publish=lambda part,status,rows,error,data=None,stream_id=stream['id']:hub.publish(child,path,stream_id,part,status,rows,error,data)
             try:
                 from .live import run_stream
                 await run_stream(self.network,self.store,user,stream,publish)

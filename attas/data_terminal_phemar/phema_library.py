@@ -8,8 +8,10 @@ kept for the person through a data request, tagged with that agent). The records
 Terminal's store; no agent keeps them.
 Bundled and local Phemas are added to an account once; one the user removed stays removed. A local Phema whose
 component now ships another copy (a newer revision, or other content) is offered as an update; one that calls a program
-this Terminal can't see is re-saved from the program it sees that ships the same page (`repoint`). One whose component
-is not installed on this computer is marked so (`not_installed`).
+this Terminal can't see is re-saved from the program it sees that ships the same page (`repoint`). A kept page of this
+computer that no program here ships now is marked on its own (`page_marks`): this version doesn't include it, its
+component isn't installed, or its component isn't ready, as this Terminal's Retis MAS Manager says; unmarked when that
+can't be told.
 
 Nothing here knows what a Phema shows: it stores, lists, returns and removes definitions.
 """
@@ -30,9 +32,12 @@ SEEDS = Path(__file__).with_name('seed_phemas')
 TEXT = 300
 BLOCK = 'block'
 MAX_BLOCKS = 200  # per agent and account
-STATUS_KEPT = 30.0     # seconds this Terminal's MAS Manager's list of components is used again
+STATUS_KEPT = 30.0     # seconds this Terminal's MAS Manager's list of components is used before it is asked again
 STATUS_WAIT = 3.0      # seconds the chooser's list waits for that MAS Manager
-MISSING_KEPT = 600.0   # seconds a page's program stays named as not installed (local_resources.not_answering)
+STATUS_STALE = 600.0   # seconds its last answer stands in while it is slow or doesn't answer
+STATUS_GIVE_UP = 60.0  # seconds one question to it may take before it is asked again
+MISSING_KEPT = 600.0   # seconds a page's mark stays named for its programs (local_resources.not_answering)
+LANGUAGES = ('en', 'zh-Hant', 'zh-Hans', 'ja', 'es', 'fr')
 
 
 def record_id(key: str) -> str:
@@ -175,13 +180,14 @@ def block_request(store, owner, agent, item):
     return remove_block(store, owner, agent, item['block'])
 
 
-def listing(store, owner, folder: Path = SEEDS, local=(), missing=frozenset()):
+def listing(store, owner, folder: Path = SEEDS, local=(), marks=None):
     """The account's kept Phemas, after adding starters and local Phemas it has not seen.
 
     `local` lists what components on this computer ship now: {'key', 'name', 'revision', 'digest', 'phema' (or None
     when only its summary was read)}. A new one needs its Phema; one already kept gets `update` when it differs.
-    The kept Phemas named in `missing` (`not_installed`) are marked `installed: false`.
+    Each kept Phema `marks` names (`page_marks`) says what it is missing here (`missing`).
     """
+    marks = marks or {}
     kept = {row['id']: row for row in store.list(owner, KIND)}
     removed = {row['id'] for row in store.list(owner, REMOVED)}
     for seed in seeds(folder):
@@ -205,8 +211,8 @@ def listing(store, owner, folder: Path = SEEDS, local=(), missing=frozenset()):
         item = offered.get(row['id'])
         if item and (row.get('source') or {}).get('kind') == 'local' and differs(row, item):
             value['update'] = {'revision': int(item['revision'])}
-        if row['id'] in missing:
-            value['installed'] = False
+        if row['id'] in marks:
+            value['missing'] = marks[row['id']]
         rows.append(value)
     return rows
 
@@ -267,69 +273,175 @@ async def repoint(store, owner, network, offers):
     return done
 
 
-async def every_component_listed(network, token):
-    """Whether every component this Terminal's own MAS Manager installed runs now and is listed here by its component
-    id (the program's description names it when that MAS Manager started it). Then a page of this computer that no
-    program here ships, and whose programs this Terminal never saw, is one whose component is not installed on this
-    computer. The MAS Manager doesn't say which pages a component ships, so a component that is
-    stopped, starting, being installed or not listed yet leaves it unknown: False, and nothing is marked. False too
-    when this computer has no MAS Manager for this Terminal, or it doesn't answer in time."""
+def _names(row):
+    """A component's names in the languages a window shows, as its MAS Manager row gives them; its English name alone
+    from a row that gives only one."""
+    given = row.get('names') if isinstance(row.get('names'), dict) else {}
+    # A name a sentence can carry: short, printable and with no markup.
+    # (No braces either: the window shows it in a sentence that takes it as an argument.)
+    shown = lambda text: (isinstance(text, str) and 1 <= len(text.strip()) <= 80 and text.strip().isprintable()
+                          and not any(mark in text for mark in '<>&{}'))
+    names = {code: text.strip() for code, text in given.items() if code in LANGUAGES and shown(text)}
+    if 'en' not in names and shown(row.get('name')):
+        names['en'] = row['name'].strip()
+    return names
+
+
+def _components(answer):
+    """The components a MAS Manager's `mas_status` lists: [{'id', 'state', 'available', 'names', 'pages'}], `pages` the
+    ids of the pages the component's program serves, or None where its row doesn't say (a component installed before
+    rows named them, or a parts list from before). None for a MAS Manager whose rows name no pages (one from before) or
+    that lists no component."""
+    response = answer.get('response') if isinstance(answer, dict) and isinstance(answer.get('response'), dict) else answer
+    rows = response.get('components') if isinstance(response, dict) else None
+    if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) and 'pages' in row for row in rows):
+        return None
+    return [{'id': str(row.get('id') or ''), 'state': str(row.get('state') or ''),
+             'available': row.get('available_here') is not False, 'names': _names(row),
+             'pages': frozenset(page for page in row['pages'] if isinstance(page, str))
+             if isinstance(row['pages'], list) else None} for row in rows]
+
+
+async def _ask_manager(network, clients, manager, token, state):
+    """Ask this Terminal's MAS Manager once for its components, with this Terminal's note, and keep what it tells."""
+    from .notices import MANAGER_PULSE
+    caller = network.local_caller(token) if callable(getattr(network, 'local_caller', None)) else None
+    envelope = {'operation': 'mas_status', 'request_key': 'terminal-' + secrets.token_hex(8), 'parameters': {'language': 'en'}}
+    try:
+        rows = _components(await asyncio.wait_for(clients.call(manager['id'], MANAGER_PULSE, envelope, caller=caller),
+                                                  STATUS_GIVE_UP))
+    except Exception:  # noqa: BLE001 - not told now: what it told before stands in
+        return None
+    if rows is not None:
+        state.update(rows=rows, at=time.monotonic())
+    return rows
+
+
+async def manager_components(network, token):
+    """The components this Terminal's own Retis MAS Manager lists (`_components`), or None when that can't be told now:
+    no MAS Manager for this Terminal, one from before its rows named pages, or no answer yet.
+
+    It is asked at most every STATUS_KEPT seconds, and the chooser's lists wait at most STATUS_WAIT from when it was
+    asked, together: a MAS Manager that never answers holds one list at a time, not every list. An answer that comes
+    later is kept for the next list, and while it is slow or doesn't answer its last answer stands in for up to
+    STATUS_STALE seconds: its slowness leaves unmarked only what it never told, never every page."""
     clients = getattr(network, 'local_clients', None) if network is not None else None
     if clients is None:
-        return False
-    now, kept = time.monotonic(), getattr(network, 'manager_components', None)
-    if kept and kept[0] > now:
-        rows = kept[1]
+        return None
+    from .notices import manager_of
+    manager = manager_of(clients)
+    if manager is None:
+        return None
+    state = getattr(network, 'manager_status', None)
+    if not isinstance(state, dict) or state.get('manager') != manager['id']:
+        state = network.manager_status = {'manager': manager['id'], 'rows': None, 'at': None, 'asked': None, 'task': None}
+    loop, now = asyncio.get_running_loop(), time.monotonic()
+    task = state['task']
+    if task is not None and (task.done() or task.get_loop() is not loop):
+        task = state['task'] = None
+    fresh = state['at'] is not None and now - state['at'] < STATUS_KEPT
+    asking = task is None and not fresh and (state['asked'] is None or now - state['asked'] >= STATUS_KEPT)
+    if asking:
+        state['asked'] = now
+        task = state['task'] = loop.create_task(_ask_manager(network, clients, manager, token, state))
+    # A list waits for the question it asked, and one that comes while that question is young and nothing was told yet
+    # waits with it, up to STATUS_WAIT from when it was asked; never again and again for a MAS Manager that is silent.
+    if asking:
+        wait = STATUS_WAIT
+    elif task is not None and state['rows'] is None:
+        wait = STATUS_WAIT - (now - state['asked'])
     else:
-        from .notices import MANAGER_PULSE, manager_of
-        manager, rows = manager_of(clients), None
-        if manager is not None:
-            caller = network.local_caller(token) if callable(getattr(network, 'local_caller', None)) else None
-            envelope = {'operation': 'mas_status', 'request_key': 'terminal-' + secrets.token_hex(8), 'parameters': {'language': 'en'}}
-            try:
-                answer = await asyncio.wait_for(clients.call(manager['id'], MANAGER_PULSE, envelope, caller=caller), STATUS_WAIT)
-            except Exception:  # noqa: BLE001 - not known now: nothing is marked
-                answer = None
-            response = answer.get('response') if isinstance(answer, dict) and isinstance(answer.get('response'), dict) else answer
-            components = response.get('components') if isinstance(response, dict) else None
-            if isinstance(components, list) and all(isinstance(row, dict) for row in components):
-                rows = [(str(row.get('id') or ''), str(row.get('state') or '')) for row in components]
-        network.manager_components = (now + STATUS_KEPT, rows)
-    if rows is None:
-        return False
-    try:
-        described = await clients.all_described()
-    except HTTPException:
-        return False
-    listed = {row['caller']['component'] for row in described
-              if not row.get('paired') and not row.get('relay') and isinstance(row.get('caller'), dict) and row['caller'].get('component')}
-    return all(state == 'not_installed' or (state == 'running' and component in listed) for component, state in rows)
+        wait = 0
+    if task is not None and wait > 0:
+        try:
+            await asyncio.wait_for(asyncio.shield(task), wait)
+        except Exception:  # noqa: BLE001 - still asking: its answer is kept for the next list
+            pass
+    if state['rows'] is None or time.monotonic() - state['at'] > STATUS_STALE:
+        return None
+    return state['rows']
 
 
-def not_installed(store, owner, network, offers):
-    """The kept Phemas of this computer whose component is not installed here, once every component this Terminal's
-    MAS Manager installed is listed (`every_component_listed`): no program here ships the page now, and this Terminal
-    never saw a program it calls. A page of another computer (`local:<computer>:<id>`) is never one. The programs those
-    pages call are named on `network` for a while, so a panel that opens one says so (local_resources.not_answering)."""
+def _mark(page, components):
+    """What a kept page of this computer, which no program here ships now, is missing here, by the components this
+    Terminal's MAS Manager lists: {'reason': 'not-offered'} when none offers it; {'reason': 'not-here'} when those that
+    offer it are not for this computer; {'reason': 'not-installed', 'names'} when the one that offers it isn't
+    installed; {'reason': 'not-ready', 'names', 'state'} when it is installed but not running. None when it runs (as
+    before), or when that can't be told: a component that doesn't say which pages it serves may serve it."""
+    told = [row for row in components if row['pages'] is not None]
+    untold = [row for row in components if row['pages'] is None]
+    offering = [row for row in told if page in row['pages']]
+    installed = [row for row in offering if row['state'] != 'not_installed']
+    if any(row['state'] == 'running' for row in installed):
+        return None
+    # A component is named by a name it gave that a sentence can carry; one with none leaves the page unmarked.
+    if installed:
+        return {'reason': 'not-ready', 'names': installed[0]['names'], 'state': installed[0]['state']} \
+            if installed[0]['names'] else None
+    if any(row['state'] != 'not_installed' for row in untold):
+        return None
+    here = [row for row in offering if row['available']]
+    if here:
+        return {'reason': 'not-installed', 'names': here[0]['names']} if here[0]['names'] else None
+    if untold:
+        return None
+    return {'reason': 'not-here'} if offering else {'reason': 'not-offered'}
+
+
+async def page_marks(store, owner, network, offers, components):
+    """{kept record id: what it is missing here (`_mark`)} for the account's kept pages of this computer that no
+    program here ships now, each on its own; {} when `components` is None (it can't be told now). A page of another
+    computer (`local:<computer>:<id>`) is never marked.
+
+    A component whose row doesn't say which pages it serves, but whose program runs here and names it, serves the pages
+    its program describes. A page whose program this Terminal saw since it started is never one this version doesn't
+    include, nor one that isn't for this computer. Each marked page's mark is named on `network` for the programs it
+    calls, for a while, so a panel of that page says so (local_resources.not_answering); another page calling the same
+    programs never reads it. A page a program here ships now, or one no longer marked, loses its mark at once."""
     clients = network.local_clients
+    if components is not None:
+        try:
+            described = await clients.all_described()
+        except HTTPException:
+            described = []
+        serving = {}
+        for row in described:
+            caller = row.get('caller') if isinstance(row.get('caller'), dict) else {}
+            if caller.get('component') and not row.get('paired') and not row.get('relay'):
+                serving.setdefault(caller['component'], set()).update(
+                    item['id'] for item in row.get('phemas') or () if isinstance(item, dict) and isinstance(item.get('id'), str))
+        components = [{**row, 'pages': frozenset(serving[row['id']])} if row['pages'] is None and row['id'] in serving
+                      else row for row in components]
+    from .local_resources import page_of
     offered = {item['key'] for item in offers}
-    visible = {'local-' + row['id'] for row in clients.discovery.resources()}
-    missing, programs = set(), set()
+    # What runs here now, read only when a page may be marked.
+    visible = {'local-' + row['id'] for row in clients.discovery.resources()} if components is not None else set()
+    now = time.monotonic()
+    marks, named, cleared = {}, {}, set()
     for row in store.list(owner, KIND):
         source = row.get('source') or {}
         key = source.get('key')
-        if source.get('kind') != 'local' or not isinstance(key, str) or key.count(':') != 1 or key in offered:
+        if source.get('kind') != 'local' or not isinstance(key, str) or key.count(':') != 1:
             continue
-        callees = local_callees(row.get('phema'))
-        if not callees or callees & visible or any(clients.last_known(callee.removeprefix('local-')) for callee in callees):
+        callees, page = local_callees(row.get('phema')), page_of(row.get('phema'))
+        pairs = {(page, callee) for callee in callees} if page else set()
+        mark = None if key in offered or components is None else _mark(key.split(':', 1)[1], components)
+        if mark and mark['reason'] in ('not-offered', 'not-here') and (
+                callees & visible or any(clients.last_known(callee.removeprefix('local-')) for callee in callees)):
+            mark = None  # a program it calls ran for this Terminal: that program may still serve it
+        if mark is None:
+            if key in offered or components is not None:
+                cleared |= pairs
             continue
-        missing.add(row['id'])
-        programs |= callees
-    now = time.monotonic()
-    named = {program: until for program, until in (getattr(network, 'missing_programs', None) or {}).items() if until > now}
-    named.update(dict.fromkeys(programs, now + MISSING_KEPT))
-    network.missing_programs = named
-    return missing
+        marks[row['id']] = mark
+        # Whether this Terminal had seen each program when the page was marked: one seen only since speaks for itself.
+        named.update({pair: (now + MISSING_KEPT, mark, bool(clients.last_known(pair[1].removeprefix('local-'))))
+                      for pair in pairs})
+    kept = {pair: value for pair, value in (getattr(network, 'missing_pages', None) or {}).items()
+            if value[0] > now and pair not in cleared}
+    kept.update(named)
+    network.missing_pages = kept
+    return marks
 
 
 async def local_offers(network, token, kept=frozenset(), removed=frozenset()):
@@ -410,11 +522,14 @@ def install_phema_library_routes(app, store, principal, folder: Path = SEEDS, ne
         except HTTPException:
             local, answered = [], False  # the library still lists what it keeps when local discovery can't answer
         await repoint(store, user['id'], network, local)
-        # Which kept pages of this computer have no component installed here: only when what runs
-        # here could be read.
-        missing = not_installed(store, user['id'], network, local) \
-            if answered and await every_component_listed(network, user.get('token', '')) else set()
-        return {'phemas': listing(store, user['id'], folder, local, missing)}
+        # What each kept page of this computer that no program here ships now is missing, each on its own, when what
+        # runs here could be read and this Terminal's MAS Manager told which pages its components serve.
+        # A page a program here ships now loses its earlier mark even when the MAS Manager can't tell now.
+        marks = {}
+        if answered and getattr(network, 'local_clients', None) is not None:
+            components = await manager_components(network, user.get('token', ''))
+            marks = await page_marks(store, user['id'], network, local, components)
+        return {'phemas': listing(store, user['id'], folder, local, marks)}
 
     @app.post('/api/kept-phemas/{identity}/update')
     async def update(identity: str, request: Request):

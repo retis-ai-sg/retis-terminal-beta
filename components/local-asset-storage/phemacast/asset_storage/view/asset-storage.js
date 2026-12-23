@@ -109,6 +109,14 @@ const storeName=id=>(state.overview?.stores||[]).find(s=>s.id===id)?.name||id;
 const sizeText=a=>a.items!==undefined?a.items+' '+t('items')+' · '+bytes(a.size):bytes(a.size);
 
 // ---- the assets: list and detail -------------------------------------------------------------------------------------
+// The open asset's contents box while it is on the page: drawAsset sets it, and the kit's cleanup clears it before it
+// clears the detail. A click in the contents (a pager, a sort, Find similar, a node) waits behind any change under way
+// (run) and then for its answer; by then another asset may be open, or this one drawn again, and the box the click was
+// made in is off the page, which the confined surface forgets on a long-open page (surface.mjs sweep). So the click
+// draws into the box on the page now, and only while its asset's state (state.table, .vectors or .graph, which loadAsset
+// replaces) is still the one it was made for.
+let openContents=null;
+const contentsFor=(s,key)=>state[key]===s?openContents:null;
 const assets=kit.mountListDetail(assetsBox,{name:'assets',label:t('Assets'),locale,kept:bridge.kept,filter:t('Search assets'),
  columns:[{key:'name',label:t('Name')},
   {key:'updated',label:t('Updated'),sort:'time',below:true,value:a=>a.updated_at,text:a=>when(a.updated_at)},
@@ -117,7 +125,7 @@ const assets=kit.mountListDetail(assetsBox,{name:'assets',label:t('Assets'),loca
  sort:{key:'updated',descending:true},key:a=>a.asset_id,itemName:a=>a.name,
  search:a=>[a.name,a.description,t(KIND_NAME[a.kind]||a.kind),a.asset_type,a.media_type,storeName(a.store),...(a.tags||[])].join(' '),
  redraw:'choice',empty:t('No assets here yet.'),none:t('No assets match.'),
- load:a=>loadAsset(a),detail:(a,pane,{data})=>{drawAsset(pane,data);return dropImages;}});
+ load:a=>loadAsset(a),detail:(a,pane,{data})=>{drawAsset(pane,data);return ()=>{openContents=null;dropImages();};}});
 const storesList=kit.mountListDetail(storesBox,{name:'stores',label:t('Stores'),locale,kept:bridge.kept,filter:t('Search stores'),
  columns:[{key:'name',label:t('Name')},
   {key:'state',label:t('State'),align:'end',value:s=>t(s.state||'')},
@@ -131,6 +139,10 @@ const storesList=kit.mountListDetail(storesBox,{name:'stores',label:t('Stores'),
 const addButton=btn('Add a store','as-chip',()=>{state.adding=true;drawAdd(storesList.panes.detail);});
 const limitsNote=el('p','as-note');
 storesList.panes.extra.append(addButton,limitsNote);
+// A viewer who doesn't manage this AssetStorage sees one line instead of the stores. The list and the line both stay on
+// the page, one of them hidden: a list taken off the page is forgotten by the confined surface on a long-open page
+// (surface.mjs sweep), and its find and open actions, or the next reload once the viewer manages it, would then fail.
+storesBox.append(storesNote);storesNote.hidden=true;
 
 async function loadList(){
  const stop=assets.wait(t('Loading…')+' {0} s');
@@ -198,7 +210,7 @@ function drawAsset(pane,detail){
    state.detail=null;state.confirm=null;dropImages();note(t('Deleted'));await reload();})),btn('Cancel','as-ghost',()=>{state.confirm=null;drawAsset(pane);}));
   else actions.append(btn('Delete','as-ghost',()=>{state.confirm=a.asset_id;drawAsset(pane);}));
  }
- pane.replaceChildren(head,facts,el('h4','as-contents-title',t('Contents')),contents);
+ pane.replaceChildren(head,facts,el('h4','as-contents-title',t('Contents')),contents);openContents=contents;
  drawContents(contents,detail);
 }
 const isJSON=(a,p)=>/json/i.test(String(a.media_type||p?.media_type||''))||/\.(?:geo)?json$/i.test(String(a.name||''));
@@ -230,10 +242,13 @@ function drawContents(contents,detail){
 }
 
 // ---- a table's rows, inside its detail ------------------------------------------------------------------------------
-async function loadRows(contents){
- const a=state.detail.asset,s=state.table;
- s.result=await call('rows',{asset_id:a.asset_id,offset:s.offset,limit:ROWS,descending:s.desc,...(s.order?{order_by:s.order}:{})},contents);
- drawTable(contents);
+// A click's answer draws into the contents on the page when it starts and when its answer comes (contentsFor, above).
+async function loadRows(s){
+ let contents=contentsFor(s,'table');if(!contents)return;
+ const a=state.detail.asset;
+ const result=await call('rows',{asset_id:a.asset_id,offset:s.offset,limit:ROWS,descending:s.desc,...(s.order?{order_by:s.order}:{})},contents);
+ if(!(contents=contentsFor(s,'table')))return;
+ s.result=result;drawTable(contents);
 }
 function drawTable(contents){
  const a=state.detail.asset,s=state.table,r=s.result;if(!r)return;
@@ -242,7 +257,7 @@ function drawTable(contents){
  const table=el('table','as-grid'),head=el('tr'),thead=el('thead'),tbody=el('tbody');
  for(const name of names){
   const th=el('th');th.setAttribute('aria-sort',s.order===name?(s.desc?'descending':'ascending'):'none');
-  th.append(btn(name+(s.order===name?(s.desc?' ↓':' ↑'):''),'as-sort',()=>run(async()=>{if(s.order===name)s.desc=!s.desc;else{s.order=name;s.desc=false;}s.offset=0;await loadRows(contents);})));
+  th.append(btn(name+(s.order===name?(s.desc?' ↓':' ↑'):''),'as-sort',()=>run(async()=>{if(s.order===name)s.desc=!s.desc;else{s.order=name;s.desc=false;}s.offset=0;await loadRows(s);})));
   head.append(th);
  }
  thead.append(head);
@@ -251,18 +266,20 @@ function drawTable(contents){
  table.append(thead,tbody);
  const pages=el('div','as-pager');
  pages.append(el('small','',r.total?(s.offset+1)+'–'+(s.offset+r.rows.length)+' '+t('of')+' '+r.total+' '+t('Rows').toLowerCase():t('No rows match.')));
- if(s.offset>0)pages.append(btn('Previous','as-ghost',()=>run(async()=>{s.offset=Math.max(0,s.offset-ROWS);await loadRows(contents);})));
- if(r.next_offset!==null&&r.next_offset!==undefined)pages.append(btn('Next','as-ghost',()=>run(async()=>{s.offset=r.next_offset;await loadRows(contents);})));
+ if(s.offset>0)pages.append(btn('Previous','as-ghost',()=>run(async()=>{s.offset=Math.max(0,s.offset-ROWS);await loadRows(s);})));
+ if(r.next_offset!==null&&r.next_offset!==undefined)pages.append(btn('Next','as-ghost',()=>run(async()=>{s.offset=r.next_offset;await loadRows(s);})));
  const scroll=el('div','as-scroll');scroll.append(table);
  contents.replaceChildren(pages,scroll);
 }
 
 // ---- a vector set's vectors, inside its detail ----------------------------------------------------------------------
-async function loadVectors(contents){
- const a=state.detail.asset,s=state.vectors;
- s.result=s.like?await call('vectors',{asset_id:a.asset_id,like:s.like,limit:10},contents)
+async function loadVectors(s){
+ let contents=contentsFor(s,'vectors');if(!contents)return;
+ const a=state.detail.asset;
+ const result=s.like?await call('vectors',{asset_id:a.asset_id,like:s.like,limit:10},contents)
   :await call('vectors',{asset_id:a.asset_id,offset:s.offset,limit:ROWS},contents);
- drawVectors(contents);
+ if(!(contents=contentsFor(s,'vectors')))return;
+ s.result=result;drawVectors(contents);
 }
 const meta=m=>Object.entries(m||{}).slice(0,4).map(([k,v])=>k+'='+show(v)).join(' · ');
 function drawVectors(contents){
@@ -272,44 +289,48 @@ function drawVectors(contents){
  for(const item of r.items){
   const line=el('div','as-vector');
   line.append(el('span','as-name',item.id),el('small','',(item.score!==undefined?t('Score')+' '+Number(item.score).toFixed(3)+' · ':'')+meta(item.metadata)));
-  if(!s.like)line.append(btn('Find similar','as-chip',()=>run(async()=>{s.like=item.id;await loadVectors(contents);})));
+  if(!s.like)line.append(btn('Find similar','as-chip',()=>run(async()=>{s.like=item.id;await loadVectors(s);})));
   grid.append(line);
  }
  const pages=el('div','as-pager');
- if(s.like)pages.append(el('small','',t('Find similar')+': '+s.like),btn('Back to the list','as-ghost',()=>run(async()=>{s.like=null;await loadVectors(contents);})));
+ if(s.like)pages.append(el('small','',t('Find similar')+': '+s.like),btn('Back to the list','as-ghost',()=>run(async()=>{s.like=null;await loadVectors(s);})));
  else{
   pages.append(el('small','',r.total?(s.offset+1)+'–'+(s.offset+r.items.length)+' '+t('of')+' '+r.total:t('No assets here yet.')));
-  if(s.offset>0)pages.append(btn('Previous','as-ghost',()=>run(async()=>{s.offset=Math.max(0,s.offset-ROWS);await loadVectors(contents);})));
-  if(r.next_offset!==null&&r.next_offset!==undefined)pages.append(btn('Next','as-ghost',()=>run(async()=>{s.offset=r.next_offset;await loadVectors(contents);})));
+  if(s.offset>0)pages.append(btn('Previous','as-ghost',()=>run(async()=>{s.offset=Math.max(0,s.offset-ROWS);await loadVectors(s);})));
+  if(r.next_offset!==null&&r.next_offset!==undefined)pages.append(btn('Next','as-ghost',()=>run(async()=>{s.offset=r.next_offset;await loadVectors(s);})));
  }
  contents.replaceChildren(pages,grid);
 }
 
 // ---- a graph's nodes and edges, inside its detail -------------------------------------------------------------------
-async function loadGraph(contents){
- const a=state.detail.asset,s=state.graph;
- if(s.node)s.result=await call('graph',{asset_id:a.asset_id,query:'neighbors',node:s.node,direction:'both'},contents);
- else s.result=await call('graph',{asset_id:a.asset_id,query:s.mode,offset:s.offset,limit:ROWS},contents);
- drawGraph(contents);
+async function loadGraph(s){
+ let contents=contentsFor(s,'graph');if(!contents)return;
+ const a=state.detail.asset;
+ const result=s.node?await call('graph',{asset_id:a.asset_id,query:'neighbors',node:s.node,direction:'both'},contents)
+  :await call('graph',{asset_id:a.asset_id,query:s.mode,offset:s.offset,limit:ROWS},contents);
+ if(!(contents=contentsFor(s,'graph')))return;
+ s.result=result;drawGraph(contents);
 }
-async function findPath(contents,target){
- const a=state.detail.asset,s=state.graph;
+async function findPath(s,target){
+ let contents=contentsFor(s,'graph');if(!contents)return;
+ const a=state.detail.asset;
  const found=await call('graph',{asset_id:a.asset_id,query:'path',source:s.from,target,max_depth:4},contents);
+ if(!(contents=contentsFor(s,'graph')))return;
  s.path=found.path||{nodes:[],edges:[]};drawGraph(contents);
 }
 const nodeName=n=>n.id+((n.labels||[]).length?' ('+n.labels.join(', ')+')':'');
 function drawGraph(contents){
  const s=state.graph,r=s.result;if(!r)return;
  const modes=el('div','as-chips');
- modes.append(btn('Nodes','as-chip'+(!s.node&&s.mode==='nodes'?' as-on':''),()=>run(async()=>{s.node=null;s.mode='nodes';s.offset=0;s.path=null;await loadGraph(contents);})),
-  btn('Edges','as-chip'+(!s.node&&s.mode==='edges'?' as-on':''),()=>run(async()=>{s.node=null;s.mode='edges';s.offset=0;s.path=null;await loadGraph(contents);})));
+ modes.append(btn('Nodes','as-chip'+(!s.node&&s.mode==='nodes'?' as-on':''),()=>run(async()=>{s.node=null;s.mode='nodes';s.offset=0;s.path=null;await loadGraph(s);})),
+  btn('Edges','as-chip'+(!s.node&&s.mode==='edges'?' as-on':''),()=>run(async()=>{s.node=null;s.mode='edges';s.offset=0;s.path=null;await loadGraph(s);})));
  // list-detail: none, the chosen graph's nodes and edges, a grid inside its detail
  const grid=el('div','as-scroll as-values');
- const goTo=id=>run(async()=>{s.node=id;s.path=null;await loadGraph(contents);});
+ const goTo=id=>run(async()=>{s.node=id;s.path=null;await loadGraph(s);});
  if(s.node){
   const here=(r.nodes||[]).find(n=>n.id===s.node),head=el('div','as-node-head');
   head.append(el('strong','',s.node));
-  if(s.from&&s.from!==s.node)head.append(btn('Path to here','as-chip',()=>run(()=>findPath(contents,s.node))));
+  if(s.from&&s.from!==s.node)head.append(btn('Path to here','as-chip',()=>run(()=>findPath(s,s.node))));
   head.append(btn('Path from here','as-chip'+(s.from===s.node?' as-on':''),()=>{s.from=s.node;s.path=null;drawGraph(contents);}));
   grid.append(head);
   if(here)grid.append(el('small','as-note',t('Properties')+': '+meta(here.properties)));
@@ -328,8 +349,8 @@ function drawGraph(contents){
  }
  const pages=el('div','as-pager');
  if(!s.node){
-  if(s.offset>0)pages.append(btn('Previous','as-ghost',()=>run(async()=>{s.offset=Math.max(0,s.offset-ROWS);await loadGraph(contents);})));
-  if(r.next_offset!==null&&r.next_offset!==undefined)pages.append(btn('Next','as-ghost',()=>run(async()=>{s.offset=r.next_offset;await loadGraph(contents);})));
+  if(s.offset>0)pages.append(btn('Previous','as-ghost',()=>run(async()=>{s.offset=Math.max(0,s.offset-ROWS);await loadGraph(s);})));
+  if(r.next_offset!==null&&r.next_offset!==undefined)pages.append(btn('Next','as-ghost',()=>run(async()=>{s.offset=r.next_offset;await loadGraph(s);})));
  }
  const parts=[modes,pages];
  if(s.path){
@@ -342,8 +363,10 @@ function drawGraph(contents){
 
 // ---- stores: list and detail, and adding one -------------------------------------------------------------------------
 function drawStoresTab(){
- const o=state.overview;
- if(!o?.manage){storesBox.replaceChildren(storesNote);storesNote.textContent=t('Only the owner of this AssetStorage sees its stores.');return;}
+ const o=state.overview,off=!o?.manage;
+ storesNote.textContent=t('Only the owner of this AssetStorage sees its stores.');storesNote.hidden=!off;
+ const box=storesBox.querySelector('.ld-box');if(box)box.hidden=off;
+ if(off)return;
  const parts=[];
  if(o.limits?.max_total_bytes)parts.push(t('Store limit')+' '+bytes(o.limits.max_total_bytes)+' · '+t('keeps free')+' '+bytes(o.limits.min_free_bytes)+'.');
  if(o.settings_place==='manager')parts.push(zh()?'儲存上限、保留空間與檔案位置請在 Retis MAS Manager →「Local AssetStorage」→「設定」中變更。':

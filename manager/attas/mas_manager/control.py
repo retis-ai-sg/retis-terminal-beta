@@ -7,6 +7,11 @@ until the app is opened again. The key is never written to the manager's records
 
 The channel listens on 127.0.0.1 only. Its port and a fresh secret are written to `control.json` in the manager's
 state folder, readable by this user only; every request carries the secret.
+
+Retis Forum for Mac, Windows and Linux (docs/plans/retis-forum-desktop.md, D2) carries no Terminal. Its one sign-in also
+links this Manager to the same Plaza (`plaza-link`): the app hands over the revocable client session its sign-in just
+made, which the link's own approval uses once, as a sign-in approved in a browser would be (installation_access.py
+keeps it beside the link's proof while it lasts), and signing out of the app leaves that Plaza (`plaza-leave`).
 """
 from __future__ import annotations
 
@@ -35,6 +40,9 @@ def terminal_entry(runtime: Path, version: str) -> dict:
             'names': {'en': 'Retis Terminal', 'zh-Hant': 'Retis 終端'},
             'descriptions': {'en': 'Your Terminal: workspaces, Phemas and your keys stay here.',
                              'zh-Hant': '您的終端：工作區、Phema 與金鑰都保存在這裡。'},
+            # It serves no page of this computer itself (its starter Phemas come with it), so a page no component offers
+            # is one this version doesn't include.
+            'pages': [],
             'run': {'command': ['{python}', str(Path(runtime) / 'scripts' / 'run_user_terminal.py'), 'up', '--foreground'],
                     'handover': [KEY],
                     'env': {'PYTHONPATH': str(runtime), 'PYTHON_DOTENV_DISABLED': '1', 'PROMPITS_ENV_FILE': 'none',
@@ -97,9 +105,52 @@ def terminal_report(manager, timeout: float = REPORT_SECONDS) -> dict[str, str]:
     return {'terminal-report-error.txt': "The Terminal's own report could not be written: " + reason + '\n'}
 
 
+def link_plaza(agent, request: dict) -> dict:
+    """Link this computer to the Plaza the app just signed in to, with the app's own new client session for the link's
+    approval there. The session goes where the link's own browser sign-in would put it (its folder, mode 600), only
+    while it lasts; the link then asks the site's trust for this Manager, as it always does."""
+    import time
+    from .plaza_link import SITES, site_key, site_url
+    links = getattr(agent, 'plaza_link', None)
+    if links is None:
+        raise ValueError('This manager has no Plaza link.')
+    site = site_url(request.get('site'))
+    token, expires = request.get('access_token'), request.get('expires_at')
+    if not site.startswith(('https://', 'http://127.0.0.1', 'http://localhost')):
+        raise ValueError('Give the Plaza site to link to.')
+    if not isinstance(token, str) or not 20 <= len(token) <= 8000 or type(expires) not in (int, float) or expires < time.time() + 300:
+        raise ValueError('Give a client session with more than five minutes left.')
+    from urllib.parse import urlsplit
+    folder = Path(links.folder) / SITES / site_key(site)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = folder / f'{urlsplit(site).hostname}-signin.json'
+    temporary = path.with_suffix('.tmp')
+    with os.fdopen(os.open(temporary, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600), 'w', encoding='utf-8', newline='\n') as handle:
+        json.dump({'access_token': token, 'expires_at': float(expires)}, handle)
+    os.replace(temporary, path)
+    status = links.connect(site)
+    return {'linked': True, 'site': site, 'links': [{'site': row.get('site'), 'phase': row.get('phase')}
+                                                     for row in status.get('links') or []]}
+
+
+def leave_plaza(agent, request: dict) -> dict:
+    """Leave the Plaza the app signs out of, and forget this Manager's approval there; nothing when it isn't linked."""
+    from .plaza_link import site_url
+    links = getattr(agent, 'plaza_link', None)
+    if links is None:
+        raise ValueError('This manager has no Plaza link.')
+    site = site_url(request.get('site'))
+    try:
+        links.disconnect(site)
+    except ValueError:
+        return {'left': False, 'site': site}
+    return {'left': True, 'site': site}
+
+
 class Control:
     """POST {"action": ...} with header X-Retis-Control: <secret>. Actions: terminal-start, terminal-stop, status,
-    shutdown (stop every component and then the manager, as an uninstaller asks)."""
+    plaza-link and plaza-leave (Retis Forum desktop), shutdown (stop every component and then the manager, as an
+    uninstaller asks)."""
 
     def __init__(self, agent, state: Path, runtime: Path | None, on_shutdown=None):
         self.agent, self.state, self.runtime = agent, Path(state), Path(runtime) if runtime else None
@@ -141,6 +192,10 @@ class Control:
             with self.agent.lock:
                 row = manager.stop(TERMINAL) if manager.state.read()['components'].get(TERMINAL) else {'state': 'not_installed'}
             return {'stopped': True, 'state': row['state']}
+        if action == 'plaza-link':
+            return link_plaza(self.agent, request)
+        if action == 'plaza-leave':
+            return leave_plaza(self.agent, request)
         if action == 'shutdown':
             # No more supervising, so nothing is restarted; each component's wanted state stays in the records, so
             # a manager that starts again (after an update, say) runs what ran before.

@@ -8,6 +8,10 @@ needs_data, needs_server, unhealthy, restarting. `waiting`: wanted, but it start
 hands over (`run.handover`), and none were handed over since this manager started. `needs_settings`: not running, and a
 required setting is still empty (`missing_settings` names them); it starts once they are saved, if it was asked to. `update` is reported beside the state, as the version a newer parts list
 offers, because an update can be available whatever the component is doing.
+
+Each row also carries the component's `names` in every language its entry gives, and the `pages` its program serves
+(parts_list `pages`): the installed version's when it is installed, else the offer's; None when that entry doesn't say,
+as for a component installed before entries named them.
 """
 from __future__ import annotations
 
@@ -45,7 +49,8 @@ class ComponentManager:
     def __init__(self, root, trusted_keys: Mapping[str, bytes], *, public_keys: Sequence[Mapping[str, str]] = (),
                  platform: str | None = None,
                  opener: Opener = https_opener, python: str = sys.executable, clock: Callable[[], float] = time.time,
-                 probe: Callable[..., health_checks.HealthReport] = health_checks.probe, start_grace: float = 60.0,
+                 probe: Callable[..., health_checks.HealthReport] = health_checks.probe,
+                 fixer: Callable[..., dict] = health_checks.ask_fix, start_grace: float = 60.0,
                  install_libraries: bool = True, pip: Sequence[str] | None = None, **supervisor_options: Any):
         self.layout = Layout(root)
         self.state = State(root)
@@ -59,6 +64,7 @@ class ComponentManager:
         self.platform = platform or current_platform()
         self.clock = clock
         self.probe = probe
+        self.fixer = fixer  # asks a running component to fix rows of its settings form (health.ask_fix)
         self.start_grace = start_grace
         self.installer = Installer(self.state, self.layout, opener=opener,
                                    libraries=pip_libraries(python, pip=pip) if install_libraries else None)
@@ -357,6 +363,8 @@ class ComponentManager:
             listed = ((report.details if report else {}) or {}).get("options", {}).get(key)
             # One that follows another field (`by`) is offered only while the entry holds the value its `when` names.
             # One marked `disabled` shows, with why in its name, but can't be chosen (a session not ready to join).
+            # One with a `group` is listed under that heading, such as the place it comes from (pickers choose the
+            # place first: one menu in two layers).
             # Each keeps the value its `when` names for the field it follows, so a form whose entry holds a value but not
             # the one it follows (a channel saved before its forum was asked) fills that in.
             named = lambda item: (item.get("names") if isinstance(item.get("names"), Mapping) else {})
@@ -366,6 +374,7 @@ class ComponentManager:
             return [{"value": str(item["value"]), "name": str(named(item).get(language) or item.get("name") or
                                                               named(item).get("en") or item["value"]),
                      **({"disabled": True} if item.get("disabled") is True else {}),
+                     **({"group": item["group"][:80]} if isinstance(item.get("group"), str) and item["group"].strip() else {}),
                      **({"when": {follows: str(item["when"][follows])}} if follows and isinstance(item.get("when"), Mapping)
                         and isinstance(item["when"].get(follows), str) else {})}
                     for item in [item for item in (listed if isinstance(listed, list) else [])
@@ -399,6 +408,28 @@ class ComponentManager:
                 own = str(component_settings.read(self.layout.data_dir(other_id), other.settings).get("name") or "").strip()
             rows.append({"value": own or other.name("en"), "name": own or other.name(language)})
         return rows
+
+    def setting_fix(self, component_id: str, field_id: str, fix: str, rows: Sequence[str], *,
+                    language: str = "en") -> dict[str, Any]:
+        """Ask a running component to fix the rows of its listed records field `field_id` that the owner chose on its
+        settings form (each row's `fix` named `fix`; `rows` their own keys, as the component listed them), and answer
+        {"component", "field", "fix", "said": [lines]}: what it did, in `language` (prompits.components.health)."""
+        try:
+            component = self.supervisor.component(component_id)
+        except SupervisorError as error:
+            raise ManagerError(str(error)) from error
+        field = next((entry for entry in component.settings if entry["id"] == field_id), None)
+        if field is None or field["type"] != "records" or not field.get("listed"):
+            raise ManagerError(f"{component_id} lists no rows called {field_id}.")
+        port = self.supervisor.health_port(component.id, component)
+        if not port:
+            raise ManagerError(f"{component_id} isn't running.")
+        try:
+            answer = self.fixer(port, component.run.health_path,
+                                {"field": field_id, "fix": fix, "rows": [str(row) for row in rows][:50], "language": language})
+        except health_checks.FixError as error:
+            raise ManagerError(str(error)) from error
+        return {"component": component_id, "field": field_id, "fix": fix, "said": list(answer.get("said") or [])}
 
     def setting_options(self, component_id: str, field_id: str, values: Mapping[str, Any] | None = None,
                         *, language: str = "en", item: str | None = None, refresh: bool = False) -> dict[str, Any]:
@@ -568,7 +599,11 @@ class ComponentManager:
         row: dict[str, Any] = {
             "id": component_id,
             "name": described.name(language) if described else component_id,
+            # Its names in every language its entry gives, for a client that shows it in another language.
+            "names": dict(described.names) if described else {},
             "description": (described.descriptions.get(language) or described.descriptions.get("en", "")) if described else "",
+            # The pages its program serves: the installed version's, else the offer's; None where the entry doesn't say.
+            "pages": list(described.pages) if described and described.pages is not None else None,
             "optional": described.optional if described else True,
             "version": current,
             "bundled": bool(record.get("bundled")) if record else False,

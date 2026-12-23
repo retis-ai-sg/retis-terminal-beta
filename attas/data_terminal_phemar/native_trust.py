@@ -78,18 +78,27 @@ def local_agents(network):
 LOCAL_RESOURCE='local-resource-'
 
 
-def stopped_local(network,agents):
-    """{agent id: what to do} for the programs on this computer among `agents` that discovery does not list now.
+def stopped_local(network,agents,phema=None):
+    """{agent id: what to do} for the programs on this computer among `agents`, which the page `phema` calls, that
+    discovery does not list now.
 
     Plaza never lists a program on this computer, so one that stopped is not Plaza's to retry or refuse: its panels say
-    it is not answering, by the name this Terminal last saw (local_resources.not_answering), until it runs again. A
-    Terminal that uses no local resources leaves such an id to Plaza, as before.
+    it is not answering, by the name this Terminal last saw, or what that page is missing here (local_resources.
+    not_answering), until it runs again. A Terminal that uses no local resources leaves such an id to Plaza, as before.
     """
     if not getattr(network,'local_clients',None):return {}
     from .local_resources import not_answering
     running=local_agents(network)
-    return {agent:not_answering(network,agent) for agent in sorted(agents)
+    return {agent:not_answering(network,agent,phema) for agent in sorted(agents)
             if isinstance(agent,str) and agent.startswith(LOCAL_RESOURCE) and agent not in running}
+
+
+def stopped_names(network,agents,phema=None):
+    """{agent id: its component's names in each language} for the programs among `agents` whose sentence for the page
+    `phema` names a component (local_resources.component_names), so the window shows that name in its own language;
+    None for none."""
+    from .local_resources import component_names
+    return {agent:names for agent in agents if (names:=component_names(network,agent,phema))} or None
 
 
 async def current_page(network,phema):
@@ -293,8 +302,10 @@ class NativeTrust:
         user.pop('_nativeTrustUnconfirmed',None)
         # Set, never removed: a browser process merges each call's viewer into the one it keeps.
         user['_nativeTrustNewer']=None
-        # The same: the programs on this computer the Phema calls that are not answering (stopped_local).
+        # The same: the programs on this computer the Phema calls that are not answering (stopped_local), and the names
+        # of the components their sentences name (stopped_names).
         user['_nativeTrustNotAnswering']=None
+        user['_nativeTrustNames']=None
         if not phema:return user
         key=(user['id'],user.get('terminalWindow',''),fingerprint(phema))
         if not force and self.declined.get(key,0)>time.time():
@@ -306,7 +317,7 @@ class NativeTrust:
             if node.get('presentation',{}).get('document',{}).get('design',{}).get('dataRequirements'):return user
             refs.extend(reference_paths(current).values())
         # A panel calling a program on this computer that stopped says so, also in a layout the viewer approved.
-        stopped=stopped_local(self.network,{a for r in refs if isinstance(a:=r['target'].get('agentId'),str)})
+        stopped=stopped_local(self.network,{a for r in refs if isinstance(a:=r['target'].get('agentId'),str)},phema)
         # A page kept earlier that names a program this Terminal can't see, while a program it sees ships the same page:
         # its panels offer that page instead of saying to start the program again. A program last
         # seen on another computer keeps its own advice.
@@ -317,7 +328,7 @@ class NativeTrust:
             stopped={agent:said if (last(agent.removeprefix('local-')) or {}).get('computer') else newer_page(newer)
                      for agent,said in stopped.items()}
             user['_nativeTrustNewer']=newer
-        if stopped:user['_nativeTrustNotAnswering']=stopped
+        if stopped:user['_nativeTrustNotAnswering']=stopped;user['_nativeTrustNames']=stopped_names(self.network,stopped,phema)
         # Plaza's current decision covers every pulse call, operation-bound or ordinary.
         if not refs or any(r.get('kind')!='pulse' for r in refs):return user
         if stopped:
@@ -399,7 +410,8 @@ class NativeTrust:
                 # its panels say it is not answering, a scheduled run waits for it, and the next check decides as usual.
                 from .local_resources import not_answering
                 self.declined.pop(key,None);self.waiting.pop(key,None);self.newer.pop(key,None)
-                user['_nativeTrustNotAnswering']={agent:not_answering(self.network,agent) for agent in missed}
+                user['_nativeTrustNotAnswering']={agent:not_answering(self.network,agent,phema) for agent in missed}
+                user['_nativeTrustNames']=stopped_names(self.network,missed,phema)
                 self.log(key,phema,'not-answering','the program on this computer it calls did not answer while its page was'
                          ' checked ('+', '.join(missed)+'); its panels say so until it answers. Plaza is not asked: it never'
                          ' lists programs on this computer.')

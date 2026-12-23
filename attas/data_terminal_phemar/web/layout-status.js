@@ -16,7 +16,7 @@ export function layoutFetchStatus(state,requirements){
  const waitsForInput=r=>r.status==='pending'&&r.reason==='interaction-required';
  const content=state.content?.results||{},pending=Object.entries(content).filter(([,r])=>r.status!=='ready'&&!waitsForInput(r)&&!(r.status==='pending'&&r.reason==='manual'&&state.content?.status==='ready'));
  // Panels whose source failed are unavailable, not on their way: the window says so, as the panels do.
- if(pending.length){const busy=pending.some(([,r])=>r.status==='resolving'),failed=pending.filter(([,r])=>['unavailable','failed'].includes(r.status)).length;const key=busy?'Resolving content':failed?'{0} of {1} panels unavailable':'Content pending',args=!busy&&failed?[failed,Object.keys(content).length]:[];return {text:t(key,...args),key,args,detail:pending.map(([id,r])=>id+': '+r.status+(r.reason?' · '+failureText(r.reason,r.message):'')).join('\n'),busy};}
+ if(pending.length){const busy=pending.some(([,r])=>r.status==='resolving'),failed=pending.filter(([,r])=>['unavailable','failed'].includes(r.status)).length;const key=busy?'Resolving content':failed?'{0} of {1} panels unavailable':'Content pending',args=!busy&&failed?[failed,Object.keys(content).length]:[];return {text:t(key,...args),key,args,detail:pending.map(([id,r])=>id+': '+r.status+(r.reason?' · '+failureText(r.reason,r.message,r.names):'')).join('\n'),busy};}
  const results=state.results||{};
  const waiting=requirements.filter(r=>!results[r.id]||results[r.id].status==='loading'||results[r.id].refreshStatus==='loading');
  const failed=requirements.filter(r=>results[r.id]?.status==='unavailable'||results[r.id]?.refreshStatus==='unavailable');

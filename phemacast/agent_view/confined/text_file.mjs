@@ -85,15 +85,15 @@ export function holdDocuments(list,room){
  }
  return files;
 }
-/** A file a view hands the person (D6): a PDF, Word, text, Markdown, CSV or picture of up to 10 MB, which the view
+/** A file a view hands the person (D6): a PDF, Word, text, Markdown, CSV, calendar (.ics) or picture of up to 10 MB, which the view
  * writes here in parts of DOCUMENT_PART bytes (each part base64, so it fits a view value) and then offers. The frame
  * makes it one file and gives it to the container, which asks the person on its own card whether to save it; the view
  * learns only that it was offered. At most OFFERS_HELD are being written at once. */
-export const OFFER_TYPES={...MEDIA,'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'},OFFERS_HELD=2;
+export const OFFER_TYPES={...MEDIA,'.ics':'text/calendar','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'},OFFERS_HELD=2;
 const outgoing=new Map();
 export function newFile(value){
  const type=String(value?.type||''),ends=Object.keys(OFFER_TYPES).filter(end=>OFFER_TYPES[end]===type);
- if(!ends.length)throw Error('Offer a PDF, Word (.docx), text, Markdown, CSV, PNG, JPEG or WebP file.');
+ if(!ends.length)throw Error('Offer a PDF, Word (.docx), text, Markdown, CSV, calendar (.ics), PNG, JPEG or WebP file.');
  let name=String(value?.name||'').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\/\\:]/g,' ').replace(/^[\s.]+/,'').trim().slice(0,150);
  if(!ends.some(end=>name.toLowerCase().endsWith(end)))name=(name||'file')+ends[0];
  const size=Number(value?.size);

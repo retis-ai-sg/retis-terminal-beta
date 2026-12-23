@@ -18,6 +18,7 @@ from fastapi import HTTPException
 MAX_EVENT = 280_000          # one event's JSON, under the view channel's 300 000-character limit
 HEARTBEAT = 15               # seconds between keep-alive lines while nothing changes
 MODEL_REQUEST_TICKERS = 12   # the own-key executor's model request takes this many tickers per connection
+MAX_DATA = 40                # characters of a source's own word for what its rows are (live, delayed, …)
 
 
 def chunks(values, size):
@@ -48,17 +49,18 @@ class LiveHub:
         """A new set of streams for one reference: rows from an earlier set go."""
         self.entries[(id(child), path)] = {'sequence': self.entries.get((id(child), path), {}).get('sequence', 0) + 1,
                                            'streams': {s['id']: {'source': s['agentId'], 'model': s['model'], 'status': 'waiting',
-                                                                 'parts': {}, 'error': None} for s in streams},
+                                                                 'parts': {}, 'data': {}, 'error': None} for s in streams},
                                            'at': time.time()}
         self._changed(child)
 
-    def publish(self, child, path, stream_id, part, status, rows=None, error=None):
+    def publish(self, child, path, stream_id, part, status, rows=None, error=None, data=None):
         entry = self.entries.get((id(child), path))
         stream = (entry or {}).get('streams', {}).get(stream_id)
         if stream is None:
             return
         if rows is not None:
             stream['parts'][part] = [row for row in rows if isinstance(row, dict)]
+            stream['data'][part] = data
         stream['status'], stream['error'] = status, error
         entry['sequence'] += 1
         entry['at'] = time.time()
@@ -76,7 +78,8 @@ class LiveHub:
         for stream_id, stream in entry['streams'].items():
             rows = [row for part in sorted(stream['parts']) for row in stream['parts'][part]]
             streams[stream_id] = {'source': stream['source'], 'model': stream['model'], 'status': stream['status'],
-                                  'rows': rows, **({'error': stream['error']} if stream['error'] else {})}
+                                  'rows': rows, **({'data': data} if (data := declared(stream)) else {}),
+                                  **({'error': stream['error']} if stream['error'] else {})}
         statuses = {s['status'] for s in streams.values()}
         status = 'live' if 'live' in statuses else 'waiting' if 'waiting' in statuses else next(iter(statuses), 'unavailable')
         value = {'reference': path, 'sequence': entry['sequence'], 'status': status, 'at': entry['at'], 'streams': streams}
@@ -111,19 +114,29 @@ async def own_key_ref(network, user, source_id, schema):
     return (model or {}).get('modelRef')
 
 
+def declared(stream):
+    """What the stream's rows are, in its source's own word (an event's `data`: live, delayed, simulated, …), or None. A
+    stream over several connections has one word only when each one that brought rows says the same; a view takes a
+    stream that says nothing as it did before."""
+    said = {stream['data'].get(part) for part, rows in stream['parts'].items() if rows} or set(stream['data'].values())
+    return said.pop() if len(said) == 1 else None
+
+
 def stream_rows(value):
-    """{status, rows} from one delivery: the own-key executor's, or a program's on this computer."""
+    """(status, rows, data) from one delivery: the own-key executor's, or a program's on this computer. `data` is what
+    the source says its rows are, passed on as it came; the executor's `data` holds its rows, and says nothing of it."""
     if not isinstance(value, dict):
-        return None, None
+        return None, None, None
+    said = value.get('data') if isinstance(value.get('data'), str) and 0 < len(value['data']) <= MAX_DATA else None
     data = value.get('data') if isinstance(value.get('data'), dict) else {}
     rows = data.get('items') if isinstance(data.get('items'), list) else value.get('rows') if isinstance(value.get('rows'), list) \
         else value.get('payload') if isinstance(value.get('payload'), list) else None
     status = value.get('status') if value.get('status') in ('waiting', 'live', 'unavailable') else 'live' if rows else 'waiting'
-    return status, rows
+    return status, rows, said
 
 
 async def run_stream(network, store, user, stream, publish):
-    """Keep one stream's rows current until it ends or is cancelled; `publish(part, status, rows, error)`."""
+    """Keep one stream's rows current until it ends or is cancelled; `publish(part, status, rows, error, data)`."""
     from ..source_keys import route as own_key_route, source_of
     agent = await network.agent(stream['agentId'], user['token'])
     await network.require_trusted(agent, user['token'])
@@ -137,10 +150,10 @@ async def run_stream(network, store, user, stream, publish):
 
         async def local(index, symbols):
             async for value in clients.stream(agent['localId'], 'quotes', {'schema': stream['model'], 'symbols': symbols}):
-                status, rows = stream_rows(value)
+                status, rows, data = stream_rows(value)
                 if status == 'unavailable':
                     raise ConnectionError(str(value.get('error') or 'The program ended its stream.'))
-                publish(index, status, rows, None)
+                publish(index, status, rows, None, data)
         await asyncio.gather(*(local(i, part) for i, part in enumerate(parts)))
         return
     from phemacast.core.own_key import live_values
@@ -162,8 +175,8 @@ async def run_stream(network, store, user, stream, publish):
                 current = None
             if not current or (current.get('record') or {}).get('credentialVersion') != version:
                 raise PermissionError('Your key for this source changed or was removed.')
-            status, rows = stream_rows(value)
-            publish(index, status, rows, None)
+            status, rows, data = stream_rows(value)
+            publish(index, status, rows, None, data)
     await asyncio.gather(*(keyed(i, part) for i, part in enumerate(parts)))
 
 

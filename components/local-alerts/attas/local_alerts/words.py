@@ -2,6 +2,10 @@
 English (the languages the component's own texts come in, as Retis MAS Manager's do)."""
 from __future__ import annotations
 
+import re
+
+from .operands import CALCULATIONS, FIELDS, OPS
+
 TEXT = {
     'en': {
         'title': 'Alert: {symbol}',
@@ -22,7 +26,7 @@ TEXT = {
         'price_down': '{symbol} crossed below its {name} at {value} (now {price})',
         'price_above': '{symbol} is at or above its {name} at {value} (now {price})',
         'price_below': '{symbol} is at or below its {name} at {value} (now {price})',
-        'test_title': 'Local Alerts', 'test_body': 'This is how your alerts will appear on this computer.',
+        'test_title': 'Local Alerts & Briefings', 'test_body': 'This is how your alerts will appear on this computer.',
         'brief': '{symbol}: your alert fired', 'brief_any': 'Your alert fired',
         'news_title': 'News', 'news_title_symbol': 'News: {symbol}',
         'news_one': '{title}', 'news_more': '{title} (and {more} more)',
@@ -30,6 +34,7 @@ TEXT = {
         'sentiment_below': "{symbol} analysts' sentiment is at or below {level}: {average} from {count} over {hours} h",
         'sentiment_title': 'Sentiment: {symbol}', 'tag_title': 'Tagged {tag}', 'tag_title_symbol': '{symbol} tagged {tag}',
         'words_title': 'News: "{words}"', 'words_title_symbol': '{symbol} news: "{words}"',
+        'compare': '{symbol}: {rules} (now {price})',
     },
     'zh-Hant': {
         'title': '警示：{symbol}',
@@ -50,7 +55,7 @@ TEXT = {
         'price_down': '{symbol} 向下穿越 {name}，位於 {value}（現價 {price}）',
         'price_above': '{symbol} 已達 {name} {value} 或以上（現價 {price}）',
         'price_below': '{symbol} 已達 {name} {value} 或以下（現價 {price}）',
-        'test_title': '本機警示', 'test_body': '您的警示會這樣出現在這台電腦上。',
+        'test_title': '本機警示與定時摘要', 'test_body': '您的警示會這樣出現在這台電腦上。',
         'brief': '{symbol}：您的警示已觸發', 'brief_any': '您的警示已觸發',
         'news_title': '新聞', 'news_title_symbol': '新聞：{symbol}',
         'news_one': '{title}', 'news_more': '{title}（另有 {more} 則）',
@@ -58,6 +63,7 @@ TEXT = {
         'sentiment_below': '{symbol} 分析師情緒分數已達 {level} 或以下：{hours} 小時內 {count} 則平均 {average}',
         'sentiment_title': '情緒：{symbol}', 'tag_title': '標記：{tag}', 'tag_title_symbol': '{symbol} 標記：{tag}',
         'words_title': '新聞：「{words}」', 'words_title_symbol': '{symbol} 新聞：「{words}」',
+        'compare': '{symbol}：{rules}（現價 {price}）',
     },
 }
 
@@ -86,6 +92,41 @@ def indicator_name(indicator: dict) -> str:
     return text + (' ' + indicator['component'] if indicator.get('component') else '')
 
 
+def operand_name(operand: dict, lang: str = 'en') -> str:
+    """One side of a rule as people name it: 1,050, Price, SMA(20), MACD(12, 26, 9) signal."""
+    zh = language(lang) == 'zh-Hant'
+    if 'number' in operand:
+        return price(operand['number'])
+    if 'field' in operand:
+        return FIELDS[operand['field']][1 if zh else 0]
+    spec = CALCULATIONS.get(operand['calculation'])
+    if spec is None:
+        return indicator_name(operand)
+    numbers = [price(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)
+               for v in (operand.get('parameters') or {}).values()]
+    title = spec['title'][1 if zh else 0]
+    head = title.split(' ')[0]
+    # 'RSI 相對強弱' reads as RSI(14); 'Bollinger upper' and '布林上軌' keep their whole name.
+    name = (head if re.fullmatch(r'[A-Z]{2,}', head) else title) + (f'({", ".join(numbers)})' if numbers else '')
+    part = spec['components'].get(operand.get('component') or '')
+    return name + (' ' + part[1 if zh else 0] if part else '')
+
+
+def rule_text(rule: dict, lang: str = 'en', values=None) -> str:
+    """A rule as people say it: Price crosses above SMA(20); with the values it fired at, each side's value."""
+    zh = language(lang) == 'zh-Hant'
+    op = OPS[rule['op']][1 if zh else 0].replace('（容差內）', '').replace(' (within margin)', '')
+    sides = []
+    for key in ('left', 'right'):
+        operand, text = rule[key], operand_name(rule[key], lang)
+        value = (values or {}).get(key)
+        if value is not None and 'number' not in operand:
+            text += f' {price(value)}'
+        sides.append(text)
+    margin = f' ±{price(rule["margin"])}' if rule['op'] == 'eq' and rule.get('margin') else ''
+    return f'{sides[0]} {op if zh else op.lower() if op[0].isalpha() else op} {sides[1]}{margin}'
+
+
 def fired(alert: dict, detail: dict) -> tuple[str, str]:
     """(title, body) of the notification for one firing."""
     lang = language(alert.get('language'))
@@ -99,7 +140,11 @@ def fired(alert: dict, detail: dict) -> tuple[str, str]:
             body += ' · ' + alert['note']
         return (alert.get('name') or words['sentiment_title'].format(symbol=symbol))[:80], body[:240]
     values = {'symbol': symbol, 'price': price(detail['price'])}
-    if kind.startswith('indicator'):
+    if kind == 'compare':
+        shown = detail.get('rules') or []
+        rules = [rule_text(rule, lang, shown[i] if i < len(shown) else None) for i, rule in enumerate(alert['condition']['rules'])]
+        body = words['compare'].format(rules=('；' if lang == 'zh-Hant' else '; ').join(rules), **values)
+    elif kind.startswith('indicator'):
         condition = alert['condition']
         against = 'price' if condition.get('against') == 'price' else 'indicator'
         side = kind.removeprefix('indicator_')
@@ -190,7 +235,7 @@ def notice(event: dict, lang: str, alert: dict | None = None) -> dict:
         body = price_said(event, detail, lang, alert)
     row = {'id': f'local-alerts:{event["event"]}', 'event': event['event'], 'at': event['at'], 'title': event.get('name') or '',
            'body': body[:240], 'kind': kind, 'symbol': event.get('symbol') or '', 'read': bool(event.get('read')),
-           'source': 'Local Alerts'}
+           'source': 'Local Alerts & Briefings'}
     if kind == 'news' and stories and stories[0].get('url'):
         row['url'] = stories[0]['url']
     return row

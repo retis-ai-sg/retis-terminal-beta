@@ -7,7 +7,7 @@
     "phemacast/agent_view/broker.py": "a220a7d8b749be70876e3219a7c161f476f4bfb4a19ca8e502f8ad4f8b0446c9",
     "phemacast/agent_view/contracts.py": "0862c22e8f592a888d9a84515e6b1d96fe08b24953ed6707955f4afe30ca9161",
     "phemacast/agent_view/kit/list-detail.css": "787f7e1041dc5beed8057db69c893dda7090e894be4be407e25a8e1fa46fbf26",
-    "phemacast/agent_view/kit/list-detail.mjs": "174513990b0f9669bb4acd4cb4d139fed3ddcfc4cfadd6127cdabdf81bb4c72b",
+    "phemacast/agent_view/kit/list-detail.mjs": "ddacfaf33d047df68c45b6612d7aa1fd07231b8727812188ca692b3d4ac22ab2",
     "phemacast/agent_view/list_detail.py": "633e96057910c5453a6a4c409795ab58590e34b04878e64899367b031950865f",
     "phemacast/agent_view/list_detail_script.py": "045a59c90eb1a9eb0f8cc5c1dd949ed5e6dd93bbd4a0b4800b42aefa7cff3882",
     "phemacast/agent_view/release.py": "db4e3e00e8d2436ffcd7b5b1c54c1b6c99ed797e77da39dfc8debb2868d9f0ee",
@@ -18,8 +18,8 @@
     "phemacast/asset_storage/previews/asset-storage.webp": "6ab74135838197685279bebd0e32ec9039b11d89d0b414cc466b905d9eb53edd",
     "phemacast/asset_storage/release.py": "f831dfbaee7de10712f21f7827cece239673374e53e8cc4cbfe9d69dc9eb1cd1",
     "phemacast/asset_storage/view/asset-storage.css": "8536ccfc16c77b0f6c7670c1041e2472afbd870cf91eaf7281e5204c0d4149c0",
-    "phemacast/asset_storage/view/asset-storage.js": "493cc0252bf8ac147b7f48e459cc1b2e3b89763e90e3c33a620d55563cb426c4",
-    "phemacast/configs/asset_storage.pulser": "dcb73fce63eadef8837af2f000b4a3286825469c340aa43a6306d1591aa73fdd",
+    "phemacast/asset_storage/view/asset-storage.js": "435fe8416359d1a04fa316d6fd22d7c241fdd029b77f931fd3871049edbd4005",
+    "phemacast/configs/asset_storage.pulser": "5861e7c501bf497648e3af0c9e9c5700fa040beb4f9f6aa8dc92e640ea44675f",
     "phemacast/core/composition.py": "45bea885911947fcbc6419d6079c14adf8b73973daa056023ce3720c6e0f3a57",
     "phemacast/core/composition_contracts.py": "db8d6b34490c1417f0c4ff9ff8b0e15aad389c05f7ce716f726987bcd6c84f44",
     "phemacast/core/composition_media.py": "4f291cc64cfd97a61a8ec3995d4d8bd2d50b37259106d37406e144581847d579",
@@ -38,29 +38,29 @@
     "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
     "phemacast/network/discovery.py": "168e95d7a4d9e9c18613e66536cc6251db36e2372084b7f223e29ddb1dbd2819",
     "phemacast/network/pulser.py": "c9030e94d6b0c4c44bc2a3e25f86bc75adb82caf4fed2be286eca54eb36e497f",
-    "phemacast/network/records.py": "46834a269948481f0d316c79d8d9d8519dcfd34d363d2512585491b4c253a165",
+    "phemacast/network/records.py": "1a066d2db774d162bf903e218ca9bc4482ebd9db44df7b3d78ce741e4a19dade",
     "phemacast/network/resource_install.py": "b11af8767387b1d9cb5f54a87ab93a1606a163fe5972ae1e31e8b57e09f874f2",
-    "phemacast/network/service.py": "53ea96ca1dc850394d168936fcb3ad8568cb98f34ed708ee342279b203c8578b",
+    "phemacast/network/service.py": "5367be4a400e620f5df4fef16c932a376278f151c33459831411656e95c8fcea",
     "phemacast/practices/__init__.py": "f13b901a34fededd0e4ae6bd21b5d72a7ec2b082a58677e863ff08a4043d5f06",
     "phemacast/practices/pulser.py": "576472e6506b1dfcc43fddeba24b49b43e0b393ad3fed7fda044220ef5fb0ece",
     "phemacast/practices/quote.py": "fe47660a194957508805b7b390354e62a239ab6b3e945862c855a3d86c370efc",
-    "phemacast/pulsers/asset_storage_pulser.py": "9f414b7be3bfc58bd47650046c2ea3d75755134b559f8d62ea0db113c20ebd29",
+    "phemacast/pulsers/asset_storage_pulser.py": "e9520862b0eec2d9dfdc047f3620bfc611d346c8cec77aee016b39a7a4867f51",
     "phemacast/schemas/phema/layout.schema.json": "8719bd3df422680244b25c08a489efde9aabf40f98651bff8e22181756c13c6a",
     "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
-    "prompits/agents/base.py": "8cf949eed060405e533dea54f71b499964765e25fa2431dbd3b233162b46b533",
+    "prompits/agents/base.py": "b814c896276eacb9f3493f712639ec9242ee09dd072401eed161927eda5f0b50",
     "prompits/agents/standby.py": "bfd9a4035b4f214aa21609ef297ef1193ebd8835d14913ba738acdb95b9dad24",
     "prompits/channels/__init__.py": "b9717a01979ea61fc82466d9b976ec31e9a3919333be549b60bcaccfa37af82c",
     "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
     "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
-    "prompits/components/health.py": "748be991c313ea604c87212326f59a74d598760dc4fb831e8374c0104675c920",
+    "prompits/components/health.py": "544080c14a80fdfe4caa9f13d24bd49a22cb0094e87367647d09af7be9f5ff3c",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
-    "prompits/components/settings.py": "ee0485ae45c9df520bc4a22bd915f836ef78531e0c1f9d00a8be1633afbd1a97",
+    "prompits/components/settings.py": "11756525ed63fd933cd9a8ea2d177f649165d278d012eae445311dac81d024c6",
     "prompits/core/access_roles.py": "4882f3e80ca7044835bc93c96e0f18d07ea871d3ae587dfd4fece8b80fd9cba1",
     "prompits/core/asset_collections.py": "2f9d8050c0eabd35e9df7f953e09e9e3960a0133d4712b3f51e101badb591b8e",
     "prompits/core/asset_store.py": "61a85db4946054d52dbf3b28de0133b47f4ae2bca455a63fe62e81469cc5c724",
     "prompits/core/asset_stores.py": "f71f3350c31b8ff544b5db77e60d2d4523876a3eaf7bf35efedcecfd3834002b",
     "prompits/core/blueprint.py": "34c7f60e73b7a750f717aac46ad91e005d2ba1480789d7f197c88b5ef6621188",
-    "prompits/core/call_grants.py": "9af571c6989f589de4804a689e8d74b445b40dd17f6ed26778ec9ccec18a50e9",
+    "prompits/core/call_grants.py": "a8dc1da0ce133eb9600557f5739072e8b97f07c39a8bb1aff23f50d7d9661d49",
     "prompits/core/capabilities.py": "f8f684a47f884749289f97a901dee911b24607957d82b1643d4516740fe4c2f2",
     "prompits/core/deleted_accounts.py": "c3035e372c70025eafb160a4eebef247b18a81ca9c78b1eeb5b5524552ffb910",
     "prompits/core/deleted_accounts_sync.py": "35544abb7f1fc90a876381144f803947d62f6648d3b663fff0ebb6c7439a50ed",
@@ -71,7 +71,7 @@
     "prompits/core/job_history.py": "6522f302538c46341eae1c2c6ba28ee30305ad06bf4462facd579990b2d47887",
     "prompits/core/log_rotation.py": "a4799de9d5c084a4d034329fb430660364da42ef829c0ff18d83a5987c236c7c",
     "prompits/core/message.py": "84ea326d812d9243c39650175fc5dbb8df4ae3185258842523f0fb83bfc6c241",
-    "prompits/core/observability.py": "a6a6fa26fd5630e7d8fa6896958ca63152ce660fbcc7987d4785bdbe7335d7ad",
+    "prompits/core/observability.py": "bd74dccea11ec091a318868abf8b6cf0ac6d50b94c790f2de9f6a59dcdcee89a",
     "prompits/core/observability_routes.py": "6d216d55cfd0068b369504c64cea8dba8cd256a6e9672b300843fd81a37b5c3e",
     "prompits/core/operation_contracts.py": "4dbf5098811c5d9919aa3cb27366aa591317fa4135592cfeab4d7ae078dd5078",
     "prompits/core/operation_input.py": "a7c8a409454de3e75f58922aafd033e8b040b54d72487c17cacb010b9a94cdf2",
@@ -303,6 +303,9 @@
       }
     ],
     "optional": true,
+    "pages": [
+      "asset-storage"
+    ],
     "platforms": [
       "macos-arm64",
       "windows-x86_64",
@@ -377,7 +380,7 @@
         "type": "number"
       }
     ],
-    "version": "0.2.3-beta"
+    "version": "0.2.4-beta"
   },
-  "version": "0.2.3-beta"
+  "version": "0.2.4-beta"
 }

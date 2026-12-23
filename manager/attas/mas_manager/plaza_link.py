@@ -51,6 +51,7 @@ import json
 import logging
 import os
 import platform
+import random
 import re
 import shutil
 import socket
@@ -119,6 +120,9 @@ DELIVERY_NAME = 'Retis Notify'
 # What the delivery agent may answer for one destination; anything else reads as 'failed'.
 DELIVERY_STATES = frozenset({'sent', 'not-linked', 'limit', 'no-points', 'stopped', 'failed'})
 NETWORK_REFRESH = 600  # seconds a site's network document is used
+# Seconds before a site this computer was linked to is tried again when it didn't answer, the last one from then on. After
+# a restart of the computer the Manager can start before its network, or before a site that runs on the same computer.
+CONNECT_AGAIN = (5, 10, 20, 30, 60)
 NETWORK_RETRY = 30  # an agent the document doesn't list: read it again at most this often
 MAX_NETWORK_DOCUMENT = 512_000
 PUBLIC_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$')
@@ -243,6 +247,15 @@ def plain_error(error: BaseException, site: str) -> str:
     if 'nodename nor servname' in text or 'Name or service not known' in text or 'getaddrinfo failed' in text:
         return f"Can't find {host}. Check the site's address."
     return text[:300]
+
+
+def no_answer(error: BaseException) -> bool:
+    """Whether connecting failed because the site couldn't be reached or wasn't ready (no answer, no network, a gateway
+    whose Plaza is still starting), which passes by itself; not a site that answered and refused this computer."""
+    import httpx
+    if any(isinstance(seen, (OSError, httpx.TransportError)) for seen in _causes(error)):
+        return True
+    return re.search(r' failed: (429|5\d\d)\b', str(error)) is not None  # installation_access.py `post`
 
 
 def call_failure(error: BaseException, site: str) -> str:
@@ -424,6 +437,7 @@ class PlazaLink:
         # What the link's calls to its site that keep failing say, by call (`_failed`); shown as its error while it is
         # connected, so the page doesn't call a link whose calls fail simply connected.
         self.failures: dict[str, str] = {}
+        self.resting = False  # between two tries to reach a site that didn't answer (`_keep_trying`)
         # Whether stopping the link leaves the site's directory: only when the owner leaves the site (`disconnect`).
         self.leaving = False
         self.loop: Optional[asyncio.AbstractEventLoop] = None
@@ -1131,11 +1145,25 @@ class PlazaLink:
 
     def _begin(self, access=None):
         if self.task is not None and not self.task.done():
-            return
+            if not self.resting:
+                return
+            self.task.cancel()  # it only waits to try again: the owner's Try again, or another address, goes now
+        self.resting = False
         self.phase, self.error = 'connecting', ''
         self.failures = {}
         self.children_taken = self.children_refused = None  # told again each time the link comes up
-        self.task = asyncio.ensure_future(self._run(access))
+        self.task = asyncio.ensure_future(self._keep_trying(access))
+
+    async def _keep_trying(self, access=None):
+        """Connect, and while a site this computer was linked to doesn't answer, try again by itself. One that refuses
+        this computer, or that it never reached (a mistyped address), waits for the owner's Try again."""
+        tries = 0
+        while await self._run(access) and self.state.get('identity'):
+            self.resting = True
+            await asyncio.sleep(CONNECT_AGAIN[min(tries, len(CONNECT_AGAIN) - 1)] * random.uniform(0.8, 1.2))
+            self.resting = False
+            tries += 1
+            self.phase = 'connecting'  # the reason stays shown until it is linked
 
     def _site_access(self, site: str):
         from prompits.core.installation_access import SiteAccess
@@ -1177,7 +1205,8 @@ class PlazaLink:
         loop.call_soon_threadsafe(run)
         done.wait(10)
 
-    async def _run(self, access=None):
+    async def _run(self, access=None) -> bool:
+        """One connection to the site, until it ends. True when the site could not be reached or wasn't ready."""
         import httpx
         import uvicorn
         from contextlib import nullcontext
@@ -1214,6 +1243,7 @@ class PlazaLink:
                         await asyncio.sleep(0.2)
                     self.state.update(identity={'plaza': access.plaza, 'agent_id': agent.agent_id, 'api_key': agent.api_key})
                     self.phase, self.error = 'connected', ''
+                    self._worked('connect')
                     while not serving.done():
                         try:
                             await self.refresh_card()
@@ -1229,13 +1259,16 @@ class PlazaLink:
         except asyncio.CancelledError:
             raise
         except Exception as error:
-            LOG.warning('Connecting this computer to Plaza failed: %s', error)
+            # Said once, not at every try.
+            self._failed('connect', 'Connecting this computer to Plaza', error)
             self.error = plain_error(error, self.state.get('site') or '')
             self.phase = 'error'
+            return no_answer(error)
         finally:
             await self._stop_agent()
             if self.phase != 'error':
                 self.phase = 'off'
+        return False
 
     def _renew_failed(self, error):
         self.error = f'Renewing the site session failed: {error}'[:300]

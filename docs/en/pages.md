@@ -67,14 +67,14 @@ Design a page of your own by describing it.
 
 A page or block of yours kept in the App Consultant is removed when nobody has opened it for 7 days. Keep it in **This Terminal** to keep it longer.
 
-**Model and points:** choose the site's model (its points per call are shown), **My own key**, or a model on this computer (free). A preview and each change cost 2 points plus the model's price. **Point limit for this turn** stops a turn at that many points (30 by default). When it pauses, choose **Resume** or **Cancel**; cancelling returns the points not used.
+**Model and points:** choose the site's model (its points per call are shown), **My own key**, or a model on this computer (free). A preview and each change cost 2 points plus the model's price. **Point limit for this turn** stops a turn at that many points (150 by default). When it pauses, choose **Resume** or **Cancel**; cancelling returns the points not used.
 
 ## Attas Consultant
 
 Ask how to install, sign in, open pages, use your own keys, points and more. The Attas Consultant answers only questions about Attas and Retis Terminal, from the public guides and these documents.
 
 - Choose a model: the site's, your own key, or one on this computer.
-- **Free during the beta.** When other consultants could give a fuller answer, it offers **Ask the consultants ({n} pt)**; they cost their own price.
+- **Free:** up to 30 questions a day on the site's model. When other consultants could give a fuller answer, it offers **Ask the consultants (free)**; when one of them sets a price, the button shows it.
 - Answers say where they come from, with **Open the page** to go there. It gives no investment advice.
 
 ## Persona Ask and Training
@@ -83,4 +83,4 @@ A Persona is an AI agent with its own role and knowledge, such as an analyst.
 
 - **Ask:** choose a Persona and ask. **How to answer** is **Quick** or **Steps** (works through the question step by step). **New conversation** starts again; **Cancel** stops a question.
 - **Train:** the Persona's owner rates and corrects its answers and teaches it lessons. Anyone else can send a suggestion; the owner reviews it.
-- **Points:** a question costs the Persona's price, 1 point by default. **Steps** costs more, at most 10 points. Personas on your own computer are free.
+- **Points:** the site's own Personas are free, up to 30 questions a day with each one (**Steps** counts as 3), and each answer says that AI wrote it and it is not a recommendation. Another account's Persona costs its owner's price, 1 point by default; **Steps** costs more, at most 10 points. Personas on your own computer are free.

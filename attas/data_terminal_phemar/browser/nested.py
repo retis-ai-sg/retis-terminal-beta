@@ -9,6 +9,14 @@ from ..phema_transfer import to_entry
 # A page value the page doesn't take, by the setting's name. The window reads it in its own language
 # (failure-messages.js), and takes the value back instead of keeping it.
 REFUSED = 'This page does not accept the setting “{0}”, so it was not kept.'
+REFUSED_SEVERAL = 'This page does not accept the settings {0}, so they were not kept.'
+
+
+def refused_text(names):
+    """The Terminal's answer to page values the page refuses, naming every one."""
+    if len(names) == 1:
+        return REFUSED.format(names[0])
+    return REFUSED_SEVERAL.format(', '.join(f'“{name}”' for name in names))
 
 
 def refused_settings(phema, declared, params):
@@ -99,7 +107,7 @@ def project(phema, overrides=None, parameter_values=None):
     # A value supplied for a setting the page doesn't declare, or one its schema refuses, is named (422) rather than
     # failing the window as a worker error (502 'Browser worker operation failed.').
     named = sorted(k for k in refused_settings(phema, root['design']['params'], params) if k is not None and k in (parameter_values or {}))
-    if named: raise HTTPException(422, REFUSED.format(setting_name(phema, root['design']['params'], named[0])))
+    if named: raise HTTPException(422, refused_text([setting_name(phema, root['design']['params'], key) for key in named]))
     Draft202012Validator(phema.get('input_schema',{})).validate(params)
     for key,value in params.items(): root['design']['params'][key]['default'] = value
     bind_requirements(root, params)

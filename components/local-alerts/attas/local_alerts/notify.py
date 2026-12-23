@@ -15,12 +15,36 @@ from __future__ import annotations
 
 import logging
 import secrets
+import threading
 
 LOG = logging.getLogger('local_alerts')
 MANAGER_PULSE = 'mas_manager_dispatch'
 NOTIFY = 'mas_notify'
-SHOWN, NO_MANAGER, REFUSED, PASSED = 'shown', 'no-manager', 'refused', 'passed-on'
+# `no-manager`: the MAS Manager that runs Local Alerts isn't running, or the notice never reached it; `no-answer`: it
+# took the notice and didn't answer in time, so it may have shown it;
+# `not-sent`: it didn't answer before the notice was sent, so it was never shown (the third review).
+SHOWN, NO_MANAGER, NO_ANSWER, NOT_SENT, REFUSED, PASSED = 'shown', 'no-manager', 'no-answer', 'not-sent', 'refused', 'passed-on'
 DESTINATIONS = 'mas_notify_destinations'
+
+
+class Sending:
+    """Whether a notice went to the MAS Manager yet, for a caller that stops waiting (agent.py alerts_test): when the
+    caller gives up first, the notice is never sent, so it can say "not sent"."""
+
+    def __init__(self):
+        self.lock, self.sent, self.dropped = threading.Lock(), False, False
+
+    def send(self) -> bool:
+        """Called just before the notice goes: False when the caller gave up, and then it doesn't go."""
+        with self.lock:
+            self.sent = not self.dropped
+            return self.sent
+
+    def give_up(self) -> bool:
+        """The caller stops waiting: whether the notice had gone (it may yet be shown); if not, it never will."""
+        with self.lock:
+            self.dropped = not self.sent
+            return self.sent
 
 
 class ManagerNotifier:
@@ -36,13 +60,16 @@ class ManagerNotifier:
             return None
         return runner_manager(rows)
 
-    async def notify(self, title: str, body: str) -> str:
-        """Ask the Manager to show it: `shown`, `no-manager` when none answers, or `refused: <why>`."""
-        return (await self.deliver(title, body))[0]
+    async def notify(self, title: str, body: str, sending=None) -> str:
+        """Ask the Manager to show it: `shown`, `no-manager` when none is running, `no-answer` when it took the notice and
+        didn't answer in time, `not-sent` when it didn't answer before the notice went, or `refused: <why>`. `sending`
+        (Sending) lets a caller that stops waiting keep the notice from going."""
+        return (await self.deliver(title, body, sending=sending))[0]
 
-    async def deliver(self, title: str, body: str, *, destinations=None, style=None, brief=None, cap='none'):
+    async def deliver(self, title: str, body: str, *, destinations=None, style=None, brief=None, cap='none', sending=None):
         """(status, {destination: state}): the desktop's status as `notify` says it (`passed-on` when the desktop
         wasn't asked or had no notifier but it went elsewhere), and each named destination's state."""
+        from phemacast.network.client import Unreachable
         row = self.manager()
         if row is None:
             return NO_MANAGER, {}
@@ -53,12 +80,26 @@ class ManagerNotifier:
                 parameters['brief'] = {'title': brief['title'][:80], 'body': (brief.get('body') or '')[:240]}
         envelope = {'operation': NOTIFY, 'request_key': 'alerts-' + secrets.token_hex(8), 'parameters': parameters}
         try:
+            if hasattr(self.clients, 'describe'):
+                # LocalClients.call reads the Manager's description before it sends the notice (it keeps it a minute):
+                # read it here first, so a Manager that didn't answer that is told from one that took the notice.
+                await self.clients.describe(row['id'])
+        except Exception as error:
+            if isinstance(error, Unreachable) and error.sent:
+                LOG.warning("Retis MAS Manager didn't answer; the notification was not sent.")
+                return NOT_SENT, {}
+            return self._refused(error), {}
+        if sending is not None and not sending.send():
+            return NOT_SENT, {}  # its caller stopped waiting before it went
+        try:
             answer = await self.clients.call(row['id'], MANAGER_PULSE, envelope)
         except Exception as error:
-            detail = getattr(error, 'detail', None) or str(error) or type(error).__name__
-            LOG.warning('Retis MAS Manager did not show the notification: %s', str(detail)[:200])
-            code = getattr(error, 'status_code', None)
-            return (NO_MANAGER if code in (404, 503) else f'{REFUSED}: {str(detail)[:160]}'), {}
+            # It took the notice and may have shown it: no answer in time, or the local service's own time limit
+            # (phemacast/network/service.py: 504, "it was not replayed").
+            if (isinstance(error, Unreachable) and error.sent) or getattr(error, 'status_code', None) == 504:
+                LOG.warning("Retis MAS Manager didn't answer in time; the notification may have been shown.")
+                return NO_ANSWER, {}
+            return self._refused(error), {}
         response = answer.get('response') if isinstance(answer, dict) and isinstance(answer.get('response'), dict) else answer
         states = response.get('destinations') if isinstance(response, dict) and isinstance(response.get('destinations'), dict) else {}
         states = {str(key)[:40]: str(value)[:20] for key, value in list(states.items())[:12]}
@@ -68,6 +109,13 @@ class ManagerNotifier:
             return PASSED, states
         reason = (response or {}).get('error') or (response or {}).get('reason') or 'not shown'
         return f'{REFUSED}: {str(reason)[:160]}', states
+
+    @staticmethod
+    def _refused(error):
+        """`no-manager` when the Manager isn't there (404, 503), else `refused: <why>`."""
+        detail = getattr(error, 'detail', None) or str(error) or type(error).__name__
+        LOG.warning('Retis MAS Manager did not show the notification: %s', str(detail)[:200])
+        return NO_MANAGER if getattr(error, 'status_code', None) in (404, 503) else f'{REFUSED}: {str(detail)[:160]}'
 
     async def destinations(self) -> list:
         """The destinations the owner linked at the site's delivery agent, as the Manager reads them through its link

@@ -272,7 +272,7 @@ def desktop_lock(target, overrides=None, names=DESKTOP_PACKAGES):
     return target
 
 
-def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None):
+def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None, held=None):
     """The public package plus its prebuilt UI and agent views and the desktop controller, sealed by one manifest.
 
     The agent views are built with the tools the public repository's lock installs (agent_view_tools), as a build
@@ -282,7 +282,7 @@ def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None):
     check_imports()
     remove(kit)
     builder.build(kit, profile='public', tag=tag, site=site, public_version=version, update_feed=feed)
-    shipped = add_manager(kit, version)
+    shipped = add_manager(kit, version, held=held)  # held components as their release shipped them (add_manager)
     shutil.copyfile(DESKTOP / 'retis_desktop.py', kit / 'retis_desktop.py')
     shutil.copyfile(DESKTOP / 'report_tools.py', kit / 'report_tools.py')
     desktop_lock(kit / 'requirements.lock')
@@ -330,10 +330,16 @@ TESTER_COMPONENTS = ('local-yfinance', 'local-openstreetmap', 'local-asset-stora
                      'local-coding-consultant')
 
 
-def add_manager(kit, version, included=INCLUDED_COMPONENTS):
+def add_manager(kit, version, included=INCLUDED_COMPONENTS, held=None):
     """The MAS Manager beside the Terminal (kit/manager), as its own package: the Terminal's files stay its own. The
     components it may install without a parts list (`included`) go in kit/components, each its own package
-    (build_components.include). Returns each group's summary."""
+    (build_components.include). Returns each group's summary.
+
+    `held` ({component: its hold}, scripts/held_components.py, which a release build reads from
+    config/releases/held-components.json): each of those is the copy the release it is held at shipped, built by that
+    tag's own builder from that tag's own files at that tag's version; its summary names the tag (`heldAt`). In the
+    public app (a version such as 0.2.4-beta) it has the app's version, as every component there: the public never had
+    that tag, and nothing public names one."""
     import build_components as components
     import build_user_terminal_package as builder
     target = kit / 'manager'
@@ -345,10 +351,23 @@ def add_manager(kit, version, included=INCLUDED_COMPONENTS):
         edition_strip.copy(path, destination)  # the open version's text
     shipped = {'masManager': builder.summary(components.modules_of('masManager'))}
     remove(kit / 'components')
-    for component in included:
-        components.include(component, kit / 'components', version)
-        group = components.COMPONENTS[component]['group']
-        shipped[group] = builder.summary(components.modules_of(group))
+    held = {component: hold for component, hold in (held or {}).items() if component in included}
+    trees = None
+    if held:
+        import held_components
+        trees = held_components.Trees()
+    try:
+        for component in included:
+            group = components.COMPONENTS[component]['group']
+            if component in held:
+                shipped[group] = held_components.include(component, kit / 'components', held[component], trees,
+                                                         version if PUBLIC_VERSION.match(version) else None)
+                continue
+            components.include(component, kit / 'components', version)
+            shipped[group] = builder.summary(components.modules_of(group))
+    finally:
+        if trees is not None:
+            trees.close()
     return shipped
 
 
@@ -1239,10 +1258,11 @@ def main():
                                  feed=args.update_feed or f'https://github.com/{PUBLIC_REPOSITORY}/releases/latest/download/latest.json')
     else:
         import build_user_terminal_package as builder
+        import held_components  # config/releases/held-components.json: components shipped as an earlier release did
         kit = out / 'kit'
         details = build_payload(kit, tag=None if args.untagged else args.tag, version=args.version, site=args.site,
                                 feed=args.update_feed or builder.PUBLIC_UPDATE_FEED, tools=args.agent_view_tools,
-                                cache=args.cache)
+                                cache=args.cache, held=held_components.load())
     provenance = json.loads((kit / PROVENANCE).read_text(encoding='utf-8')) if (kit / PROVENANCE).is_file() else {}
     report = {'version': args.version, 'sourceTag': provenance.get('sourceTag'), 'sourceCommit': provenance.get('sourceCommit'),
               'kit': str(kit)}

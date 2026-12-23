@@ -1,7 +1,7 @@
 // What an approved AI app asks this window to show (mcp_access.py, stage 2): open a Phema, set its parameters,
-// arrange, close, save a workspace. The page waits for commands with a long poll, which keeps working while the tab is
-// in the background, runs each with the page's own actions (the same ones a click uses) and answers. It runs nothing
-// the window could not do itself, and only for this window's own approved apps.
+// arrange, close, save a workspace. The page takes commands over its socket (page-socket.js), else with a long poll;
+// both keep working while the tab is in the background. It runs each with the page's own actions (the same ones a
+// click uses) and answers. It runs nothing the window could not do itself, and only for this window's own approved apps.
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // This page's own name, new for each page load: a window open in two pages (two browsers, say) gets each AI command in
@@ -14,12 +14,37 @@ export function newPageName(){
  return globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID().replaceAll('-',''):Array.from({length:4},()=>Math.random().toString(36).slice(2,10)).join('');
 }
 
+// Run one command with the page's own actions and answer it by POST, as the Terminal asked.
+async function runCommand(host,command){
+ const by=typeof command.by==='string'?command.by.slice(0,80):'';
+ const watch=command.withdrawable===true?watchWithdrawn(host,command.id):null;
+ let answer;
+ try{answer={ok:true,result:await host.run(String(command.kind||''),command.args&&typeof command.args==='object'?command.args:{},by,{signal:watch?.signal})};}
+ catch(error){answer={ok:false,error:String(error?.message||error)};}
+ finally{watch?.stop();}
+ const taken=await host.api('/api/mcp/commands/'+encodeURIComponent(command.id),{method:'POST',body:answer}).then(()=>true,error=>error?.status!==404);
+ // The AI app had stopped waiting: the card closed, or an Allow came just after; either way nothing ran.
+ if(watch&&!taken)host.withdrawn?.(by);
+}
+
+/** Take this window's AI commands: over the page's socket while it is open (`host.socket()`, page-socket.js), with the
+ * long poll while it isn't. Returns {page, take}: the page's name, and what the socket hands each command to. Commands
+ * run one at a time, in order, and one that came twice (a socket that closed as it sent it) runs once. */
 export function installAICommands(host){
- let failures=0,running=false;const page=newPageName();
+ let failures=0,running=false,queue=Promise.resolve();const page=newPageName(),recent=[];
+ function take(command){
+  if(!command||typeof command.id!=='string'||recent.includes(command.id))return queue;
+  recent.push(command.id);if(recent.length>64)recent.shift();
+  return queue=queue.then(()=>runCommand(host,command)).catch(()=>{});
+ }
  async function loop(){
   if(running)return;running=true;
+  await wait(0);  // the page starts its socket just after this (app.js): look for it before the first long poll
   while(true){
    if(!host.signedIn()){await wait(3000);continue;}
+   // While the socket is open and takes this window's commands, no HTTP connection is held for them.
+   const socket=host.socket?.();
+   if(socket&&await socket.ready(3000)&&socket.commands){await socket.whenClosed();continue;}
    let reply;
    // Never through the browser's HTTP cache: Chrome lets one request per URL out at a time, so with two Terminal windows
    // open one window's poll waited up to 20 s for the other's (its cache-lock timeout), and so did every AI command
@@ -32,18 +57,11 @@ export function installAICommands(host){
    // A server that answered at once without waiting is not a Terminal that serves AI apps: try again later.
    if(!reply||reply.waited!==true){await wait(30000);continue;}
    const command=reply.command;if(!command||typeof command.id!=='string')continue;
-   const by=typeof command.by==='string'?command.by.slice(0,80):'';
-   const watch=command.withdrawable===true?watchWithdrawn(host,command.id):null;
-   let answer;
-   try{answer={ok:true,result:await host.run(String(command.kind||''),command.args&&typeof command.args==='object'?command.args:{},by,{signal:watch?.signal})};}
-   catch(error){answer={ok:false,error:String(error?.message||error)};}
-   finally{watch?.stop();}
-   const taken=await host.api('/api/mcp/commands/'+encodeURIComponent(command.id),{method:'POST',body:answer}).then(()=>true,error=>error?.status!==404);
-   // The AI app had stopped waiting: the card closed, or an Allow came just after; either way nothing ran.
-   if(watch&&!taken)host.withdrawn?.(by);
+   await take(command);
   }
  }
  loop();
+ return {page,take};
 }
 
 // While the person decides, the page asks every 2 s whether the AI app still waits for the answer. One that stopped

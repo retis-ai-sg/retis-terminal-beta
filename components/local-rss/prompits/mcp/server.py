@@ -104,6 +104,15 @@ _HEADERS: "contextvars.ContextVar[Optional[Dict[str, str]]]" = contextvars.Conte
 _PRIVATE_HEADERS = {"authorization", "cookie", "proxy-authorization"}
 
 
+def _header_text(value: bytes) -> str:
+    """A header's value as text: UTF-8 when its bytes are valid UTF-8, since an AI app's setting may name a place in any
+    language and clients send such a value as UTF-8; else Latin-1, HTTP's own reading. ASCII reads the same either way."""
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError:
+        return value.decode("latin-1")
+
+
 def request_header(name: str) -> Optional[str]:
     """For the tool call being handled: a header the AI app sent with it (any case), or None. An AI app's configuration
     can send a header with every call, such as which of the host's places to act on. Credentials are never offered."""
@@ -218,7 +227,7 @@ class _Forward:
             self.calls[key] = watch.gone
         # The SDK runs the tool in a task it starts from this one, which carries this context along.
         token = _HUNG_UP.set(watch.gone)
-        sent = _HEADERS.set({k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers") or []
+        sent = _HEADERS.set({k.decode("latin-1").lower(): _header_text(v) for k, v in scope.get("headers") or []
                              if k.decode("latin-1").lower() not in _PRIVATE_HEADERS})
         try:
             await self.live[-1](scope, watch.receive, watch.send)

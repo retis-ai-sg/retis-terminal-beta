@@ -1,21 +1,21 @@
-/** A file a confined view hands the person (D6): a PDF, Word, text, Markdown, CSV or picture of up to 10 MB that the
+/** A file a confined view hands the person (D6): a PDF, Word, text, Markdown, CSV, calendar (.ics) or picture of up to 10 MB that the
  * view wrote in the frame (text_file.mjs newFile, writeFile) and offers with saveFile. The container checks it again,
  * asks the person on its own card, and saves it only on their click, as the Terminal's own exports are saved: in a
  * browser it downloads, and the Mac app puts it in Downloads and shows it in Finder. The view learns only that the file
  * was offered, never what the person chose, and one card shows at a time. No path, folder or handle reaches the view.
  * Generic: no agent's names or files. */
 const TYPES={'application/pdf':['.pdf'],'application/vnd.openxmlformats-officedocument.wordprocessingml.document':['.docx'],
- 'text/plain':['.txt'],'text/markdown':['.md','.markdown'],'text/csv':['.csv'],'image/png':['.png'],'image/jpeg':['.jpg','.jpeg'],
+ 'text/plain':['.txt'],'text/markdown':['.md','.markdown'],'text/csv':['.csv'],'text/calendar':['.ics'],'image/png':['.png'],'image/jpeg':['.jpg','.jpeg'],
  'image/webp':['.webp']};
 export const SAVE_LIMITS={bytes:10*1024*1024,name:160,askMs:120000};
 const UNSAFE=/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,FOLDERS=/[/\\:]/g;
 const WORDS={
- type:{en:'Offer a PDF, Word (.docx), text, Markdown, CSV, PNG, JPEG or WebP file of up to 10 MB.',
-  'zh-Hant':'請提供 10 MB 以內的 PDF、Word（.docx）、文字、Markdown、CSV、PNG、JPEG 或 WebP 檔案。',
-  'zh-Hans':'请提供 10 MB 以内的 PDF、Word（.docx）、文本、Markdown、CSV、PNG、JPEG 或 WebP 文件。',
-  ja:'10 MB までの PDF、Word（.docx）、テキスト、Markdown、CSV、PNG、JPEG、WebP ファイルを渡してください。',
-  es:'Ofrece un archivo PDF, Word (.docx), de texto, Markdown, CSV, PNG, JPEG o WebP de hasta 10 MB.',
-  fr:'Proposez un fichier PDF, Word (.docx), texte, Markdown, CSV, PNG, JPEG ou WebP de 10 Mo au plus.'},
+ type:{en:'Offer a PDF, Word (.docx), text, Markdown, CSV, calendar (.ics), PNG, JPEG or WebP file of up to 10 MB.',
+  'zh-Hant':'請提供 10 MB 以內的 PDF、Word（.docx）、文字、Markdown、CSV、行事曆（.ics）、PNG、JPEG 或 WebP 檔案。',
+  'zh-Hans':'请提供 10 MB 以内的 PDF、Word（.docx）、文本、Markdown、CSV、日历（.ics）、PNG、JPEG 或 WebP 文件。',
+  ja:'10 MB までの PDF、Word（.docx）、テキスト、Markdown、CSV、カレンダー（.ics）、PNG、JPEG、WebP ファイルを渡してください。',
+  es:'Ofrece un archivo PDF, Word (.docx), de texto, Markdown, CSV, de calendario (.ics), PNG, JPEG o WebP de hasta 10 MB.',
+  fr:'Proposez un fichier PDF, Word (.docx), texte, Markdown, CSV, agenda (.ics), PNG, JPEG ou WebP de 10 Mo au plus.'},
  confined:{en:'Only a confined view may offer a file.','zh-Hant':'只有受限畫面可以提供檔案。','zh-Hans':'只有受限画面可以提供文件。',
   ja:'ファイルを渡せるのは制限付きビューだけです。',es:'Solo una vista confinada puede ofrecer un archivo.',fr:'Seule une vue confinée peut proposer un fichier.'},
  busy:{en:'Another file is waiting for your answer.','zh-Hant':'另一個檔案正在等候您的回覆。','zh-Hans':'另一个文件正在等候您的回复。',

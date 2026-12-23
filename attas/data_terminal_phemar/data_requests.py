@@ -18,6 +18,8 @@ from fastapi import HTTPException
 from phemacast.core.data_requests import (AGENTS, CONFIRMED, LIBRARY_BLOCKS, LLM_GENERATION, LOCAL_RESOURCES, MAX_ROUNDS, MODEL_DATA, SUPPLIED,
                                            TERMINAL_MCP, answer, bounded, checked_request, confirm_digest, is_request)
 
+from .browser.live import MAX_DATA
+
 LOG = logging.getLogger(__name__)
 
 
@@ -66,7 +68,8 @@ async def source_call(network, store, user, item, pulse, parameters):
     if item['connection'] == 'own':
         from phemacast.core.own_key import resolve_own_key
         result = await resolve_own_key(network, agent, user, parameters, item['own'])
-        connection = 'own'
+        # A device source: this Terminal fetched it from the vendor, from this device, with no key.
+        connection = 'device' if item['own'].get('device') else 'own'
     else:
         result, connection = await _routed(network, store, user, agent, pulse, parameters)
     from .run_escrow import FAILED
@@ -147,11 +150,13 @@ async def source_list(network, store, user, models):
       (`execution: 'source'`). The models it maps for the Terminal to run (`execution: 'terminal'`: the person's own
       key straight to the vendor, which a source that publishes only its definitions serves) never ask the source,
       whose card lists only what it answers itself, so the mapping and the person's key decide those, as before.
+      Nor does its card list a model read from it only through the Data Consultant's plan, whose calls it answers
+      (`planned`), so the mapping decides that too; it must still fetch now (Alvin, 2026-12-22, "Build fix A").
     A card that lists no models at all (Local OpenStreetMap, Natural Earth, Virtual Data, Local Analyst) is judged by
     the Data Consultant's mapping, as before 6a; it must still fetch now (Alvin, 2026-12-16, "Card, else mapping")."""
     from phemacast.core.own_key import model_mappings
     from .source_choice import fetches, model_of
-    from .source_keys import route, say, source_of
+    from .source_keys import direct, route, say, source_of
 
     def card_serves(agent, model):
         # A card that names the models it serves decides; one that names none leaves it to the mapping.
@@ -172,27 +177,32 @@ async def source_list(network, store, user, models):
         if agent.get('localId'):
             kept = [m for m in kept if card_serves(agent, m)] if fetches(agent) else []
         else:
-            kept = [m for m in kept if m.get('execution') == 'terminal' or fetches(agent) and card_serves(agent, m)]
+            kept = [m for m in kept if m.get('execution') == 'terminal' or fetches(agent) and (m.get('planned') or card_serves(agent, m))]
         if not kept:
             continue
         try:
             await network.require_trusted(agent, user['token'])
         except HTTPException:
             continue
+        blocked = ''
         try:
             own = route(store, user, agent)
             credential = 'own' if own else 'none'
-        except HTTPException:
+        except HTTPException as error:
             own, credential = None, 'missing'
+            # A device source says why itself: another Terminal fetches it, or its vendor host moved.
+            blocked = error.detail if direct(profile)['device'] and isinstance(error.detail, str) else ''
         access = (profile.get('connectivity') or {}).get('data_access') or {}
         executes = access.get('status') != 'unavailable' and access.get('attempt_ready') is not False
+        device = bool(own and own.get('device'))
 
         def usable(model):
-            # A Terminal-run mapping needs the user's key; a source-run model needs a source that executes.
-            return bool(own and own.get('key')) if model.get('execution') == 'terminal' else credential == 'none' and executes
+            # A Terminal-run mapping needs the user's key, or a source this Terminal fetches from the device; a
+            # source-run model needs a source that executes.
+            return bool(own and (own.get('key') or device)) if model.get('execution') == 'terminal' else credential == 'none' and executes
         # A source whose key is optional (FinMind) and none is saved here: its Terminal-run models wait for one, so
         # the reason is to add it, not that the source can't serve.
-        keyless = bool(own) and not own.get('key') and any(m.get('execution') == 'terminal' for m in kept)
+        keyless = bool(own) and not own.get('key') and not device and any(m.get('execution') == 'terminal' for m in kept)
         # A processor offers only the bar sizes, and the history per bar size, the source provides.
         # Whether this Terminal can keep the model current for a view (a live request, phemacast:live/1): a mapping it
         # runs with the user's own key that the Data Consultant delivers as a stream, or a program on this computer
@@ -208,14 +218,18 @@ async def source_list(network, store, user, models):
                       for m in kept if usable(m)]
         rows.append({'agentId': agent['id'], 'name': agent.get('name') or profile.get('source_name') or agent['id'],
                      'sourceId': profile.get('source_id'), 'credential': credential, 'available': bool(models_out),
+                     # What its rows are, as its card declares it (live, delayed, …), so a view can say so before a row
+                     # comes and where a stream itself says nothing: a short word, as a stream's own (live.MAX_DATA).
+                     **({'data_mode': mode} if isinstance(mode := profile.get('data_mode'), str) and 0 < len(mode) <= MAX_DATA else {}),
                      # The user's own paired copy, so a processor can offer it first.
                      **({'local': True} if agent.get('localId') else {}),
+                     **({'device': True} if device else {}),
                      # A copy on this computer is not on Plaza, where a view reads a source's credit and licence: the
                      # row carries the ones its card publishes (OpenStreetMap's "© OpenStreetMap contributors").
                      **(card_texts(profile) if agent.get('localId') else {}),
                      # Both reasons in the viewer's language: a view shows them after the source's name.
-                     **({} if models_out else {'reason': say(store, user, 'Add your key in Terminal settings → Data sources.') if credential == 'missing' or keyless
-                                               else say(store, user, 'This source cannot serve this model now.')}),
+                     **({} if models_out else {'reason': blocked or (say(store, user, 'Add your key in Terminal settings → Data sources.') if credential == 'missing' or keyless
+                                                                     else say(store, user, 'This source cannot serve this model now.'))}),
                      'models': models_out})
     return rows
 

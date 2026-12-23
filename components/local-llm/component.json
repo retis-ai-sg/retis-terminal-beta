@@ -68,9 +68,9 @@
     "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
     "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
     "prompits/components/computer.py": "c71de438305fe24060e8cc2284334414cfc69f24b9ad6c33cc45bc2323962b1a",
-    "prompits/components/health.py": "748be991c313ea604c87212326f59a74d598760dc4fb831e8374c0104675c920",
+    "prompits/components/health.py": "544080c14a80fdfe4caa9f13d24bd49a22cb0094e87367647d09af7be9f5ff3c",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
-    "prompits/components/settings.py": "ee0485ae45c9df520bc4a22bd915f836ef78531e0c1f9d00a8be1633afbd1a97",
+    "prompits/components/settings.py": "4ab67b858cd12685d82dedb988b7a624b4d7da5ba3076669f61a1a784c4b8a9e",
     "prompits/core/access_roles.py": "4882f3e80ca7044835bc93c96e0f18d07ea871d3ae587dfd4fece8b80fd9cba1",
     "prompits/core/blueprint.py": "34c7f60e73b7a750f717aac46ad91e005d2ba1480789d7f197c88b5ef6621188",
     "prompits/core/call_grants.py": "9af571c6989f589de4804a689e8d74b445b40dd17f6ed26778ec9ccec18a50e9",
@@ -1045,7 +1045,7 @@
         "type": "folder"
       }
     ],
-    "version": "0.2.3-beta"
+    "version": "0.2.4-beta"
   },
-  "version": "0.2.3-beta"
+  "version": "0.2.4-beta"
 }

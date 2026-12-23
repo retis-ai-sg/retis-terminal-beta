@@ -30,12 +30,16 @@ Payload, schema `prompits.parts-list/1`::
                 "port": 28500, "health_path": "/health"},
         "data": [{"id": "full", "names": {"en": "Full dataset"}, "size": 1000000}],
         "terms": [{"id": "licence", "version": "1", "url": "https://...", "names": {"en": "Licence"}}],
-        "settings": [{"id": "limit_gb", "type": "number", "names": {"en": "Storage limit (GB)"}, "default": 20}]}]}
+        "settings": [{"id": "limit_gb", "type": "number", "names": {"en": "Storage limit (GB)"}, "default": 20}],
+        "pages": ["example-page"]}]}
 
 `run.command` and `run.env` values may use the placeholders `{python}`, `{component_dir}`, `{data_dir}` and
 `{port}`, and nothing else. `data` describes data the component downloads itself after install; it is never
 part of the package. `settings` declares what the user may change for the component (prompits.components.settings);
-a manager that predates it ignores it.
+a manager that predates it ignores it. `pages` names, by id, the pages the component's program serves to clients on this
+computer (an empty list: none), so a client that kept one of them can tell whether its component is offered, installed
+or running here. An entry from before it says nothing (`Component.pages` is None); a manager that predates it ignores it.
+Signing refuses `pages` in any other shape; reading a list, such `pages` says nothing, as an entry from before does.
 """
 from __future__ import annotations
 
@@ -66,6 +70,9 @@ _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# A page a component's program serves, by its id; the most one component names.
+_PAGE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+MAX_PAGES = 32
 
 
 class PartsListError(ValueError):
@@ -103,6 +110,8 @@ class Component:
     data: tuple[Mapping[str, Any], ...] = ()
     terms: tuple[Mapping[str, Any], ...] = ()
     settings: tuple[Mapping[str, Any], ...] = ()
+    # The pages its program serves, by id; None when the entry doesn't say (one from before entries named them).
+    pages: tuple[str, ...] | None = None
     raw: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     def artifact_for(self, platform: str) -> Artifact | None:
@@ -134,7 +143,7 @@ def sign(payload: Mapping[str, Any], private_key, key_id: str, **more_keys: Any)
     key (a cryptography key object), which makes the `signatures` entry. This copy signs with no other key."""
     if any(more_keys.values()):
         raise PartsListError("this copy signs parts lists with the Ed25519 key alone")
-    parse_payload(payload)
+    parse_payload(payload, strict=True)
     signature = private_key.sign(canonical_bytes(payload))
     envelope = {
         "payload": payload,
@@ -223,7 +232,9 @@ def _legacy_verified(envelope: Mapping[str, Any], payload: Mapping[str, Any], tr
     return False
 
 
-def parse_payload(payload: Mapping[str, Any]) -> PartsList:
+def parse_payload(payload: Mapping[str, Any], *, strict: bool = False) -> PartsList:
+    """The parts list a payload holds. `strict` (signing, at build time) also refuses a field a later parts list may
+    shape otherwise (`pages`); reading a list, such a field says nothing instead."""
     if payload.get("schema") != SCHEMA:
         raise PartsListError(f"unsupported parts list schema {payload.get('schema')!r}")
     sequence = payload.get("sequence")
@@ -232,7 +243,7 @@ def parse_payload(payload: Mapping[str, Any]) -> PartsList:
     components = []
     seen = set()
     for raw in payload.get("components") or ():
-        component = parse_component(raw)
+        component = parse_component(raw, strict=strict)
         if component.id in seen:
             raise PartsListError(f"component {component.id} is listed twice")
         seen.add(component.id)
@@ -245,7 +256,7 @@ def parse_payload(payload: Mapping[str, Any]) -> PartsList:
     )
 
 
-def parse_component(raw: Any) -> Component:
+def parse_component(raw: Any, *, strict: bool = False) -> Component:
     if not isinstance(raw, Mapping):
         raise PartsListError("component entry must be an object")
     component_id = str(raw.get("id") or "")
@@ -273,8 +284,21 @@ def parse_component(raw: Any) -> Component:
         data=tuple(_parse_data(component_id, item) for item in raw.get("data") or ()),
         terms=tuple(dict(item) for item in raw.get("terms") or () if isinstance(item, Mapping)),
         settings=settings,
+        pages=_parse_pages(component_id, raw["pages"], strict) if "pages" in raw else None,
         raw=dict(raw),
     )
+
+
+def _parse_pages(component_id: str, value: Any, strict: bool = False) -> tuple[str, ...] | None:
+    """The pages a component's program serves: distinct page ids, at most MAX_PAGES. Read in any other shape (one a
+    later parts list may give it, or a mistake), it says nothing (None), as an entry from before does, and the list
+    stands; only signing (`strict`) refuses it."""
+    if (not isinstance(value, list) or len(value) > MAX_PAGES
+            or not all(isinstance(page, str) and _PAGE.match(page) for page in value) or len(set(value)) != len(value)):
+        if strict:
+            raise PartsListError(f"{component_id}: pages must list at most {MAX_PAGES} distinct page ids")
+        return None
+    return tuple(value)
 
 
 def _parse_artifact(component_id: str, platform: str, item: Any) -> Artifact:

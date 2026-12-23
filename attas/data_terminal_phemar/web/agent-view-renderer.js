@@ -1,7 +1,7 @@
 /** Opt-in generic Phemacast script host, with no application adapters. */
 import {installAgentViewRenderer} from './agent-view-renderer-adapter.js';
 import {registerRenderer} from './composition-renderers.js';
-import {api,apiLines,runtime,compositionViewInstance,setCompositionViewParameters} from './connected.js';
+import {api,apiLines,runtime,compositionViewInstance,setCompositionViewParameters,viewRequest} from './connected.js';
 import {otherPanelsFor} from './link-groups.js';
 import {currentDisplayFormat} from './display-format.js';
 import {resolvedLocale} from './i18n.js';
@@ -71,7 +71,7 @@ function speechMissing(){const locale=resolvedLocale(document.documentElement);
  return /^zh[-_]?(hant|tw|hk|mo)/i.test(locale)?'請在 Retis MAS Manager 安裝 Local Voice，即可用語音提問。':/^zh/i.test(locale)?'请在 Retis MAS Manager 安装 Local Voice，即可用语音提问。'
   :/^ja/i.test(locale)?'音声で質問するには、Retis MAS Manager に Local Voice をインストールしてください。':'Install Local Voice in Retis MAS Manager to ask by voice.';}
 installAgentViewRenderer({register:registerRenderer,speech:{transcribe},openPhema:openViewPage,places:viewPlaces,openPlace:openViewPlace,placeInstance:viewPlaceInstance,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
- compositionContext:(root,reference)=>({request:api,lines:apiLines,prefix:compositionViewInstance(root).prefix,instance:()=>compositionViewInstance(root).instance,
+ compositionContext:(root,reference)=>({request:viewRequest,lines:apiLines,prefix:compositionViewInstance(root).prefix,instance:()=>compositionViewInstance(root).instance,
   parameters:values=>setCompositionViewParameters(root,values),
   // The other open Phemas, once the viewer allows this Phema to see them (its permission review, ♧).
   panels:{...otherPanelsFor(root.closest('[data-browser]')?.dataset.browser||''),

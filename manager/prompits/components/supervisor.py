@@ -53,7 +53,10 @@ except ImportError:  # pragma: no cover - exercised only where psutil is missing
 
 # Only these variables pass from the manager to a component; the parts list adds the component's own.
 INHERITED_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "SHELL",
-                 "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR")
+                 "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR",
+                 # The folder of local resources its manager uses (phemacast/network/records.py), so the programs it
+                 # runs find each other and it where the manager does.
+                 "PHEMACAST_LOCAL_RECORDS")
 CREATE_NO_WINDOW = 0x08000000
 # The options through which a component launcher takes its ports (AGENTS.md: --state, --port and --health-port).
 PORT_OPTIONS = ("--port", "--health-port")

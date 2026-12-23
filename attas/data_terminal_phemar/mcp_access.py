@@ -79,6 +79,9 @@ PAGE_SEEN_SECONDS = 40
 PAGE_GRACE_SECONDS = 5
 NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,63}$')
 WITHHELD = "{source}'s terms don't allow sharing its data with AI apps; open it in the Terminal."
+# A Workspace history picture kept before pictures recorded their sources (workspace_history.py).
+UNRECORDED = ("This picture was kept before the Terminal recorded which sources a picture shows, so it isn't given to AI "
+              "apps; open it in the Terminal's Workspace history.")
 # Which Terminal window an AI app acts on (Alvin, 2026-11-27). One Allow covers every window of the account that gave
 # it, on whichever Plaza this Terminal connects that window to; several accounts may each allow the same app. A call
 # names a window with `terminal_window` (its name or id). The app's MCP configuration may send a default in this header.
@@ -750,17 +753,14 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         page = request.query_params.get('page') or ''
         return page if re.fullmatch(r'[A-Za-z0-9_-]{8,64}', page) else ''
 
-    @app.get('/api/mcp/commands/next')
-    async def next_command(request: Request):
-        user = await principal(request)
-        if not _window_user(user):
-            raise HTTPException(403, 'Only a signed-in Terminal window runs AI app commands.')
-        key, page = page_key(user), page_of(request)
+    async def take(user, page, visible):
+        """The page's next command, or None after POLL_SECONDS: what one long poll takes. A page asking counts as open."""
+        key = page_key(user)
         forget_gone(key)
         row = pages.setdefault(key, {}).setdefault(page, {'polling': 0, 'seen': 0.0, 'visible': True})
         row['polling'] += 1
         row['seen'] = time.time()
-        row['visible'] = request.query_params.get('visible') != '0'
+        row['visible'] = bool(visible)
         queue = queues.setdefault((key, page), asyncio.Queue())
         deadline = time.monotonic() + POLL_SECONDS
         command = None
@@ -781,7 +781,32 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         finally:
             row['polling'] -= 1
             row['seen'] = time.time()
-        return {'command': command, 'waited': True}
+        return command
+
+    @app.get('/api/mcp/commands/next')
+    async def next_command(request: Request):
+        user = await principal(request)
+        if not _window_user(user):
+            raise HTTPException(403, 'Only a signed-in Terminal window runs AI app commands.')
+        return {'command': await take(user, page_of(request), request.query_params.get('visible') != '0'), 'waited': True}
+
+    def seen(user, page, visible):
+        """A page on its socket (page_socket.py) says whether the person can see it now."""
+        row = (pages.get(page_key(user)) or {}).get(page)
+        if row is not None:
+            row['visible'], row['seen'] = bool(visible), time.time()
+
+    def give_back(user, page, command):
+        """A command the page's socket closed before it went out: the page takes it again once it reconnects, while
+        the AI app still waits for it."""
+        handed.discard(command['id'])
+        if command['id'] in replies:
+            queues.setdefault((page_key(user), page), asyncio.Queue()).put_nowait(command)
+
+    # A page's socket (page_socket.py) takes its commands here, as its long poll would, instead of holding an HTTP
+    # connection for them. Answers still come by POST below.
+    from types import SimpleNamespace
+    app.state.mcp_pages = SimpleNamespace(take=take, seen=seen, give_back=give_back)
 
     @app.post('/api/mcp/commands/{command_id}')
     async def command_reply(command_id: str, request: Request):
@@ -2003,9 +2028,24 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                 for r in spending_rows(own, ledger)[:20]]
         return {'history': rows, **({'note': note} if note else {})}
 
+    async def picture_withheld(user, sources):
+        """Why an AI app may not have a Workspace history picture that shows `sources` (workspace_history.py shown), or
+        None. Each source's terms as Plaza has them now, by the rule capture_window follows (withheld); a source whose
+        terms can't be read now counts as allowing, as there. Sources are named, never by their id."""
+        if not isinstance(sources, list):
+            return UNRECORDED
+        records = [record for record in sources if isinstance(record, dict)]
+        terms, names = await source_terms(user, [{'provenance': record} for record in records])
+        kept = {record['agentId']: record['name'] for record in records if record.get('agentId') and record.get('name')}
+        ids = {record.get('agentId') for record in records} | {entry.get('agentId') for record in records for entry in record.get('drawnFrom') or []}
+        said = {agent: (names.get(agent) if names.get(agent) not in (None, agent) else None) or kept.get(agent) or 'an unnamed source'
+                for agent in ids if agent}
+        blocked = sorted({withheld(record, terms, said) for record in records} - {None})
+        return WITHHELD.format(source=', '.join(blocked)) if blocked else None
+
     async def workspace_history(arguments):
         """The versions Workspace history keeps for this window (Terminal settings choose how many), newest first, and
-        the current one; with `revision`, that version's picture."""
+        the current one; with `revision`, that version's picture, unless a source it shows keeps it from AI apps."""
         user = await caller()
         from .window_sessions import state_key
         from .workspace_history import REVISION, SHOT, summaries
@@ -2018,7 +2058,11 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             image, prefix = str(value.get('image') or ''), 'data:image/jpeg;base64,'
             if not image.startswith(prefix):
                 raise ToolFailure('That version has no picture; workspace_history lists which do.')
-            return ToolImage(image[len(prefix):], 'image/jpeg', {'revision': int(arguments['revision']), 'capturedAt': value.get('capturedAt')})
+            details = {'revision': int(arguments['revision']), 'capturedAt': value.get('capturedAt')}
+            reason = await picture_withheld(user, value.get('sources'))
+            if reason:
+                return {**details, 'withheld': reason}
+            return ToolImage(image[len(prefix):], 'image/jpeg', details)
         pictures = {revision for _, revision, _ in store.revision_times(user['id'], SHOT, state)}
         try:
             current = store.get(user['id'], 'workspace-state', state)
@@ -2248,7 +2292,9 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                   'required': ['window'], 'additionalProperties': False}, show_snapshot),
         ToolSpec('workspace_history', "The versions Workspace history keeps for this window (how many, Terminal settings "
                  'choose), newest first, each with its revision, time, whether it has a picture and, for versions saved '
-                 'since it records them, the workspace\'s name and page count, and the current version; with `revision`, that version\'s picture (JPEG).',
+                 'since it records them, the workspace\'s name and page count, and the current version; with `revision`, that version\'s picture (JPEG), '
+                 'or `withheld` saying why not: a source it shows doesn\'t allow sharing with AI apps, or the picture was kept '
+                 'before pictures recorded their sources.',
                  {'type': 'object', 'properties': {'revision': {'type': 'integer', 'minimum': 0}},
                   'additionalProperties': False}, workspace_history, read_only=True),
         ToolSpec('restore_workspace', 'Restore a kept version of this window\'s workspaces (`revision` as workspace_history '

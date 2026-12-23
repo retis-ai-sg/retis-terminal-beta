@@ -1,5 +1,6 @@
 import {toJpeg} from './preview-raster.js';
 import {mountedAgentViews} from './agent-view-renderer-adapter.js';
+import {t} from './i18n.js';
 const id=(workspace,browser)=>`${workspace}:${browser}`;
 const safeNode=node=>{
  if(!(node instanceof Element))return true;
@@ -26,22 +27,48 @@ function backdrop(node){
  for(let n=node;n;n=n.parentElement){const color=getComputedStyle(n).backgroundColor;if(/^rgba?\(/.test(color)&&!/,\s*0\)$/.test(color))return {background:color};}
  return {};
 }
-/** The pictures the agent views in `node` draw of their own frames (their host's `preview`), placed in the node's own
- * CSS pixels; null when a sandboxed frame has no view that draws one or a view declines (busy, starting or failed). */
-export async function framePictures(node){
- const frames=[...node.querySelectorAll('iframe[sandbox]')];if(!frames.length)return [];
+// A view's host draws one picture at a time and refuses a second meanwhile, so the Terminal's pictures of one view
+// (the camera's, New Data Browser's, workspace history's) wait for each other instead of failing.
+const drawing=new WeakMap();
+function drawView(handle,limits){
+ const next=(drawing.get(handle)||Promise.resolve()).catch(()=>{}).then(()=>handle.preview(limits));
+ drawing.set(handle,next);return next;
+}
+const TOO_LONG=Symbol('too long');
+// What a frame whose view can't draw itself now shows in a picture: a box in the Terminal's colours saying so.
+function unavailable(){
+ const root=getComputedStyle(document.documentElement),value=(name,fallback)=>root.getPropertyValue(name).trim()||fallback;
+ return {image:null,label:t('This view’s picture isn’t available.'),fill:value('--raised','#171e28'),line:value('--line','#26303b'),color:value('--muted','#8a98aa')};
+}
+/** Each agent view frame in `node` (or `frames`, those in it), with the picture its view draws of itself (its host's
+ * `preview`), placed in the node's own CSS pixels: {image, x, y, width, height}. A frame whose view can't draw one now
+ * (busy, starting, failed, too large, or past `timeoutMs`) has {image: null, label, fill, line, color}, which the
+ * rasterizer draws as a box saying its picture isn't available: one view no longer takes the
+ * others' pictures with it. `limits` narrow the picture's size; a frame `skip` names gets the box without being asked. */
+export async function eachFramePicture(node,{frames=null,limits={},timeoutMs=0,skip=()=>false}={}){
+ const asked=frames||[...node.querySelectorAll('iframe[sandbox]')];if(!asked.length)return [];
  const views=mountedAgentViews(node),box=node.getBoundingClientRect();
  // A browser drawn scaled keeps its own size in the capture.
  const kx=box.width?node.offsetWidth/box.width:1,ky=box.height?node.offsetHeight/box.height:1;
- try{
-  return await Promise.all(frames.map(async frame=>{
+ return Promise.all(asked.map(async frame=>{
+  const r=frame.getBoundingClientRect(),place={x:(r.left-box.left)*kx,y:(r.top-box.top)*ky,width:r.width*kx,height:r.height*ky};
+  try{
+   if(skip(frame))throw new Error('Not asked.');
    const view=views.find(v=>v.root.contains(frame));
    if(typeof view?.handle?.preview!=='function')throw new Error('This view cannot draw a preview.');
-   const {image}=await view.handle.preview({maxWidth:960,maxHeight:600,maxBytes:240_000,...backdrop(frame)});
-   const r=frame.getBoundingClientRect();
-   return {image,x:(r.left-box.left)*kx,y:(r.top-box.top)*ky,width:r.width*kx,height:r.height*ky};
-  }));
- }catch{return null;}
+   const drawn=drawView(view.handle,{maxWidth:960,maxHeight:600,maxBytes:240_000,...limits,...backdrop(frame)});
+   const value=timeoutMs?await Promise.race([drawn,new Promise(resolve=>setTimeout(()=>resolve(TOO_LONG),timeoutMs))]):await drawn;
+   if(value===TOO_LONG||typeof value?.image!=='string'||!value.image)throw new Error('No picture.');
+   return {...place,image:value.image};
+  }catch{return {...place,...unavailable()};}
+ }));
+}
+/** The pictures the agent views in `node` draw of their own frames, placed in the node's own CSS pixels; null when a
+ * sandboxed frame has no view that draws one or a view declines (busy, starting or failed), so New Data Browser keeps
+ * its last good picture. */
+export async function framePictures(node){
+ const pictures=await eachFramePicture(node);
+ return pictures.some(row=>!row.image)?null:pictures;
 }
 
 /** One browser's picture: {image}, {image: null} when too large, or {declined: true} when an agent view in it
@@ -64,6 +91,17 @@ async function picture(node){
  * null when too large or when an agent view in it is busy, starting or failed. Without one, New Data Browser shows
  * the layout diagram. */
 export async function screenshot(node){return (await picture(node)).image||null;}
+/** The picture a saved snapshot keeps: `node` drawn now, but only while it shows what the snapshot
+ * saved. `before` is where its content stood in the Terminal's record when the save was asked; `shown()` says where it
+ * stands as this window last heard, and `held()` asks the Terminal. A picture is kept only when all three agree once it
+ * is drawn, so an Apply, a new value or new data meanwhile leaves the snapshot without one (New Data Browser then draws
+ * its layout) instead of filing another content's picture under it. */
+export async function snapshotPicture(node,before,{shown,held,draw=screenshot}){
+ if(!before||shown()!==before)return null;
+ const image=await draw(node);
+ if(!image||shown()!==before||await held()!==before)return null;
+ return image;
+}
 
 /** A disposable in-memory image cache; the user's backend owns saved previews. */
 export class WorkspacePreviews{

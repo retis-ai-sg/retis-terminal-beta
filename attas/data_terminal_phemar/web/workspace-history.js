@@ -4,6 +4,7 @@
 import {ui as html,label,currentLocale} from './i18n.js';
 import {keep} from './ai-capture.js';
 import {toJpeg} from './preview-raster.js';
+import {eachFramePicture} from './workspace-previews.js';
 
 export const TIERS=[['tenMinute','Ten-minute versions'],['daily','Daily versions'],['weekly','Weekly versions'],['monthly','Monthly versions']];
 export const DEFAULTS={tenMinute:6,daily:7,weekly:4,monthly:6};
@@ -75,6 +76,50 @@ export async function openWorkspaceHistory({api,persist}){
 }
 
 /** Takes a picture of the window area once saves have been quiet for a moment, and files it with that version. */
+// Agent views draw inside sandboxed frames that a page capture can't see, so the history picture showed every view as an
+// empty frame. Each view a person can see now draws its own picture into it, as New Data Browser's
+// previews and the camera's picture do: not a view in a hidden window or wholly under another window, and only the
+// part no window in front covers. A busy view, one that can't draw itself, or one slower than VIEW_MS shows a box
+// saying its picture isn't available. The picture is taken after the save, so this never holds a version back.
+export const VIEW_MS=3000;
+const meet=(a,b)=>{const x=Math.max(a.x,b.x),y=Math.max(a.y,b.y),width=Math.min(a.x+a.width,b.x+b.width)-x,height=Math.min(a.y+a.height,b.y+b.height)-y;
+ return width>0&&height>0?{x,y,width,height}:null;};
+// What is left of `rects` once `cut` is taken out of them: at most four rectangles for each.
+function without(rects,cut){
+ const left=[];
+ for(const r of rects){
+  const m=meet(r,cut);if(!m){left.push(r);continue;}
+  if(m.y>r.y)left.push({x:r.x,y:r.y,width:r.width,height:m.y-r.y});
+  if(m.y+m.height<r.y+r.height)left.push({x:r.x,y:m.y+m.height,width:r.width,height:r.y+r.height-m.y-m.height});
+  if(m.x>r.x)left.push({x:r.x,y:m.y,width:m.x-r.x,height:m.height});
+  if(m.x+m.width<r.x+r.width)left.push({x:m.x+m.width,y:m.y,width:r.x+r.width-m.x-m.width,height:m.height});
+ }
+ return left;
+}
+const showing=node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden';
+/** The agent views' own pictures over `area`, each clipped to the part of its frame a person sees now. */
+export async function viewPictures(area,{timeoutMs=VIEW_MS}={}){
+ const box=area.getBoundingClientRect(),kx=box.width?area.offsetWidth/box.width:1,ky=box.height?area.offsetHeight/box.height:1;
+ const place=node=>{const r=node.getBoundingClientRect();return {x:(r.left-box.left)*kx,y:(r.top-box.top)*ky,width:r.width*kx,height:r.height*ky};};
+ const whole={x:0,y:0,width:area.offsetWidth,height:area.offsetHeight};
+ const windows=[...area.querySelectorAll('[data-browser]')].filter(showing);
+ const z=node=>Number.parseInt(getComputedStyle(node).zIndex,10)||0;
+ // A window in front: a higher stacking order, or the same one and later in the page.
+ const inFront=(win,other)=>z(other)>z(win)||z(other)===z(win)&&Boolean(win.compareDocumentPosition(other)&Node.DOCUMENT_POSITION_FOLLOWING);
+ const frames=[],seen=new Map();
+ for(const frame of area.querySelectorAll('iframe[sandbox]')){
+  if(!showing(frame))continue;
+  const win=frame.closest('[data-browser]'),within=win?meet(place(win),whole):whole;
+  let parts=within?[meet(place(frame),within)].filter(Boolean):[];
+  for(const other of windows)if(win&&other!==win&&!other.contains(win)&&!win.contains(other)&&inFront(win,other))parts=without(parts,place(other));
+  if(parts.length){frames.push(frame);seen.set(frame,parts);}
+ }
+ if(!frames.length)return [];
+ const pictures=await eachFramePicture(area,{frames,timeoutMs,limits:{maxWidth:PICTURE_WIDTH,maxHeight:PICTURE_HEIGHT,maxBytes:120_000},
+  skip:frame=>Boolean(frame.closest('[aria-busy="true"]'))});
+ return pictures.map((row,i)=>({...row,clip:seen.get(frames[i])}));
+}
+
 export function historyPictures({api,area,revision,enabled=()=>true,quiet=QUIET_MS}){
  let timer=null,busy=false;
  const take=async()=>{
@@ -85,8 +130,9 @@ export function historyPictures({api,area,revision,enabled=()=>true,quiet=QUIET_
   const scale=Math.min(1,PICTURE_WIDTH/width,PICTURE_HEIGHT/height);
   busy=true;
   try{
+   const overlays=await viewPictures(node).catch(()=>[]);
    const image=await toJpeg(node,{width,height,canvasWidth:Math.round(width*scale),canvasHeight:Math.round(height*scale),pixelRatio:1,skipFonts:true,quality:.6,
-    filter:n=>keep(n),...(node.dataset.pictureStyle?{style:JSON.parse(node.dataset.pictureStyle)}:{}),backgroundColor:getComputedStyle(node).backgroundColor||getComputedStyle(document.body).backgroundColor});
+    filter:n=>keep(n),overlays,...(node.dataset.pictureStyle?{style:JSON.parse(node.dataset.pictureStyle)}:{}),backgroundColor:getComputedStyle(node).backgroundColor||getComputedStyle(document.body).backgroundColor});
    // Only file it if nothing was saved while the picture was drawn.
    if(revision()===saved)await api('/api/workspace-state/pictures/'+saved,{method:'PUT',body:{image}});
   }catch{}

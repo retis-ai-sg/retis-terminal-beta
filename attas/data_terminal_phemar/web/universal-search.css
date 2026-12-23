@@ -32,3 +32,7 @@
 .universal-search.stacked .us-list{border-right:0}.universal-search.stacked .us-detail{border-top:1px solid var(--line-soft);max-height:40vh}
 @media(max-width:640px){.universal-search{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}
  .universal-search .us-list{border-right:0}.universal-search .us-detail{border-top:1px solid var(--line-soft);max-height:40vh}}
+/* A place that didn't answer: its name and reason, with a Retry for it alone. */
+.universal-search .us-failed{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
+.universal-search .us-retry{flex:none;padding:1px 8px;border:1px solid var(--line);border-radius:4px;background:none;color:var(--accent);font-size:11px;cursor:pointer}
+.universal-search .us-retry:hover,.universal-search .us-retry:focus-visible{border-color:var(--accent);outline:0}

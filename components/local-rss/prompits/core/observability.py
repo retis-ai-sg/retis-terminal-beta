@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextvars
 import asyncio
+import atexit
 from contextlib import contextmanager
 import hashlib
 import json
@@ -98,6 +99,10 @@ def state_path(kind, identity):
     return root / kind / (hashlib.sha256(identity.encode()).hexdigest()[:24] + '.sqlite')
 
 
+LOG_ROWS = 10000  # the newest log rows an agent keeps
+LOG_BATCH = 200   # at most this many waiting rows are written in one transaction
+
+
 class ObservationStore:
     """An agent's own log and call history, kept in SQLite and bounded. Plaza's store builds on it
     (plaza_observability.PlazaObservationStore)."""
@@ -114,6 +119,7 @@ class ObservationStore:
         self._pending = {}
         # The agents `ingest_many` wrote for in its open batch, pruned once at its end; None outside a batch.
         self._batch_agents = None
+        self.settle = lambda: None  # writes the rows still on their way (AgentLogHandler), before they are read
         with self.connect() as db:
             # A new file frees its unused pages as it goes (an existing one changes only through a VACUUM, which
             # scripts/compact_sqlite_stores.py runs while its agent is stopped).
@@ -215,15 +221,22 @@ class ObservationStore:
             (agent, INTERACTION_LIMIT_PER_AGENT))
 
     def log(self, event):
-        event = redact(event)
+        self.log_many([event])
+
+    def log_many(self, events):
+        """Write these log rows, oldest first, in one transaction."""
+        now, rows = self.clock(), []
+        for event in map(redact, events):
+            rows.append((now, event.get('level', 'INFO'), event.get('job_id', ''), event.get('trace_id', ''),
+                         json.dumps(event)))
         with self.connect() as db:
-            db.execute('INSERT INTO logs(at,level,job,trace,payload) VALUES(?,?,?,?,?)',
-                       (self.clock(), event.get('level', 'INFO'), event.get('job_id', ''),
-                        event.get('trace_id', ''), json.dumps(event)))
-            db.execute('DELETE FROM logs WHERE at<?', (self.clock() - 7 * 86400,))
-            db.execute('DELETE FROM logs WHERE cursor IN (SELECT cursor FROM logs ORDER BY cursor DESC LIMIT -1 OFFSET 10000)')
+            db.executemany('INSERT INTO logs(at,level,job,trace,payload) VALUES(?,?,?,?,?)', rows)
+            db.execute('DELETE FROM logs WHERE at<?', (now - 7 * 86400,))
+            # Rows leave from the oldest end only, so the newest LOG_ROWS are found by the key, without counting them.
+            db.execute('DELETE FROM logs WHERE cursor<=(SELECT MAX(cursor) FROM logs)-?', (LOG_ROWS,))
 
     def logs(self, query):
+        self.settle()  # what this process logged a moment ago is in the answer
         conditions, args = [], []
         for key, column, op in [('after', 'cursor', '>'), ('before', 'cursor', '<'),
                                 ('since', 'at', '>='), ('until', 'at', '<='),
@@ -281,26 +294,38 @@ class RuntimeObservations:
         return item
 
     def log(self, level, message, **fields):
+        """One log row. The writer thread keeps it, several in one transaction, so the call being logged never waits for
+        the disk: written at once, the rows of one agent call took longer than the call (2026-12-22). Off the event loop,
+        a row that finds the queue full or closed is written here instead, so none is lost."""
+        with self.lock:
+            if self._log_handler is None:
+                AgentLogHandler(self)
+            handler = self._log_handler
+        fields = {'timestamp': time.time(), **(TRACE.get() or {}), **fields}
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            self._persist_log(level, message, **fields)
+            if not handler.enqueue(level, message, fields, drop=False):
+                self._persist_log(level, message, **fields)
         else:
-            with self.lock:
-                if self._log_handler is None:
-                    AgentLogHandler(self)
-                handler = self._log_handler
-            handler.enqueue(level, message, {'timestamp': time.time(), **(TRACE.get() or {}), **fields})
+            handler.enqueue(level, message, fields)
 
     def close_log_capture(self):
         if self._log_handler is not None:
             self._log_handler.close()
 
+    def _log_row(self, level, message, fields):
+        return {'timestamp': time.time(), 'level': level, 'message': message,
+                'agent_id': str(self.agent.agent_id or self.agent.name),
+                'instance_id': self.instance_id, **(TRACE.get() or {}), **fields}
+
     def _persist_log(self, level, message, **fields):
+        self._persist_logs([(level, message, fields)])
+
+    def _persist_logs(self, rows):
+        rows = [self._log_row(*row) for row in rows]
         try:
-            self.store.log({'timestamp': time.time(), 'level': level, 'message': message,
-                            'agent_id': str(self.agent.agent_id or self.agent.name),
-                            'instance_id': self.instance_id, **(TRACE.get() or {}), **fields})
+            self.store.log(rows[0]) if len(rows) == 1 else self.store.log_many(rows)
         except (sqlite3.Error, OSError, ValueError):
             pass
 
@@ -385,6 +410,18 @@ def trace_headers():
     return {'traceparent': f"00-{context['trace_id']}-{context['span_id']}-01"} if context else {}
 
 
+def _weakly(owner, name):
+    """`owner`'s method `name`, without keeping it alive."""
+    import weakref
+    ref = weakref.ref(owner)
+
+    def call():
+        found = ref()
+        if found is not None:
+            getattr(found, name)()
+    return call
+
+
 class AgentLogHandler(logging.Handler):
     def __init__(self, runtime):
         level = os.environ.get('PROMPITS_OBSERVABILITY_LOG_LEVEL', 'INFO').upper()
@@ -396,24 +433,32 @@ class AgentLogHandler(logging.Handler):
         self._drained = threading.Condition()
         self._worker = None
         runtime._log_handler = self
+        runtime.store.settle = _weakly(self, 'flush')
+        atexit.register(_weakly(self, 'flush'))  # the writer is a daemon thread: what waits is written before it ends
 
     def _persist(self):
         while True:
             if self.runtime() is None or (self._capture_closed.is_set() and self._queue.empty()):
                 return
             try:
-                level, message, fields = self._queue.get(timeout=.2)
+                rows = [self._queue.get(timeout=.2)]
             except queue.Empty:
                 continue
             try:
+                while len(rows) < LOG_BATCH:
+                    rows.append(self._queue.get_nowait())
+            except queue.Empty:
+                pass
+            try:
                 runtime = self.runtime()
                 if runtime is not None:
-                    runtime._persist_log(level, message, **fields)
+                    runtime._persist_logs(rows)
             except Exception:
                 pass  # Diagnostics must not fail work or recursively log failures.
             finally:
                 runtime = None
-                self._queue.task_done()
+                for _ in rows:
+                    self._queue.task_done()
                 with self._drained:
                     self._drained.notify_all()
 
@@ -453,20 +498,23 @@ class AgentLogHandler(logging.Handler):
         except Exception:
             pass  # Diagnostics must not fail work or recursively log failures.
 
-    def enqueue(self, level, message, fields):
+    def enqueue(self, level, message, fields, drop=True):
+        """Hands a row to the writer; whether it took it. A full queue drops the row and counts it, or with `drop` false
+        leaves it to the caller."""
         self.acquire()
         try:
             if self._capture_closed.is_set():
-                return
+                return False
             try:
                 self._queue.put_nowait((level, redact(message), redact(fields)))
             except queue.Full:
                 runtime = self.runtime()
-                if runtime is not None:
+                if drop and runtime is not None:
                     runtime.metric('observation_logs_dropped_total', 1, kind='counter')
-                return
+                return False
             if self._worker is None:
                 self._worker = threading.Thread(target=self._persist, name='observation-log-writer', daemon=True)
                 self._worker.start()
+            return True
         finally:
             self.release()

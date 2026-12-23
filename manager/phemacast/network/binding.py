@@ -14,7 +14,8 @@ MAS Manager's programs. The MAS Manager itself refuses managing calls without it
 `read_local_caller`): every program of this computer's user can read the same files, so this keeps other Terminals
 from showing or opening it, not a program set on reading its folder.
 
-Components still find the MAS Manager that runs them first (`manager_programs.runner_manager`).
+A component talks only to the MAS Manager that runs it (`manager_programs.runner_manager`): while that one isn't
+listed, to none, never to another Terminal's; a program no MAS Manager started takes the first one listed.
 """
 import json
 import os

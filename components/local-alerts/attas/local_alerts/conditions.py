@@ -9,8 +9,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import re
 
-from .contracts import EDGE_KINDS, INDICATOR_KINDS, INSTANT_TEXT, LINE_KINDS, MOVE_KINDS
+import json
+
+from .contracts import COMPARE, EDGE_KINDS, INDICATOR_KINDS, INSTANT_TEXT, LINE_KINDS, MOVE_KINDS, QUOTE_TIME_TEXT
+from .operands import CROSSING, FIELDS, key_of
 
 
 def instant(text):
@@ -19,6 +23,23 @@ def instant(text):
         raise ValueError('Give a time with its offset, such as 2026-12-03T09:00:00+08:00.')
     value = datetime.fromisoformat(text.strip().replace('Z', '+00:00'))
     return value.astimezone(timezone.utc)
+
+
+def quote_text(text):
+    """A quote's observedAt written as `instant` reads it: a time with its offset, its offset written +0800 given its
+    colon and more than six digits of a second cut to six (QUOTE_TIME_TEXT). ValueError for anything else: a time
+    without its offset, a bare date, or none."""
+    found = QUOTE_TIME_TEXT.fullmatch(text.strip()) if isinstance(text, str) else None
+    if found is None:
+        raise ValueError('A quote time needs its offset.')
+    head, zone = found.groups()
+    head = re.sub(r'(\.\d{6})\d+$', r'\1', head)
+    return head + (zone if zone == 'Z' or ':' in zone else zone[:3] + ':' + zone[3:])
+
+
+def quote_time(text):
+    """A quote's observedAt as a UTC datetime (quote_text); ValueError for one that can't be read."""
+    return instant(quote_text(text))
 
 
 def stamp(value: datetime) -> str:
@@ -67,19 +88,86 @@ def _move(condition, quote, price, watch):
     return number(quote.get('changePercent'))
 
 
+def calculations(condition):
+    """The calculations a compare condition's rules ask for, each once."""
+    found = {}
+    if condition.get('kind') == COMPARE:
+        for rule in condition['rules']:
+            for side in (rule['left'], rule['right']):
+                if 'calculation' in side:
+                    found[value_key(side)] = key_of(side)
+    return list(found.values())
+
+
+def computed(condition):
+    """Whether a condition needs the Calculator: an indicator alert, or a compare alert with a calculation."""
+    return condition['kind'] in INDICATOR_KINDS or bool(calculations(condition))
+
+
+def value_key(operand):
+    """How a calculation's value is named in the values a compare check takes."""
+    return json.dumps(key_of(operand), sort_keys=True, separators=(',', ':'))
+
+
+def operand_value(operand, quote, values):
+    if 'number' in operand:
+        return number(operand['number'])
+    if 'field' in operand:
+        return number(quote.get(FIELDS[operand['field']][2]))
+    return number((values or {}).get(value_key(operand)))
+
+
+def rule_holds(rule, left, right, before):
+    """(holds, side now): whether one rule holds for these values, given the side of right that left was on last."""
+    now_side, op = side(left, right), rule['op']
+    if op in CROSSING:
+        if before not in (1, -1):
+            return False, now_side  # the first values only say where left is
+        up, down = before < 0 < now_side, before > 0 > now_side
+        return (up if op == 'crosses_above' else down if op == 'crosses_below' else up or down), now_side
+    holds = {'gt': left > right, 'ge': left >= right, 'lt': left < right, 'le': left <= right,
+             'eq': abs(left - right) <= float(rule.get('margin') or 0)}[op]
+    return holds, now_side
+
+
+def _compare(condition, quote, values, watch, detail):
+    """Each rule's two sides now; all of them hold (or any one, `match: any`). A rule whose side is not known yet
+    holds no value and keeps the side it was on."""
+    sides = list(watch.get('sides') or [])
+    sides += [None] * (len(condition['rules']) - len(sides))
+    results, shown = [], []
+    for index, rule in enumerate(condition['rules']):
+        left, right = operand_value(rule['left'], quote, values), operand_value(rule['right'], quote, values)
+        if left is None or right is None:
+            results.append(None)
+            shown.append({'op': rule['op'], 'left': left, 'right': right})
+            continue
+        holds, sides[index] = rule_holds(rule, left, right, sides[index])
+        results.append(holds)
+        shown.append({'op': rule['op'], 'left': round(left, 6), 'right': round(right, 6)})
+    watch['sides'] = sides[:len(condition['rules'])]
+    fired = any(r is True for r in results) if condition.get('match') == 'any' else all(r is True for r in results)
+    if fired:
+        detail['rules'] = shown
+    return fired, watch, detail if fired else None
+
+
 def check(alert, quote, now: datetime, indicator=None):
     """(fired, watch, detail) for one quote of the alert's symbol. An indicator alert also takes the indicator's value
-    with that price (`indicator`, None while it is not known: nothing fires then)."""
+    with that price (`indicator`, None while it is not known: nothing fires then); a compare alert takes the values of
+    the calculations it asks for ({value_key: value})."""
     watch = dict(alert.get('watch') or {})
     price = number(quote.get('last'))
     if price is None or price <= 0:
         return False, watch, None
     try:
-        at = instant(quote['observedAt']) if quote.get('observedAt') else now
+        at = quote_time(quote['observedAt']) if quote.get('observedAt') else now
     except ValueError:
         at = now
     condition, kind = alert['condition'], alert['condition']['kind']
     detail = {'price': price, 'observedAt': stamp(at), 'kind': kind}
+    if kind == COMPARE:
+        return _compare(condition, quote, indicator, watch, detail)
     if kind in MOVE_KINDS:
         if condition.get('basis') == 'set_price' and number(watch.get('set_price')) is None:
             watch['set_price'] = price  # the first price after the alert was set is what it moves from

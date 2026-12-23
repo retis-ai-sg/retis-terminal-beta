@@ -5,21 +5,28 @@ It never registers with Plaza and holds no key. It keeps the alerts and what fir
 watches the prices a source on this computer streams (feed.py) and, for its analyst alerts, the sentiment and tags
 Local Analyst keeps here (analyst.py), and has Retis MAS Manager show what fires (notify.py). What fired is also offered as plain notices
 (`alerts_notices`) for a notification list that knows nothing of alerts.
+
+Its briefings (release 0.3 #3, briefings.py) are messages at set times: a summary of the sentiment Local Analyst keeps
+for some stocks, written by Local LLM when one runs here. Their trading days come from the person's Terminal: the
+calendar operation answers with a data request when the kept schedule is old, and the Terminal calls again with it.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import logging
 from pathlib import Path
 
 from fastapi import HTTPException
 from phemacast.agents.pulser import Pulser
+from phemacast.core.data_requests import SUPPLIED, is_request
 from phemacast.core.notices import DESTINATION_ID, OFF_COMPUTER
 
-from . import words
-from .contracts import (ENVELOPE, KEYED, MAX_ALERTS, MAX_ANALYST_ALERTS, MAX_INDICATOR_ALERTS, MAX_SYMBOLS, NAME, ANALYST_KINDS, PERMISSION_GROUPS, PULSE,
+from . import briefing_words, operands, words
+from .conditions import calculations
+from .contracts import (ENVELOPE, KEYED, MAX_ALERTS, MAX_BRIEFINGS, MAX_BRIEFING_SYMBOLS, MAX_BRIEFING_TIMES, MAX_ANALYST_ALERTS, MAX_INDICATOR_ALERTS, MAX_SYMBOLS, NAME, ANALYST_KINDS, PERMISSION_GROUPS, PULSE,
                         check, check_operation, definition)
 from .indicators import OFFERED as INDICATORS_OFFERED
-from .notify import NO_MANAGER, SHOWN
+from .notify import NO_ANSWER, NO_MANAGER, NOT_SENT, SHOWN, Sending
 from .store import AlertError, AlertStore
 
 LOG = logging.getLogger('local_alerts')
@@ -27,14 +34,17 @@ WAIT = 15  # seconds a call waits for the watcher (a test notification)
 # What the view shows of an alert: everything but what it remembers between prices, which is the watcher's own.
 SHOWN_FIELDS = ('id', 'symbol', 'condition', 'repeat', 'cooldown_minutes', 'name', 'note', 'expires_at', 'source', 'language',
                 'origin', 'state', 'created_at', 'updated_at', 'fired_count', 'last_fired_at', 'deliver', 'style')
+# What the view shows of a briefing: everything but where its runs were last settled, which is the runner's own.
+SHOWN_BRIEFING = ('id', 'name', 'when', 'what', 'deliver', 'style', 'language', 'said', 'origin', 'state', 'created_at',
+                  'updated_at', 'last_run_at', 'runs')
 
 
 class LocalAlerts(Pulser):
     LOCAL_PERMISSION_GROUPS = PERMISSION_GROUPS
     PIT_TYPE = 'Processor'
 
-    def __init__(self, config, *, store: AlertStore, engine=None, **kwargs):
-        self.store, self.engine = store, engine
+    def __init__(self, config, *, store: AlertStore, engine=None, briefings=None, **kwargs):
+        self.store, self.engine, self.briefings = store, engine, briefings
         config = {**dict(config), 'supported_pulses': [definition()], 'role': 'processor', 'pit_type': self.PIT_TYPE}
         kwargs.setdefault('auto_register', False)
         super().__init__(config=config, **kwargs)
@@ -48,20 +58,27 @@ class LocalAlerts(Pulser):
         name = pulse_name or (pulse_address.removeprefix('attas:') if pulse_address else PULSE)
         if name != PULSE or not isinstance(input_data, dict):
             raise HTTPException(422, 'Choose a Local Alerts operation with object input.')
+        # The data the person's Terminal supplies for a data request comes beside the envelope (phemacast data_requests).
+        supplied = input_data.get(SUPPLIED) if isinstance(input_data.get(SUPPLIED), dict) else None
         try:
-            value = check(ENVELOPE, {key: item for key, item in input_data.items() if key != '_caller'})
+            value = check(ENVELOPE, {key: item for key, item in input_data.items() if key not in ('_caller', SUPPLIED)})
             operation = value['operation']
             parameters = check_operation(operation, value['parameters'])
         except ValueError as error:
             raise HTTPException(422, str(error))
         receipt = {'request_key': value['request_key'], 'channel_receipt': value['request_key']}
         try:
-            return {'operation': operation, 'response': self.dispatch(operation, parameters), **receipt}
+            response = self.dispatch(operation, parameters, supplied)
         except (AlertError, ValueError) as error:
             return {'operation': operation, 'error': str(error)[:300], **receipt}
+        if is_request(response):
+            return response  # the Terminal fetches each item and calls again with them
+        return {'operation': operation, 'response': response, **receipt}
 
-    def dispatch(self, operation: str, parameters: dict):
+    def dispatch(self, operation: str, parameters: dict, supplied=None):
         store = self.store
+        if operation.startswith('alerts_briefing'):
+            return self.briefing(operation, parameters, supplied)
         if operation == 'alerts_list':
             return self.listing()
         if operation == 'alerts_destinations':
@@ -94,10 +111,96 @@ class LocalAlerts(Pulser):
             return {'read': changed, 'unread': store.unread()}
         if operation == 'alerts_test':
             lang = parameters.get('language') or 'en'
-            delivered = self.engine.soon(self.engine.notifier.notify(words.said('test_title', lang), words.said('test_body', lang)),
-                                         WAIT) if self.engine else None
+            sending = Sending()
+            try:
+                delivered = self.engine.soon(self.engine.notifier.notify(words.said('test_title', lang), words.said('test_body', lang),
+                                                                         sending=sending), WAIT) if self.engine else None
+            except concurrent.futures.TimeoutError:
+                # Still waiting for the MAS Manager (its call waits up to 120 s): a notice that went may yet be shown;
+                # one still waiting for its description now never goes.
+                delivered = NO_ANSWER if sending.give_up() else NOT_SENT
             return {'delivered': delivered or NO_MANAGER, 'shown': delivered == SHOWN}
         raise ValueError('Choose a Local Alerts operation.')
+
+    # ----- briefings
+    def briefing(self, operation: str, parameters: dict, supplied=None):
+        runner = self.briefings
+        if runner is None:
+            raise ValueError('Briefings are not running in this Local Alerts.')
+        store = runner.store
+        if operation == 'alerts_briefings':
+            return {'briefings': [self.shown_briefing(b) for b in store.list()], 'recent': store.runs(None, 20),
+                    'limits': {'briefings': MAX_BRIEFINGS, 'times': MAX_BRIEFING_TIMES, 'symbols': MAX_BRIEFING_SYMBOLS},
+                    **runner.report()}
+        if operation == 'alerts_briefing_draft':
+            return self.draft(parameters)
+        if operation == 'alerts_briefing_add':
+            briefing = store.add(parameters)
+            return {'briefing': self.shown_briefing(briefing)}
+        if operation == 'alerts_briefing_change':
+            return {'briefing': self.shown_briefing(store.change(parameters['id'], parameters['fields']))}
+        if operation in ('alerts_briefing_pause', 'alerts_briefing_resume'):
+            state = 'paused' if operation == 'alerts_briefing_pause' else 'active'
+            return {'briefing': self.shown_briefing(store.set_state(parameters['id'], state))}
+        if operation == 'alerts_briefing_remove':
+            briefing = store.remove(parameters['id'])
+            return {'removed': briefing['id'], 'name': briefing.get('name') or ''}
+        if operation == 'alerts_briefing_run':
+            runner.now(parameters['id'])
+            if self.engine:
+                self.engine.soon(runner.tick())
+            return {'queued': parameters['id']}
+        if operation == 'alerts_briefing_runs':
+            return {'runs': store.runs(parameters['id'], parameters.get('limit', 20), parameters.get('before'))}
+        if operation == 'alerts_briefing_calendar':
+            return runner.calendar(parameters.get('market') or 'TW', bool(parameters.get('force')), supplied)
+        raise ValueError('Choose a Local Alerts operation.')
+
+    def shown_briefing(self, briefing: dict) -> dict:
+        row = {key: briefing.get(key) for key in SHOWN_BRIEFING}
+        row['next_runs'] = self.briefings.next_runs(briefing)
+        last = self.briefings.store.runs(briefing['id'], 1)
+        row['last'] = last[0] if last else None
+        return row
+
+    def draft(self, parameters: dict) -> dict:
+        """The briefing the person's words (or the fields already filled in) would make, and its next three runs;
+        nothing is made (B9). What the rules can't read, Local LLM is asked for when it runs here (`read_by`: llm); what
+        is still unread is named in `missing`, for the form to ask."""
+        from zoneinfo import ZoneInfo
+        from prompits.core.schedule import zone_of
+        from .briefing_store import checked
+        from .briefings import DRAFT_WAIT, computer_zone
+        runner, lang = self.briefings, parameters.get('language') or 'en'
+        zone = parameters.get('zone') or computer_zone()
+        try:
+            zone_of(zone)
+        except ValueError:
+            zone = computer_zone()
+        text, read_by, reason = ' '.join(str(parameters.get('text') or '').split()), '', ''
+        when, what, missing = parameters.get('when'), parameters.get('what'), []
+        if text:
+            today = runner.store.now().astimezone(ZoneInfo(zone)).date()
+            found = briefing_words.parse(text, today=today, zone=zone, symbols=parameters.get('symbols'))
+            unread = [field for field in found['missing'] if (what if field == 'symbols' else when) is None]
+            if unread and self.engine:
+                try:
+                    more, reason = self.engine.soon(runner.understand(text, unread, today), DRAFT_WAIT + 5) or ({}, 'no-llm')
+                except Exception as error:  # Local LLM could not be asked: the form asks the person instead
+                    LOG.info('Local LLM could not read a briefing: %s', type(error).__name__)
+                    more, reason = {}, 'slow'
+                if more:
+                    read_by = 'llm'
+                    found['when'].update({**({'times': more['times']} if 'times' in more else {}), **more.get('days', {})})
+                    if 'symbols' in more:
+                        found['what']['symbols'] = more['symbols']
+            when, what = when or found['when'], what or found['what']
+        what = what or {'recipe': 'sentiment_summary'}
+        missing = [field for field, present in (('times', when.get('times')), ('days', when.get('days')),
+                                                ('symbols', what.get('symbols'))) if not present]
+        draft = {**checked({'when': dict(when), 'what': dict(what)}), 'language': briefing_words.language(lang), 'said': text[:200]}
+        runs = [] if {'times', 'days'} & set(missing) else runner.next_runs({**draft, 'state': 'active'})
+        return {'draft': draft, 'missing': missing, 'next_runs': runs, 'read_by': read_by, 'llm': reason}
 
     def destinations(self) -> dict:
         """The owner's linked destinations, for the form's Send to: id, kind, label and state of each, as Retis MAS
@@ -147,11 +250,14 @@ class LocalAlerts(Pulser):
             if alert['condition']['kind'] in ANALYST_KINDS and 'average' in (alert.get('watch') or {}):
                 # The stock's sentiment when Local Analyst was last asked: its average and how many opinions it has.
                 row['sentiment'] = {key: alert['watch'].get(key) for key in ('average', 'opinions')}
+            if indicators is not None and calculations(alert['condition']):
+                row['calculations'] = [{'calculation': wanted, **indicators.state(alert['symbol'], wanted)}
+                                       for wanted in calculations(alert['condition'])]
             alerts.append(row)
         analyst = engine.analyst.report() if engine and engine.analyst is not None else {'state': 'off', 'reason': '', 'source': '', 'alerts': 0}
         return {'alerts': alerts, 'recent': self.store.events(None, 20), 'unread': self.store.unread(),
                 'feed': feed, 'choices': choices(engine), 'analyst': analyst, 'manager': manager, 'limits': {'alerts': MAX_ALERTS, 'symbols': MAX_SYMBOLS, 'indicators': MAX_INDICATOR_ALERTS, 'analyst': MAX_ANALYST_ALERTS},
-                'offered': INDICATORS_OFFERED}
+                'offered': INDICATORS_OFFERED, 'operands': operands.catalog()}
 
 
 def choices(engine):
@@ -237,13 +343,17 @@ def build(network, state, *, clients=None, key='', source='', leaves=False, conn
                                                           own=network.get('resourceId')),
                          ManagerNotifier(clients), indicators,
                          lambda fire: AnalystWatcher(clients, store, fire), LatestPrices(clients, plaza))
+    from .briefing_store import BriefingStore
+    from .briefings import Briefings
+    briefings = Briefings(BriefingStore(state), clients, ManagerNotifier(clients))
+    engine.briefings = briefings
     engine.clients = clients
     engine.list_choices = lambda: key_choices(clients, plaza)
     pulser = LocalAlerts({'name': NAME, 'host': '127.0.0.1', 'port': network['port'], 'plaza_url': '',
-                          'description': 'Keeps your price and analyst alerts on this computer, watches the prices a source '
-                                         'here streams and the sentiment and tags Local Analyst keeps, and shows a notification '
-                                         'when one fires.',
-                          'local_network': network}, store=store, engine=engine)
+                          'description': 'Keeps your price and analyst alerts and your briefings on this computer, watches '
+                                         'the prices a source here streams and the sentiment and tags Local Analyst keeps, '
+                                         'shows a notification when one fires, and sends each briefing at its times.',
+                          'local_network': network}, store=store, engine=engine, briefings=briefings)
     publisher = 'local-' + network['resourceId']
     directory, manifest = VIEW.capture(publisher, endpoint(network)['url'].rstrip('/'), state / 'releases', dependencies=None)
     VIEW.advertise(pulser.agent_card, manifest)

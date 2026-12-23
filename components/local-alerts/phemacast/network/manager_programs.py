@@ -10,10 +10,13 @@ from .service import MAS_MANAGER_ENV
 
 def runner_manager(rows):
     """The Retis MAS Manager on this computer a program should talk to: the one that started it
-    (`RETIS_MAS_MANAGER_ID`), else the first one listed; None when none runs."""
+    (`RETIS_MAS_MANAGER_ID`), and None while that one isn't listed, never another Terminal's (binding.py). A program
+    no MAS Manager started takes the first one listed. None when none runs."""
     managers = [row for row in rows or () if own_row(row) and row.get('kind') == MANAGER_KIND]
     runner = os.environ.get(MAS_MANAGER_ENV, '')
-    return next((row for row in managers if row.get('id') == runner), managers[0] if managers else None)
+    if runner:
+        return next((row for row in managers if row.get('id') == runner), None)
+    return managers[0] if managers else None
 
 
 def manager_note(folder, body=b''):

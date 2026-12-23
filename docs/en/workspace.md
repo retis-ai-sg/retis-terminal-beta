@@ -38,7 +38,7 @@ In **One window**, the sidebar's **MY FILES** section has **Favourites**, **Rece
 
 The bell (**Notifications**) in the top bar or on the toolbar shows how many are unread.
 
-- It keeps the Terminal's own messages and notices from programs on this computer, such as [Local Alerts](local-components.md#local-alerts). It checks for new ones every minute.
+- It keeps the Terminal's own messages and notices from programs on this computer, such as [Local Alerts & Briefings](local-components.md#local-alerts--briefings). It checks for new ones every minute.
 - Opening a notice marks it read. Each one has **Mark read** or **Mark unread** and **Delete**. **Mark all read** and **Clear all** (asks first) act on all of them.
 - **Keep for** 1, 7, 30 or 90 days (30 by default). At most 500 are kept.
 

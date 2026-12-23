@@ -123,8 +123,13 @@ def waiting_for(viewer):
     just now. None for a refusal."""
     stopped = viewer.get('_nativeTrustNotAnswering')
     if isinstance(stopped, dict) and stopped:
-        said = ' '.join(dict.fromkeys(str(message) for message in stopped.values()))
-        return said + ' This run resumes by itself when it answers.'
+        sentences = list(dict.fromkeys(str(message) for message in stopped.values()))
+        # A page this version doesn't include, or that isn't for this computer, is not one to wait for an answer from:
+        # its sentence says to remove the page, and the run stays paused until the page is back.
+        from .local_resources import PAGE_NOT_HERE, PAGE_NOT_OFFERED
+        if any(sentence in (PAGE_NOT_OFFERED, PAGE_NOT_HERE) for sentence in sentences):
+            return ' '.join(sentences) + ' This run stays paused until the page is back.'
+        return ' '.join(sentences) + ' This run resumes by itself when it answers.'
     if viewer.get('_nativeTrustUnconfirmed'):
         return 'Plaza could not confirm this agent just now. This run resumes by itself when it does.'
     return None

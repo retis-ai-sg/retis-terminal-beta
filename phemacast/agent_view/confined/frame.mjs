@@ -7,7 +7,12 @@ import {DrawingSurface,safeCSS} from './surface.mjs';
 import {pickTextFile,pickDocument,readDocument,dropDocument,dropDocuments,newFile,writeFile,finishFile} from './text_file.mjs';
 import {takePicture,dropPictures} from './picture_file.mjs';
 import {paintPreview,previewState} from './preview.mjs';
+import {TIMED_OUT,channelText} from './channel_words.mjs';
 const PROTOCOL='phemacast:agent-view-message/1';
+// Two calls wait for the person's answer in the container's own dialog: holding points, and naming an agent on a
+// resource's lists. They wait PERSON_WAIT_MS, longer than the dialog, which answers Cancel by itself first (host.mjs
+// DIALOG_MS), so the view always hears the answer; every other call waits operationTimeoutMs.
+const PERSON_WAITS=['hold-points','allow-agent'],PERSON_WAIT_MS=300000;
 const wasm=Uint8Array.from(atob(wasmText),c=>c.charCodeAt(0)).buffer;
 const defaultDateOptions=JSON.stringify(new Intl.DateTimeFormat().resolvedOptions());
 const modulePromise=newQuickJSWASMModuleFromVariant(newVariant(variant,{wasmBinary:wasm,wasmModule:()=>WebAssembly.compile(wasm),wasmSourceMapData:{version:3,sources:[],names:[],mappings:''}}));
@@ -117,7 +122,7 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
  const actionReplies=new Map();
  bind('__actionReply',(id,json)=>{const settle=actionReplies.get(id);if(settle){actionReplies.delete(id);settle(json);}return vm.undefined;});
  bind('__operation',(type,json)=>{
-  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','new-file','write-file','save-file','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','notify-destinations','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','hold-points','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-place'].includes(type)||json.length>300000||pending.size>=16)throw Error('Operation is unavailable');
+  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','new-file','write-file','save-file','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','notify-destinations','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-place'].includes(type)||json.length>300000||pending.size>=16)throw Error('Operation is unavailable');
   // A page opens only right after the person's own click or key press in the view, as a link's new tab does.
   if((type==='open-phema'||type==='open-place')&&!navigator.userActivation?.isActive)throw Error('Open a page from your own click in the view.');
   // A call starts, and a microphone, camera or screen turns on, only right after the person's own click or key press.
@@ -179,6 +184,9 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
 if(typeof window!=='undefined'){
  // failed: the view did not start. faulted: its own code threw, and no call of its has answered well since.
  let port=null,view=null,failed=false,faulted=false,sequence=0,operationTimeoutMs=35000,update=null;const pending=new Map();
+ // The view's locale and its own script: the channel's own sentences reach it in its viewer's language unless its
+ // script names them (channel_words.mjs).
+ let locale='en',script='';const said=message=>channelText(message,locale,script);
  // The container asks the view to take an action (host.mjs AgentView#action); the reply carries the action's id.
  const answer=async data=>{
   if(typeof data.id!=='string'||!/^action-[0-9]+$/.test(data.id))return;
@@ -209,20 +217,21 @@ if(typeof window!=='undefined'){
   }catch(error){reply={ok:false,error:String(error?.message||error||'This view did not draw a preview.')};}
   port.postMessage({schema:PROTOCOL,type:'preview-reply',id:data.id,...reply});
  };
- const invoke=(type,value)=>new Promise((resolve,reject)=>{const id='request-'+(++sequence);const timer=setTimeout(()=>{pending.delete(id);reject(Error('Operation timed out; inspect status before retrying'));},operationTimeoutMs);pending.set(id,{resolve,reject,timer});port.postMessage({schema:PROTOCOL,type,id,value});});
+ const invoke=(type,value)=>new Promise((resolve,reject)=>{const id='request-'+(++sequence);const timer=setTimeout(()=>{pending.delete(id);reject(Error(said(TIMED_OUT)));},PERSON_WAITS.includes(type)?PERSON_WAIT_MS:operationTimeoutMs);pending.set(id,{resolve,reject,timer});port.postMessage({schema:PROTOCOL,type,id,value});});
  const receive=async event=>{
   if(event.source!==parent||event.data?.schema!==PROTOCOL||event.data.type!=='connect'||event.ports.length!==1||port)return;
   removeEventListener('message',receive);port=event.ports[0];
   port.onmessage=event=>{const data=event.data;
    // A context change can arrive while the view is still starting; it is applied once the view exists.
-   if(data?.schema===PROTOCOL&&data.type==='context'){if(view)view.updateContext(data.context);else update={...update,...data.context};return;}
+   if(data?.schema===PROTOCOL&&data.type==='context'){if(typeof data.context?.locale==='string')locale=data.context.locale;if(view)view.updateContext(data.context);else update={...update,...data.context};return;}
    if(data?.schema===PROTOCOL&&data.type==='event'){if(view&&data.value?.schema==='phemacast:agent-event/1')view.agentEvent(data.value);return;}
    if(data?.schema===PROTOCOL&&data.type==='call'){if(view&&data.value&&typeof data.value==='object')view.callState(data.value);return;}
    if(data?.schema===PROTOCOL&&data.type==='action'){answer(data);return;}
    if(data?.schema===PROTOCOL&&data.type==='preview'){preview(data);return;}
    if(data?.schema===PROTOCOL&&data.type==='save'){save(data);return;}
-   const request=pending.get(data?.id);if(!request)return;pending.delete(data.id);clearTimeout(request.timer);if(data.ok)faulted=false;data.ok?request.resolve(data.value):request.reject(Error(data.error));};port.start();
+   const request=pending.get(data?.id);if(!request)return;pending.delete(data.id);clearTimeout(request.timer);if(data.ok)faulted=false;data.ok?request.resolve(data.value):request.reject(Error(said(data.error)));};port.start();
   const spec=event.data.spec,context=event.data.context;
+  if(typeof context?.locale==='string')locale=context.locale;if(typeof spec?.assets?.script?.text==='string')script=spec.assets.script.text;
   if(Number.isInteger(context.operationTimeoutMs)&&context.operationTimeoutMs>=1000&&context.operationTimeoutMs<=270000)operationTimeoutMs=context.operationTimeoutMs;
   try{view=await createConfinedRuntime(document.querySelector('main'),{script:spec.assets.script.text,style:spec.assets.style?.text||'',html:spec.html,context,invoke,post:(type,value)=>port.postMessage({schema:PROTOCOL,type,value}),onError:error=>{faulted=true;const status=document.querySelector('[role=status]');if(status)status.textContent=error.message;}});if(update)view.updateContext(update);}
   catch(error){failed=true;document.querySelector('main').textContent=error.message;}

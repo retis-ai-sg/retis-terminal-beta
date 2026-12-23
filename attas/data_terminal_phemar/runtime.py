@@ -278,6 +278,8 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         await client.aclose()
 
     app = FastAPI(title=name, version=VERSION, lifespan=lifespan)
+    from prompits.core.call_grants import refuse_malformed_hosts
+    refuse_malformed_hosts(app)  # the checks below read the host and path from the Host header
     registration.telemetry.install(app)
     # Plaza's check that each registration this Terminal hosts answers at its address: its own and each signed-in
     # account's. Without it Plaza kept them unverified and asked again every minute (local-plaza-slowness notes).
@@ -1134,17 +1136,28 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                 'current':{'revision':current['revision'],'updatedAt':current['updatedAt'],'picture':current['revision'] in pictures,
                            **named.get(current['revision'],{})} if current else None}
 
+    def window_browsers(user):
+        """The Browser windows open in this user's Terminal window, as the Terminal holds them (mcp_access browsers_of)."""
+        belongs = getattr(engine, 'belongs', None)
+        return [child for child in list(getattr(engine, 'instances', {}).values()) if belongs(child, user)] if belongs else []
+
+    from .workspace_history import Shown
+    history_shown = Shown()  # what each window showed at its last save, for the picture taken just after it
+
     @app.put('/api/workspace-state/pictures/{revision}')
     async def save_workspace_picture(revision: int, request: Request):
-        # A picture of what the window showed at this saved version, taken by the page just after it saved.
+        # A picture of what the window showed at this saved version, taken by the page just after it saved. It records
+        # which sources it shows, from the Terminal's own record of the window, so an AI app gets it only when their
+        # terms allow (mcp_access.py workspace_history).
         user = await principal(request); key = state_key(user); body = await request.json()
-        from .workspace_history import SHOT, picture
+        from .workspace_history import SHOT, picture, shown
         try:current = store.get(user['id'], 'workspace-state', key)['revision']
         except HTTPException:current = None
         if revision != current:
             raise HTTPException(409, 'The workspace has been saved again; take a new picture.')
         image = picture(body.get('image') if isinstance(body, dict) else None)
-        store.put(user['id'], SHOT, f'{key}:{revision}', {'secret': store.encrypt({**image, 'capturedAt': time.time()})})
+        sources = history_shown.for_picture(user['id'], key, revision, shown(window_browsers(user)))
+        store.put(user['id'], SHOT, f'{key}:{revision}', {'secret': store.encrypt({**image, 'capturedAt': time.time(), 'sources': sources})})
         return {'revision': revision, 'width': image['width'], 'height': image['height']}
 
     @app.get('/api/workspace-state/pictures/{revision}')
@@ -1181,7 +1194,11 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                             return req
                         map_requirements(browser['customLayout'],inspect)
             if found:raise HTTPException(409,'Refresh this older client before saving model-based workspaces. Your current workspace is preserved.')
-        return await save(store,user['id'],await request.json(),key=state_key(user))
+        saved=await save(store,user['id'],await request.json(),key=state_key(user))
+        # What the window shows now counts for the picture of this version, taken just after (save_workspace_picture).
+        from .workspace_history import shown
+        history_shown.note(user['id'],state_key(user),saved.get('revision') if isinstance(saved,dict) else None,shown(window_browsers(user)))
+        return saved
 
     @app.post('/api/workspace-state/import')
     async def import_workspace_state(request: Request):
@@ -1547,6 +1564,19 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
 
     # OBSOLETE: App Consultant private application-library implementation in Terminal.
     # Owning-agent replacement is required; see BUSINESS_LOGIC_OBSOLETE.md.
+
+    if kind == 'data-terminal':
+        # One WebSocket per page carries what the page held open over HTTP, its AI commands and its live rows, so a
+        # browser's six connections stay free for reads however many tabs are open (page_socket.py).
+        from . import page_socket
+
+        def live_admitted(user):
+            """What /api/instances checks before a Phema window's live rows, for the socket's too."""
+            if accounts and user.get('terminalWindow') and accounts.other(user['id']) and not accounts.approved(user['id']):
+                from .account_access import NOT_APPROVED
+                raise HTTPException(403, NOT_APPROVED)
+        page_socket.install(app, principal=principal, engine=engine, port=port,
+                            loopback=bool(public_connection or discover_local or local_only), admitted=live_admitted)
 
     @app.api_route('/api/instances{rest:path}', methods=['GET', 'POST', 'PUT', 'DELETE'])
     async def instances(rest: str, request: Request):

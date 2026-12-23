@@ -43,6 +43,7 @@ from . import plaza_link as P  # each imports the other: used only inside functi
 
 LOG = logging.getLogger(__name__)
 NAME = 'mas_child_call'
+SITES = 'mas_child_sites'
 CHILDREN_PATH = '/api/agents/children'
 COMPONENT_KIND = 'component'
 # Plaza's limits for a declaration (prompits/core/child_agents.py). One row past them refuses the whole list, so what a
@@ -249,6 +250,26 @@ async def _through(links: list, sender: str, descriptor: dict, target: str, puls
         except Exception as error:  # noqa: BLE001 - the reason, as the program is told it
             raise P.ReadRefused(P.plain_error(error, site)) from error
     raise P.ReadRefused(why or 'No site this computer is connected to publishes that agent.')
+
+
+def sites(agent, parameters: dict) -> dict:
+    """`mas_child_sites`: the sites the sender may call through now (`mas_child_call` with `site`), each by its address
+    and named by its host, in the links' order: those this computer is connected to, while the owner shares the sender on
+    Plaza. None when it isn't connected or shared: the program then says so where it lists them."""
+    from urllib.parse import urlsplit
+    sender = parameters['sender']
+    agent._served(sender)
+    if not signed(agent.door, parameters):
+        raise ManagerError(f'{sender} must sign its call with the key this MAS Manager started it with.')
+    links = agent.plaza_link
+    if links is None or not links.is_shared(sender):
+        return {'sites': [], 'shared': False}
+    rows = []
+    for link in links._connected():
+        site = link.state.get('site') if getattr(link.access, 'site', '') else ''
+        if site:
+            rows.append({'site': site, 'name': urlsplit(site).netloc or site})
+    return {'sites': rows, 'shared': True}
 
 
 def call(agent, parameters: dict) -> dict:

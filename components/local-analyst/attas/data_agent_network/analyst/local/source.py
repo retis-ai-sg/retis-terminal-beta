@@ -36,6 +36,14 @@ SENTIMENT = 'analyst.stock_sentiment'
 MAX_HOURS = 24 * 30
 PARSER_VERSION = 'LocalAnalystCatalog:1'
 REVIEWED_AT = '2026-12-09T00:00:00+00:00'
+# Its terms (data_source.terms, AGENTS.md "Components on one computer share data"). The opinions are this computer's
+# own analysts' scores; what a component makes from them (a briefing's summary and scores) may leave the computer.
+# The news items they score keep their own sources' terms: their headlines and text are not part of this (B7).
+TERMS = {'derivedLeavesComputer': 'allowed'}
+TERMS_READ = {'basis': ("Scores this computer's own analysts gave news items, and each stock's average of them: made "
+                        "here, by the owner's rules and models. What is made from them may leave the computer; the "
+                        "news items' headlines and text keep their own sources' terms and are not part of this."),
+              'by': 'release 0.3 #3 briefings note, B7', 'reviewed': '2026-12-17'}
 DATA_PULSES = ('data_spec', 'data_availability', 'data_fetch')
 CANONICAL_REFUSED = ('Local Analyst answers its own endpoints only. The Data Consultant plans how its opinions become '
                      'canonical news sentiment, and the program that asked runs that plan.')
@@ -199,7 +207,7 @@ def profile():
             'connectivity': {'status': 'ready', 'transport': 'local_pulser', 'pulse_name': 'data_availability',
                              'authentication': 'none', 'configuration_required': [], 'notes': [],
                              'data_access': {'status': 'available', 'attempt_ready': True}},
-            'modelSupport': []}
+            'modelSupport': [], 'terms': dict(TERMS)}
 
 
 def card_meta():

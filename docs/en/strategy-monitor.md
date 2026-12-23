@@ -10,7 +10,7 @@ For how each strategy template works, its parameters and worked backtests, and t
 - **Refresh:** latest prices and signals (free).
 - **Backtest:** replay past prices; start with six months or less.
 - **Delete:** pick a strategy you no longer need in the strategy list and choose **Delete strategy**; for a saved backtest, pick it in the Backtest tab and choose **Delete saved backtest** next to **Download report**. Both ask first and can't be undone. Each Strategy Monitor keeps about 40 to 50 strategies with their backtests, and up to 20 saved backtests per strategy; a note appears when it's nearly full.
-- **Start (paper trading):** updates automatically, 10 points a step, about every 2 minutes by default (about 300 points an hour). **Stop** when you aren't watching (free).
+- **Start (paper trading):** updates automatically, 1 point a step, about every 2 minutes by default (about 30 points an hour). **Stop** when you aren't watching (free).
 - **Run state:** **Starting…** while the first step reads price history, which can take a while; **Stop** works meanwhile. **Running**, **Paused** (the Terminal paused the run after failed steps, or because the window signed out), **Scheduled · not started** (a start that never finished; **Stop** ends it), **Stopping…** and **Stopped**.
 - **From Strategy Builder:** a strategy sent from the [Strategy Builder](strategy-builder.md) appears within about 15 seconds, stopped, with the note **Added {name} from a Strategy Builder.** It stays connected to the Builder until you disconnect it there.
 - **Backtest chart:** the result stacks its panels (total, realized and unrealized P&L, return and any lines you add) on one time axis. Zoom, draw, **Reset view** and **Log scale** work as on other charts.

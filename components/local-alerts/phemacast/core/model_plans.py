@@ -8,14 +8,23 @@ then maps and joins the replies here. Nothing here knows a vendor or a processor
 
 A reply that is a JSON list is read as {"items": [...]}, as a source delivers it, so one mapping serves a reply
 from the vendor and from the source alike. A reply in a standard format names it as its mapping's `decode`.
+
+A call with a `page` may have more rows than one reply holds: a vendor that answers at most `count` rows cuts the
+rest. When a reply is full, next_page gives the call that continues it, moved to the time of the last row it got
+(its `moves` argument), and carrying the rows the two calls share at that time (`overlap`) so call_rows leaves them
+out. A caller runs it like any planned call and asks again until next_page answers None.
 """
 from __future__ import annotations
 
 import copy
-from typing import Any, Callable, Dict, List, Mapping, Optional
+import json
+import math
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from prompits.core.capabilities import digest
-from prompits.core.pulse_mapping import execute_mapping
+from prompits.core.pulse_mapping import execute_mapping, read_rows
 
 from .csv_reply import rows as csv_rows
 from .data_requests import MODEL_DATA
@@ -25,6 +34,7 @@ PLAN_PULSE = 'data_model_plan'
 PLAN_SCHEMA = 'phemacast:model-plan/1'
 FETCH_PULSE = 'data_fetch'
 MAX_CALLS = 48
+MAX_OVERLAP = 2000  # rows two pages may share at one moment; more and the vendor's page cannot move past them
 DECODERS: Dict[str, Callable[[Any], List[Dict[str, Any]]]] = {'csv': csv_rows, 'sdmx-json': sdmx_rows}
 
 
@@ -115,6 +125,119 @@ def _order(value: Any) -> tuple:
     return (0, value, '') if isinstance(value, (int, float)) and not isinstance(value, bool) else (1, 0, str(value))
 
 
+def _decoded(plan: Mapping[str, Any], call: Mapping[str, Any], entry: Any) -> Tuple[Any, Mapping[str, Any]]:
+    data = reply(entry)
+    described = plan['mappings'][call['mapping']]
+    decode = described.get('decode')
+    if decode is not None:
+        if decode not in DECODERS:
+            raise ValueError('This reply comes in a format this caller cannot read.')
+        data = DECODERS[decode](data)
+    return data, described
+
+
+def _context(call: Mapping[str, Any]) -> Dict[str, Any]:
+    # The mapping reads the call's vendor parameters, the canonical instrument and the instrument's vendor value
+    # (`symbol`), which a whole-market endpoint (one taking no instrument) is never sent but a mapping filters on.
+    return {**dict(call['parameters']), 'instrument': call.get('instrument'),
+            **({'symbol': call['symbol']} if isinstance(call.get('symbol'), str) else {})}
+
+
+def _row_key(row: Mapping[str, Any]) -> str:
+    return json.dumps(row, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _without(found: List[Dict[str, Any]], overlap: Any) -> List[Dict[str, Any]]:
+    """`found` less the rows an earlier page already gave, each as many times as it gave it."""
+    if not isinstance(overlap, list) or not overlap:
+        return found
+    seen = Counter(_row_key(row) for row in overlap if isinstance(row, Mapping))
+    kept = []
+    for row in found:
+        key = _row_key(row)
+        if seen[key] > 0:
+            seen[key] -= 1
+            continue
+        kept.append(row)
+    return kept
+
+
+def call_rows(plan: Mapping[str, Any], call: Mapping[str, Any], entry: Any) -> Dict[str, Any]:
+    """One call's reply as canonical rows (in the vendor's order), with the mapping's issues and digest. A page that
+    continues an earlier one leaves out the rows that page already gave (`overlap`)."""
+    data, described = _decoded(plan, call, entry)
+    output = execute_mapping(described['mapping'], data, _context(call))
+    return {'rows': _without(output['rows'], call.get('overlap')), 'issues': output['issues'],
+            'mappingRef': {'id': described.get('id', call['mapping']), 'digest': digest(described['mapping'])}}
+
+
+def _instant(value: Any) -> Optional[datetime]:
+    try:
+        instant = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return instant.replace(tzinfo=timezone.utc) if instant.tzinfo is None else instant.astimezone(timezone.utc)
+
+
+def _page_value(boundary: datetime, page: Mapping[str, Any]) -> Tuple[Any, datetime]:
+    """The moved argument's vendor value, and the instant it stands for. An end that stops before itself moves past
+    the boundary, so the rows at the boundary that the last page left out still come."""
+    later = page['moves'] == 'end'
+    if later and not page.get('inclusive', True):
+        boundary += timedelta(microseconds=1) if page['format'] == 'iso' else timedelta(seconds=1)
+    if page['format'] == 'epoch':
+        seconds = math.ceil(boundary.timestamp()) if later else math.floor(boundary.timestamp())
+        return seconds, datetime.fromtimestamp(seconds, timezone.utc)
+    return boundary.isoformat().replace('+00:00', 'Z'), boundary
+
+
+def next_page(plan: Mapping[str, Any], call: Mapping[str, Any], entry: Any,
+              found: Optional[List[Mapping[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+    """The call that continues a full reply of a paged call; None when the reply holds every row there is.
+
+    `found` are the call's canonical rows before any overlap was left out (mapped again when not given). ValueError
+    when the reply is full but the page cannot move: every row at one moment, or rows without their times."""
+    page = call.get('page')
+    if not isinstance(page, Mapping):
+        return None
+    data, described = _decoded(plan, call, entry)
+    execution = described['mapping']['execution']
+    if len(read_rows(data, execution.get('rows', ''))) < int(page['count']):
+        return None
+    field = str(page['field'])
+    rule = (execution.get('fields') or {}).get(field)
+    if not isinstance(rule, Mapping):
+        raise ValueError(f'This page cannot continue: its mapping gives no {field}.')
+    # Every row's time, read without the mapping's filter: a row the filter leaves out still bounds the page.
+    timed = execute_mapping({'execution': {'kind': 'projection', 'rows': execution.get('rows', ''), 'fields': {field: dict(rule)}}},
+                            data, _context(call))['rows']
+    instants = sorted(i for i in (_instant(row.get(field)) for row in timed) if i is not None)
+    if not instants:
+        raise ValueError(f'This page cannot continue: its rows have no {field}.')
+    later = page['moves'] == 'end'
+    boundary = instants[0] if later else instants[-1]
+    window = call.get('window') if isinstance(call.get('window'), Mapping) else {}
+    limit = _instant(window.get('start' if later else 'end'))
+    if limit is not None and (boundary <= limit if later else boundary >= limit):
+        return None
+    value, reach = _page_value(boundary, page)
+    if value == call['parameters'].get(page['parameter']):
+        raise ValueError(f'More than {page["count"]} rows share one moment; the rest of this range cannot be paged.')
+    if found is None:
+        found = execute_mapping(described['mapping'], data, _context(call))['rows']
+    shared = []
+    for row in found:
+        moment = _instant(row.get(field))
+        if moment is not None and (moment <= reach if later else moment >= reach):
+            shared.append(dict(row))
+    if len(shared) > MAX_OVERLAP:
+        raise ValueError(f'More than {MAX_OVERLAP} rows share one moment; the rest of this range cannot be paged.')
+    number = int(call.get('pageNumber') or 1) + 1
+    base = str(call['id']).split('.p')[0]
+    return {**{k: copy.deepcopy(v) for k, v in call.items() if k not in ('overlap',)}, 'id': f'{base}.p{number}',
+            'pageNumber': number, 'parameters': {**dict(call['parameters']), page['parameter']: value}, 'overlap': shared}
+
+
 def rows(plan: Mapping[str, Any], answers: Mapping[str, Any], *, prefix: str,
          fields: Optional[List[str]] = None) -> Dict[str, Any]:
     """Map every planned call's reply and join the rows on the plan's key.
@@ -132,19 +255,8 @@ def rows(plan: Mapping[str, Any], answers: Mapping[str, Any], *, prefix: str,
         identity = f'{prefix}-{call["id"]}'
         if identity not in answers:
             raise KeyError(identity)
-        data = reply(answers[identity])
-        described = plan['mappings'][call['mapping']]
-        decode = described.get('decode')
-        if decode is not None:
-            if decode not in DECODERS:
-                raise ValueError('This reply comes in a format this caller cannot read.')
-            data = DECODERS[decode](data)
-        mapping = described['mapping']
-        # The mapping reads the call's vendor parameters, the canonical instrument and the instrument's vendor value
-        # (`symbol`), which a whole-market endpoint (one taking no instrument) is never sent but a mapping filters on.
-        output = execute_mapping(mapping, data, {**dict(call['parameters']), 'instrument': call.get('instrument'),
-                                                 **({'symbol': call['symbol']} if isinstance(call.get('symbol'), str) else {})})
-        used.setdefault(call['mapping'], {'id': described.get('id', call['mapping']), 'digest': digest(mapping)})
+        output = call_rows(plan, call, answers[identity])
+        used.setdefault(call['mapping'], output['mappingRef'])
         issues.extend({**issue, 'call': call['id']} for issue in output['issues'][:20])
         for row in output['rows']:
             if not key:

@@ -6,10 +6,10 @@
 // (browser/content.py `capture`), with the picture New Data Browser shows for it (/api/snapshot-previews), as the Phema
 // content dialog's Save snapshot does; that dialog lists them under Snapshot. The side rail's My Files does not list
 // snapshots yet (walk on 28410, 2026-12-09), so the button and its notices say snapshot. The copied picture is the
-// window as it is on screen, its agent views drawn by themselves (workspace-previews.js framePictures).
+// window as it is on screen, its agent views drawn by themselves (workspace-previews.js eachFramePicture).
 import {ui as uiHTML,attribute,t} from './i18n.js';
 import {toPngBlob} from './preview-raster.js';
-import {framePictures,screenshot} from './workspace-previews.js';
+import {eachFramePicture,screenshot} from './workspace-previews.js';
 import {keep} from './ai-capture.js';
 
 const MAX_SIDE=4096;
@@ -37,14 +37,15 @@ export function savedLabel(b,now=new Date()){
  return (name.slice(0,90)+' · '+stamp).slice(0,120);
 }
 
-/** A PNG of the window as it is on screen, its agent views drawn by themselves; no password fields. */
+/** A PNG of the window as it is on screen, its agent views drawn by themselves; no password fields. A view that can't
+ * draw itself now shows a box saying its picture isn't available, and the others still show. */
 export async function windowPicture(node){
- const overlays=await framePictures(node);
+ const overlays=await eachFramePicture(node);
  const width=node.clientWidth,height=node.clientHeight;
  if(!node.isConnected||!width||!height)throw new Error(t('Nothing is showing to copy; bring the window to the front first.'));
  const ratio=Math.max(1,Math.min(2,window.devicePixelRatio||1,MAX_SIDE/width,MAX_SIDE/height));
  return toPngBlob(node,{width,height,canvasWidth:Math.round(width*ratio),canvasHeight:Math.round(height*ratio),pixelRatio:1,skipFonts:true,
-  filter:n=>keep(n),overlays:overlays||[],backgroundColor:getComputedStyle(node).backgroundColor||getComputedStyle(document.body).backgroundColor,
+  filter:n=>keep(n),overlays,backgroundColor:getComputedStyle(node).backgroundColor||getComputedStyle(document.body).backgroundColor,
   style:{position:'relative',left:'0',top:'0',transform:'none',margin:'0',boxShadow:'none',contentVisibility:'visible',contain:'none',inset:'0'}});
 }
 

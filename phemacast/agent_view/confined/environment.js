@@ -78,7 +78,8 @@
   panels:()=>__operation('panels','{}'),openLink:url=>__operation('open-link',JSON.stringify({url:String(url??'')})),openPhema:key=>__operation('open-phema',JSON.stringify({key:String(key??'')})),
   // Points the person holds for one resource this view's own agent keeps, such as a bid: the container asks the person
   // first and answers {id, points, until, status}, or refuses.
-  holdPoints:value=>__operation('hold-points',JSON.stringify(value&&typeof value==='object'?{agentId:value.agentId,resource:value.resource,points:value.points,until:value.until}:{})),
+  allowAgent:value=>__operation('allow-agent',JSON.stringify(value&&typeof value==='object'?{resource:value.resource,resourceName:value.resourceName,agentId:value.agentId,agentName:value.agentName,allow:value.allow}:{})),
+  holdPoints:value=>__operation('hold-points',JSON.stringify(value&&typeof value==='object'?{agentId:value.agentId,resource:value.resource,points:value.points,until:value.until,payeeAgentId:value.payeeAgentId,payeeName:value.payeeName}:{})),
   // Where else this page is offered (places), opening one from the person's click (openPlace), and one of this page's
   // own references sent to the program at one of them (invokeAt; T-CC2): the container decides nothing of the call.
   places:()=>__operation('places','{}'),openPlace:key=>__operation('open-place',JSON.stringify({key:String(key??'')})),invokeAt:(key,value)=>__operation('invoke-at',JSON.stringify({key:String(key??''),request:value})),panelParameters:panel=>__operation('panel-parameters',JSON.stringify({panel})),setPanelParameters:(panel,values)=>__operation('set-panel-parameters',JSON.stringify({panel,values})),

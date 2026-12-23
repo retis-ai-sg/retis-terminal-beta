@@ -3,6 +3,10 @@ import {AgentView,confirmationDialog} from './host.mjs';
 import {createPlaceCalls} from './place-calls.mjs';
 import {createOwnerBusy} from '../../operation_forms_candidate/owner-busy.js';
 const HASH=/^[a-f0-9]{64}$/;
+// The host's answer for a review it no longer holds (host.py REVIEW_GONE); a container may translate the message and
+// keep the answer itself in `detail`.
+const REVIEW_GONE='Review unavailable for this user/window.';
+const reviewGone=error=>(error?.detail??error?.message)===REVIEW_GONE;
 function resolved(value){
  if(Array.isArray(value))return value.forEach(resolved);
  if(value&&typeof value==='object'){
@@ -40,7 +44,7 @@ export class AgentViewNode {
   this.placeAdapters={open:placeInstance,channel:placeChannel};this.placeCalls=createPlaceCalls(this.placeAdapters);
   this.view=new AgentView(root,{context,confirm,onStatus,onMode,onPresentation,onSettled,onUnsaved,onKeeps,openPhema,places,openPlace,call,viewTitle,startTimeoutMs,
    invokeAt:this.placeCalls?(key,request)=>this.invokeAt(key,request):null,transport:(type,value,mountId)=>{
-   if(!/^[A-Za-z0-9_-]{1,200}$/.test(mountId)||!['propose','confirm','mode-propose','mode-confirm','set-mode','invoke','status','hold-points','close'].includes(type))throw Error('Undeclared host view target');
+   if(!/^[A-Za-z0-9_-]{1,200}$/.test(mountId)||!['propose','confirm','mode-propose','mode-confirm','set-mode','invoke','status','hold-points','allow-agent','close'].includes(type))throw Error('Undeclared host view target');
    return request('/api/agent-views/mounts/'+mountId+'/'+type,value);
   }});
  }
@@ -52,19 +56,25 @@ export class AgentViewNode {
    if(typeof this.createCompositionChannel!=='function')throw Error('This client has not installed composition reference channels.');
    channel=this.createCompositionChannel(value);await channel.initialize();
   }
-  const reviewed=await this.request('/api/agent-views/reviews',{publisherAgentId:value.agentId,viewId:value.viewId,
-   manifestDigest:value.manifestDigest,parameters:value.parameters,sourceMode:value.sourceMode,...(this.hostRelease?{hostRelease:this.hostRelease}:{})});
-  if(epoch!==this.epoch)return false;
-  const follows=value.manifestDigest==='current';
-  if(follows?!HASH.test(reviewed.manifestDigest)||!HASH.test(reviewed.release):reviewed.manifestDigest!==value.manifestDigest||reviewed.release!==value.release)throw Error('Owner review differs from the pinned Phema release');
-  // Opening an accepted Phema is the interface action. The host has already
-  // checked publisher trust, registry contracts, assets and this user/window.
-  // Individual effects still use their ordinary scoped grants and confirmation.
-  const approval=interfaceMountAcceptance(reviewed);
-  if(!/^[A-Za-z0-9_-]{1,200}$/.test(reviewed.reviewId))throw Error('Invalid host review receipt');
-  // Results the view keeps apply to this exact release only.
-  if(channel)channel.release=reviewed.manifestDigest;
-  const spec=await this.request('/api/agent-views/reviews/'+reviewed.reviewId+'/approve',approval);
+  // A busy window can drop a review before its approval gets there, and the view then never opened.
+  // Ask for a new one once, with every check again; any other refusal, and a second drop, is the answer.
+  let reviewed,spec;
+  for(let again=false;;again=true){
+   reviewed=await this.request('/api/agent-views/reviews',{publisherAgentId:value.agentId,viewId:value.viewId,
+    manifestDigest:value.manifestDigest,parameters:value.parameters,sourceMode:value.sourceMode,...(this.hostRelease?{hostRelease:this.hostRelease}:{})});
+   if(epoch!==this.epoch)return false;
+   const follows=value.manifestDigest==='current';
+   if(follows?!HASH.test(reviewed.manifestDigest)||!HASH.test(reviewed.release):reviewed.manifestDigest!==value.manifestDigest||reviewed.release!==value.release)throw Error('Owner review differs from the pinned Phema release');
+   // Opening an accepted Phema is the interface action. The host has already
+   // checked publisher trust, registry contracts, assets and this user/window.
+   // Individual effects still use their ordinary scoped grants and confirmation.
+   const approval=interfaceMountAcceptance(reviewed);
+   if(!/^[A-Za-z0-9_-]{1,200}$/.test(reviewed.reviewId))throw Error('Invalid host review receipt');
+   // Results the view keeps apply to this exact release only.
+   if(channel)channel.release=reviewed.manifestDigest;
+   try{spec=await this.request('/api/agent-views/reviews/'+reviewed.reviewId+'/approve',approval);break;}
+   catch(error){if(again||!reviewGone(error))throw error;if(epoch!==this.epoch)return false;}
+  }
   if(!/^[A-Za-z0-9_-]{1,200}$/.test(spec.mountId))throw Error('Invalid host mount receipt');
   if(epoch!==this.epoch){await this.request('/api/agent-views/mounts/'+spec.mountId+'/close',{});return false;}
   if(spec.manifestDigest!==reviewed.manifestDigest)throw Error('Mounted view differs from the reviewed exact release');

@@ -59,6 +59,14 @@ PINS = 'keyed-source.json'
 PINS_SCHEMA = 'local-alerts/keyed-source/1'
 MANAGER_PULSE = 'mas_manager_dispatch'
 READ = 'mas_read_plaza'
+# What the person is told when Retis MAS Manager can't read for Local Alerts (Alvin 2026-12-21,
+# "Build the fix"): the MAS Manager that runs it isn't running (never another Terminal's, manager_programs.py), it took
+# the request and didn't answer in time, or it refused an operation it doesn't know, as one of another version does
+# (attas/mas_manager/agent.py: "Unknown operation <name>"). Those words go to the log only.
+NOT_RUNNING = 'Retis MAS Manager is not running, so the Data Consultant\'s mapping cannot be read.'
+NO_ANSWER = 'Retis MAS Manager didn\'t answer in time.'
+OTHER_VERSION = 'Retis MAS Manager couldn\'t handle this request; it may be another version.'
+NAMES_OPERATION = re.compile(r'^Unknown operation [A-Za-z0-9_.:-]+$')
 QUIET_FOR = 90           # seconds after the stream connects a symbol may wait for its first row
 MISSED_FOR = 1800        # seconds it stays there before the keyed stream is tried again
 HOST = re.compile(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$')
@@ -66,7 +74,7 @@ CAPACITY = 12            # symbols one keyed stream carries (the executor's limi
 MAPPINGS_FOR = 600       # seconds the Data Consultant's mappings are reused
 RETRY_AFTER = 60         # seconds before a failed read is tried again
 # The executor names its caller in what it says, and stamps what it fetched (each process sets this once).
-WORDS = {'key_home': 'Retis MAS Manager → Local Alerts → Settings', 'yours': 'Local Alerts', 'here': 'Local Alerts'}
+WORDS = {'key_home': 'Retis MAS Manager → Local Alerts & Briefings → Settings', 'yours': 'Local Alerts', 'here': 'Local Alerts'}
 EXECUTION = 'local-alerts-own-key'
 
 # What the view shows of the keyed stream: off (no key), then why it isn't streaming, or ready.
@@ -154,6 +162,7 @@ class ManagerPlaza:
     def __init__(self, clients, *, sender='local-alerts', clock=time.monotonic):
         self.clients, self.sender, self.clock = clients, sender, clock
         self.kept = None  # (until, [{id, name, mappings}])
+        self.logged = ''  # the MAS Manager's last words that named an operation, written to the log once
 
     def manager(self):
         """The Retis MAS Manager on this computer that runs Local Alerts (phemacast/network/binding.py), or None."""
@@ -165,19 +174,38 @@ class ManagerPlaza:
         return runner_manager(rows)
 
     async def read(self, kind, refs=(), *, request=None):
+        from phemacast.network.client import Unreachable
         row = self.manager()
         if row is None:
-            raise HTTPException(503, 'Retis MAS Manager is not running, so the Data Consultant\'s mapping cannot be read.')
+            raise HTTPException(503, NOT_RUNNING)
         envelope = {'operation': READ, 'request_key': 'alerts-' + secrets.token_hex(8),
                     'parameters': {'sender': self.sender, 'read': kind, **({'refs': list(refs)} if refs else {}),
                                    **({'request': request} if request is not None else {})}}
-        answer = await self.clients.call(row['id'], MANAGER_PULSE, envelope)
+        try:
+            answer = await self.clients.call(row['id'], MANAGER_PULSE, envelope)
+        except Unreachable as error:  # it stopped and this computer still lists it for a moment, or it took too long
+            raise HTTPException(503, NO_ANSWER if error.sent else NOT_RUNNING) from None
+        except HTTPException as error:
+            if NAMES_OPERATION.search(str(error.detail or '').strip()):
+                raise HTTPException(error.status_code, self.said(error.detail)) from None
+            raise
         if isinstance(answer, dict) and answer.get('error'):
-            raise HTTPException(503, str(answer['error'])[:200])
+            raise HTTPException(503, self.said(answer['error']))
         response = answer.get('response') if isinstance(answer, dict) and isinstance(answer.get('response'), dict) else answer
         if not isinstance(response, dict):
             raise HTTPException(502, 'Retis MAS Manager gave an unexpected answer.')
         return response
+
+    def said(self, words):
+        """The MAS Manager's words as the person sees them: never an operation's name, which only the log keeps,
+        once while the words stay the same."""
+        text = str(words or '')[:200]
+        if not NAMES_OPERATION.search(text.strip()):
+            return text
+        if text != self.logged:
+            self.logged = text
+            LOG.warning('Retis MAS Manager could not read for Local Alerts: %s', text)
+        return OTHER_VERSION
 
     async def consultants(self):
         if self.kept and self.kept[0] > self.clock():
@@ -364,7 +392,7 @@ class KeyedSource:
         self.checked_at = self.clock()
         if not self.named:
             self.source, self.state = None, NO_SOURCE
-            self.reason = 'Choose the source this key is for in Retis MAS Manager → Local Alerts → Settings.'
+            self.reason = 'Choose the source this key is for in Retis MAS Manager → Local Alerts & Briefings → Settings.'
             return self.report()
         row = card = None
         plaza = self.plaza

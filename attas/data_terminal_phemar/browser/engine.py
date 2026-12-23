@@ -61,7 +61,12 @@ def not_answering(viewer,phema):
     stopped={agent:text for agent,text in stopped.items() if isinstance(agent,str) and agent.startswith('local-') and isinstance(text,str)}
     if not stopped:return {},None
     from phemacast.core.composition import reference_paths
-    result=lambda agent:{'status':'unavailable','reason':NOT_ANSWERING,'message':stopped[agent][:300],'program':agent.removeprefix('local-')}
+    # The names, in each language, of a component its sentence names (native_trust.stopped_names): the window shows its own.
+    named=viewer.get('_nativeTrustNames') if isinstance(viewer.get('_nativeTrustNames'),dict) else {}
+    names=lambda agent:{code:text[:80] for code,text in list(named[agent].items())[:8] if isinstance(code,str) and isinstance(text,str)} \
+        if isinstance(named.get(agent),dict) else {}
+    result=lambda agent:{'status':'unavailable','reason':NOT_ANSWERING,'message':stopped[agent][:300],'program':agent.removeprefix('local-'),
+                         **({'names':names(agent)} if names(agent) else {})}
     panels={path:result(agent) for path,ref in reference_paths(phema).items()
             if isinstance(agent:=ref.get('target',{}).get('agentId'),str) and agent in stopped}
     return panels,result(min(stopped))

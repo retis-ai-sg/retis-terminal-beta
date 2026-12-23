@@ -1,0 +1,20 @@
+/* A Phema's form controls in an agent view (controls.mjs), and the table kit's sortable headers and row choice
+ * (table.mjs). Compact, one control to a line, filling the width their panel gives. Colours follow the view's own theme
+ * variables (--text, --muted, --line, --accent, --surface), with neutral fallbacks. */
+.data-view-control{--dv-line:var(--line,color-mix(in srgb,currentColor 18%,transparent));--dv-accent:var(--accent,#2f6fdb);
+ display:flex;align-items:center;gap:6px;min-width:0;margin:0 0 4px;font-size:12px}
+.data-view-control-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.data-view-control-input{flex:1 1 auto;min-width:0;max-width:100%;box-sizing:border-box;font:inherit;padding:2px 4px;
+ border:1px solid var(--dv-line);border-radius:4px;background:var(--surface,transparent);color:inherit}
+.data-view-control-check{display:inline-flex;align-items:center;gap:4px;margin-right:8px}
+/* The button itself; its line carries the same class (data-view-control-<kind>) and stays a plain line. */
+button.data-view-control-button{font:inherit;padding:2px 10px;border:1px solid var(--dv-line);border-radius:4px;background:transparent;color:inherit;cursor:pointer}
+.data-view-control-group{border:1px solid var(--line,color-mix(in srgb,currentColor 18%,transparent));border-radius:4px;margin:0 0 4px;padding:2px 6px}
+.data-view-control-group legend{font-size:11px;opacity:.75}
+.data-view-sortable{cursor:pointer;user-select:none;white-space:nowrap}
+.data-view-sortable[aria-sort="ascending"]::after{content:" ▲";font-size:9px}
+.data-view-sortable[aria-sort="descending"]::after{content:" ▼";font-size:9px}
+.data-view-row{cursor:pointer}
+.data-view-row:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
+.data-view-row.is-selected{background:color-mix(in srgb,var(--accent,#2f6fdb) 16%,transparent)}
+.data-view-sortable:focus-visible,.data-view-row:focus-visible{outline:1px solid var(--accent,#2f6fdb);outline-offset:-1px}

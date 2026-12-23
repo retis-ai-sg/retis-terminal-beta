@@ -1084,6 +1084,23 @@ def infer_financial_dimensions(dataset: Mapping[str, Any], *, source_id: str = "
             asset_classes.add("crypto")
             data_types.add("reference")
 
+    if source == "yahoo":
+        # Yahoo's chart and search routes take any Yahoo ticker worldwide. Field
+        # text such as "adjusted for splits and dividends" describes a price;
+        # these routes publish no dividend or split events, and futures tickers
+        # name no underlying here.
+        regions.add("global")
+        asset_classes.update({"equity", "etf", "fund", "index", "fx", "crypto", "futures"})
+        underlying_asset_classes.clear()
+        data_types.difference_update({"corporate_actions", "dividends", "splits"})
+        if "finance chart" in operation:
+            frequencies.update({"intraday", "daily", "weekly", "monthly"})
+            timeliness.update({"historical", "snapshot"})
+            data_types.update({"price", "adjusted_price", "ohlcv", "volume", "quote"})
+        if "finance search" in operation:
+            data_types.clear()
+            data_types.update({"reference", "news"})
+
     # Description-derived values fill gaps, but identity-derived rules above
     # remain authoritative for endpoints that merely mention alternatives.
     if not frequencies:

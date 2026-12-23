@@ -184,6 +184,10 @@ class BaseAgent(Pit, ABC):
     PLAZA_CONNECTION_ACTIVE_WINDOW_SEC = 60
     PLAZA_AGENT_VERIFICATION_CACHE_TTL = 30
     PLAZA_USER_VERIFICATION_CACHE_TTL = 30
+    # An agent whose operations the site's admins manage beside its owner sets this. It then asks Plaza, as it uses each
+    # call grant, whether the person calling is one of them now (call_grants.py), and reads `_caller['site_admin']`.
+    # Plaza answers only the site's own agents. The caller's role stays 'user' for every agent.
+    SITE_ADMINS_ACT = False
     MAILBOX_PRACTICE_ID = "mailbox"
     LEGACY_REMOVED_PRACTICE_IDS = ("chat-practice", "llm")
     REMOTE_PRACTICE_AUDIT_TABLE = "cross_agent_practice_audit"
@@ -815,6 +819,8 @@ class BaseAgent(Pit, ABC):
         
         # FastAPI App
         self.app = FastAPI(title=name)
+        from prompits.core.call_grants import refuse_malformed_hosts
+        refuse_malformed_hosts(self.app)
         
         self.practices: List[Practice] = []
         self.logger = logging.LoggerAdapter(logger, {"agent_name": self.name, "agent_port": self.port})
@@ -3197,10 +3203,13 @@ class BaseAgent(Pit, ABC):
         """Return normalized Plaza UI user details from verified remote caller context."""
         payload = verified or {}
         user = payload.get("user") if isinstance(payload.get("user"), dict) else {}
+        # Plaza's word on the account's email (verified, unverified or none), from its call grant or session check.
+        email_status = str(payload.get("email_status") or user.get("email_status") or "").strip().lower()
         return {
             "id": str(payload.get("user_id") or user.get("id") or "").strip(),
             "username": str(payload.get("username") or user.get("username") or "").strip(),
             "email": str(payload.get("email") or user.get("email") or "").strip().lower(),
+            "email_status": email_status if email_status in ("verified", "unverified", "none") else "",
             "display_name": str(payload.get("display_name") or user.get("display_name") or "").strip(),
             "role": str(payload.get("user_role") or user.get("role") or "").strip().lower(),
             "status": str(user.get("status") or "").strip().lower(),
@@ -4373,10 +4382,15 @@ class BaseAgent(Pit, ABC):
                 # step on a refund, as delivered (2026-12-14). A captured run still pays every started step.
                 refused = (bool(payment_scope_context) and not generic_payment and delivered_entry is None
                            and refused_result(result))
+                # What the work used, for a price that depends on it (partial capture): Plaza pays that, at most the
+                # scope's quoted maximum, and returns the rest to the payer. None charges the whole maximum.
+                used_points = (self._payment_scope_used_points(payment_scope_context, practice_id, request.content, result)
+                               if payment_scope_context and not refused else None)
                 if refused:
                     self.logger.info("Remote UsePractice '%s' refused; its payment scope is not recorded delivered.", practice_id)
                 elif payment_scope_context and not settles_on_capture and (generic_payment or self.remote_practice_billing.get("complete_scope_on_success", True)):
-                    completion = {"billing_context": payment_scope_context, "practice_id": practice_id, "request_id": request_id}
+                    completion = {"billing_context": payment_scope_context, "practice_id": practice_id, "request_id": request_id,
+                                  "points": used_points}
                     if generic_payment:
                         completion["result"] = result
                     await self._complete_remote_practice_payment_scope(**completion)
@@ -4384,7 +4398,8 @@ class BaseAgent(Pit, ABC):
                     # The result is released only once Plaza confirms this scope delivered, so a refund instead of a
                     # capture still pays the work. Until then it is held for a retry with the same scope.
                     self._hold_delivery_result(payment_scope_context, practice_id, request.content, result)
-                    await self._acknowledge_payment_scope_delivery(payment_scope_context, request_id, practice_id)
+                    await self._acknowledge_payment_scope_delivery(payment_scope_context, request_id, practice_id,
+                                                                   points=used_points)
             except HTTPException as exc:
                 self._record_remote_practice_audit(
                     request_id=request_id,
@@ -5515,6 +5530,8 @@ class BaseAgent(Pit, ABC):
         user_context = self._verified_user_from_context(verified)
         if user_context.get("id"):
             caller_context["user"] = user_context
+            if verified.get("site_admin") is True:  # only an agent that asks Plaza (SITE_ADMINS_ACT)
+                caller_context["site_admin"] = True
         if verified.get("parent_agent_id"):  # a child agent's call (prompits/core/child_agents.py)
             caller_context.update(parent_agent_id=str(verified["parent_agent_id"]),
                                   parent_agent_name=str(verified.get("parent_agent_name") or ""), child=True)
@@ -5823,7 +5840,38 @@ class BaseAgent(Pit, ABC):
             raise HTTPException(status_code=409, detail="This payment scope was already used for another request")
         return entry
 
-    async def _acknowledge_payment_scope_delivery(self, context: Mapping[str, Any], request_id: str, practice_id: str) -> Dict[str, Any]:
+    def payment_scope_used_points(self, practice_id: str, content: Any, result: Any) -> Optional[int]:
+        """The points a paid call actually used, when its price depends on the work (such as the tokens an LLM used).
+
+        A caller reserves the quoted maximum; Plaza pays what this names, never more than that maximum, and returns the
+        rest to the caller (partial capture). None, the default, charges the whole maximum. An agent whose quotes are
+        a maximum overrides this.
+        """
+        return None
+
+    def _payment_scope_used_points(self, context: Mapping[str, Any], practice_id: str, content: Any, result: Any) -> Optional[int]:
+        """What this scope's work used, from `payment_scope_used_points`, within 0 and the scope's maximum."""
+        try:
+            used = self.payment_scope_used_points(practice_id, content, result)
+        except Exception as exc:
+            # The caller agreed to the maximum, so a failure to count the work charges that, never more.
+            self.logger.warning(f"Could not count the points '{practice_id}' used; its scope's maximum is due: {exc}")
+            return None
+        if used is None or isinstance(used, bool):
+            return None
+        try:
+            used = int(used)
+        except (TypeError, ValueError):
+            return None
+        verified = context.get("verified") if isinstance(context.get("verified"), Mapping) else {}
+        scope = verified.get("scope") if isinstance(verified.get("scope"), Mapping) else {}
+        most = scope.get("max_points")
+        if type(most) is int and most >= 0:
+            used = min(used, most)
+        return max(used, 0)
+
+    async def _acknowledge_payment_scope_delivery(self, context: Mapping[str, Any], request_id: str, practice_id: str,
+                                                  points: Optional[int] = None) -> Dict[str, Any]:
         """Record this scope's delivery at Plaza and return only once Plaza confirms the same scope recorded or paid.
 
         Transient failures are retried with backoff. If Plaza still has not confirmed, the call fails with a retryable
@@ -5836,7 +5884,8 @@ class BaseAgent(Pit, ABC):
             return {}
         plaza_url = self._normalize_url(context.get("plaza_url") or self.plaza_url)
         payload = {"scope_token": scope_token, "scope_id": scope_id, "request_id": request_id,
-                   "agent_id": str(self.agent_id or ""), "metadata": {"practice_id": practice_id}}
+                   "agent_id": str(self.agent_id or ""), "metadata": {"practice_id": practice_id},
+                   **({"points": points} if points is not None else {})}
         attempts = max(int(self._delivery_billing_setting("delivery_ack_attempts", self.DELIVERY_ACK_ATTEMPTS)), 1)
         backoff = max(float(self._delivery_billing_setting("delivery_ack_backoff_seconds", self.DELIVERY_ACK_BACKOFF_SECONDS)), 0.0)
         last_problem = ""
@@ -5947,12 +5996,14 @@ class BaseAgent(Pit, ABC):
         practice_id: str,
         request_id: str,
         result: Any = None,
+        points: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Complete a verified Plaza payment scope after successful execution."""
+        """Complete a verified Plaza payment scope after successful execution, paying `points` when the work named
+        what it used (at most the scope's maximum), else the whole maximum."""
         if not billing_context:
             return {}
         if billing_context.get("protocol") == "agent-payment/1":
-            return await self._generic_payment_adapter().complete(billing_context, result)
+            return await self._generic_payment_adapter().complete(billing_context, result, points=points)
         scope_id = str(billing_context.get("scope_id") or "").strip()
         scope_token = str(billing_context.get("scope_token") or "").strip()
         plaza_url = self._normalize_url(billing_context.get("plaza_url") or self.plaza_url)
@@ -5966,6 +6017,7 @@ class BaseAgent(Pit, ABC):
                 "agent_id": str(self.agent_id or ""),
                 "agent_name": str(self.name or ""),
             },
+            **({"points": points} if points is not None else {}),
         }
         response = await self._plaza_request_async(
             "post",
@@ -6011,6 +6063,7 @@ class BaseAgent(Pit, ABC):
                 "user_id": user_id,
                 "username": str(auth_payload.get("username") or user.get("username") or "").strip(),
                 "email": str(auth_payload.get("email") or user.get("email") or "").strip().lower(),
+                "email_status": str(auth_payload.get("email_status") or "").strip().lower(),
                 "display_name": str(auth_payload.get("display_name") or user.get("display_name") or "").strip(),
                 "user_role": str(auth_payload.get("role") or user.get("role") or "").strip().lower(),
                 "user_auth_mode": auth_mode,

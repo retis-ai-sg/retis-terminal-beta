@@ -41,15 +41,43 @@ async def advertises(network,peer,pulse,token):
     return published is not None and await published(peer,pulse,token) is not None
 
 
+async def plaza_allow_agent(network,token,agent_id,access):
+    """The window's account names `access['member']`, an agent, on the lists of one resource `agent_id` keeps, in its
+    Plaza, or takes it off them (`access['allow']`): such an agent may see and open the resource, never change it
+    (AGENTS.md, 2026-12-21: adding a Persona to a forum). Plaza decides whether this account may change the resource's
+    lists. A program on this computer keeps no Plaza resources. Answers {allowed}; Plaza's reason when it refuses."""
+    if str(agent_id).startswith('local-'):raise PermissionError('A program on this computer keeps no Plaza resources.')
+    try:
+        response=await network.client.put(network.plaza+'/api/access/resources/agents',headers={'Authorization':'Bearer '+token},
+            json={'agent_id':agent_id,'resource':access['resource'],'member':access['member'],'allow':access['allow']},timeout=15)
+    except httpx.HTTPError:
+        raise PermissionError("Plaza didn't answer. Look at the resource's lists in Plaza to see whether it changed.") from None
+    if not response.is_success:
+        try:detail=response.json().get('detail')
+        except (ValueError,AttributeError):detail=None
+        raise PermissionError(detail[:200] if isinstance(detail,str) and detail else "Plaza didn't change the lists.")
+    # Plaza answers with the resource's named agents (docs/spec/plaza-resource-agents.md): the member is allowed while
+    # it is named there and Plaza still lists it.
+    try:answer=response.json()
+    except ValueError:answer={}
+    agents=answer.get('agents') if isinstance(answer,dict) else None
+    if not isinstance(agents,list):return {'allowed':access['allow']}
+    return {'allowed':any(isinstance(one,dict) and one.get('id')==access['member'] and one.get('gone') is not True
+                          for one in agents)}
+
+
 async def plaza_hold(network,token,agent_id,hold):
     """Points the window's account holds on its Plaza for one resource `agent_id` keeps, such as a bid, until
-    `hold['until']`: Plaza gives them back then unless that agent releases or settles the hold first. A program on this
-    computer keeps no Plaza points. Answers the hold's id, points, end and status; Plaza's reason when it refuses."""
+    `hold['until']`: Plaza gives them back then unless that agent releases or settles the hold first. A hold that names
+    `payeeAgentId` pays that agent's owner when `agent_id` settles it (docs/spec/plaza-point-holds.md). A program on
+    this computer keeps no Plaza points. Answers the hold's id, points, end and status; Plaza's reason when it refuses."""
     if str(agent_id).startswith('local-'):raise PermissionError('A program on this computer cannot hold points.')
+    body={'request_id':hold['requestId'],'agent_id':agent_id,'resource':hold['resource'],'points':hold['points'],
+        'until':hold['until']}
+    if hold.get('payeeAgentId'):body['payee_agent_id']=hold['payeeAgentId']
     try:
         response=await network.client.post(network.plaza+'/api/point-holds',headers={'Authorization':'Bearer '+token},
-            json={'request_id':hold['requestId'],'agent_id':agent_id,'resource':hold['resource'],'points':hold['points'],
-                'until':hold['until']},timeout=15)
+            json=body,timeout=15)
     except httpx.HTTPError:
         raise PermissionError("Plaza didn't answer. If it held the points, they come back to you by the time shown.") from None
     if not response.is_success:
@@ -184,7 +212,8 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
         return await issuer(**kwargs)
     host=AgentViewHost(principal=context_for,verify_csrf=csrf,recent_action=csrf,load_view=load_view,resolver=resolver,authorize=authorize,
         issue_grant=issue,journal=ReceiptJournal(Path(state_dir)/'agent-view-receipts'),advertisement=advertisement,approval_seconds=3600,max_mounts=16,
-        hold_points=lambda context,agent_id,hold:plaza_hold(network,context['user']['token'],agent_id,hold))
+        hold_points=lambda context,agent_id,hold:plaza_hold(network,context['user']['token'],agent_id,hold),
+        allow_agent=lambda context,agent_id,access:plaza_allow_agent(network,context['user']['token'],agent_id,access))
     mount_agent_view_routes(app,host)
     @app.post('/api/agent-views/host-release')
     async def host_release(request:Request):

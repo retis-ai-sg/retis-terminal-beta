@@ -14,6 +14,12 @@ Each version also records, when it is saved, the name of the workspace the windo
 (Alvin, 2026-12-16, "Name, pages, seconds"), so the history can tell versions of different
 workspaces apart without reading them. The record is part of the saved version, so it goes when the version goes.
 Versions saved before this have none, and the history shows what they have.
+
+Each picture also records which sources it shows (Alvin, "Add the terms check (Recommended)"): the source of every result
+the window's Browser windows held, the sources a processor drew one from, and the source of every live stream a view on
+them got, from the Terminal's own record of those windows (`shown`), never from the page. An AI app gets a picture only
+when those sources' terms allow it (mcp_access.py workspace_history); one kept before this records none and is withheld
+from AI apps. The person's own history shows every picture.
 """
 import json
 import time
@@ -160,3 +166,59 @@ def picture(value):
     if image['width'] > SHOT_WIDTH or image['height'] > SHOT_HEIGHT:
         raise HTTPException(422, 'A workspace history picture is at most 640 × 400.')
     return {'image': image['image'], 'width': image['width'], 'height': image['height']}
+
+
+def _provenance(value):
+    """One result's source as a picture records it: the agent, the name its provenance gives, and the sources a
+    processor drew it from. Ids and names only, never a value."""
+    if not isinstance(value, dict):
+        return None
+    agent = value.get('agentId') if isinstance(value.get('agentId'), str) and value.get('agentId') else None
+    named = (value.get('source') or {}).get('name') if isinstance(value.get('source'), dict) else None
+    drawn = [{'agentId': entry['agentId'], **({'sourceId': entry['sourceId']} if isinstance(entry.get('sourceId'), str) else {})}
+             for entry in value.get('drawnFrom') or [] if isinstance(entry, dict) and isinstance(entry.get('agentId'), str) and entry['agentId']]
+    if not agent and not drawn:
+        return None
+    return {**({'agentId': agent} if agent else {}), **({'name': str(named)[:120]} if isinstance(named, str) and named else {}),
+            **({'drawnFrom': drawn} if drawn else {})}
+
+
+def shown(children):
+    """The sources the open Browser windows `children` show, from the Terminal's own record of them: each result's
+    provenance (as capture_window reads it, mcp_access.py) and each live stream's source (browser/live.py)."""
+    found = {}
+    for child in children:
+        snapshot = getattr(child, 'snapshot', None)
+        content = snapshot.get('content') if isinstance(snapshot, dict) and isinstance(snapshot.get('content'), dict) else {}
+        records = [_provenance(result.get('provenance')) for result in (content.get('results') or {}).values() if isinstance(result, dict)]
+        hub = getattr(getattr(child, 'broker', None), 'live_hub', None)
+        for (owner, _), entry in list((getattr(hub, 'entries', None) or {}).items()):
+            if owner == id(child):
+                records += [_provenance({'agentId': stream.get('source')}) for stream in (entry.get('streams') or {}).values()
+                            if isinstance(stream, dict)]
+        for record in records:
+            if record:
+                found[json.dumps(record, sort_keys=True)] = record
+    return list(found.values())
+
+
+def merged(*lists):
+    """Every source any of these records names, once."""
+    return list({json.dumps(record, sort_keys=True): record for records in lists for record in records or []}.values())
+
+
+class Shown:
+    """What a window's Browser windows showed when it last saved, kept in memory until its picture comes: a window
+    closed or changed after the save but before the picture is filed still counts (when in doubt, a source counts)."""
+
+    def __init__(self):
+        self.saved = {}
+
+    def note(self, owner, key, revision, sources):
+        if isinstance(revision, int):
+            self.saved[(owner, key)] = (revision, sources)
+
+    def for_picture(self, owner, key, revision, now):
+        """The sources a picture of `revision` records: those shown at its save and those shown now."""
+        at_save = self.saved.get((owner, key))
+        return merged(at_save[1] if at_save and at_save[0] == revision else [], now)

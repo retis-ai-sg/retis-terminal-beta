@@ -19,6 +19,15 @@ This walkthrough connects one AI app and verifies access with a read-only reques
 2. Name the server `retis-terminal`, select **Streamable HTTP**, and paste the copied address into the URL field.
 3. Save the server, then select **Restart** in the MCP settings to reload the Codex connection.
 4. Select **Authenticate** beside `retis-terminal` and continue to step 3 below. The desktop setup works without installing the Codex CLI. [Codex MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#configure-in-the-chatgpt-desktop-app)
+5. Optional: to have Codex use one Terminal window unless a request names another, give that window a name no other window of yours uses (**Terminal settings → Terminal window name**). Then add an `http_headers` line under the server's table in `~/.codex/config.toml` and select **Restart** in the MCP settings. **How to connect** shows these lines with the window's own name.
+
+   ```toml
+   [mcp_servers.retis-terminal]
+   url = "http://127.0.0.1:<port>/mcp"
+   http_headers = { "X-Retis-Window" = "<Terminal window name>" }
+   ```
+
+   Use a name of A–Z letters, digits and spaces: AI apps can't send other letters, such as Chinese, in a header.
 
 ### Claude Code
 
@@ -45,7 +54,7 @@ These steps were tested with Hermes Agent v1.0.0. Later versions may change them
    Replace the address with the one you copied from Retis Terminal. Hermes opens your browser to sign in and waits about five minutes. Continue with step 3 below.
 2. After you choose **Allow**, Hermes lists the Terminal's tools and asks **Enable all … tools?** Press Enter to enable them all, or type `select` to choose some.
 3. If the sign-in timed out, run `hermes mcp login retis-terminal` and allow it again.
-4. Optional: to keep Hermes in one Terminal window, give that window a name no other window of yours uses (**Terminal settings → Terminal window name**). Then add the name under the server in `~/.hermes/config.yaml`. Keep `auth: oauth`; without it, Hermes doesn't sign in.
+4. Optional: to have Hermes use one Terminal window unless a request names another, give that window a name of A–Z letters, digits and spaces that no other window of yours uses (**Terminal settings → Terminal window name**). Then add the name under the server in `~/.hermes/config.yaml`. Keep `auth: oauth`; without it, Hermes doesn't sign in.
 
    ```yaml
    mcp_servers:
@@ -66,7 +75,7 @@ These steps were tested with Hermes Agent v1.0.0. Later versions may change them
 ## 3. Approve the connection in Retis Terminal
 
 1. Authentication opens a browser page asking you to switch to Retis Terminal. Leave that page open and switch to the already signed-in Retis Terminal window. In **Separate windows**, the card appears on the **Retis Terminal toolbar** and in the window you're working in.
-2. Read the approval card: **{app} wants to control this account's Terminal windows.** Check the AI app name and the points budget, then choose **Allow** if it matches what you intend. One approval covers every Terminal window of this account. If another account on this Terminal already allowed the app, the card offers **Allow for this account**.
+2. Read the approval card: **{app} wants to control this account's Terminal windows.** It says that one Allow covers every window of this account in this Terminal, and lists some of what the app can do: read and open Phemas, set parameters, arrange or close windows, click and fill page controls, change the settings of the windows it works in, and ask Personas. It can't read keys, approve access, change its points budget, or take an agent view's delete, send or schedule actions. It also says how points work: each window sets how many points AI apps may spend per day while working there, and the card shows this window's figure; the app may work in any of this account's windows, and spending in all of them counts together. Last, it says that you can revoke access in **Terminal settings › AI apps**. In a short window, scroll the card's text; **Allow** and **Deny** stay at its foot. Check the AI app name, then choose **Allow** if it matches what you intend. If another account on this Terminal already allowed the app, the card offers **Allow for this account**.
 3. Return to the browser page so it can complete the sign-in, then return to your AI app. The connected server should appear in **MCP servers**, `/mcp` or `hermes mcp list`.
 
 If the browser is waiting and the approval card is missing, bring the signed-in **Retis Terminal** window, or one of its page windows, to the front and give it a moment to check. If it still does not appear, confirm the client URL matches **How to connect**, and retry **Authenticate** (in Hermes, `hermes mcp login retis-terminal`) with that window open. A sign-in request ends after 15 minutes if nobody allows it. Use a local Codex session when connecting to a loopback address, and run Hermes on this computer, not in a cloud service.
@@ -94,15 +103,15 @@ Once allowed, the app can:
 
 When an AI app changes a window, the window says **{app} changed this window.**
 
-**Unsaved work:** an AI app never closes a window that has unsaved changes. It gets a list of what is unsaved, and may save it first, as **Save** would, before closing. **Don't Save** is only yours.
+**Unsaved work:** when an AI app closes a window that has unsaved changes, the window stays open, and the app gets a list of what is unsaved. It may save it first, as **Save** would, and close it then. **Don't Save** is only yours.
 
-It can't delete your work (notifications and My Files items included), close a window without saving, send messages or feedback, change keys or sign-in, approve access or trust, change its points budget, or trade.
+It can't read keys, approve access, change its own points budget, or take an agent view's delete, send or schedule actions.
 
 Local LLM on your computer asks for the same approval when a model in Local Chat first reads your Terminal windows. It only reads. See [Local Chat: Tools](local-chat.md#local-chat).
 
 ## Manage access and points
 
-- **Points.** A daily budget of 0 allows free actions. To keep a request read-only, say so in your prompt. A paid action can prompt for extra points. Review the purpose and amount before approving. Any model usage charges from the AI app are billed separately from Plaza points.
+- **Points.** Each window sets how many points AI apps may spend per day while working there (**Points AI apps may spend per day**); 0 allows only free actions in that window. An app may work in any of the account's windows, and spending in all of them counts together. To keep a request read-only, say so in your prompt. A paid action can prompt for extra points. Review the purpose and amount before approving. Any model usage charges from the AI app are billed separately from Plaza points.
 - **Revoke.** Open **Terminal settings → AI apps → Approved AI apps** and choose **Revoke** next to the client. In **Separate windows**, the toolbar's **Settings** opens the same tab in a window of its own. The client must authenticate again to regain access.
 
 <img src="../images/mcp-approved.zh-TW.jpg" width="594" alt="Retis Terminal’s Approved AI apps list in Traditional Chinese, with Codex and Claude Code entries and a Revoke action for each">
@@ -129,8 +138,7 @@ A sign-in request ends after 15 minutes if nobody allows it.
 ### What it may do
 
 - The same tools as an app on this computer ([What an AI app can do](#what-an-ai-app-can-do)), in this one account's windows only.
-- **No trading, paper trading included.** It refreshes a panel or uses a page's controls only when they read data or their agent says they don't trade. Otherwise it is refused, and you do it in the Terminal.
-- Paid actions count against the same **Points AI apps may spend per day**.
+- Paid actions count against the **Points AI apps may spend per day** of the window it works in, as for an app on this computer.
 - It works only while Retis Terminal runs on your computer with a signed-in window of this account. Otherwise the app is told your Terminal is offline.
 - An account can allow up to 5 apps from outside its computers. To add another, revoke one first.
 - An app that hasn't used the address for 7 days signs in again, and you allow it again.

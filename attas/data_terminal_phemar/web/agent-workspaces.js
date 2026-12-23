@@ -1,30 +1,58 @@
 /** Generic discovery and mounting of inert entries declared by owning agents. */
 import {createOwnerBusy} from './owner-busy.js';
+import {keepAboveDialogs} from './above-dialogs.js';
 const escapeArg=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// After this long the time so far shows beside the step, so a slow answer doesn't look like a stuck page.
-const ELAPSED_AFTER_MS=5000;
-/** A status line while something opens: `label` at first, then `say(key,...args)` names what it waits for now. It
- * keeps message keys, so a language change redraws it. Returns the function that removes it, with `say` on it. */
+// The one status line on screen while something opens (null when none is).
+let opening=null;
+/** The status line while something opens: `label` at first, then `say(key,...args)` names what it waits for now, with
+ * the seconds it has waited counted from 0 at once, as every query shows its time elapsed while it waits (AGENTS.md,
+ * Waiting and filling the window). It keeps message keys, so a language change redraws it. Returns the function that
+ * removes it, with `say` on it.
+ * One line at a time: each open keeps its own start. The line shows the newest open still waiting, its step and its own
+ * seconds; when that one ends, the line goes back to the one before it, with that open's step and its own count, and it
+ * goes with the last one. Only the step is announced: the seconds are hidden from screen readers, so a polite live
+ * region doesn't read a number every second. It shows over any open dialog, drawn inside the topmost one
+ * (above-dialogs.js). */
 export function openingIndicator(text,label='Loading layouts…'){
  if(!document.querySelector('link[data-workspace-launcher-style]')){
   const link=document.createElement('link');link.rel='stylesheet';
   link.href=new URL('./workspace-loading.css',import.meta.url).href;
   link.dataset.workspaceLauncherStyle='true';document.head.append(link);
  }
- const indicator=document.createElement('div');indicator.className='workspace-opening-status';
- indicator.dataset.workspaceOpening='true';indicator.setAttribute('role','status');
- indicator.setAttribute('aria-live','polite');indicator.setAttribute('aria-busy','true');
- const spinner=document.createElement('span');spinner.className='workspace-opening-spinner';spinner.setAttribute('aria-hidden','true');
- const message=document.createElement('span');message.textContent=text(label);message.dataset.uiKey=label;
- const elapsed=document.createElement('small');elapsed.className='workspace-opening-elapsed';elapsed.hidden=true;
- indicator.append(spinner,message,elapsed);document.body.append(indicator);
- const started=Date.now(),timer=setInterval(()=>{
-  const waited=Date.now()-started;if(waited<ELAPSED_AFTER_MS)return;
-  const seconds=String(Math.round(waited/1000));
-  elapsed.hidden=false;elapsed.textContent=text('{0} s',seconds);elapsed.dataset.uiKey='{0} s';elapsed.dataset.uiArgs=JSON.stringify([seconds]);
- },1000);
- const clear=()=>{clearInterval(timer);indicator.remove();};
- clear.say=(key,...args)=>{message.textContent=text(key,...args);message.dataset.uiKey=key;message.dataset.uiArgs=JSON.stringify(args.map(escapeArg));};
+ opening?.place();  // back in sight if the dialog it was drawn in was taken away
+ if(!opening?.node.isConnected){
+  const node=document.createElement('div');node.className='workspace-opening-status';
+  node.dataset.workspaceOpening='true';node.setAttribute('role','status');
+  node.setAttribute('aria-live','polite');node.setAttribute('aria-busy','true');
+  const spinner=document.createElement('span');spinner.className='workspace-opening-spinner';spinner.setAttribute('aria-hidden','true');
+  const message=document.createElement('span'),elapsed=document.createElement('small');
+  elapsed.className='workspace-opening-elapsed';elapsed.setAttribute('aria-hidden','true');
+  node.append(spinner,message,elapsed);
+  const above=keepAboveDialogs(node);
+  const line={node,steps:[],timer:0,place:above.place},top=()=>line.steps.at(-1);
+  // The newest open's seconds, from its own start.
+  const count=()=>{const step=top();if(!step)return;
+   const seconds=String(Math.round((Date.now()-step.started)/1000));
+   elapsed.textContent=step.text('{0} s',seconds);elapsed.dataset.uiKey='{0} s';elapsed.dataset.uiArgs=JSON.stringify([seconds]);};
+  // Its step, only when it changes (the live region announces it), then its count, ticking on its own whole seconds.
+  line.draw=()=>{const step=top();if(!step)return;
+   const shown=step.text(step.key,...step.args);
+   if(message.textContent!==shown||message.dataset.uiKey!==step.key){message.textContent=shown;message.dataset.uiKey=step.key;message.dataset.uiArgs=JSON.stringify(step.args.map(escapeArg));}
+   count();clearTimeout(line.timer);
+   const tick=()=>{count();line.timer=setTimeout(tick,1000-((Date.now()-step.started)%1000));};
+   line.timer=setTimeout(tick,1000-((Date.now()-step.started)%1000));};
+  line.stop=()=>{clearTimeout(line.timer);above.release();node.remove();};
+  opening=line;
+ }
+ const line=opening,step={text,key:label,args:[],started:Date.now()};
+ line.steps.push(step);line.draw();
+ const clear=()=>{
+  const at=line.steps.indexOf(step);if(at<0)return;
+  const shown=at===line.steps.length-1;line.steps.splice(at,1);
+  if(!line.steps.length){line.stop();if(opening===line)opening=null;}
+  else if(shown)line.draw();
+ };
+ clear.say=(key,...args)=>{step.key=key;step.args=args;if(line.steps.at(-1)===step)line.draw();};
  return clear;
 }
 

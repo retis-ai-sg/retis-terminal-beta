@@ -6,6 +6,9 @@ const composition = phema => {
  if(parts?.length!==1)throw Error('A resolved selection Phema is required.');
  return parts[0];
 };
+// The owner answered an open with no Phema it resolved: thrown with its key, so the status line shows it in the viewer's
+// language and redraws it in another, and through the host's text() for the message itself.
+const UNRESOLVED='The owner did not return a resolved Phema.';
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);node.textContent=text;node.className=className;return node;};
 const effects=['writesState','externalSend','paidExecution','startsJob','opensStream'];
 const readonly=ref=>ref?.kind==='pulse'&&ref.refresh?.trigger==='manual'&&ref.extensions?.['phemacast:operation-binding']&&
@@ -66,7 +69,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
   target.value=initialTarget==='current'?'current':'new';targetLabel.append(target);open.type='button';open.disabled=true;footer.append(targetLabel,open);dialog.append(header,searchForm,status,body,footer);
   let closed=false,loading=false,opening=false,selection,controls=[],mode,generation=0;
   const session=protectedSession({phema:entry.phema,request,toEntry,workspaceId:workspaceId()});
-  const report=error=>{if(!closed){delete status.dataset.uiKey;delete status.dataset.uiArgs;status.textContent=error.message||String(error);}};
+  const report=error=>{if(!closed){if(error?.uiKey){put(status,error.uiKey,undefined,error.uiArgs||[]);return;}delete status.dataset.uiKey;delete status.dataset.uiArgs;status.textContent=error.message||String(error);}};
   function update(){open.disabled=loading||opening||!selection?.available||mode?.value!=='parameters'||controls.some(c=>!c.input.checkValidity());}
   function diagram(preview,item){
    const grid=el('div','','ps-diagram');attribute(grid,'aria-label','Layout preview');
@@ -141,7 +144,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
    try{
     const value=await (await session).read(picker.openReference,{key:item.key,revision:item.revision,source_mode:mode.value,parameters});
     if(closed)return;
-    if(!value?.phema||value.resolved!==true||!['parameters','snapshot'].includes(value.source_mode))throw Error('The owner did not return a resolved Phema.');
+    if(!value?.phema||value.resolved!==true||!['parameters','snapshot'].includes(value.source_mode))throw Object.assign(Error(text(UNRESOLVED)),{uiKey:UNRESOLVED,uiArgs:[]});
     toEntry(value.phema);
     await onOpen({phema:value.phema,sourceMode:value.source_mode,target:target.value});dialog.close();
    }catch(error){report(error);}finally{opening=false;update();}

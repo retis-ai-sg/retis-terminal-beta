@@ -55,7 +55,13 @@ PARAMETERS = {
 # name, which is what this computer's Terminals show of this MAS Manager and its components; nor for Sharing's Agents on
 # Plaza: letting a Plaza agent use a component (B1) is a trust decision; nor for a key setting (a secret),
 # which only the person types; nor for the settings form's folder browser, where only the owner chooses a folder on
-# this computer, and its Show hidden folders box.
+# this computer, and its Show hidden folders box. Nor for Local Coding Consultant's Forum tab: which sessions are forum
+# members, and which channels each reads and posts in, are access decisions, and its Other site… links this computer to
+# another site's Plaza (trust); nor for its Inbox tab's Solve now?, which changes how this computer's sessions take
+# messages, the owner's decision.
+# The coding consultant's Sessions in forums is the one exception (AGENTS.md, Alvin, 2026-12-22): list_forum_sessions,
+# set_forum_session and remove_forum_session read it and link a session to a channel or take it off, saving as the form's
+# Save does, which restarts the consultant once it writes no answer ("Save and restart").
 # Local Chat's limits joined Local Analyst's name on 2026-12-09 (Alvin: "mcp should be provided before release", MCP
 # gap 9): how many answers a server writes at a time, the longest answer and wait, and the recent messages sent along.
 AI_SETTINGS = {'local-analyst': ('name',),
@@ -124,6 +130,43 @@ VIEW_ACTIONS = {'version': '1.0.0', 'actions': [
               'shared with what each role may do, and Sharing\'s Plaza section: this computer\'s name, each Plaza and '
               'its state, and the components on Plaza. Read only: deciding about a device or what is shared, and '
               'linking, approving or leaving a site, stay in the window.', 'read', {}),
+    # A coding consultant's sessions in forums, its Forum tab's Sessions in forums (AGENTS.md; Alvin, 2026-12-22: "All
+    # three modes", "Approve the wording", "Save and restart"): read them, link a session to a channel with what it does
+    # there, or take it off. Saving restarts the consultant, as Save does, once it is writing no answer. Who may ask a
+    # session, its price, its name, its request boxes and every other setting stay in the window.
+    ai_action('list_forum_sessions', 'List sessions in forums',
+              "The Claude Code and Codex sessions a coding consultant lets into forums, as its Forum tab lists them: each "
+              "by name, with its app and who may ask it, and each channel it is in by forum and channel name, with what "
+              "it does there; and how many answers the consultant is writing now. Nothing changes.", 'read',
+              {'component': deepcopy(COMPONENT)}),
+    ai_action('set_forum_session', 'Link a session to a forum channel',
+              "Links a session to a forum channel, or changes what it does there, as the coding consultant's Forum tab "
+              "and Save do. A session that answers or responds posts under its own name with the Agent badge, and each "
+              "post costs you the site's points. A new session gets the form's defaults. Names as list_forum_sessions "
+              "gives them. Saving restarts the consultant: this waits up to a minute for answers being written, and is "
+              "refused while its settings are open.", 'edit',
+              {'component': deepcopy(COMPONENT),
+               'app': {'type': 'string', 'enum': ['Claude Code', 'Codex'],
+                       'description': "The session's app; needed only when a name is shared by both."},
+               'agent': {'type': 'string', 'minLength': 1, 'maxLength': 120,
+                         'description': 'The Claude Code session or Codex chat, by its name.'},
+               'forum': {'type': 'string', 'minLength': 1, 'maxLength': 120, 'description': 'The forum, by its name.'},
+               'channel': {'type': 'string', 'minLength': 1, 'maxLength': 120, 'description': 'The channel, by its name.'},
+               'does': {'type': 'string', 'enum': ['Read only', 'Answer when asked', 'Respond on its own'],
+                        'description': 'What the session does in that channel.'}},
+              ['agent', 'forum', 'channel', 'does']),
+    ai_action('remove_forum_session', 'Take a session off a forum channel',
+              "Takes a session off one channel, or out of forums altogether when no channel is named, as removing its "
+              "row on the coding consultant's Forum tab and Save do. Saving restarts the consultant once it is writing "
+              "no answer, as set_forum_session does.", 'edit',
+              {'component': deepcopy(COMPONENT),
+               'agent': {'type': 'string', 'minLength': 1, 'maxLength': 120,
+                         'description': 'The Claude Code session or Codex chat, by its name.'},
+               'forum': {'type': 'string', 'maxLength': 120,
+                         'description': "The channel's forum, when two forums have a channel of that name."},
+               'channel': {'type': 'string', 'maxLength': 120,
+                           'description': 'The channel to take it off; left out: out of forums altogether.'}},
+              ['agent']),
     # The Components list (phemacast's list-detail kit): find components by words and sort them, or open one, as the
     # list's filter, sort and a click do. They change only what the page shows.
     *list_detail.ai_actions('components', 'components', sorts=('name', 'state', 'version')),
@@ -145,6 +188,16 @@ AI_TITLES = {
                                     'fr': 'Lire les licences d’un composant'},
     'Read the devices and sharing': {'zh-Hant': '讀取裝置與分享', 'zh-Hans': '读取设备与共享', 'ja': 'デバイスと共有を読み取る',
                                      'es': 'Leer los dispositivos y el uso compartido', 'fr': 'Lire les appareils et le partage'},
+    # The Forum tab's Sessions in forums: worded as its form words it (參與論壇的工作階段, 頻道).
+    'List sessions in forums': {'zh-Hant': '列出參與論壇的工作階段', 'zh-Hans': '列出参与论坛的工作阶段',
+                                'ja': 'フォーラムに参加するセッションを一覧表示', 'es': 'Listar las sesiones en foros',
+                                'fr': 'Lister les sessions dans les forums'},
+    'Link a session to a forum channel': {'zh-Hant': '將工作階段加入論壇頻道', 'zh-Hans': '将工作阶段加入论坛频道',
+                                          'ja': 'セッションをフォーラムのチャンネルに追加', 'es': 'Vincular una sesión a un canal del foro',
+                                          'fr': 'Associer une session à un canal du forum'},
+    'Take a session off a forum channel': {'zh-Hant': '將工作階段移出論壇頻道', 'zh-Hans': '将工作阶段移出论坛频道',
+                                           'ja': 'セッションをフォーラムのチャンネルから外す',
+                                           'es': 'Quitar una sesión de un canal del foro', 'fr': 'Retirer une session d’un canal du forum'},
     # The Components list's two (list_detail.ai_actions): its filter box reads 篩選元件.
     'Find components': {'zh-Hant': '尋找元件', 'zh-Hans': '查找组件', 'ja': 'コンポーネントを探す', 'es': 'Buscar componentes',
                         'fr': 'Rechercher des composants'},

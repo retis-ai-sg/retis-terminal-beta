@@ -7,8 +7,10 @@ Retis server receives it. Only the key's presence and a mask leave this module.
 """
 import asyncio
 import hashlib
+import os
 import re
 import secrets
+import time
 
 import httpx
 
@@ -18,6 +20,12 @@ from .contracts import identifier
 from .window_sessions import preferences, state_key
 
 KIND = 'connection'
+# The vendor hosts pinned for a keyless source this Terminal fetches itself, per account and Terminal window.
+DEVICE_KIND = 'device-fetch'
+# Set to 1 by a Terminal host whose own networking can fetch device sources (the iPhone and iPad app).
+DEVICE_FETCH = 'ATTAS_TERMINAL_DEVICE_FETCH'
+DEVICE_ONLY = 'This source is fetched by Retis Terminal on iPhone or iPad, from the device itself. This Terminal doesn’t fetch it.'
+DEVICE_MOVED = 'The source now names another vendor host. Accept it in Terminal settings → Data sources to fetch from there.'
 MODES = ('own', 'source')
 HOST = re.compile(r'[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?')
 # An LLM provider an agent publishes (meta.llm_providers) is kept like a source, as `llm.<provider id>`.
@@ -100,7 +108,44 @@ def direct(info):
     access = info.get('directAccess') if isinstance(info.get('directAccess'), dict) else {}
     hosts = sorted({h for h in access.get('hosts') or [] if isinstance(h, str) and HOST.fullmatch(h)})[:8]
     credential = access.get('credential') if access.get('credential') in ('required', 'optional') else 'none'
-    return {'hosts': hosts, 'credential': credential, 'streams': access.get('streams') is True}
+    # A keyless source may ask to be fetched by the person's own Terminal, from their device, rather than by its agent.
+    device = credential == 'none' and access.get('device') is True
+    return {'hosts': hosts, 'credential': credential, 'streams': access.get('streams') is True, 'device': device}
+
+
+def device_fetching():
+    """Whether this Terminal's host fetches device sources itself."""
+    return os.environ.get(DEVICE_FETCH) == '1'
+
+
+def device_pin(store, user, source):
+    window = user.get('terminalWindow', '')
+    return next((r for r in store.list(user['id'], DEVICE_KIND)
+                 if r.get('source') == source and r.get('terminalWindow', '') == window), None)
+
+
+def pin_device_hosts(store, user, source, hosts):
+    window = user.get('terminalWindow', '')
+    store.put(user['id'], DEVICE_KIND, hashlib.sha256((window + '|' + source).encode()).hexdigest()[:32],
+              {'source': source, 'terminalWindow': window, 'vendorHosts': list(hosts), 'pinnedAt': time.time()})
+    return list(hosts)
+
+
+def device_route(store, user, agent, source, access):
+    """A device source, fetched by this Terminal: no key, its vendor hosts pinned at first use, a moved host waits for
+    the person to accept it."""
+    if not device_fetching():
+        raise HTTPException(409, say(store, user, DEVICE_ONLY))
+    if not access['hosts']:
+        raise HTTPException(409, (agent.get('name') or source) + ' does not publish a vendor API your Terminal can call.')
+    pin = device_pin(store, user, source)
+    if pin is None:
+        hosts = pin_device_hosts(store, user, source, access['hosts'])
+    else:
+        hosts = [h for h in pin.get('vendorHosts') or [] if isinstance(h, str)]
+        if not set(access['hosts']) <= set(hosts):
+            raise HTTPException(409, say(store, user, DEVICE_MOVED))
+    return {'source': source, 'record': None, 'key': '', 'hosts': hosts, 'device': True}
 
 
 def saved(store, user, source=None):
@@ -140,14 +185,18 @@ def route(store, user, agent, policy=None):
     """The own-key plan for a request to this source agent, or None for the agent path.
 
     Keyless public sources, and sources whose data their operator owns when the
-    user chose its key, keep the existing agent path. Every other request goes
-    to the vendor directly, or fails here without contacting the agent.
+    user chose its key, keep the existing agent path. A keyless source that asks
+    to be fetched from the device goes to the vendor from this Terminal, with no
+    key. Every other request goes to the vendor directly, or fails here without
+    contacting the agent.
     """
     info = source_of(agent)
     source = info.get('source_id')
     if not isinstance(source, str) or not source:
         return None
     access = direct(info)
+    if access['device']:
+        return device_route(store, user, agent, source, access)
     policy = preferences(store, user) if policy is None else policy
     if access['credential'] == 'none' or mode(policy, source, info) == 'source':
         return None
@@ -214,8 +263,18 @@ def row(store, user, source, agents, policy):
     pinned = list(record.get('vendorHosts') or []) if record else []
     chosen = mode(policy, source, info)
     reason = ''
+    device = device_pin(store, user, source) if access['device'] else None
+    if access['device']:
+        pinned = [h for h in (device or {}).get('vendorHosts') or [] if isinstance(h, str)]
     if not agents:
         reason = 'This source is not available in Plaza now.'
+    elif access['device']:
+        if not device_fetching():
+            reason = DEVICE_ONLY
+        elif not access['hosts']:
+            reason = 'This source does not publish a vendor API your Terminal can call yet.'
+        elif device and not set(access['hosts']) <= set(pinned):
+            reason = DEVICE_MOVED
     elif chosen == 'own' and access['credential'] != 'none':
         if not access['hosts']:
             reason = 'This source does not publish a vendor API your Terminal can call yet.'
@@ -233,14 +292,27 @@ def row(store, user, source, agents, policy):
             'maskedKey': (record or {}).get('masked', ''), 'vendorHosts': pinned or access['hosts'], 'pinned': bool(pinned),
             'ownKeySupported': bool(access['hosts']) and access['credential'] != 'none',
             'sourceKeySupported': info.get('operatorOwnedData') is True, 'streams': access['streams'],
+            'deviceFetch': access['device'], 'deviceFetching': access['device'] and device_fetching(),
+            'publishedHosts': access['hosts'], 'hostMoved': reason == DEVICE_MOVED,
             'accessible': not reason, 'reason': reason, **key_note(info)}
 
 
 def save_source(store, user, source, body, agents):
     """Save this window's choice and key; `agents` are the Plaza-trusted agents for the source."""
     source = identifier(source)
-    if not isinstance(body, dict) or set(body) - {'mode', 'apiKey', 'removeKey'} or body.get('mode') not in MODES:
+    if not isinstance(body, dict) or set(body) - {'mode', 'apiKey', 'removeKey', 'acceptHosts'} or body.get('mode') not in MODES:
         raise HTTPException(422, 'Choose Use my key or Use source key.')
+    if 'acceptHosts' in body:
+        # The person accepts the vendor hosts a device source now names: the trusted agents' one agreed answer.
+        if body['acceptHosts'] is not True or set(body) != {'mode', 'acceptHosts'} or body['mode'] != 'own':
+            raise HTTPException(422, 'Accepting a vendor host is a request of its own.')
+        published = {tuple(direct(info_of(a, source))['hosts']) for a in agents if direct(info_of(a, source))['device']}
+        if not published or published == {()}:
+            raise HTTPException(422, 'This source is not fetched from your device.')
+        if len(published) != 1:
+            raise HTTPException(409, 'Agents for this source name different vendor hosts: ' + ', '.join(sorted({h for p in published for h in p})) + '.')
+        pin_device_hosts(store, user, source, next(iter(published)))
+        return row(store, user, source, agents, preferences(store, user))
     key = body.get('apiKey')
     if key is not None and (not isinstance(key, str) or not 4 <= len(key.strip()) <= 4096 or any(c in key for c in '\r\n\0')):
         raise HTTPException(422, 'Enter a valid API key.')
@@ -352,9 +424,9 @@ def mount_source_keys(app, principal, configuration_owner, store, network):
         body = await request.json()
         source = identifier(source)
         agents = []
-        # Pinning a key's vendor host, or choosing a source's key, needs Plaza's
+        # Pinning a vendor host (with a key, or for a device source), or choosing a source's key, needs Plaza's
         # current trust decision. Removing a key or choosing your own never does.
-        if isinstance(body, dict) and (body.get('apiKey') is not None or body.get('mode') == 'source'):
+        if isinstance(body, dict) and (body.get('apiKey') is not None or body.get('mode') == 'source' or body.get('acceptHosts') is True):
             try:
                 agents = (await directory(user, trusted=True)).get(source, [])
             except Exception:

@@ -76,5 +76,14 @@
 .phema-selector .ps-permission-tools{display:flex;gap:6px}
 .phema-selector .ps-permissions-title,.phema-selector .ps-permissions-status,.phema-selector .ps-locked-note{margin:0;font-size:.92em}
 .phema-selector .ps-locked-note{opacity:.8;grid-column:1/-1}
-/* A kept page of this computer whose component is not installed here: greyed, still openable and removable. */
+/* A kept page of this computer missing something here (not in this version, its component not installed or not ready):
+   greyed, still openable and removable. */
 .phema-selector .ps-option.ps-not-installed strong{opacity:.62}.phema-selector .ps-option-head .ps-badge.ps-missing{color:var(--muted,#8a949c)}
+/* A new Retis Window that has no Phema yet is its chooser: it fills the window, with no frame around it. */
+.phema-selector.fills-window{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;box-shadow:none}
+.phema-selector.fills-window::backdrop{background:transparent}
+/* Its header takes the title bar's place, clear of the window's buttons at either end, and moves the window. */
+[data-titlebar="overlay"] .phema-selector.fills-window>header{app-region:drag;-webkit-app-region:drag;
+  padding-left:calc(env(titlebar-area-x,0px) + 8px);padding-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 8px);min-height:env(titlebar-area-height,36px)}
+[data-titlebar="overlay"] .phema-selector.fills-window>header button{app-region:no-drag;-webkit-app-region:no-drag}
+[data-titlebar="host"] .phema-selector.fills-window>header{padding-left:80px;-webkit-user-select:none;user-select:none}
