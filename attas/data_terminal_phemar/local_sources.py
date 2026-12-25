@@ -13,9 +13,10 @@ from .source_keys import source_of
 class LocalSourceUnreachable(HTTPException):
     failure_category = 'local-source-unreachable'
 
-    def __init__(self, name):
+    def __init__(self, name, program=None):
         super().__init__(503, (name or 'Your local data source') + ' is not responding. Start it again in Retis MAS Manager, '
                          'or choose another source for this panel.')
+        self.program = program  # the program's id when the call never reached it: discovery doesn't list it now
 
 
 def serves(entry, pulse, parameters):
@@ -38,6 +39,6 @@ async def call(network, user, entry, pulse, parameters):
     try:
         return await network.pulse(entry, pulse, parameters, user['token'])
     except HTTPException as error:
-        if error.status_code == 503 and error.detail == UNREACHABLE or error.status_code == 403 and 'not running' in str(error.detail):
-            raise LocalSourceUnreachable(entry.get('name')) from error
+        if error.status_code in (403, 503) and error.detail == UNREACHABLE or error.status_code == 403 and 'not running' in str(error.detail):
+            raise LocalSourceUnreachable(entry.get('name'), getattr(error, 'program', None)) from error
         raise

@@ -11,16 +11,20 @@ the main behavior or state managed by this module.
 
 import logging
 import asyncio
+import contextvars
 import copy
 import fnmatch
 import hashlib
+import hmac
 import html
 import inspect
+import ipaddress
 import json
 import os
 import re
 import requests
 import secrets
+import socket
 import httpx
 import uvicorn
 import time
@@ -45,10 +49,14 @@ from prompits.core.practice import Practice
 from prompits.core.schema import TableSchema
 from prompits.core.plaza_credentials import PlazaCredentialStore
 import threading
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
+
+# Whether the request being served came straight from a program on this computer (BaseAgent._is_local_request). The
+# guard every request passes sets it, since owner-native routes call the /use_practice handler without the request.
+_FROM_THIS_COMPUTER: "contextvars.ContextVar[bool]" = contextvars.ContextVar("prompits_from_this_computer", default=False)
 
 from prompits.core.pool import Pool
 
@@ -177,6 +185,8 @@ class BaseAgent(Pit, ABC):
     PLAZA_REQUEST_RETRIES = 5
     PLAZA_CONNECTION_REQUEST_TIMEOUT = 240
     REMOTE_PRACTICE_REQUEST_TIMEOUT = 240
+    # One progress event to a caller, and the lookup of that caller's registered address: never worth a long wait.
+    REMOTE_PROGRESS_TIMEOUT = 10
     PLAZA_RETRY_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
     PLAZA_HEARTBEAT_INTERVAL = 10
     PLAZA_REJECTED_CREDENTIAL_RETRY_DELAY = 60
@@ -184,6 +194,10 @@ class BaseAgent(Pit, ABC):
     PLAZA_CONNECTION_ACTIVE_WINDOW_SEC = 60
     PLAZA_AGENT_VERIFICATION_CACHE_TTL = 30
     PLAZA_USER_VERIFICATION_CACHE_TTL = 30
+    # An agent whose operations the site's admins manage beside its owner sets this. It then asks Plaza, as it uses each
+    # call grant, whether the person calling is one of them now (call_grants.py), and reads `_caller['site_admin']`.
+    # Plaza answers only the site's own agents. The caller's role stays 'user' for every agent.
+    SITE_ADMINS_ACT = False
     MAILBOX_PRACTICE_ID = "mailbox"
     LEGACY_REMOVED_PRACTICE_IDS = ("chat-practice", "llm")
     REMOTE_PRACTICE_AUDIT_TABLE = "cross_agent_practice_audit"
@@ -815,6 +829,8 @@ class BaseAgent(Pit, ABC):
         
         # FastAPI App
         self.app = FastAPI(title=name)
+        from prompits.core.call_grants import refuse_malformed_hosts
+        refuse_malformed_hosts(self.app)
         
         self.practices: List[Practice] = []
         self.logger = logging.LoggerAdapter(logger, {"agent_name": self.name, "agent_port": self.port})
@@ -2256,6 +2272,27 @@ class BaseAgent(Pit, ABC):
         except Exception as e:
             self.logger.warning(f"Failed loading Plaza credentials from pool: {e}")
 
+    def _own_plaza_key(self):
+        """This agent's own key at its Plaza (prompits/core/agent_identity.py), or None: its program keeps none
+        (PROMPITS_AGENT_KEY_FOLDER isn't set), so it registers with its api_key."""
+        if not os.environ.get("PROMPITS_AGENT_KEY_FOLDER") or not self.plaza_url or not self._reuse_plaza_identity():
+            return None
+        plaza = self.plaza_url.rstrip("/")
+        held = getattr(self, "_plaza_key", None)
+        if held is None or held[0] != plaza:
+            from prompits.core.agent_identity import configured
+            held = self._plaza_key = (plaza, configured(name=self.name, plaza=plaza))
+        return held[1]
+
+    def _issued_with_api_key(self, response) -> bool:
+        """Whether Plaza has just made this agent a new one, with an id and an api_key; they are kept at once."""
+        data = response.json() if response.status_code == 200 else {}
+        if not (data.get("issued_new_identity") and data.get("agent_id") and data.get("api_key")):
+            return False
+        self.agent_id, self.api_key = data["agent_id"], data["api_key"]
+        self._save_plaza_credentials_to_pool()
+        return True
+
     def _reuse_plaza_identity(self) -> bool:
         """Internal helper to return the reuse Plaza identity."""
         meta = self.agent_card.get("meta") if isinstance(self.agent_card.get("meta"), dict) else {}
@@ -3002,19 +3039,26 @@ class BaseAgent(Pit, ABC):
         except Exception as exc:
             self.logger.warning(f"Failed persisting remote UsePractice audit row: {exc}")
 
-    def _remote_progress_context_from_content(self, content: Any) -> Dict[str, Any]:
-        """Extract an optional caller-provided progress callback context."""
+    def _remote_progress_context(self, content: Any, verified: Mapping[str, Any]) -> Dict[str, Any]:
+        """The progress events a verified caller asked for in `_progress`: what they say and who may get them.
+
+        Built only once the caller is verified, so a call refused before that sends nothing (enterprise security
+        S0). The address is still only the caller's wish: `_progress_address` decides."""
         if not isinstance(content, Mapping):
             return {}
         raw_progress = content.get("_progress")
         if not isinstance(raw_progress, Mapping):
             return {}
         callback_url = self._normalize_url(raw_progress.get("callback_url") or raw_progress.get("callbackUrl"))
-        if not callback_url.startswith(("http://", "https://")):
+        if not callback_url:
             return {}
         progress_id = str(raw_progress.get("progress_id") or raw_progress.get("progressId") or "").strip()
         return {
             "callback_url": callback_url,
+            "caller_agent_id": str(verified.get("agent_id") or ""),
+            "caller_plaza_url": self._normalize_url(verified.get("plaza_url")),
+            "caller_is_operator": verified.get("auth_mode") == "direct",
+            "caller_is_here": _FROM_THIS_COMPUTER.get(),
             "progress_id": progress_id,
             "stage": str(raw_progress.get("stage") or "snapshot").strip() or "snapshot",
             "parent_call_id": str(raw_progress.get("parent_call_id") or raw_progress.get("parentCallId") or "").strip(),
@@ -3028,23 +3072,92 @@ class BaseAgent(Pit, ABC):
             "started_perf": time.perf_counter(),
         }
 
-    def _emit_remote_progress_callback(self, progress_context: Mapping[str, Any], event: Mapping[str, Any]) -> None:
-        """Send one best-effort progress event back to the caller."""
-        callback_url = str(progress_context.get("callback_url") or "").strip()
-        if not callback_url:
-            return
+    @staticmethod
+    def _plain_http_address(value: Any) -> Optional[Tuple[str, str, int, str]]:
+        """An http(s) address as (scheme, host, port, path), or None unless it is only that: plain ASCII, no sign-in,
+        query or fragment, and no `.` or `..` in its path, however written."""
+        text = str(value or "").strip()
+        if not text.isascii() or re.search(r"[\s\\?#@\x00-\x1f\x7f]", text):
+            return None
+        try:
+            parts = urlsplit(text)
+            scheme, host, port = parts.scheme.lower(), (parts.hostname or "").lower(), parts.port
+        except ValueError:
+            return None
+        if scheme not in ("http", "https") or not host:
+            return None
+        if any(part in (".", "..") for part in re.split(r"[/\\]", unquote(parts.path))):
+            return None
+        return scheme, host, port or (443 if scheme == "https" else 80), parts.path.rstrip("/")
+
+    @staticmethod
+    def _names_this_computer(host: str) -> bool:
+        """Whether a host name or address is loopback, in any spelling a socket takes (127.1 and 2130706433 too)."""
+        name = host.rstrip(".")
+        if name == "localhost" or name.endswith(".localhost"):
+            return True
+        try:
+            address = ipaddress.ip_address(name)
+        except ValueError:
+            try:
+                address = ipaddress.ip_address(socket.inet_aton(name))
+            except OSError:
+                return False
+        address = getattr(address, "ipv4_mapped", None) or address
+        return address.is_loopback or address.is_unspecified
+
+    def _progress_address(self, progress_context: Mapping[str, Any]) -> str:
+        """Where a verified call's progress goes: the address it asked for when that is the caller's own, else "".
+
+        Its own is under the address Plaza has registered for it. The operator's programs on this computer have no
+        registration, so a loopback address is theirs. A loopback address means this computer, so it is nobody's who
+        calls from another one, whatever Plaza has registered."""
+        asked = self._plain_http_address(progress_context.get("callback_url"))
+        if asked is None:
+            return ""
+        scheme, host, port, path = asked
+        here = self._names_this_computer(host)
+        if here and not progress_context.get("caller_is_here"):
+            return ""
+        if not (here and progress_context.get("caller_is_operator")):
+            caller = str(progress_context.get("caller_agent_id") or "")
+            # Only the Plaza that verified the caller knows its address, and only this agent's own takes its token.
+            if not caller or not self.plaza_url or progress_context.get("caller_plaza_url") != self._normalize_url(self.plaza_url):
+                return ""
+            rows = self.directory_search("endpoints", ids=[caller], timeout=self.REMOTE_PROGRESS_TIMEOUT, retries=0)
+            registered = self._plain_http_address(next(
+                (row.get("address") for row in rows if str(row.get("agent_id") or "") == caller), None))
+            if registered is None or registered[:3] != asked[:3] or not path.startswith(registered[3] + "/"):
+                return ""
+        return f"{scheme}://{f'[{host}]' if ':' in host else host}:{port}{path}"
+
+    def _emit_remote_progress_callback(self, progress_context: Dict[str, Any], event: Mapping[str, Any]) -> None:
+        """Send one best-effort progress event to the verified caller's own address, after the events before it."""
         payload = {
             "progress_id": progress_context.get("progress_id") or "",
             "event": dict(event or {}),
         }
+        before = progress_context.get("last_sender")
 
         def _post_progress_callback() -> None:
+            if before is not None:
+                before.join()
             try:
-                requests.post(callback_url, json=payload, timeout=self.REMOTE_PRACTICE_REQUEST_TIMEOUT)
+                if "address" not in progress_context:
+                    progress_context["address"] = ""  # a lookup that fails is not tried again for this call
+                    progress_context["address"] = self._progress_address(progress_context)
+                    if not progress_context["address"]:
+                        self.logger.debug("Remote progress is not sent: its address is not the caller's own.")
+                if progress_context["address"]:
+                    requests.post(progress_context["address"], json=payload, timeout=self.REMOTE_PROGRESS_TIMEOUT,
+                                  allow_redirects=False)
             except Exception as exc:
                 self.logger.debug("Remote progress callback failed: %s", exc)
 
-        threading.Thread(target=_post_progress_callback, daemon=True).start()
+        # In this call's context, so the lookup is made for the account the call is for.
+        sender = threading.Thread(target=contextvars.copy_context().run, args=(_post_progress_callback,), daemon=True)
+        progress_context["last_sender"] = sender
+        sender.start()
 
     def _remote_progress_kind(self) -> str:
         """Return the generation-log kind that best describes this agent."""
@@ -3071,7 +3184,7 @@ class BaseAgent(Pit, ABC):
 
     def _emit_remote_practice_progress(
         self,
-        progress_context: Mapping[str, Any],
+        progress_context: Dict[str, Any],
         *,
         practice_id: str,
         request_id: str,
@@ -3197,10 +3310,13 @@ class BaseAgent(Pit, ABC):
         """Return normalized Plaza UI user details from verified remote caller context."""
         payload = verified or {}
         user = payload.get("user") if isinstance(payload.get("user"), dict) else {}
+        # Plaza's word on the account's email (verified, unverified or none), from its call grant or session check.
+        email_status = str(payload.get("email_status") or user.get("email_status") or "").strip().lower()
         return {
             "id": str(payload.get("user_id") or user.get("id") or "").strip(),
             "username": str(payload.get("username") or user.get("username") or "").strip(),
             "email": str(payload.get("email") or user.get("email") or "").strip().lower(),
+            "email_status": email_status if email_status in ("verified", "unverified", "none") else "",
             "display_name": str(payload.get("display_name") or user.get("display_name") or "").strip(),
             "role": str(payload.get("user_role") or user.get("role") or "").strip().lower(),
             "status": str(user.get("status") or "").strip().lower(),
@@ -3424,7 +3540,9 @@ class BaseAgent(Pit, ABC):
         return {
             "practice_id": str(practice_id or ""),
             "caller_agent_id": str(verified_payload.get("agent_id") or caller_pit_id or ""),
-            "caller_name": str(verified_payload.get("agent_name") or request.caller_agent_name or request.sender or ""),
+            # A verified caller Plaza gives no name is its id: a name the request claims never matches a rule for it.
+            "caller_name": str(verified_payload.get("agent_name") or verified_payload.get("agent_id")
+                               or request.caller_agent_name or request.sender or ""),
             "caller_address": self._normalize_url(request.caller_agent_url),
             "auth_mode": str(verified_payload.get("auth_mode") or ""),
             "plaza_url": self._normalize_url(verified_payload.get("plaza_url")),
@@ -3624,7 +3742,64 @@ class BaseAgent(Pit, ABC):
         Protocol practices such as Plaza's /register keep their own authentication.
         """
         path = path.rstrip('/') or '/'
-        return path.startswith('/pool_') or path in self.LOCAL_ONLY_PRACTICE_PATHS
+        return self._storage_path(path) or path in self.LOCAL_ONLY_PRACTICE_PATHS
+
+    @staticmethod
+    def _storage_path(path: str) -> bool:
+        """The routes that read and write this agent's own pool."""
+        return path.startswith('/pool_')
+
+    def _grant_required_path(self, path: str) -> bool:
+        """Routes that run with this agent's own authority and check no caller themselves: its mailbox, pool storage
+        and direct data-practice routes. Even from this computer they need a Plaza call grant for this agent, a
+        request Plaza signed, or the operator's direct token (enterprise agent security, S0). Pool storage takes the
+        operator's direct token only."""
+        path = path.rstrip('/') or '/'
+        return path == '/mailbox' or self._local_only_path(path)
+
+    def _plaza_request_check(self):
+        """The check that a request was signed by this agent's Plaza with its current token (plaza_request)."""
+        check = getattr(self, '_own_plaza_request_check', None)
+        if check is None:
+            from prompits.core.plaza_request import PlazaRequestCheck
+            check = self._own_plaza_request_check = PlazaRequestCheck(
+                lambda: getattr(self, 'plaza_token', None), self._own_agent_id)
+        return check
+
+    def _own_agent_id(self) -> str:
+        """This agent's Plaza id, whether an agent keeps it as a value or a method."""
+        value = getattr(self, 'agent_id', None)
+        value = value() if callable(value) else value
+        return str(value or '')
+
+    async def _granted_local_route(self, request: Request) -> bool:
+        """Whether a call to a grant-required route carries authority: see `_grant_required_path`."""
+        token = BaseAgent._extract_bearer_token(dict(request.headers))
+        if self.direct_auth_token and token and hmac.compare_digest(str(token), str(self.direct_auth_token)):
+            return True
+        if self._storage_path(self._routed_path(request)):
+            # An agent's storage holds its own Plaza credential, so no grant opens it, the owner's other agents'
+            # included: the operator only, as for the pool-* practices in /use_practice.
+            return False
+        scoped = getattr(request.state, 'scoped_call', None)
+        own = self._own_agent_id()
+        if isinstance(scoped, dict) and own and str(scoped.get('audience') or '') == own:
+            return True
+        from prompits.core.plaza_request import HEADER_SIGNATURE
+        if request.headers.get(HEADER_SIGNATURE):
+            try:
+                self._plaza_request_check().verify(request.method, self._routed_path(request), request.headers,
+                                                   await request.body())
+                return True
+            except PermissionError:
+                return False
+        return False
+
+    @staticmethod
+    def _routed_path(request: Request) -> str:
+        """The path the router serves this request by. `request.url.path` is read back from a URL made with the Host
+        header, so a check of it could be a check of another path."""
+        return str(request.scope["path"])
 
     @staticmethod
     def _is_local_request(request: Request) -> bool:
@@ -3636,10 +3811,20 @@ class BaseAgent(Pit, ABC):
     def _install_configuration_owner_guard(self):
         @self.app.middleware('http')
         async def configuration_owner_guard(request: Request, call_next):
-            if self._local_only_path(request.url.path) and not self._is_local_request(request):
+            _FROM_THIS_COMPUTER.set(self._is_local_request(request))
+            path = self._routed_path(request)
+            if self._local_only_path(path) and not self._is_local_request(request):
                 return JSONResponse({'detail': 'Call this agent through /use_practice with Plaza authorization.'},
                                     status_code=403, headers={'Cache-Control': 'no-store'})
-            if self._configuration_owner_required(request.url.path, request.method):
+            if self._grant_required_path(path) and request.method != 'OPTIONS' \
+                    and not await self._granted_local_route(request):
+                # 401 when the call carries no credential at all, 403 when the one it carries does not hold.
+                from prompits.core.plaza_request import HEADER_SIGNATURE
+                presented = request.headers.get('authorization') or request.headers.get(HEADER_SIGNATURE)
+                return JSONResponse({'detail': 'This route needs a Plaza call grant for this agent, even from this '
+                                               'computer. Call it through /use_practice.'},
+                                    status_code=403 if presented else 401, headers={'Cache-Control': 'no-store'})
+            if self._configuration_owner_required(path, request.method):
                 try:
                     await self._authorize_shared_agent_settings_write(request)
                 except HTTPException as exc:
@@ -3994,14 +4179,6 @@ class BaseAgent(Pit, ABC):
         async def use_practice(practice_id: str, request: PracticeInvocationRequest):
             """Route handler for POST /use_practice/{practice_id}."""
             request_id = str(request.request_id or uuid.uuid4())
-            progress_context = self._remote_progress_context_from_content(request.content)
-            self._emit_remote_practice_progress(
-                progress_context,
-                practice_id=practice_id,
-                request_id=request_id,
-                status="running",
-                detail="Remote practice request received.",
-            )
             self.logger.debug(
                 f"Received remote UsePractice request for '{practice_id}' "
                 f"from '{request.sender}' to '{request.receiver}'"
@@ -4034,16 +4211,6 @@ class BaseAgent(Pit, ABC):
                     error=str(exc.detail or ""),
                     metadata={"caller_protocol_version": str(request.caller_protocol_version or "legacy")},
                 )
-                self._emit_remote_practice_progress(
-                    progress_context,
-                    practice_id=practice_id,
-                    request_id=request_id,
-                    status="protocol_rejected",
-                    ok=False,
-                    detail="Caller protocol version is incompatible.",
-                    error=str(exc.detail or ""),
-                    ended=True,
-                )
                 raise
             try:
                 verified = await self._verify_remote_caller(
@@ -4074,17 +4241,17 @@ class BaseAgent(Pit, ABC):
                     status_code=exc.status_code,
                     error=str(exc.detail or ""),
                 )
-                self._emit_remote_practice_progress(
-                    progress_context,
-                    practice_id=practice_id,
-                    request_id=request_id,
-                    status="verification_failed",
-                    ok=False,
-                    detail="Caller verification failed.",
-                    error=str(exc.detail or ""),
-                    ended=True,
-                )
                 raise
+
+            # Only now: a call refused above names an address its caller never proved it may use, so it sends nothing.
+            progress_context = self._remote_progress_context(request.content, verified)
+            self._emit_remote_practice_progress(
+                progress_context,
+                practice_id=practice_id,
+                request_id=request_id,
+                status="running",
+                detail="Remote practice request received.",
+            )
 
             if practice_id.startswith("pool-") and verified.get("auth_mode") != "direct":
                 # Pool operations read and write this agent's own storage; they are not practices for other agents.
@@ -4373,10 +4540,15 @@ class BaseAgent(Pit, ABC):
                 # step on a refund, as delivered (2026-12-14). A captured run still pays every started step.
                 refused = (bool(payment_scope_context) and not generic_payment and delivered_entry is None
                            and refused_result(result))
+                # What the work used, for a price that depends on it (partial capture): Plaza pays that, at most the
+                # scope's quoted maximum, and returns the rest to the payer. None charges the whole maximum.
+                used_points = (self._payment_scope_used_points(payment_scope_context, practice_id, request.content, result)
+                               if payment_scope_context and not refused else None)
                 if refused:
                     self.logger.info("Remote UsePractice '%s' refused; its payment scope is not recorded delivered.", practice_id)
                 elif payment_scope_context and not settles_on_capture and (generic_payment or self.remote_practice_billing.get("complete_scope_on_success", True)):
-                    completion = {"billing_context": payment_scope_context, "practice_id": practice_id, "request_id": request_id}
+                    completion = {"billing_context": payment_scope_context, "practice_id": practice_id, "request_id": request_id,
+                                  "points": used_points}
                     if generic_payment:
                         completion["result"] = result
                     await self._complete_remote_practice_payment_scope(**completion)
@@ -4384,7 +4556,8 @@ class BaseAgent(Pit, ABC):
                     # The result is released only once Plaza confirms this scope delivered, so a refund instead of a
                     # capture still pays the work. Until then it is held for a retry with the same scope.
                     self._hold_delivery_result(payment_scope_context, practice_id, request.content, result)
-                    await self._acknowledge_payment_scope_delivery(payment_scope_context, request_id, practice_id)
+                    await self._acknowledge_payment_scope_delivery(payment_scope_context, request_id, practice_id,
+                                                                   points=used_points)
             except HTTPException as exc:
                 self._record_remote_practice_audit(
                     request_id=request_id,
@@ -4637,6 +4810,7 @@ class BaseAgent(Pit, ABC):
 
             try:
                 attempt = 0
+                issued = None
                 while True:
                     has_stored_creds = bool(self.agent_id and self.api_key)
                     if has_stored_creds and self._credential_retry_after > time.time():
@@ -4657,12 +4831,22 @@ class BaseAgent(Pit, ABC):
                         api_key=self.api_key if has_stored_creds else None,
                         accepts_inbound_from_plaza=self.agent_card.get("accepts_inbound_from_plaza"),
                     )
-                    response = self._plaza_post(
-                        "/register",
-                        json=payload,
-                        retries=request_retries,
-                        timeout=request_timeout,
-                    )
+                    own_key = self._own_plaza_key()
+                    if own_key is None:
+                        response = self._plaza_post(
+                            "/register",
+                            json=payload,
+                            retries=request_retries,
+                            timeout=request_timeout,
+                        )
+                    else:
+                        response = own_key.run(own_key.registration(payload), lambda path, body: self._plaza_post(
+                            path, json=body, retries=request_retries, timeout=request_timeout))
+                        if issued is None and self._issued_with_api_key(response):
+                            issued = response  # a new agent: register once more, to tie its key to the id it just got
+                            continue
+                        if issued is not None and response.status_code != 200:
+                            response = issued  # it is registered; its key follows the next time
                     if response.status_code == 401 and has_stored_creds:
                         self.plaza_token = None
                         self.token_expires_at = 0.0
@@ -4681,9 +4865,12 @@ class BaseAgent(Pit, ABC):
                     data = response.json()
                     self.plaza_token = data.get("token")
                     self._plaza_registered_agent_name = str(payload.get("agent_name") or self.name)
+                    self._plaza_registered_address = str(payload.get("address") or "")
                     self.token_expires_at = time.time() + data.get("expires_in", 3600)
+                    same_agent = data.get("agent_id", self.agent_id) == self.agent_id
                     self.agent_id = data.get("agent_id", self.agent_id)
-                    self.api_key = data.get("api_key", self.api_key)
+                    # An agent that proved its own key is sent none; the one it had is its way back.
+                    self.api_key = data.get("api_key", self.api_key if same_agent else None)
                     self.agent_card["agent_id"] = self.agent_id
                     self._refresh_pit_address()
                     self._save_plaza_credentials_to_pool()
@@ -4718,11 +4905,15 @@ class BaseAgent(Pit, ABC):
             
         if time.time() > (self.token_expires_at - 60):
             try:
-                response = self._plaza_post(
-                    "/renew",
-                    json={"agent_name": getattr(self, "_plaza_registered_agent_name", self.name), "expires_in": 3600},
-                    headers={"Authorization": f"Bearer {self.plaza_token}"},
-                )
+                payload = {"agent_name": getattr(self, "_plaza_registered_agent_name", self.name), "expires_in": 3600}
+                headers = {"Authorization": f"Bearer {self.plaza_token}"}
+                own_key = (getattr(self, "_plaza_key", None) or (None, None))[1]  # the one it registered with
+                if own_key is None:
+                    response = self._plaza_post("/renew", json=payload, headers=headers)
+                else:
+                    response = own_key.run(
+                        own_key.renewal(payload, address=getattr(self, "_plaza_registered_address", ""), card=self.agent_card),
+                        lambda path, body: self._plaza_post(path, json=body, headers=headers if path == "/renew" else None))
                 if response.status_code == 200:
                     data = response.json()
                     self.plaza_token = data.get("token")
@@ -4797,12 +4988,18 @@ class BaseAgent(Pit, ABC):
             
             if practice_info and "path" in practice_info:
                 endpoint = practice_info["path"]
-                resp = requests.post(f"{target_url}{endpoint}", json=payload, timeout=self.REMOTE_PRACTICE_REQUEST_TIMEOUT, headers=trace_headers())
             elif has_mailbox:
-                resp = requests.post(f"{target_url}/mailbox", json=payload, timeout=self.REMOTE_PRACTICE_REQUEST_TIMEOUT, headers=trace_headers())
+                endpoint = "/mailbox"
             else:
                 self.logger.error(f"Agent {receiver_addr} has no communication practice or mailbox endpoint.")
                 return False
+            # The receiver takes it only with a Plaza call grant for this exact message (S0).
+            grant = self._message_call_grant(str(target_card.get("agent_id") or ""), endpoint, payload)
+            if not grant:
+                self.logger.error(f"Plaza gave no call grant for a message to {receiver_addr}.")
+                return False
+            resp = requests.post(f"{target_url}{endpoint}", json=payload, timeout=self.REMOTE_PRACTICE_REQUEST_TIMEOUT,
+                                 headers={**trace_headers(), "Authorization": "Bearer " + grant})
                 
             if resp.status_code == 200:
                 try:
@@ -4813,6 +5010,27 @@ class BaseAgent(Pit, ABC):
         except Exception as e:
             self.logger.error(f"Failed to send message to {target_url}: {e}")
             return False
+
+    def _message_call_grant(self, audience: str, path: str, payload: Dict[str, Any]) -> Optional[str]:
+        """A Plaza call grant for one message to `audience`'s `path`; None when Plaza gives none. Its operation is the one
+        the receiver names when it redeems the grant, never the message's own type."""
+        if not self.plaza_url or not audience:
+            return None
+        from prompits.core.call_grants import binding, request_operation
+        try:
+            headers = self._ensure_token_valid()
+            token = self._extract_bearer_token(headers)
+            response = self._plaza_request('post', '/api/call-grants', headers={
+                'X-Agent-Token': token or '', 'Authorization': 'Bearer ' + (token or '')},
+                json={'audience': audience, 'binding': binding('POST', path, payload),
+                      'operation': request_operation(path, payload)},
+                timeout=10, retries=0)
+        except Exception as exc:
+            self.logger.warning(f"Call grant for a message failed: {exc}")
+            return None
+        if response.status_code != 200:
+            return None
+        return str((response.json() or {}).get('token') or '') or None
 
     def stop_plaza(self) -> None:
         """Stop talking to Plaza as the agent stops for now: no more heartbeats, reconnects or registrations, and its
@@ -5487,6 +5705,20 @@ class BaseAgent(Pit, ABC):
             return payload["result"]
         return payload
 
+    # Practices whose content gets the verified caller as `_caller`. Every other practice gets none: a `_caller` the
+    # caller wrote itself is dropped from every practice's content (enterprise agent security, S0).
+    VERIFIED_CALLER_PRACTICES = frozenset({"get_pulse_data"})
+
+    @staticmethod
+    def _without_caller_claims(content: Dict[str, Any]) -> Dict[str, Any]:
+        """The content without any `_caller` the caller wrote, at the top or in `input_data` and `params`."""
+        cleaned = {key: value for key, value in content.items() if key != "_caller"}
+        for key in ("input_data", "params"):
+            value = cleaned.get(key)
+            if isinstance(value, dict) and "_caller" in value:
+                cleaned[key] = {k: v for k, v in value.items() if k != "_caller"}
+        return cleaned
+
     def _inject_remote_caller_context_for_practice(
         self,
         *,
@@ -5495,15 +5727,23 @@ class BaseAgent(Pit, ABC):
         request: PracticeInvocationRequest,
         verified: Dict[str, Any],
     ) -> Any:
-        """Internal helper for inject remote caller context for the practice."""
-        if practice_id != "get_pulse_data" or not isinstance(content, dict):
+        """Replace any caller-written `_caller` with the verified caller, for the practices that read it."""
+        if not isinstance(content, dict):
+            return content
+        content = self._without_caller_claims(content)
+        if practice_id not in self.VERIFIED_CALLER_PRACTICES:
             return content
 
         caller_pit_address = self._coerce_pit_address(request.caller_agent_address)
+        verified_agent_id = str(verified.get("agent_id") or "")
+        # The address in the body is the caller's own claim: it describes the caller only when it names the verified id.
+        if caller_pit_address and caller_pit_address.pit_id != verified_agent_id:
+            caller_pit_address = None
         caller_pit_id = caller_pit_address.pit_id if caller_pit_address else ""
         caller_context = {
-            "agent_id": str(verified.get("agent_id") or caller_pit_id or ""),
-            "agent_name": str(verified.get("agent_name") or request.sender or ""),
+            "agent_id": verified_agent_id,
+            # A name Plaza gives the caller, else its id: never the sender the request names (`sender` below).
+            "agent_name": str(verified.get("agent_name") or verified_agent_id),
             "pit_id": str(caller_pit_id or ""),
             "pit_address": caller_pit_address.to_dict() if caller_pit_address else {},
             "plaza_url": str(verified.get("plaza_url") or ""),
@@ -5515,6 +5755,8 @@ class BaseAgent(Pit, ABC):
         user_context = self._verified_user_from_context(verified)
         if user_context.get("id"):
             caller_context["user"] = user_context
+            if verified.get("site_admin") is True:  # only an agent that asks Plaza (SITE_ADMINS_ACT)
+                caller_context["site_admin"] = True
         if verified.get("parent_agent_id"):  # a child agent's call (prompits/core/child_agents.py)
             caller_context.update(parent_agent_id=str(verified["parent_agent_id"]),
                                   parent_agent_name=str(verified.get("parent_agent_name") or ""), child=True)
@@ -5823,7 +6065,38 @@ class BaseAgent(Pit, ABC):
             raise HTTPException(status_code=409, detail="This payment scope was already used for another request")
         return entry
 
-    async def _acknowledge_payment_scope_delivery(self, context: Mapping[str, Any], request_id: str, practice_id: str) -> Dict[str, Any]:
+    def payment_scope_used_points(self, practice_id: str, content: Any, result: Any) -> Optional[int]:
+        """The points a paid call actually used, when its price depends on the work (such as the tokens an LLM used).
+
+        A caller reserves the quoted maximum; Plaza pays what this names, never more than that maximum, and returns the
+        rest to the caller (partial capture). None, the default, charges the whole maximum. An agent whose quotes are
+        a maximum overrides this.
+        """
+        return None
+
+    def _payment_scope_used_points(self, context: Mapping[str, Any], practice_id: str, content: Any, result: Any) -> Optional[int]:
+        """What this scope's work used, from `payment_scope_used_points`, within 0 and the scope's maximum."""
+        try:
+            used = self.payment_scope_used_points(practice_id, content, result)
+        except Exception as exc:
+            # The caller agreed to the maximum, so a failure to count the work charges that, never more.
+            self.logger.warning(f"Could not count the points '{practice_id}' used; its scope's maximum is due: {exc}")
+            return None
+        if used is None or isinstance(used, bool):
+            return None
+        try:
+            used = int(used)
+        except (TypeError, ValueError):
+            return None
+        verified = context.get("verified") if isinstance(context.get("verified"), Mapping) else {}
+        scope = verified.get("scope") if isinstance(verified.get("scope"), Mapping) else {}
+        most = scope.get("max_points")
+        if type(most) is int and most >= 0:
+            used = min(used, most)
+        return max(used, 0)
+
+    async def _acknowledge_payment_scope_delivery(self, context: Mapping[str, Any], request_id: str, practice_id: str,
+                                                  points: Optional[int] = None) -> Dict[str, Any]:
         """Record this scope's delivery at Plaza and return only once Plaza confirms the same scope recorded or paid.
 
         Transient failures are retried with backoff. If Plaza still has not confirmed, the call fails with a retryable
@@ -5836,7 +6109,8 @@ class BaseAgent(Pit, ABC):
             return {}
         plaza_url = self._normalize_url(context.get("plaza_url") or self.plaza_url)
         payload = {"scope_token": scope_token, "scope_id": scope_id, "request_id": request_id,
-                   "agent_id": str(self.agent_id or ""), "metadata": {"practice_id": practice_id}}
+                   "agent_id": str(self.agent_id or ""), "metadata": {"practice_id": practice_id},
+                   **({"points": points} if points is not None else {})}
         attempts = max(int(self._delivery_billing_setting("delivery_ack_attempts", self.DELIVERY_ACK_ATTEMPTS)), 1)
         backoff = max(float(self._delivery_billing_setting("delivery_ack_backoff_seconds", self.DELIVERY_ACK_BACKOFF_SECONDS)), 0.0)
         last_problem = ""
@@ -5947,12 +6221,14 @@ class BaseAgent(Pit, ABC):
         practice_id: str,
         request_id: str,
         result: Any = None,
+        points: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Complete a verified Plaza payment scope after successful execution."""
+        """Complete a verified Plaza payment scope after successful execution, paying `points` when the work named
+        what it used (at most the scope's maximum), else the whole maximum."""
         if not billing_context:
             return {}
         if billing_context.get("protocol") == "agent-payment/1":
-            return await self._generic_payment_adapter().complete(billing_context, result)
+            return await self._generic_payment_adapter().complete(billing_context, result, points=points)
         scope_id = str(billing_context.get("scope_id") or "").strip()
         scope_token = str(billing_context.get("scope_token") or "").strip()
         plaza_url = self._normalize_url(billing_context.get("plaza_url") or self.plaza_url)
@@ -5966,6 +6242,7 @@ class BaseAgent(Pit, ABC):
                 "agent_id": str(self.agent_id or ""),
                 "agent_name": str(self.name or ""),
             },
+            **({"points": points} if points is not None else {}),
         }
         response = await self._plaza_request_async(
             "post",
@@ -5983,13 +6260,25 @@ class BaseAgent(Pit, ABC):
             raise HTTPException(status_code=response.status_code, detail=detail)
         return response.json() if response.content else {}
 
+    def _own_plaza_headers(self, plaza_url: str) -> Optional[Dict[str, str]]:
+        """This agent's own Plaza token, for a question its Plaza answers only to a registered agent; None for any
+        other Plaza, which never sees that token."""
+        token = str(getattr(self, "plaza_token", None) or "")
+        own = self._normalize_url(self.plaza_url)
+        return {"Authorization": f"Bearer {token}"} if token and own and self._normalize_url(plaza_url) == own else None
+
     async def _verify_plaza_user_token(
         self,
         *,
         caller_user_token: str,
         preferred_plaza_url: Optional[str] = None,
+        presented_by: str = "",
     ) -> Dict[str, Any]:
-        """Verify a Plaza UI user token against trusted Plazas."""
+        """Verify a Plaza UI user token against trusted Plazas.
+
+        `presented_by` is the agent this agent verified as the caller. Plaza takes an owner's delegation key only from
+        an agent that registered through it (prompits/core/delegation_keys.py), so it is checked for that caller, and
+        Plaza answers only this agent, by its own token, when it has the same owner."""
         token = str(caller_user_token or "").strip()
         from prompits.core.call_grants import PREFIX, verified_context
         if token.startswith(PREFIX): return verified_context()
@@ -6011,6 +6300,7 @@ class BaseAgent(Pit, ABC):
                 "user_id": user_id,
                 "username": str(auth_payload.get("username") or user.get("username") or "").strip(),
                 "email": str(auth_payload.get("email") or user.get("email") or "").strip().lower(),
+                "email_status": str(auth_payload.get("email_status") or "").strip().lower(),
                 "display_name": str(auth_payload.get("display_name") or user.get("display_name") or "").strip(),
                 "user_role": str(auth_payload.get("role") or user.get("role") or "").strip().lower(),
                 "user_auth_mode": auth_mode,
@@ -6024,6 +6314,7 @@ class BaseAgent(Pit, ABC):
             }
 
         configured_ui_agent_keys = set(self._configured_ui_agent_keys())
+        presenter = str(presented_by or "").strip()
         for plaza_url in plazas:
             cached = self._get_cached_plaza_verification(
                 "_plaza_user_verification_cache",
@@ -6031,6 +6322,7 @@ class BaseAgent(Pit, ABC):
                 plaza_url=plaza_url,
                 token=token,
                 ttl_seconds=self.PLAZA_USER_VERIFICATION_CACHE_TTL,
+                subject_id=presenter,
             )
             if cached and not token.startswith('pc-access-'):
                 # Delegated client grants can be revoked independently of the
@@ -6080,6 +6372,7 @@ class BaseAgent(Pit, ABC):
                             plaza_url=plaza_url,
                             token=token,
                             payload=verified_user,
+                            subject_id=presenter,
                         )
                         return verified_user
                     continue
@@ -6089,7 +6382,8 @@ class BaseAgent(Pit, ABC):
                         "post",
                         "/api/ui_agent_keys/authenticate",
                         plaza_url=plaza_url,
-                        json={"secret": token},
+                        headers=self._own_plaza_headers(plaza_url),
+                        json={"secret": token, **({"agent_id": presenter} if presenter else {})},
                     )
                 except Exception as exc:
                     logger.debug(
@@ -6121,10 +6415,103 @@ class BaseAgent(Pit, ABC):
                         plaza_url=plaza_url,
                         token=token,
                         payload=verified_user,
+                        subject_id=presenter,
                     )
                     return verified_user
 
         raise HTTPException(status_code=401, detail="Caller Plaza user verification failed")
+
+    async def _authenticate_agent_token_at_plazas(self, pit_id: str, token: str, plazas) -> Optional[Dict[str, Any]]:
+        """The agent identity a trusted Plaza confirms for `token`, when it is `pit_id`'s; None otherwise."""
+        for plaza_url in plazas:
+            cached = self._get_cached_plaza_verification(
+                "_plaza_agent_verification_cache",
+                scope="agent",
+                plaza_url=plaza_url,
+                token=token,
+                subject_id=str(pit_id),
+                ttl_seconds=self.PLAZA_AGENT_VERIFICATION_CACHE_TTL,
+            )
+            if cached:
+                return cached
+            try:
+                response = await self._plaza_request_async(
+                    "post",
+                    "/authenticate",
+                    plaza_url=plaza_url,
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+            except Exception as exc:
+                logger.debug(
+                    f"[{self.name}] Failed caller verification against Plaza '{plaza_url}' "
+                    f"for '{pit_id}': {exc}"
+                )
+                continue
+
+            if response.status_code != 200:
+                logger.debug(
+                    f"[{self.name}] Plaza '{plaza_url}' rejected caller "
+                    f"'{pit_id}' with status {response.status_code}"
+                )
+                continue
+
+            auth_payload = response.json() if response.content else {}
+            subject_type = str(auth_payload.get("subject_type") or "").strip().lower()
+            if subject_type and subject_type != "agent":
+                continue
+            authenticated_agent_id = str(auth_payload.get("agent_id") or "")
+            if authenticated_agent_id != str(pit_id):
+                logger.warning(
+                    f"[{self.name}] Caller verification mismatch: Plaza '{plaza_url}' authenticated "
+                    f"'{authenticated_agent_id}' but request claimed '{pit_id}'."
+                )
+                continue
+
+            logger.debug(
+                f"[{self.name}] Verified remote caller '{pit_id}' through Plaza '{plaza_url}'."
+            )
+            verified = {
+                "agent_id": authenticated_agent_id,
+                "agent_name": auth_payload.get("agent_name"),
+                "plaza_url": plaza_url,
+                "auth_mode": "plaza",
+            }
+            self._set_cached_plaza_verification(
+                "_plaza_agent_verification_cache",
+                scope="agent",
+                plaza_url=plaza_url,
+                token=token,
+                subject_id=authenticated_agent_id,
+                payload=verified,
+            )
+            return verified
+        return None
+
+    async def _direct_caller_identity(self, pit_id: str, token: Optional[str]) -> Dict[str, Any]:
+        """The agent a direct-token caller is, proved by its Plaza agent token; {} when it presents none that verifies.
+
+        A Plaza checks the token itself; any other agent asks its trusted Plazas. A verified token for another agent
+        than the address in the body names is refused."""
+        token = str(token or "")
+        if not token or token.startswith("pc-call-"):
+            return {}
+        identity: Optional[Dict[str, Any]] = None
+        practice_lookup = getattr(self, "_get_plaza_practice", None)
+        state = getattr(practice_lookup(), "state", None) if callable(practice_lookup) else None
+        if state is not None and callable(getattr(state, "token_record", None)):
+            record = state.token_record(token)
+            if record and float(record.get("expires_at") or 0) > time.time():
+                agent_id, name = str(record.get("agent_id") or ""), str(record.get("agent_name") or "")
+                # Names are not unique: only a name Plaza's name map gives this agent (plaza_call_grants.proved_name).
+                held = (getattr(state, "agent_ids", None) or {}).get(name) == agent_id
+                identity = {"agent_id": agent_id, "agent_name": name if held else "", "plaza_url": None}
+        else:
+            identity = await self._authenticate_agent_token_at_plazas(pit_id, token, self._resolve_trusted_plaza_urls())
+        if not identity or not identity.get("agent_id"):
+            return {}
+        if str(identity["agent_id"]) != str(pit_id):
+            raise HTTPException(status_code=403, detail="Caller identity mismatch.")
+        return identity
 
     async def _verify_remote_caller(
         self,
@@ -6150,84 +6537,25 @@ class BaseAgent(Pit, ABC):
 
         verified: Optional[Dict[str, Any]] = None
 
-        if self.direct_auth_token and caller_direct_token == self.direct_auth_token:
-            logger.debug(
-                f"[{self.name}] Verified remote caller '{caller_pit_address.pit_id}' "
-                "through direct shared token."
-            )
+        if self.direct_auth_token and caller_direct_token and hmac.compare_digest(
+                str(caller_direct_token), str(self.direct_auth_token)):
+            # The shared token proves only that the caller is this deployment's operator. Who the caller is comes from
+            # its Plaza agent token, never the address in the body; without one it is an operator with no agent
+            # identity (enterprise agent security, S0, until S2 replaces the shared token).
+            identity = await self._direct_caller_identity(str(caller_pit_address.pit_id), caller_plaza_token)
+            logger.debug(f"[{self.name}] Verified remote caller through the direct shared token "
+                         f"({'agent ' + identity['agent_id'] if identity.get('agent_id') else 'no agent identity'}).")
             verified = {
-                "agent_id": str(caller_pit_address.pit_id),
-                "agent_name": None,
-                "plaza_url": None,
+                "agent_id": str(identity.get("agent_id") or ""),
+                "agent_name": identity.get("agent_name"),
+                "plaza_url": identity.get("plaza_url"),
                 "auth_mode": "direct",
             }
 
         if verified is None and caller_plaza_token:
             plazas = self._resolve_trusted_plaza_urls()
-
-            for plaza_url in plazas:
-                cached = self._get_cached_plaza_verification(
-                    "_plaza_agent_verification_cache",
-                    scope="agent",
-                    plaza_url=plaza_url,
-                    token=caller_plaza_token,
-                    subject_id=str(caller_pit_address.pit_id),
-                    ttl_seconds=self.PLAZA_AGENT_VERIFICATION_CACHE_TTL,
-                )
-                if cached:
-                    verified = cached
-                    break
-                try:
-                    response = await self._plaza_request_async(
-                        "post",
-                        "/authenticate",
-                        plaza_url=plaza_url,
-                        headers={"Authorization": f"Bearer {caller_plaza_token}"},
-                    )
-                except Exception as exc:
-                    logger.debug(
-                        f"[{self.name}] Failed caller verification against Plaza '{plaza_url}' "
-                        f"for '{caller_pit_address.pit_id}': {exc}"
-                    )
-                    continue
-
-                if response.status_code != 200:
-                    logger.debug(
-                        f"[{self.name}] Plaza '{plaza_url}' rejected caller "
-                        f"'{caller_pit_address.pit_id}' with status {response.status_code}"
-                    )
-                    continue
-
-                auth_payload = response.json() if response.content else {}
-                subject_type = str(auth_payload.get("subject_type") or "").strip().lower()
-                if subject_type and subject_type != "agent":
-                    continue
-                authenticated_agent_id = str(auth_payload.get("agent_id") or "")
-                if authenticated_agent_id != str(caller_pit_address.pit_id):
-                    logger.warning(
-                        f"[{self.name}] Caller verification mismatch: Plaza '{plaza_url}' authenticated "
-                        f"'{authenticated_agent_id}' but request claimed '{caller_pit_address.pit_id}'."
-                    )
-                    continue
-
-                logger.debug(
-                    f"[{self.name}] Verified remote caller '{caller_pit_address.pit_id}' through Plaza '{plaza_url}'."
-                )
-                verified = {
-                    "agent_id": authenticated_agent_id,
-                    "agent_name": auth_payload.get("agent_name"),
-                    "plaza_url": plaza_url,
-                    "auth_mode": "plaza",
-                }
-                self._set_cached_plaza_verification(
-                    "_plaza_agent_verification_cache",
-                    scope="agent",
-                    plaza_url=plaza_url,
-                    token=caller_plaza_token,
-                    subject_id=authenticated_agent_id,
-                    payload=verified,
-                )
-                break
+            verified = await self._authenticate_agent_token_at_plazas(
+                str(caller_pit_address.pit_id), caller_plaza_token, plazas)
 
             if not plazas:
                 logger.warning(
@@ -6266,6 +6594,7 @@ class BaseAgent(Pit, ABC):
             user_verified = await self._verify_plaza_user_token(
                 caller_user_token=caller_user_token,
                 preferred_plaza_url=verified.get("plaza_url"),
+                presented_by=str(verified.get("agent_id") or ""),
             )
             verified.update(user_verified)
 

@@ -564,7 +564,10 @@ dialog.window-chooser::backdrop {background:#050a10a6;}
 [data-account-delete-status] a {color:var(--accent,#e0b577);text-decoration:underline;text-underline-offset:2px;}
 /* Settings → AI apps: apps outside this computer (ai-apps.js) */
 .ai-remote{display:grid;gap:8px;min-width:0}.ai-remote [role=alert]{color:var(--red)}
-.ai-remote-address,.ai-remote-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.ai-remote-address input{flex:1 1 260px;font-family:var(--mono);font-size:11px}.ai-remote-confirm p{flex:1 1 260px}
+.ai-remote>p,.ai-remote-code>p{margin:0!important}.ai-remote a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.ai-remote-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.ai-remote-row input{flex:1 1 260px;font-family:var(--mono);font-size:12px}
+.ai-remote-code{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:6px}
+.ai-remote-letters{font:600 24px/1.2 var(--mono);letter-spacing:.09em;user-select:all;-webkit-user-select:all}
 .ai-remote summary{cursor:pointer;font-size:12px;padding:4px 0}.ai-remote details>p{margin:0 0 6px!important}
 .scheduled-runs.ai-remote-log td:last-child{text-align:left}.ai-remote-log td{overflow-wrap:anywhere}

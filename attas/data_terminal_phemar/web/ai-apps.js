@@ -4,9 +4,11 @@
 // AI apps holds the points AI apps may spend per day, the apps this account allowed (each with Revoke), and the apps
 // only other accounts allowed (each with Allow for this account). An app never adds an account itself. The Terminal
 // decides nothing an app does beyond this.
-// An app outside this computer signs in at the account's own address on its Plaza (remote_link.py), once the person turns
-// that on here. It asks on the same card, which then says so, and has its own list, Revoke and record of use below.
-import {ui as html,label,t} from './i18n.js';
+// An app outside this computer connects through its Plaza (remote_link.py). Connect opens one the site knows, such as
+// Claude, with everything filled in; any other app gets the site's one address and a short code to type on Plaza's page.
+// The person allows it on that page, and a window here then says so once, with Revoke. Its list, Revoke and record of
+// use are below. Release 0.3 doesn't offer it yet (REMOTE_OFFERED).
+import {currentLocale,ui as html,label,t} from './i18n.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // `asks`: whether this page asks (polls sign-in requests, shows the Allow card). The Terminal's own page does, and a
 // Retis Window only while it is the window in front, so the card is where the person looks and no window behind
@@ -17,7 +19,7 @@ let api,signedIn=()=>false,asks=()=>true,preferences=()=>({}),approvals=[],elsew
 // often, and flags its tab title, so the person can find the window that asks.
 export const VISIBLE_MS=3000,HIDDEN_MS=15000;
 let checked=-Infinity,flagged=null;
-const refusedAnswers=new Map();  // a request → why Plaza didn't take the person's Allow; the card asks again with it
+const refusedAnswers=new Map();  // an allowed app → why Revoke or OK on its card wasn't taken; the card says it
 
 const time=value=>value?new Date(value*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):label('Never');
 const address=()=>location.origin+'/mcp';
@@ -61,35 +63,56 @@ async function load(){
  finally{loaded=true;paint();}
 }
 
-// --- AI apps outside this computer: the switch, this account's address, its apps, and what they used ----------------------------
-// `remote`, `apps` and `log` are null until this Terminal answered; `busy` names what the person just asked for.
-const fresh=()=>({remote:null,apps:null,log:null,error:'',note:'',busy:'',since:Date.now(),asked:Date.now(),confirming:false,logOpen:false,copied:false});
+// --- AI apps outside this computer: connecting one, those allowed, and what they used -------------------------------------------
+// `remote`, `apps` and `log` are null until this Terminal answered; `busy` names what the person just asked for. `code` is
+// the one to type ({code, address, until}), and `page` the page to open when the browser blocked its tab.
+const fresh=()=>({remote:null,apps:null,connects:[],log:null,error:'',note:'',busy:'',since:Date.now(),asked:Date.now(),logOpen:false,code:null,copied:false,page:'',expecting:0});
 const OUTCOMES={done:'Done',failed:'Failed',refused:'Refused',stopped:'Stopped',running:'Running'};
 let outside=fresh(),remoteTimer=null,remoteTick=null;
+// Release 0.4 offers it, once it passed its checks with Claude on the web (Alvin, 2026-12-25: "move this to 0.4", then
+// "Hide it"). Until then Settings shows this section only to an account that already uses it, to see what its apps used,
+// revoke them and turn it off, and connects no new app.
+export const REMOTE_OFFERED=false;
+let remoteOffered=REMOTE_OFFERED;
+const remoteShown=()=>remoteOffered||!!(outside.remote?.on||outside.remote?.used||outside.apps?.length);
 const seconds=since=>Math.max(0,Math.floor((Date.now()-since)/1000));
 const waitingFor=(key,since)=>html`<p class="muted" role="status">${label(key,seconds(since))}</p>`;
-const onScreen=()=>document.querySelectorAll('[data-ai-remote]');
+// The panel has a marker of its own: its buttons carry `data-ai-remote`, and a query they match draws the panel into them.
+const onScreen=()=>document.querySelectorAll('[data-ai-remote-panel]');
+const press=(act,kind,words,more='')=>html`<button type="button" class="${kind}" data-ai-remote="${act}" ${more} ${outside.busy?'disabled':''}>${words}</button>`;
 
 function remoteHTML(){
- const {remote,apps,log,error,busy}=outside,problem=error?html`<p role="alert">${label(error)}</p>`:'';
- if(!remote)return problem||waitingFor('Loading… {0} s',outside.asked);
- const {on,connected,available,address}=remote;
- let out=html`<label><input type="checkbox" data-ai-remote-switch ${on?'checked':''} ${busy||!available&&!on?'disabled':''}><span>${label('AI apps outside this computer can use this account\'s Terminal windows')}</span></label>`;
- out+=html`<p class="muted">${remote.reason?label(remote.reason):label('Each app needs your Allow here. Retis\'s servers carry the apps\' requests and answers.')}</p>`;
- if(busy==='switch')out+=waitingFor(on?'Connecting… {0} s':'Turning off… {0} s',outside.since);
- else if(on&&!connected)out+=waitingFor('Connecting… {0} s',outside.since)+(remote.problem?html`<p role="alert">${label(remote.problem)}</p>`:'');
- if(on&&address){
-  out+=html`<div class="ai-remote-address"><input readonly value="${esc(address)}" aria-label="${esc(t('Address for this account'))}" data-ai-remote-address><button type="button" class="button subtle" data-ai-remote="copy">${label(outside.copied?'Copied':'Copy')}</button><button type="button" class="button subtle" data-ai-remote="replace" ${busy||!connected?'disabled':''}>${label('Replace')}</button></div>`;
-  out+=busy==='replace'?waitingFor('Replacing… {0} s',outside.since):outside.confirming?html`<div class="ai-remote-confirm" role="alertdialog"><p>${label('The address above stops, and every app below must be allowed again.')}</p><button type="button" class="button subtle" data-ai-remote="keep">${label('Cancel')}</button><button type="button" class="button primary" data-ai-remote="replace-now">${label('Replace address')}</button></div>`
-   :html`<p class="muted">${label('Give an app this address as its MCP server. It asks you here when it signs in.')}</p>`;
- }
+ const {remote,apps,connects,log,error,busy,page}=outside,problem=error?html`<p role="alert">${label(error)}</p>`:'';
+ if(!remote||!remote.reason&&apps===null&&!error)return problem||waitingFor('Loading… {0} s',outside.asked);
+ const {on,connected,reason,used}=remote,record=on||used?html`<details data-ai-remote-log ${outside.logOpen?'open':''}><summary>${label('What they used')}</summary>${outside.logOpen?logHTML(log):''}</details>`:'';
+ if(reason)return html`<p class="muted">${label(reason)}</p>`+problem+record;
+ let out=html`<p class="muted">${label('Each app needs your Allow. Retis\'s servers carry the apps\' requests and answers.')}</p>`;
+ if(remoteOffered)out+=html`<div class="ai-remote-row">${connects.map(app=>press('connect','button primary',label('Connect {0}',app.name)+' ↗',`data-app="${esc(app.id)}"`)).join('')}${press('code','button subtle',label('Connect another app'))}</div>`;
+ if(busy==='connect'||busy==='code')out+=waitingFor('Connecting… {0} s',outside.since);
+ else if(remoteOffered)out+=connects.map(app=>html`<p class="muted">${label('{0} opens with Retis already filled in. There, press Add, then Connect.',app.name)}</p>`).join('');
+ if(page)out+=html`<p role="status">${label('Your browser blocked the page.')} <a href="${esc(page)}" target="_blank" rel="noopener noreferrer">${label('Open it here')} ↗</a></p>`;
+ if(outside.code)out+=codeHTML(outside.code);
  out+=problem+(outside.note?html`<p role="status">${label(outside.note)}</p>`:'');
+ if(busy==='on'||busy==='off')out+=waitingFor(busy==='on'?'Connecting… {0} s':'Turning off… {0} s',outside.since);
+ else if(on&&!connected&&!busy)out+=waitingFor('Connecting… {0} s',outside.since)+(remote.problem?html`<p role="alert">${label(remote.problem)}</p>`:'');
+ if(!on&&apps?.length)out+=html`<p role="status">${label('Use from outside this computer is off, so these apps can\'t use this Terminal now.')}</p>`;
  // list-detail: none, at most 5 apps, each shown whole in its row
- if(on&&connected)out+=apps===null?(error?'':waitingFor('Loading… {0} s',outside.asked)):!apps.length?html`<p class="muted">${label('No app outside this computer is allowed yet.')}</p>`
-  :html`<table class="scheduled-runs"><thead><tr><th>${label('AI app')}</th><th>${label('Approved · last used')}</th><th></th></tr></thead><tbody>${apps.map(a=>html`<tr><td><strong>${esc(a.clientName)}</strong><small>${esc(a.redirect)}</small></td><td>${time(a.created)} · ${time(a.lastUsed)}</td><td><button type="button" class="text-button" data-ai-remote="revoke" data-app="${esc(a.id)}" ${busy?'disabled':''}>${label('Revoke')}</button></td></tr>`).join('')}</tbody></table>`;
- if(on||remote.used)out+=html`<details data-ai-remote-log ${outside.logOpen?'open':''}><summary>${label('What they used')}</summary>${outside.logOpen?logHTML(log):''}</details>`;
+ if(apps)out+=!apps.length?html`<p class="muted">${label('No app outside this computer is allowed yet.')}</p>`
+  :html`<table class="scheduled-runs"><thead><tr><th>${label('AI app')}</th><th>${label('Approved · last used')}</th><th></th></tr></thead><tbody>${apps.map(a=>html`<tr><td><strong>${esc(a.clientName)}</strong><small>${esc(a.redirect)}</small></td><td>${time(a.created)} · ${time(a.lastUsed)}</td><td>${press('revoke','text-button',label('Revoke'),`data-app="${esc(a.id)}"`)}</td></tr>`).join('')}</tbody></table>`;
+ out+=record;
+ if(on)out+=html`<p>${press('off','text-button',label('Turn off use from outside this computer'))}</p>`;
+ else if(apps?.length)out+=html`<p>${press('on','text-button',label('Turn it on again'))}</p>`;
  return out;
 }
+
+// The site's address, the same for everyone, and a code that works once: what the person gives another app and types on
+// the page it opens. The time left counts in place, so an address being selected stays selected.
+const left=()=>Math.max(0,Math.ceil((outside.code.until-Date.now())/1000));
+const clock=n=>`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;
+const leftLine=()=>label('Works once. {0} left.',clock(left()));
+const codeHTML=({code,address})=>html`<div class="ai-remote-code"><p class="muted">${label('Retis\'s address, the same for everyone')}</p><div class="ai-remote-row"><input readonly value="${esc(address)}" aria-label="${esc(t('Retis\'s address, the same for everyone'))}" data-ai-remote-address>${press('copy','button subtle',label(outside.copied?'Copied':'Copy'))}</div>
+<p class="muted">${label('Code to type on the page')}</p>${left()?html`<div class="ai-remote-row"><strong class="ai-remote-letters">${esc(code)}</strong><span class="muted" data-ai-remote-left role="timer">${leftLine()}</span></div>`:html`<div class="ai-remote-row"><span role="status">${label('This code has ended.')}</span>${press('code','button subtle',label('New code'))}</div>`}</div>`;
+const withoutLeft=markup=>markup.replace(/(<span[^>]*data-ai-remote-left[^>]*>).*?(<\/span><\/div>)/s,'$1$2');
 
 function logHTML(log){
  if(!log)return waitingFor('Loading… {0} s',outside.asked);
@@ -100,17 +123,22 @@ function logHTML(log){
 }
 
 // Where the person's focus is in the panel, found again after it is drawn anew.
-const PLACES=['[data-ai-remote-switch]','[data-ai-remote-address]','[data-ai-remote-log] summary'];
+const PLACES=['[data-ai-remote-address]','[data-ai-remote-log] summary'];
 const focusedIn=place=>{const node=document.activeElement;if(!node||!place.contains?.(node))return '';
  return node.dataset.aiRemote?`[data-ai-remote="${node.dataset.aiRemote}"]${node.dataset.app?`[data-app="${node.dataset.app}"]`:''}`:PLACES.find(place=>node.matches(place))||'';};
 function paintRemote(){
  const places=onScreen();
- for(const place of places){const next=remoteHTML();
+ for(const place of places){const next=remoteHTML(),section=place.closest?.('[data-ai-remote-section]');
+  if(section)section.hidden=!remoteShown();
   // Drawn again only when it changed: a selected address, or the person's focus, stays while nothing new is said.
-  if(place._drawn===next&&place.innerHTML===place._shown)continue;
+  if(place._drawn!==undefined&&withoutLeft(place._drawn)===withoutLeft(next)&&place.innerHTML===place._shown){
+   const line=place._drawn===next?null:place.querySelector('[data-ai-remote-left]');
+   if(line){line.innerHTML=leftLine();place._drawn=next;place._shown=place.innerHTML;}
+   if(line||place._drawn===next)continue;}
   const focused=focusedIn(place);place.innerHTML=place._drawn=next;place._shown=place.innerHTML;if(focused)place.querySelector(focused)?.focus();}
  // The seconds count while something is waited for.
- const waits=places.length&&(!outside.remote||outside.busy||outside.remote.on&&(!outside.remote.connected||outside.apps===null)||outside.logOpen&&!outside.log);
+ const {remote,apps,busy,code,log,logOpen}=outside;
+ const waits=places.length&&(!remote||busy||!remote.reason&&apps===null||remote.on&&!remote.connected||code&&left()||logOpen&&!log);
  if(waits&&!remoteTick)remoteTick=setInterval(()=>{if(!onScreen().length){clearInterval(remoteTick);remoteTick=null;return;}paintRemote();},1000);
  if(!waits&&remoteTick){clearInterval(remoteTick);remoteTick=null;}
 }
@@ -124,9 +152,9 @@ async function loadRemote(){
   if(asked!==outside)return;  // Settings was opened again meanwhile
   if(!outside.busy){
    if(now.on&&!now.connected&&(!was||was.connected||!was.on))outside.since=Date.now();
-   if(was&&was.address!==now.address)outside.apps=outside.log=null;  // another address, or another account's window now
-   outside.remote=now;outside.error='';
-   if(now.on&&now.connected&&outside.apps===null)loadRemoteApps();
+   outside.remote=now;
+   // The apps too when they aren't known yet, and while a code given here may bring one.
+   if(!now.reason&&(outside.apps===null||outside.expecting>Date.now()))loadRemoteApps();
    if(outside.logOpen)loadLog();
   }
  }catch(error){if(asked!==outside)return;if(error.status===404){for(const place of onScreen())place.remove();return;}outside.error=error.message;}
@@ -134,9 +162,10 @@ async function loadRemote(){
  remoteTimer=setTimeout(loadRemote,outside.remote?.on&&!outside.remote.connected?2000:15000);
 }
 async function loadRemoteApps(){
- const asked=outside;outside.asked=Date.now();paintRemote();
- try{const {apps}=await api('/api/mcp/remote/apps',{cache:'no-store'});if(asked===outside){outside.apps=apps||[];outside.error='';}}
- catch(error){if(asked===outside)outside.error=error.message;}
+ const asked=outside;if(outside.apps===null){outside.asked=Date.now();paintRemote();}
+ try{const {apps,connects}=await api('/api/mcp/remote/apps',{cache:'no-store'});
+  if(asked===outside){outside.apps=apps||[];outside.connects=connects||[];if(outside.error===outside.unread)outside.error='';}}
+ catch(error){if(asked===outside)outside.error=outside.unread=error.message;}
  paintRemote();
 }
 async function loadLog(){
@@ -147,30 +176,45 @@ async function loadLog(){
 }
 /** One thing the person asked for here: what is shown meanwhile, then this Terminal's answer, or why not. */
 async function askRemote(busy,path,options,after){
- const asked=outside;Object.assign(outside,{busy,since:Date.now(),error:'',note:'',confirming:false,copied:false});paintRemote();
+ const asked=outside;Object.assign(outside,{busy,since:Date.now(),error:'',note:'',copied:false,page:''});paintRemote();
  let failed='';
  try{const answer=await api('/api/mcp/remote'+path,options);if(asked===outside)after(answer);}
  catch(error){failed=error.message;}
  if(asked!==outside)return;
  outside.busy='';await loadRemote();
  if(failed){outside.error=failed;paintRemote();}
+ return failed;
 }
 async function copyAddress(){
  const field=[...onScreen()].map(place=>place.querySelector('[data-ai-remote-address]')).find(Boolean);if(!field)return;
  try{await navigator.clipboard.writeText(field.value);}catch{field.select?.();if(!document.execCommand?.('copy'))return;}
  outside.copied=true;paintRemote();
 }
-function remoteClick(button){
- const act=button.dataset.aiRemote;
- if(act==='copy')return copyAddress();
- if(act==='replace'||act==='keep'){outside.confirming=act==='replace';outside.copied=false;return paintRemote();}
- if(act==='replace-now')return askRemote('replace','/replace',{method:'POST',body:{}},now=>{outside.remote=now;outside.apps=null;});
- if(act==='revoke')return askRemote('revoke','/apps/'+encodeURIComponent(button.dataset.app)+'/revoke',{method:'POST',body:{}},answer=>{outside.apps=(outside.apps||[]).filter(a=>a.id!==button.dataset.app);
+// The app opens in a tab of its own, made inside the click so a pop-up blocker lets it through (as terminal-connection.js
+// does). Plaza's page there speaks the Terminal's language, and takes the code from the part no server is sent.
+function connectApp(app){
+ let tab=null;try{tab=window.open('about:blank','_blank');if(tab)tab.opener=null;}catch{}
+ return askRemote('connect','/connect',{method:'POST',body:{app}},answer=>{
+  const page=new URL(answer.open);page.searchParams.set('lang',currentLocale());
+  outside.code=null;outside.expecting=Date.now()+answer.expiresIn*1000;
+  if(tab&&!tab.closed)tab.location.href=page.href;else outside.page=page.href;
+ }).then(failed=>{if(failed&&tab&&!tab.closed)tab.close();});
+}
+function newCode(){
+ return askRemote('code','/connect',{method:'POST',body:{}},answer=>{
+  const until=Date.now()+answer.expiresIn*1000;Object.assign(outside,{expecting:until,code:{code:answer.code,address:answer.address,until}});});
+}
+function revokeRemote(app){
+ return askRemote('revoke','/apps/'+encodeURIComponent(app)+'/revoke',{method:'POST',body:{}},answer=>{outside.apps=(outside.apps||[]).filter(a=>a.id!==app);
   if(answer.plazaTold===false)outside.note='This Terminal refuses that app from now on. Plaza didn\'t answer and is told the next time this list opens.';});
 }
-function remoteSwitch(box){
- const on=box.checked;if(outside.remote)outside.remote={...outside.remote,on,connected:false};
- return askRemote('switch','',{method:'PUT',body:{on}},now=>{outside.remote=now;outside.apps=null;});
+function remoteClick(button){
+ const act=button.dataset.aiRemote,app=button.dataset.app;
+ if(act==='copy')return copyAddress();
+ if(act==='connect')return connectApp(app);
+ if(act==='code')return newCode();
+ if(act==='revoke')return revokeRemote(app);
+ return askRemote(act,'',{method:'PUT',body:{on:act==='on'}},now=>{outside.remote=now;if(!now.on)outside.code=null;});
 }
 
 export function aiAppsHTML(){
@@ -184,7 +228,7 @@ export function aiAppsHTML(){
 <details><summary>${label('How to connect')}</summary><p>${label('Connect an AI app at {0}. Allowing it in one window allows it for that account\'s windows.',address())}</p>${CONNECT_COMMANDS.map(command=>`${MONO}${esc(command(address()))}</p>`).join('')}<p>${label('It acts in the window each call names, or else in the last used open window. To have it use one window unless a call names another, name that window in the setting:')}</p>${sendable(ownName())?'':html`<p role="note">${label('AI apps can send only a window name in A–Z letters, digits and spaces. To use it this way, rename this window.')}</p>`}${MONO}claude mcp add --transport http --header ${esc(shellWord('X-Retis-Window: '+sessionLabel()))} retis-terminal ${esc(address())}</p><p>${label('Codex: add the last line under its server in ~/.codex/config.toml:')}</p>${MONO}${esc(codexServer())}</p><p>${label('Other MCP apps: send this header with each request:')}</p>${MONO}X-Retis-Window: ${esc(sessionLabel())}</p></details>
 <h3>${label('Approved AI apps')}</h3><table class="scheduled-runs"><thead><tr><th>${label('AI app')}</th><th>${label('Approved · last used')}</th><th></th></tr></thead><tbody data-ai-app-list></tbody></table>
 <p data-ai-app-warning role="status"></p>
-<h3>${label('Outside this computer')}</h3><div class="ai-remote" data-ai-remote>${remoteHTML()}</div></section>`;
+<div data-ai-remote-section ${remoteShown()?'':'hidden'}><h3>${label('Outside this computer')}</h3><div class="ai-remote" data-ai-remote-panel>${remoteHTML()}</div></div></section>`;
 }
 
 // --- "<app> wants to control this account's Terminal windows": Allow / Deny ------------------------------------------------------------
@@ -203,10 +247,13 @@ function allowing(r,budget){
   :html`<div><p>${label('Among other things, it can:')}</p><ul style="margin:2px 0 0;padding-left:18px">${MAY.map(key=>html`<li>${label(key)}</li>`).join('')}</ul></div>`;
  return html`<div style="display:grid;gap:6px;margin-top:8px;font-size:12px"><p>${label('One Allow covers every window of this account in this Terminal.')}</p>${may}<p>${label('It can\'t read keys, approve access, change its points budget, or take an agent view\'s delete, send or schedule actions.')}</p><p class="muted">${label('Each window sets how many points AI apps may spend per day while working there; this window: {0}. It may work in any of this account\'s windows, and spending in all of them counts together.',budget)} ${agent?label('What counts: controls and agent view actions. Going over needs your Allow.'):label('What counts: refreshes, Persona questions, controls and agent view actions. Going over needs your Allow.')}</p><p class="muted">${label('Revoke it any time in Terminal settings › AI apps.')}</p></div>`;
 }
-function prompt(requests,budget){
+// An app outside this computer was allowed on Plaza's page: said once in this account's windows, with Revoke, so an Allow
+// that wasn't the person's own doesn't go unseen. A sign-in that waits for an answer here comes first.
+const allowedHTML=a=>html`<p>${label('{0} can now use this account\'s Terminal windows from outside this computer.',a.clientName)}</p>${refusedAnswers.has(a.id)?html`<p role="alert" style="margin-top:8px">${label(refusedAnswers.get(a.id))}</p>`:''}<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button type="button" class="button subtle" data-ai-app-allowed="revoke" data-app="${esc(a.id)}">${label('Revoke')}</button><button type="button" class="button primary" data-ai-app-allowed="seen" data-app="${esc(a.id)}">${label('OK')}</button></div>`;
+function prompt(requests,budget,allowed=[]){
  let card=document.querySelector('[data-ai-app-request]');
- const open=requests.filter(r=>!asking.has(r.id));
- if(!open.length){card?.remove();return;}
+ const open=requests.filter(r=>!asking.has(r.id)),said=allowed.filter(a=>!asking.has(a.id));
+ if(!open.length&&!said.length){card?.remove();return;}
  if(!card){card=document.createElement('div');card.dataset.aiAppRequest='';card.setAttribute('role','alertdialog');
   // In the middle of the window, where the person looks, not a corner they may miss (Alvin, 2026-11-26).
   card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1000;width:min(24rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35);display:flex;flex-direction:column';
@@ -215,14 +262,10 @@ function prompt(requests,budget){
  // app.js places it under the toolbar's row and caps it at what the strip can grow to; out of one (Separate windows
  // turned off while it waits), it comes back to the middle at the next check.
  if(!document.documentElement?.hasAttribute?.('data-toolbar-strip'))Object.assign(card.style,{top:'50%',transform:'translate(-50%,-50%)',maxHeight:'calc(100vh - 16px)'});
- const r=open[0],name=r.clientName;  // label() writes its values as text
- // An app outside this computer: say so, where its sign-in goes back to, and who carries what it asks and gets. Its name
- // is its own word for itself, so the person allows only a sign-in they started.
- const asked=r.remote?html`<p><strong>${label('{0} wants to control this account\'s Terminal windows from outside this computer.',name)}</strong></p><p>${label('Allow it only if you just started this sign-in. It goes back to {0}.',r.redirect)}</p><p class="muted">${label('Retis\'s servers carry this app\'s requests and answers.')}</p>`
-  :html`<p><strong>${label('{0} wants to control this account\'s Terminal windows.',name)}</strong></p>`;
- // Why Plaza refused the last Allow sits outside the words that scroll, just above the buttons, so it is always seen.
- const refused=refusedAnswers.has(r.id)?html`<p role="alert" style="flex:none;margin-top:8px">${label(refusedAnswers.get(r.id))}</p>`:'';
- const next=html`<div style="overflow:auto;min-height:0;flex:0 1 auto">${asked}${allowing(r,budget)}</div>${refused}<div style="display:flex;flex:none;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="button subtle" data-ai-app-decision="deny" data-request="${esc(r.id)}">${label('Deny')}</button><button type="button" class="button primary" data-ai-app-decision="allow" data-request="${esc(r.id)}">${label('Allow')}</button></div>`;
+ if(!open.length){const next=allowedHTML(said[0]);if(card._drawn!==next)card.innerHTML=card._drawn=next;return;}
+ const r=open[0];  // label() writes its values as text
+ const asked=html`<p><strong>${label('{0} wants to control this account\'s Terminal windows.',r.clientName)}</strong></p>`;
+ const next=html`<div style="overflow:auto;min-height:0;flex:0 1 auto">${asked}${allowing(r,budget)}</div><div style="display:flex;flex:none;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="button subtle" data-ai-app-decision="deny" data-request="${esc(r.id)}">${label('Deny')}</button><button type="button" class="button primary" data-ai-app-decision="allow" data-request="${esc(r.id)}">${label('Allow')}</button></div>`;
  // Drawn again only when it changed: each check every 3 s keeps where the person scrolled to and the focus.
  if(card._drawn!==next)card.innerHTML=card._drawn=next;
 }
@@ -245,12 +288,16 @@ async function watch(now=Date.now()){
  if(document.hidden&&now-checked<HIDDEN_MS)return;
  checked=now;
  // Every window polls this one URL: never through the browser's cache, which lets one request per URL out at a time.
- try{const value=await api('/api/mcp/requests',{cache:'no-store'});const requests=value.requests||[];prompt(requests,Number(value.aiPointsPerDay||0));flag(requests);}
+ try{const value=await api('/api/mcp/requests',{cache:'no-store'});const requests=value.requests||[],allowed=value.allowed||[];
+  prompt(requests,Number(value.aiPointsPerDay||0),allowed);flag(requests);
+  // Just allowed: the list shows it, and the code it used goes away.
+  if(allowed.some(a=>!asking.has(a.id)&&outside.apps&&!outside.apps.some(b=>b.id===a.id))){outside.code=null;outside.expecting=0;loadRemoteApps();}}
  catch(error){if(error.status===404){available=false;flag([]);}}
 }
 
 export function installAIApps(deps){
  ({api}=deps);if(deps.signedIn)signedIn=deps.signedIn;if(deps.asks)asks=deps.asks;if(deps.preferences)preferences=deps.preferences;
+ remoteOffered=deps.remoteOffered??REMOTE_OFFERED;
  document.addEventListener('click',async event=>{
   const revoke=event.target.closest('[data-revoke-ai-app]');
   if(revoke){revoke.disabled=true;
@@ -264,14 +311,20 @@ export function installAIApps(deps){
    return;}
   const decision=event.target.closest('[data-ai-app-decision]');
   if(decision){const id=decision.dataset.request;asking.add(id);document.querySelector('[data-ai-app-request]')?.remove();flag([]);
-   try{await api('/api/mcp/requests/'+encodeURIComponent(id),{method:'POST',body:{decision:decision.dataset.aiAppDecision}});outside.apps=null;await load();await loadRemote();}
-   catch(error){asking.delete(id);if(/^ask-/.test(id)&&error.status!==404)refusedAnswers.set(id,error.status===409?'This account already allows as many apps outside its computers as it may. Revoke one in Settings, AI apps.':error.message);}
+   try{await api('/api/mcp/requests/'+encodeURIComponent(id),{method:'POST',body:{decision:decision.dataset.aiAppDecision}});await load();}
+   catch{asking.delete(id);}
+   return;}
+  const read=event.target.closest('[data-ai-app-allowed]');
+  if(read){const {app,aiAppAllowed:answer}=read.dataset;asking.add(app);refusedAnswers.delete(app);document.querySelector('[data-ai-app-request]')?.remove();
+   try{await api(`/api/mcp/remote/apps/${encodeURIComponent(app)}/${answer}`,{method:'POST',body:{}});
+    if(answer==='revoke'&&outside.apps){outside.apps=outside.apps.filter(a=>a.id!==app);paintRemote();}
+    setTimeout(()=>asking.delete(app),2*VISIBLE_MS);}  // a check already on its way may still name it; allowed again later, it is said again
+   catch(error){refusedAnswers.set(app,error.message);asking.delete(app);}
    return;}
   const act=event.target.closest('[data-ai-remote-log] summary');
   if(act){outside.logOpen=!act.parentElement.open;if(outside.logOpen)loadLog();return;}
   const button=event.target.closest('button[data-ai-remote]');if(button)remoteClick(button);
  });
- document.addEventListener('change',event=>{const box=event.target.closest?.('[data-ai-remote-switch]');if(box)remoteSwitch(box);});
  document.addEventListener('submit',async event=>{
   const form=event.target.closest('[data-ai-app-budget]');if(!form)return;event.preventDefault();
   try{const points=Number(form.elements.points.value);await api('/api/settings',{method:'PUT',body:{aiPointsPerDay:points}});

@@ -1,7 +1,8 @@
 /* RSS Viewer (revision 5): the subscriptions and articles Local RSS keeps for its user, through its one `rss_local`
    reference. Every RSS source the user can reach is listed by Local RSS (a Terminal data request); the one picked is
    used to browse groups and to refresh. Local RSS keeps the subscriptions; this Phema keeps only the source picked, and
-   the Terminal keeps this viewer's choices (its lists' places and sorts, the story tools). */
+   the Terminal keeps this viewer's choices (its lists' places and sorts, the story tools). When the Terminal's language
+   changes, the open page is drawn again in it with what it already holds (`open`, at the end). */
 (()=>{
 'use strict';
 const REF='rss-local',WAKE_MS=30000;
@@ -62,7 +63,7 @@ const SAID_ZH={'Paste OPML or choose an OPML file.':'請貼上 OPML，或選擇 
  'That article is no longer kept.':'這篇文章已不再保留。','Local RSS returned no result.':'Local RSS 沒有回傳結果。',
  'The model answered with no text.':'模型沒有回傳文字。','No answer came back.':'沒有收到回應。','That note could not be read.':'無法讀取這則筆記。',
  'This Terminal cannot list agents.':'這個 Terminal 無法列出代理。','Send an http or https link.':'只能開啟 http 或 https 連結。',
- 'The quote exceeds this Phema payment grant.':'這個模型每次的收費超過 RSS Viewer 允許的點數（每次 20 點），或此 Phema 尚未在 ♧ 權限中允許付費。請改用本機模型，或在 ♧ 允許後再試。'};
+ 'The quote exceeds this Phema payment grant.':'這個模型每次的收費超過 RSS Viewer 允許的點數（每次 40 點），或此 Phema 尚未在 ♧ 權限中允許付費。請改用本機模型，或在 ♧ 允許後再試。'};
 const SAID_ZH_PATTERNS=[[/^The feed returned HTTP (\d{3})\.$/,m=>'這個訂閱回應 HTTP '+m[1]+'。'],
  [/^Keep up to (\d+) feeds\.$/,m=>'最多可保留 '+m[1]+' 個訂閱。'],[/^Keep up to (\d+) groups\.$/,m=>'最多可保留 '+m[1]+' 個群組。'],
  [/^That RSS source lists no group (.+)\.$/,m=>'該 RSS 來源沒有群組 '+m[1]+'。'],
@@ -71,13 +72,21 @@ const SAID_ZH_PATTERNS=[[/^The feed returned HTTP (\d{3})\.$/,m=>'這個訂閱�
  [/^A note is at most (\d+) characters/,m=>'筆記最多 '+m[1]+' 個字，且不可包含換行與 Tab 以外的控制字元。']];
 const HELP_EN='Local RSS keeps your subscriptions on this computer and reads them in the background. Articles lists what it has read; select one to read the text its feed supplies (often an excerpt). Subscriptions: choose a group on the left to switch it or its feeds on or off, set the group\'s default frequency or a feed\'s own, rename or remove it. A followed group stays in sync with its directory: new feeds are added, dropped ones removed, your choices kept. Browse groups lists the directory of the RSS source picked above (any RSS source you can reach, on this computer or on Plaza); choose a group to see its feeds, and Follow adds it. Add your own feeds by URL or Import OPML; Export OPML shows yours to copy. Refresh reads now, through the picked source. With a story open: Open article opens its page in your browser; pick a model and a language, then Translate (a model on this computer is free, your own key is billed by its vendor, a Plaza model costs points; before a story first goes to an outside AI provider, the reader asks you); My note keeps your note on the story in the AssetStorage you pick. Every list has a filter box and a sort; drag the bars between the panes to resize them, and fold the note away with ».';
 const HELP_ZH='Local RSS 在這台電腦保存您的訂閱，並在背景讀取。「文章」列出已讀取的內容，選取後顯示訂閱提供的文字（多為摘要）。「訂閱」中在左側選擇群組，即可開關群組或單一訂閱、設定群組預設更新頻率或單一訂閱的頻率，並重新命名或移除。已追蹤的群組會與目錄同步：新增的訂閱會加入、移除的會刪除，您的設定保留。「瀏覽群組」列出上方所選 RSS 來源（本機或 Plaza 上您可使用的任何 RSS 來源）的目錄，選擇群組可查看其訂閱，按「追蹤」加入。也可用網址新增自己的訂閱或匯入 OPML；「匯出 OPML」顯示您的清單供複製。「更新」會經由所選來源立即讀取。開啟文章後：「開啟原文」在瀏覽器開啟原始網頁；選擇模型與語言後按「翻譯」（本機模型免費，自有金鑰由供應商計費，Plaza 模型使用點數；新聞第一次傳給外部 AI 服務商前，閱讀器會先徵求您同意）；「我的筆記」將筆記存放在您選擇的 AssetStorage。每個清單都可篩選與排序；拖曳窗格之間的分隔線可調整寬度，按 » 可收起筆記。';
-function mount(root,bridge){
- const context=bridge.context||{},zh=/^zh/i.test(context.locale||'');
+const chinese=context=>/^zh/i.test(context.locale||'');
+// The language the page is drawn in. Outside mount, so what the status line says (`note`) can be told again in another.
+let zh=false;
+/** Draws the page. `held`: what the page it replaces held (its `dispose`), when a new language draws it again; it is shown
+ * as it was, and nothing is asked again. */
+function mount(root,bridge,context,held=null){
+ zh=chinese(context);
  const t=key=>zh?(ZH[key]||key):key;
  // A message from Local RSS or a feed, in the viewer's language; one this viewer doesn't know stays as it came.
- const PAID_EN={'The quote exceeds this Phema payment grant.':'This model costs more per call than the RSS Viewer may spend (20 points), or paying isn\'t allowed yet in the Phema\'s permissions (♧). Pick a model on this computer, or allow it in ♧ and try again.'};
+ const PAID_EN={'The quote exceeds this Phema payment grant.':'This model costs more per call than the RSS Viewer may spend (40 points), or paying isn\'t allowed yet in the Phema\'s permissions (♧). Pick a model on this computer, or allow it in ♧ and try again.'};
  const say=message=>{const text=String(message||'');if(!zh)return PAID_EN[text]||text;if(Object.hasOwn(SAID_ZH,text))return SAID_ZH[text];
   for(const [pattern,words] of SAID_ZH_PATTERNS){const m=pattern.exec(text);if(m)return words(m);}return text;};
+ // A refusal this page words itself: it keeps how to say it again (`told`), so the status line can change language.
+ const refuse=key=>Object.assign(Error(t(key)),{told:()=>t(key)});
+ const problem=error=>error?.told?error.told():say(error?.message);
  const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
  const btn=(text,cls)=>{const n=el('button',cls,t(text));n.type='button';return n;};
  const option=(text,value)=>{const n=el('option','',text);n.value=String(value);return n;};
@@ -85,25 +94,34 @@ function mount(root,bridge){
   for(const [v,label] of FREQUENCIES)n.append(option(t(label),v));n.value=value==null?'':String(value);return n;};
  const topicLabel=value=>zh?(TOPICS_ZH[value]||value):value;
  const groupName=group=>(zh?group.name?.['zh-Hant']:group.name?.en)||group.name?.en||group.id;
- let disposed=false,timer=null,busy=false,tab='articles',subs=null,sources=[],source='',articles=[],selected='',listing=null,texts=new Map(),self='';
+ let disposed=false,timer=null,busy=false,asking=0,loaded=false,noted=null,tab='articles',subs=null,sources=[],source='',articles=[],selected='',listing=null,texts=new Map(),self='';
  // One story's tools (story.py): the model and language to translate with, the AssetStorage notes go to, the list's date
  // filter and each panel's text size, kept as this viewer's choices in the Terminal. The lists keep their own places and
  // sorts there too (phemacast's list-detail kit).
- const STORY='rss:v2:story';
  let prefs={llm:null,language:zh?'zh-Hant':'en',store:'',when:'',sizes:{list:1,story:1,note:1},consents:[]},llms=null,stores=null,choicesAsked=false;
  // `prefs.consents`: the outside AI providers the viewer agreed to send stories to (the site's model or their own key),
  // kept with these choices and sent with every translation; Local RSS sends nothing to a provider without it. The
  // question waiting for the viewer's answer, on the story it belongs to, is `consentAsk`.
  let consentAsk=null;
  const SCALES=[0.85,1,1.15,1.3,1.5,1.75];
- const translated=new Map(),showing=new Map(),notes=new Map(),drafts=new Map(),loadingNotes=new Set(),translating=new Set();
+ let translated=new Map(),showing=new Map(),notes=new Map(),drafts=new Map();const loadingNotes=new Set(),translating=new Set();
  // The tags analysts gave the stories (Local Analyst, through Local RSS), by address; asked again for an untagged one
  // after TAGS_AGAIN_MS, since tagging runs every half hour.
- const tagsByUrl=new Map(),tagsAskedAt=new Map(),TAGS_AGAIN_MS=600000;let tagsLoading=false;
- const keepPrefs=()=>{if(bridge.kept?.write)bridge.kept.write(STORY,prefs).catch(()=>{});};
+ const TAGS_AGAIN_MS=600000;let tagsByUrl=new Map(),tagsAskedAt=new Map(),tagsLoading=false;
+ // Every change keeps all of them, so they are read first: what can't be read is never replaced. Releases until 2026-12-24
+ // kept them under the `first` name (phemacast/agent_view/kit/saved.mjs). What the person changed before they came wins.
+ const {savedWork,othersBeside}=globalThis.phemacastSavedWork,began=JSON.parse(JSON.stringify(prefs)),plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+ const joinedConsents=(now,before)=>consentKit.clean(othersBeside(consentKit.clean(before),consentKit.clean(now),'provider'));
+ const savedPrefs=savedWork(typeof bridge.kept?.read==='function'&&typeof bridge.kept.write==='function'?bridge.kept:null,{name:'rss.saved.story',first:'rss:v2:story',check:plain,
+  join:(now,before)=>({...before,...now,consents:joinedConsents(now.consents,before.consents)}),
+  adopt:value=>{
+   const taken=Object.entries(value).filter(([k])=>k!=='consents'&&Object.hasOwn(prefs,k)&&JSON.stringify(prefs[k])===JSON.stringify(began[k]));
+   prefs={...prefs,...Object.fromEntries(taken),consents:joinedConsents(prefs.consents,value.consents)};
+   showPrefs();
+  }});
+ const showPrefs=()=>{prefs.sizes={list:1,story:1,note:1,...(plain(prefs.sizes)?prefs.sizes:{})};whenPick.value=prefs.when||'';applyLayout();listSizes.replaceChildren(sizeButtons('list'));};
+ const keepPrefs=()=>{savedPrefs.keep(()=>prefs);};
  const llmKey=m=>m?[m.source,m.agent,m.provider,m.model].join('|'):'';
- root.dataset.theme=context.theme||'light';
- const onContext=event=>{root.dataset.theme=event.detail?.theme||'light';};document.addEventListener('phemacast:context',onContext);
  // --- layout -----------------------------------------------------------------------------------------------------
  // Every list here is a list beside the chosen item (AGENTS.md "Lists are list and detail"; Alvin, 2026-11-27), drawn by
  // phemacast's list-detail kit, which the release puts before this script: the articles beside the story and its note,
@@ -147,10 +165,12 @@ function mount(root,bridge){
  root.replaceChildren(bar,status,helpPanel,articlesPane,subsPane,browsePane);
  const description=group=>(zh?group.description?.['zh-Hant']:group.description?.en)||group.description?.en||'';
  const articleCount=zh?{count:'{0} 篇文章',one:'1 篇文章',some:'{0} / {1} 篇文章'}:{count:'{0} articles',one:'1 article',some:'{0} of {1} articles'};
+ // Drawn again, a list starts from where it was (its choice, filter, sort and width) rather than from what is kept.
+ const placeOf=name=>held?{start:held.lists[name],kept:{read:async()=>held.lists[name],...(bridge.kept?.write?{write:(key,value)=>bridge.kept.write(key,value)}:{})}}:{kept:bridge.kept};
  // Each story's title and, under it, when it came out, newest first (Alvin, 2026-11-28: a row shows the one or two
  // fields that matter most); its feed, text and tags are in the chosen story beside the list, and still found by the
  // filter. The note on it is in a third pane that folds away (not on a snapshot).
- const articlesList=kit.mountListDetail(articlesBox,{name:'articles',label:t('Articles'),locale:context.locale,kept:bridge.kept,filter:t('Search articles'),words:articleCount,
+ const articlesList=kit.mountListDetail(articlesBox,{name:'articles',label:t('Articles'),locale:context.locale,...placeOf('articles'),filter:t('Search articles'),words:articleCount,
   columns:[{key:'title',label:t('Title')},
    {key:'published',label:t('Date'),sort:'time',below:true,value:a=>a.published_at||null,text:a=>a.published_at?when(a.published_at):''},
    {key:'feed',label:t('Feed'),hidden:true,value:a=>a.feed_name||''}],
@@ -161,25 +181,29 @@ function mount(root,bridge){
   ...(snapshotMode?{}:{secondary:{label:t('My note'),minWidth:200,draw:(item,pane)=>renderNotes(item,pane)}})});
  // Your groups: each one's name and whether it is on; the chosen group's facts, switches, frequency, name and feeds
  // beside it.
- const groupsList=kit.mountListDetail(groupsBox,{name:'groups',label:t('My subscriptions'),locale:context.locale,kept:bridge.kept,filter:t('Search groups'),
+ const groupsList=kit.mountListDetail(groupsBox,{name:'groups',label:t('My subscriptions'),locale:context.locale,...placeOf('groups'),filter:t('Search groups'),
   columns:[{key:'name',label:t('Group')},{key:'on',label:t('State'),align:'end',value:g=>g.enabled?t('On'):t('Off')},
    {key:'count',label:t('Feeds'),hidden:true,sort:'number',value:g=>g.feeds.length}],
   key:g=>g.key,state:g=>g.enabled?'on':'off',search:g=>[g.name,...g.feeds.map(f=>(f.name||'')+' '+f.url)].join(' '),
   empty:t('No groups yet. Follow one in Browse groups, or add a feed.'),none:t('No groups match.'),detail:(g,pane)=>renderGroup(g,pane)});
  // The directory: each group's name and how many feeds it has (a mark when followed); the chosen one's language, topics,
  // description, feeds and Follow beside it.
- const directoryList=kit.mountListDetail(directoryBox,{name:'directory',label:t('Browse groups'),locale:context.locale,kept:bridge.kept,filter:t('Search groups'),
+ const directoryList=kit.mountListDetail(directoryBox,{name:'directory',label:t('Browse groups'),locale:context.locale,...placeOf('directory'),filter:t('Search groups'),
   columns:[{key:'name',label:t('Group'),text:g=>groupName(g)},
    {key:'count',label:t('Feeds'),sort:'number',align:'end',value:g=>(g.feeds||[]).length,text:g=>(g.feeds||[]).length+' '+t('feeds')},
    {key:'language',label:t('Language'),hidden:true,value:g=>LANGUAGES[g.language]||g.language||''}],
   key:g=>g.id,state:g=>g.followed?'followed':'',search:g=>[groupName(g),g.name?.en,description(g),...(g.feeds||[]).map(f=>f.name)].filter(Boolean).join(' '),
   empty:t('No groups match.'),none:t('No groups match.'),detail:(g,pane)=>renderDirectoryGroup(g,pane)});
- const note=(value,error=false)=>{status.textContent=value;status.className='rss-status'+(error?' rss-error':'');};
+ // The status line. `value`: its text, or how to say it, so it reads in the new language when the page is drawn again.
+ const note=(value,error=false)=>{if(disposed)return;noted={value,error};status.textContent=typeof value==='function'?value():value;status.className='rss-status'+(error?' rss-error':'');};
  // --- calls ------------------------------------------------------------------------------------------------------
  // Each call's request key, from the host (it needs a secure page); a local one otherwise.
  const requestKey=()=>{try{return String(bridge.requestKey());}catch{return 'r'+Date.now().toString(36)+Math.floor(Math.random()*1e12).toString(36);}};
+ // What is under way, from its click to its end (`busy()`, at the end): drawing the page again would cut it off.
+ const during=async work=>{asking++;try{return await work();}finally{asking--;}};
  async function call(operation,parameters={}){
-  const reply=await bridge.invoke({compositionReference:REF,sourceMode:'parameters',input:{operation,parameters,request_key:requestKey()}});
+  const reply=await during(()=>bridge.invoke({compositionReference:REF,sourceMode:'parameters',input:{operation,parameters,request_key:requestKey()}}));
+  if(disposed)throw Error('The view closed.');
   if(reply?.error)throw Error(String(reply.error));
   const result=reply?.response;
   if(!result)throw Error('Local RSS returned no result.');
@@ -189,7 +213,7 @@ function mount(root,bridge){
  // One action at a time; a click while another runs waits for it.
  const idle=()=>new Promise(resolve=>{const check=()=>busy&&!disposed?setTimeout(check,150):resolve();check();});
  // An AI app's action (`raise`) gets the error back as well as the note.
- const action=(fn,raise=false)=>async()=>{while(busy&&!disposed)await idle();if(disposed){if(raise)throw Error('The view closed.');return;}busy=true;refresh.disabled=true;try{return await fn();}catch(error){note(say(error.message),true);if(raise)throw error;}finally{busy=false;refresh.disabled=false;schedule();}};
+ const action=(fn,raise=false)=>()=>during(async()=>{while(busy&&!disposed)await idle();if(disposed){if(raise)throw Error('The view closed.');return;}busy=true;refresh.disabled=true;try{return await fn();}catch(error){note(()=>problem(error),true);if(raise)throw error;}finally{busy=false;refresh.disabled=false;schedule();}});
  const serial=fn=>action(fn,true)();
  // A control's action with its value read at the click: a click while another action runs waits for it, and by then
  // an answer may have drawn the control's pane again, leaving the control off the page, where the confined surface
@@ -202,6 +226,7 @@ function mount(root,bridge){
  // The list is drawn again when the subscriptions change (their revision); a feed's status (its error, its title) comes
  // from reading it, which changes no revision, so each answer repaints the rows in place, keeping what is being typed.
  const rows=new Map(),renames=[];  // renames: each group's name field, with the group it renames
+ let renaming=null;  // a new name typed and not yet taken, when the page is drawn again
  // A feed's new status also reaches the list's data (without drawing the open group again), so a group opened later shows it.
  function take(result){const changed=!subs||subs.revision!==result.revision;subs=result;self=result.self||self;
   if(changed){renderMine();renderFilter();if(listing)renderDirectory();}
@@ -222,7 +247,7 @@ function mount(root,bridge){
   onBox.type='checkbox';onBox.checked=group.enabled;onBox.setAttribute('aria-label',group.name);onLabel.append(onBox,el('span','',t('On')));
   const defaultEvery=frequencySelect(group.refresh_seconds,false);defaultEvery.setAttribute('aria-label',t('Default frequency')+' · '+group.name);
   const rename=el('input'),renameButton=btn('Rename'),drop=btn(group.source==='directory'?'Unfollow':'Remove group');
-  rename.type='text';rename.maxLength=60;rename.value=group.name;rename.setAttribute('aria-label',t('Group name'));renames.push([rename,group]);
+  rename.type='text';rename.maxLength=60;rename.value=renaming?.key===group.key?renaming.text:group.name;rename.setAttribute('aria-label',t('Group name'));renames.push([rename,group]);
   onBox.onchange=atClick(()=>onBox.checked,on=>call('rss_set_group',{key:group.key,enabled:on}));
   defaultEvery.onchange=atClick(()=>Number(defaultEvery.value),seconds=>call('rss_set_group',{key:group.key,refresh_seconds:seconds}));
   renameButton.onclick=atClick(()=>rename.value.trim(),async value=>{if(value&&value!==group.name)await call('rss_set_group',{key:group.key,name:value});});
@@ -268,9 +293,10 @@ function mount(root,bridge){
   const parameters={...(picked()?{source:picked()}:{}),...(language.value?{language:language.value}:{}),...(topic.value?{topic:topic.value}:{})};
   const stop=listing?()=>{}:directoryList.wait();
   try{listing=await call('rss_directory',parameters);}finally{stop();}
-  if(!topicsListed){const keep=topic.value;topic.replaceChildren(option(t('All topics'),''));for(const value of listing.topics||[])topic.append(option(topicLabel(value),value));topic.value=keep;topicsListed=true;}
+  if(!topicsListed){listTopics(topic.value);topicsListed=true;}
   renderDirectory();
  }
+ function listTopics(keep){topic.replaceChildren(option(t('All topics'),''));for(const value of listing?.topics||[])topic.append(option(topicLabel(value),value));topic.value=keep;}
  // A group is followed once, from whichever source it was followed: Local RSS keeps one group for each directory id.
  const heldGroup=id=>(subs?.groups||[]).find(g=>g.source==='directory'&&g.directory_id===id);
  // The directory's groups, each marked when followed, so the chosen group's Follow turns to Following.
@@ -295,23 +321,24 @@ function mount(root,bridge){
  // Follow a directory group from `from` (another RSS source), or from the picked one when it is this Local RSS.
  async function followGroup(group,from){
   if(heldGroup(group.id)){if(listing)renderDirectory();return false;}const had=new Set((subs?.groups||[]).map(g=>g.key));
-  await call('rss_follow',{id:group.id,name:groupName(group).slice(0,60),...(from?{source:from}:{})});if(listing)renderDirectory();note(t('Now following')+' '+groupName(group));
+  await call('rss_follow',{id:group.id,name:groupName(group).slice(0,60),...(from?{source:from}:{})});if(listing)renderDirectory();note(()=>t('Now following')+' '+groupName(group));
   const added=(subs?.groups||[]).find(g=>!had.has(g.key));if(added){await call('rss_refresh',{group:added.key,...(from?{source:from}:{})}).catch(()=>{});await statuses();}await loadArticles();
   return true;
  }
  language.onchange=action(loadDirectory);topic.onchange=action(loadDirectory);
  // --- OPML -----------------------------------------------------------------------------------------------------------
- importButton.onclick=()=>{transfer.hidden=false;opmlText.removeAttribute('readonly');opmlText.value='';transferNote.textContent=t('Paste OPML here, or choose an OPML file.');chooseFile.hidden=typeof bridge.pickTextFile!=='function';importNow.hidden=false;};
- exportButton.onclick=()=>{const groups=new Map((subs?.groups||[]).map(g=>[g.key,g.name]));transfer.hidden=false;opmlText.setAttribute('readonly','');
+ const importing=()=>{transfer.hidden=false;opmlText.removeAttribute('readonly');opmlText.value='';transferNote.textContent=t('Paste OPML here, or choose an OPML file.');chooseFile.hidden=typeof bridge.pickTextFile!=='function';importNow.hidden=false;};
+ const exporting=()=>{const groups=new Map((subs?.groups||[]).map(g=>[g.key,g.name]));transfer.hidden=false;opmlText.setAttribute('readonly','');
   opmlText.value=globalThis.RSSOPML.write((subs?.feeds||[]).map(f=>({url:f.url,name:f.name,group:groups.get(f.group)||''})),t('RSS Viewer'));
   transferNote.textContent=t('Copy this OPML into another reader.');chooseFile.hidden=true;importNow.hidden=true;};
+ importButton.onclick=importing;exportButton.onclick=exporting;
  closeTransfer.onclick=()=>{transfer.hidden=true;opmlText.value='';};
- chooseFile.onclick=async()=>{try{const file=await bridge.pickTextFile();if(file?.text!=null)opmlText.value=file.text;}catch(error){note(say(error.message),true);}};
+ chooseFile.onclick=async()=>{try{const file=await during(()=>bridge.pickTextFile());if(file?.text!=null)opmlText.value=file.text;}catch(error){note(()=>problem(error),true);}};
  async function importOPML(text,taken=()=>{}){
-  const found=globalThis.RSSOPML.parse(text).feeds;if(!found.length)throw Error(t('No feeds found in this OPML.'));
+  const found=globalThis.RSSOPML.parse(text).feeds;if(!found.length)throw refuse('No feeds found in this OPML.');
   const result=await call('rss_import',{feeds:found.slice(0,500).map(f=>({url:f.url,...(f.name?{name:f.name}:{}),...(f.group?{group:f.group}:{})}))});
   taken();const c=result.imported||{};
-  note(t('Imported')+' '+(c.added||0)+' '+t('feeds')+(c.listed?' · '+c.listed+' '+t('already listed'):'')+(c.over?' · '+c.over+' '+t('over the limit'):''),Boolean(c.over));
+  note(()=>t('Imported')+' '+(c.added||0)+' '+t('feeds')+(c.listed?' · '+c.listed+' '+t('already listed'):'')+(c.over?' · '+c.over+' '+t('over the limit'):''),Boolean(c.over));
   return c;
  }
  importNow.onclick=action(()=>importOPML(opmlText.value,()=>{transfer.hidden=true;opmlText.value='';}));
@@ -386,13 +413,14 @@ function mount(root,bridge){
  // The list again (its filter, sort, choice and scroll stay); the chosen story and its note drawn again with what changed
  // (a translation, a note loaded), unless another story was chosen, which the list draws itself.
  function renderArticles(){
+  if(disposed)return;
   const before=articlesList.selectedKey();
   articlesList.update(shown());
   selected=articlesList.selectedKey()||'';
   if(selected&&selected===before)articlesList.redraw();
  }
  // --- one story: open its page, translate it, keep a note on it ---------------------------------------------------------
- let reader=null;
+ let reader=null,resuming=false;  // resuming: the page is being drawn again, which asks nothing
  function renderStory(item,pane){
   reader=el('article','rss-reader');reader.setAttribute('aria-label',t('Reading feed content'));pane.append(reader);
   const key=item.feed+item.id,slot=key+'|'+prefs.language,translation=translated.get(slot),inTranslation=Boolean(translation&&showing.get(key));
@@ -402,7 +430,7 @@ function mount(root,bridge){
   const storyTools=el('div','rsr-story-tools');
   if(item.url){
    // The view can't open a page itself; the Terminal opens it in a new tab. An older Terminal shows the address to copy.
-   if(typeof bridge.openLink==='function'){const page=btn('Open article');page.title=item.url;page.onclick=()=>{Promise.resolve(bridge.openLink(item.url)).catch(error=>note(say(error.message),true));};storyTools.append(page);}
+   if(typeof bridge.openLink==='function'){const page=btn('Open article');page.title=item.url;page.onclick=()=>{during(()=>bridge.openLink(item.url)).catch(error=>note(()=>problem(error),true));};storyTools.append(page);}
    else storyTools.append(el('span','rsr-url',item.url));
   }
   if(context.sourceMode!=='snapshot')storyTools.append(...translateTools(item,key,translation,inTranslation));
@@ -412,7 +440,7 @@ function mount(root,bridge){
   const chips=tagChips(item.url,40);if(chips)reader.append(chips);
   if(inTranslation)reader.append(el('p','rsr-translated',t('Translated with')+' '+(translation.model||'')));
   reader.append(storyTools,...consentHere(key),body);
-  if(!texts.has(key))call('rss_article',{feed:item.feed,id:item.id}).then(r=>{texts.set(key,r.article.content||r.article.summary||'');if(selected===key&&!disposed&&!showing.get(key))body.textContent=texts.get(key);}).catch(()=>{});
+  if(!texts.has(key)&&!resuming)call('rss_article',{feed:item.feed,id:item.id}).then(r=>{texts.set(key,r.article.content||r.article.summary||'');if(selected===key&&!disposed&&!showing.get(key))body.textContent=texts.get(key);}).catch(()=>{});
   if(!choicesAsked&&context.sourceMode!=='snapshot')loadChoices();
  }
  function translateTools(item,key,translation,inTranslation){
@@ -436,28 +464,35 @@ function mount(root,bridge){
    const chosen=(llms||[]).find(m=>llmKey(m)===model.value);if(!chosen||translating.has(slot))return;
    prefs.llm=chosen;keepPrefs();
    // Nothing goes to an outside AI provider before the viewer agrees: the reader asks first, and translates on Agree.
-   if(consentKit.needed(chosen.source,chosen.provider,prefs.consents)){askConsent(key,chosen,()=>startTranslation(item,key,chosen,prefs.language));return;}
+   if(consentKit.needed(chosen.source,chosen.provider,prefs.consents)){askConsent(key,chosen,{item,chosen});return;}
    startTranslation(item,key,chosen,prefs.language);
   };
   return [model,language,go];
  }
  function startTranslation(item,key,chosen,language){
   const slot=key+'|'+language;if(translating.has(slot))return;
-  translating.add(slot);showing.set(key,true);note(t('Translating…'));renderArticles();
+  translating.add(slot);showing.set(key,true);note(()=>t('Translating…'));renderArticles();
   translatePart(item,key,chosen,language,0);
  }
  // The consent question on the story it belongs to: Agree keeps the answer with this viewer's choices and goes on
- // (`then`); Not now leaves the story as it was. `consent` names the provider (a model row, or Local RSS's answer).
- function askConsent(key,consent,then){
+ // (`next`); Not now leaves the story as it was. `consent` names the provider (a model row, or Local RSS's answer).
+ function askConsent(key,consent,next){
   const provider=consent.provider,name=consent.providerName||consentKit.providerName(provider);
-  consentAsk={key,provider,providerName:name,via:consent.source==='own'?'own':'service',then};note('');renderArticles();
+  consentAsk={key,provider,providerName:name,via:consent.source==='own'?'own':'service',next};note('');renderArticles();
+ }
+ // What goes on once the viewer agrees, as data, so the question outlives a page drawn again: the translation asked for
+ // (`language`: with the model and language an AI app named, which are then kept), or the part it stopped at (`part`).
+ function goOn(key,{item,chosen,language,part}){
+  if(part!==undefined){translating.add(key+'|'+language);showing.set(key,true);renderArticles();translatePart(item,key,chosen,language,part);return;}
+  if(language){prefs.llm=chosen;prefs.language=language;keepPrefs();}
+  startTranslation(item,key,chosen,prefs.language);
  }
  function consentHere(key){
   if(!consentAsk||consentAsk.key!==key)return [];
   const asked=consentAsk;
   return [consentKit.consentBox({locale:context.locale,provider:asked.provider,providerName:asked.providerName,
    what:SENDS[consentKit.consentLanguage(context.locale)]||SENDS.en,via:asked.via,
-   onAgree:()=>{prefs.consents=consentKit.grant(prefs.consents,asked.provider,new Date().toISOString());keepPrefs();consentAsk=null;asked.then();},
+   onAgree:()=>{prefs.consents=consentKit.grant(prefs.consents,asked.provider,new Date().toISOString());keepPrefs();consentAsk=null;goOn(key,asked.next);},
    onDecline:()=>{consentAsk=null;renderArticles();}})];
  }
  // One part per call, each its own action: a slow model on this computer answers each part in time, the story fills
@@ -470,12 +505,11 @@ function mount(root,bridge){
    catch(error){
     translating.delete(slot);
     // Local RSS sent nothing: the viewer's consent is asked for on the story, and the translation goes on from this part.
-    if(error.consent){askConsent(key,{...error.consent,source:chosen.source},()=>{translating.add(slot);showing.set(key,true);renderArticles();
-     translatePart(item,key,chosen,language,part);});return;}
+    if(error.consent){askConsent(key,{...error.consent,source:chosen.source},{item,chosen,language,part});return;}
     if(selected===key)renderArticles();throw error;}
    const held=translated.get(slot),done=held.parts.filter(text=>text!=null).length,more=part+1<result.parts;
    if(!more)translating.delete(slot);
-   note(more?t('Translating…')+' '+done+'/'+held.total:t('Translated with')+' '+held.model);
+   note(()=>more?t('Translating…')+' '+done+'/'+held.total:t('Translated with')+' '+held.model);
    if(selected===key)renderArticles();
    if(more&&!disposed)translatePart(item,key,chosen,language,part+1);
   })();
@@ -512,13 +546,13 @@ function mount(root,bridge){
   const noteKey=pick.value+'|'+key,held=notes.get(noteKey);
   text.value=drafts.has(key)?drafts.get(key):held?.text||'';
   text.disabled=save.disabled=!pick.value||!held;
-  said.textContent=held?.error||(held?.updated?t('Saved')+' · '+when(held.updated):pick.value&&!held?t('Loading…'):'');
+  said.textContent=held?.error?say(held.error):(held?.updated?t('Saved')+' · '+when(held.updated):pick.value&&!held?t('Loading…'):'');
   if(held?.error)said.className='rsr-note-said rss-error';
   if(pick.value&&!held&&!loadingNotes.has(noteKey)){
    loadingNotes.add(noteKey);
    action(async()=>{
     try{const r=await call('rss_note',{feed:item.feed,id:item.id,store:pick.value});notes.set(noteKey,{text:r.text||'',asset_id:r.asset_id||null,updated:r.updated||null});}
-    catch(error){notes.set(noteKey,{text:'',asset_id:null,error:say(error.message)});}
+    catch(error){notes.set(noteKey,{text:'',asset_id:null,error:error.message});}
     finally{loadingNotes.delete(noteKey);}
     if(selected===key)renderArticles();
    })();
@@ -533,14 +567,14 @@ function mount(root,bridge){
  async function saveNote(item,key,store,value,before){
   const r=await call('rss_save_note',{feed:item.feed,id:item.id,store,text:value,...(before.asset_id?{asset_id:before.asset_id}:{})});
   notes.set(store+'|'+key,{text:r.text||'',asset_id:r.asset_id||null,updated:r.updated||null});drafts.delete(key);
-  note(t(r.deleted?'Note removed':'Saved'));renderArticles();
+  note(()=>t(r.deleted?'Note removed':'Saved'));renderArticles();
   return r;
  }
  // The models and stores, asked once a story is open (Terminal data requests: they take a moment).
  function loadChoices(){
   choicesAsked=true;
   action(async()=>{
-   try{llms=(await call('rss_llms')).llms||[];}catch(error){llms=[];note(say(error.message),true);}
+   try{llms=(await call('rss_llms')).llms||[];}catch(error){llms=[];note(()=>problem(error),true);}
    try{stores=(await call('rss_stores')).stores||[];}catch{stores=[];}
    if(!prefs.llm&&llms.length)prefs.llm=llms[0];
    renderArticles();
@@ -556,17 +590,17 @@ function mount(root,bridge){
   if(choice!==filter.value)return;  // the filter moved on; its own load follows
   const before=articles.length&&articles[0].feed+articles[0].id,after=result.items.length&&result.items[0].feed+result.items[0].id;
   if(choice!==loadedFor||before!==after||articles.length!==result.items.length){articles=result.items;loadedFor=choice;renderArticles();}
-  note(t('Updated')+' · '+articles.length+' '+t('articles'));
+  loaded=true;note(()=>t('Updated')+' · '+articles.length+' '+t('articles'));
   queueTags();
  }
  const reloadArticles=action(loadArticles);
- filter.onchange=()=>{renderArticles();if(context.sourceMode!=='snapshot'){note(t('Loading…'));reloadArticles();}};
+ filter.onchange=()=>{renderArticles();if(context.sourceMode!=='snapshot'){note(()=>t('Loading…'));reloadArticles();}};
  async function refreshNow(){
-  note(t('Loading…'));const result=await call('rss_refresh',picked()?{source:picked()}:{});await statuses();await loadArticles();
-  const via=picked()?' · '+t('through')+' '+(sources.find(s=>s.agentId===picked())?.name||picked()):'';
+  note(()=>t('Loading…'));const result=await call('rss_refresh',picked()?{source:picked()}:{});await statuses();await loadArticles();
+  const by=picked(),via=by?sources.find(s=>s.agentId===by)?.name||by:'';
   // Everything read within the last minute: the list is current, so say only that.
   if(!result.read&&!result.failed&&!result.waiting&&!result.error)return result;
-  note(t('Read')+' '+result.read+' '+t('feeds')+(result.failed?' · '+result.failed+' '+t('failed'):'')+(result.waiting?' · '+result.waiting+' '+t('waiting for the background reader'):'')+via+(result.error?' · '+say(result.error):''),Boolean(result.failed||result.error));
+  note(()=>t('Read')+' '+result.read+' '+t('feeds')+(result.failed?' · '+result.failed+' '+t('failed'):'')+(result.waiting?' · '+result.waiting+' '+t('waiting for the background reader'):'')+(via?' · '+t('through')+' '+via:'')+(result.error?' · '+say(result.error):''),Boolean(result.failed||result.error));
   return result;
  }
  refresh.onclick=action(refreshNow);
@@ -589,29 +623,28 @@ function mount(root,bridge){
   const asked=Array.isArray(values.follow)?values.follow:[];
   if(asked.length){
    const names=[];
-   for(const entry of asked){try{await call('rss_follow',{id:entry.id,...(entry.source&&entry.source!==self?{source:entry.source}:{}),...(entry.name?{name:entry.name}:{})});names.push(entry.name||entry.id);}catch(error){note(say(error.message),true);}}
+   for(const entry of asked){try{await call('rss_follow',{id:entry.id,...(entry.source&&entry.source!==self?{source:entry.source}:{}),...(entry.name?{name:entry.name}:{})});names.push(entry.name||entry.id);}catch(error){note(()=>problem(error),true);}}
    await bridge.setParameters({follow:[]});
-   if(names.length){note(t('Now following')+' '+names.join(', '));await call('rss_refresh',{}).catch(()=>{});await loadArticles();if(listing)await loadDirectory();}
+   if(names.length){note(()=>t('Now following')+' '+names.join(', '));await call('rss_refresh',{}).catch(()=>{});await loadArticles();if(listing)await loadDirectory();}
   }
   const earlier=Array.isArray(values.feeds)?values.feeds:[];
   if(earlier.length){
    const result=await call('rss_import',{feeds:earlier.slice(0,500).map(f=>({url:f.url,...(f.name?{name:f.name}:{}),...(f.group?{group:f.group}:{}),enabled:f.enabled!==false,
     ...(Object.hasOwn(f,'refresh_seconds')?{refresh_seconds:f.refresh_seconds}:{})}))});
    await bridge.setParameters({feeds:[],groups:[]});
-   if(result.imported?.added)note(t('Moved your earlier feeds into Local RSS')+' · '+result.imported.added+' '+t('feeds'));
+   if(result.imported?.added)note(()=>t('Moved your earlier feeds into Local RSS')+' · '+result.imported.added+' '+t('feeds'));
   }
  }
  // --- waking ---------------------------------------------------------------------------------------------------------
  function schedule(){clearTimeout(timer);if(disposed)return;
-  timer=setTimeout(async()=>{if(!busy){busy=true;try{await pageValues();await call('rss_subscriptions');await loadArticles();}catch(error){note(say(error.message),true);}finally{busy=false;}}schedule();},WAKE_MS);}
- const stop=()=>{disposed=true;clearTimeout(timer);document.removeEventListener('phemacast:context',onContext);};
+  timer=setTimeout(async()=>{if(!busy){busy=true;try{await pageValues();await call('rss_subscriptions');await loadArticles();}catch(error){note(()=>problem(error),true);}finally{busy=false;}}schedule();},WAKE_MS);}
  let started=Promise.resolve();
  // --- snapshot mode: the saved snapshots the Snapshot menu lists, and View Content ------------------------------------
  let pickSnapshot=null,savedList=null,savedLoading=Promise.resolve(),savedProblem='';
  const snapshotLabel=row=>row.label||when(row.createdAt);
  async function openSnapshot(id){
-  const saved=await bridge.readSnapshot(id);const result=saved.results?.[REF]?.value;const data=result?.response||result;
-  articles=data?.kind==='articles'?data.items:[];renderArticles();note(t('Snapshot content · refresh is off.'));
+  const saved=await during(()=>bridge.readSnapshot(id));if(disposed)return;const result=saved.results?.[REF]?.value;const data=result?.response||result;
+  articles=data?.kind==='articles'?data.items:[];renderArticles();note(()=>t('Snapshot content · refresh is off.'));
  }
  // --- What an AI app may ask (release.py READER_ACTIONS) ----------------------------------------------------------------
  // Each action takes the steps a click takes, through the same functions and one action at a time, so Local RSS keeps the
@@ -702,7 +735,7 @@ function mount(root,bridge){
    const picks=sources.find(s=>s.agentId===source),sizes=prefs.sizes||{};
    return {source:picks?picks.name:null,
     ...(snapshot?{snapshot:true,snapshots:(savedList||[]).slice(0,50).map(row=>({name:snapshotLabel(row),saved_at:row.createdAt||null})),
-     ...(savedProblem?{problem:savedProblem}:{})}
+     ...(savedProblem?{problem:say(savedProblem)}:{})}
      :{sources:sources.map(s=>({name:s.name,on_this_computer:!!s.local,picked:s.agentId===source})),
       stores:(stores||[]).map(s=>({name:s.name,on_this_computer:!!s.local,picked_for_notes:s.agentId===prefs.store})),
       models:plazaModels().map(modelFacts),translate_to:prefs.language}),
@@ -719,7 +752,7 @@ function mount(root,bridge){
    if(pick!==undefined){
     let value='';
     if(pick!==''){const group=(subs.groups||[]).find(g=>same(g.name,pick));value=group?'group:'+group.key:feedNamed(pick).url;}
-    filter.value=value;renderArticles();note(t('Loading…'));await serial(loadArticles);
+    filter.value=value;renderArticles();note(()=>t('Loading…'));await serial(loadArticles);
    }
    // As the Date menu does.
    if(span!==undefined&&span!==(prefs.when||'')){prefs.when=span;whenPick.value=span;keepPrefs();renderArticles();}
@@ -885,14 +918,14 @@ function mount(root,bridge){
    if(consentKit.needed(chosen.source,chosen.provider,prefs.consents)){
     if(tab!=='articles')show('articles');
     articlesList.select(key);selected=key;
-    askConsent(key,chosen,()=>{prefs.llm=chosen;prefs.language=language;keepPrefs();startTranslation(item,key,chosen,language);});
+    askConsent(key,chosen,{item,chosen,language});
     throw fail('Agree to send this story to '+consentKit.providerName(chosen.provider)+' first: the person answers that in the window, and nothing was sent.');
    }
    // As the Model and Translate to menus and Translate do: the choices are kept, and the story opens on its translation,
    // which fills in part by part. Parts this window or Local RSS already keeps cost nothing.
    prefs.llm=chosen;prefs.language=language;keepPrefs();
    if(tab!=='articles')show('articles');
-   articlesList.select(key);selected=key;showing.set(key,true);translating.add(slot);note(t('Translating…'));renderArticles();
+   articlesList.select(key);selected=key;showing.set(key,true);translating.add(slot);note(()=>t('Translating…'));renderArticles();
    const price=typeof chosen.points==='number'?chosen.points:null;
    let spent=0,paid=0;
    try{
@@ -909,7 +942,7 @@ function mount(root,bridge){
     }
    }finally{translating.delete(slot);if(selected===key)renderArticles();}
    const held=translated.get(slot),parts=held.parts.filter(text=>text!=null),more=parts.length<held.total;
-   note(t('Translated with')+' '+held.model+(more?' · '+parts.length+'/'+held.total:''));
+   note(()=>t('Translated with')+' '+held.model+(more?' · '+parts.length+'/'+held.total:''));
    return {article:item.title,language,model:chosen.name,title:held.title||item.title,text:brief(parts.join('\n\n'),20000),
     parts:held.total,translated:parts.length,...(more?{more:true}:{}),...(price!==null?{points:spent}:{})};
   },
@@ -944,25 +977,57 @@ function mount(root,bridge){
   },
  };
  // An older Terminal's view host has no `actions`; the view works as before.
- try{for(const [name,fn] of Object.entries(actions))bridge.actions?.handle?.(name,fn);}catch{}
+ try{for(const [name,run] of Object.entries(actions)){const fn=(...asked)=>during(()=>run(...asked));bridge.actions?.handle?.(name,fn);}}catch{}
+ // --- drawn again in another language --------------------------------------------------------------------------------------
+ const lists={articles:articlesList,groups:groupsList,directory:directoryList};
+ const TABS={articles:'articles',subscriptions:'groups',browse:'directory'};
+ // Each tab's panes with their scroll places: a hidden pane has none, so each tab shows for a moment (nothing is painted).
+ const eachPane=take=>{const at=tab;for(const [which,name] of Object.entries(TABS)){show(which);const {rows,detail,secondary}=lists[name].panes;take(name,[rows,detail,secondary].filter(Boolean));}show(at);};
+ const view={
+  /** A change, a read, a translation or an AI app's action under way, which drawing the page again would cut off. */
+  busy:()=>busy||asking>0||translating.size>0,
+  /** Takes the page away; answers what it held, for the page that takes its place. */
+  dispose(){
+   const typed=renames.find(([field,group])=>field.value!==group.name),scroll={};
+   eachPane((name,panes)=>{scroll[name]=panes.map(pane=>pane.scrollTop);});
+   const data={subs,self,sources,source,articles,loadedFor,listing,topicsListed,texts,prefs,llms,stores,choicesAsked,consentAsk,translated,showing,notes,drafts,tagsByUrl,tagsAskedAt,
+    savedList,savedProblem,renaming:typed?{key:typed[1].key,text:typed[0].value}:null};
+   const was={data,loaded,noted,tab,scroll,help:!helpPanel.hidden,filter:filter.value,language:language.value,topic:topic.value,snapshot:pickSnapshot?.value||'',
+    feed:[url,name,groupField,every].map(field=>field.value),opml:transfer.hidden?null:{exported:opmlText.hasAttribute('readonly'),text:opmlText.value},
+    lists:Object.fromEntries(Object.entries(lists).map(([key,list])=>[key,list.state()]))};
+   disposed=true;clearTimeout(timer);for(const list of Object.values(lists))list.dispose();
+   return was;
+  }};
+ function resume(){
+  resuming=true;
+  ({subs,self,sources,source,articles,loadedFor,listing,topicsListed,texts,prefs,llms,stores,choicesAsked,consentAsk,translated,showing,notes,drafts,tagsByUrl,tagsAskedAt,savedList,savedProblem,renaming}=held.data);
+  helpPanel.hidden=!held.help;[url,name,groupField,every].forEach((field,at)=>{field.value=held.feed[at];});
+  if(held.opml){(held.opml.exported?exporting:importing)();if(!held.opml.exported)opmlText.value=held.opml.text;}
+  whenPick.value=prefs.when||'';applyLayout();listSizes.replaceChildren(sizeButtons('list'));
+  renderSources();renderFilter();filter.value=held.filter;renderArticles();
+  if(subs)renderMine();renaming=null;
+  language.value=held.language;if(listing){listTopics(held.topic);renderDirectory();}
+  show(held.tab);if(held.noted)note(held.noted.value,held.noted.error);resuming=false;
+  // Once the lists have their widths back, which they take a moment later.
+  Promise.resolve().then(()=>{if(!disposed)eachPane((name,panes)=>panes.forEach((pane,at)=>{pane.scrollTop=held.scroll[name][at]||0;}));});
+ }
  if(context.sourceMode==='snapshot'){
-  refresh.hidden=true;subsTab.hidden=true;browseTab.hidden=true;sourcePick.hidden=true;pickSnapshot=el('select');const view=btn('View Content');pickSnapshot.setAttribute('aria-label',t('Snapshot'));bar.append(pickSnapshot,view);view.disabled=true;
-  savedLoading=Promise.resolve().then(()=>bridge.snapshots()).then(value=>{if(disposed)return;savedList=value?.snapshots||[];for(const row of savedList)pickSnapshot.append(option(snapshotLabel(row),row.id));view.disabled=!pickSnapshot.options.length;if(view.disabled)note(t('No saved snapshots.'));})
-   .catch(error=>{savedList=[];savedProblem=say(error.message);note(savedProblem,true);});
-  view.onclick=async()=>{try{await openSnapshot(pickSnapshot.value);}catch(error){note(say(error.message),true);}};
-  show('articles');renderArticles();return stop;
+  refresh.hidden=true;subsTab.hidden=true;browseTab.hidden=true;sourcePick.hidden=true;pickSnapshot=el('select');const viewContent=btn('View Content');pickSnapshot.setAttribute('aria-label',t('Snapshot'));bar.append(pickSnapshot,viewContent);viewContent.disabled=true;
+  const listSaved=()=>{for(const row of savedList)pickSnapshot.append(option(snapshotLabel(row),row.id));viewContent.disabled=!pickSnapshot.options.length;};
+  viewContent.onclick=async()=>{try{await openSnapshot(pickSnapshot.value);}catch(error){note(()=>problem(error),true);}};
+  show('articles');
+  if(held){resume();listSaved();pickSnapshot.value=held.snapshot;return view;}
+  savedLoading=during(async()=>bridge.snapshots()).then(value=>{if(disposed)return;savedList=value?.snapshots||[];listSaved();if(viewContent.disabled)note(()=>t('No saved snapshots.'));})
+   .catch(error=>{savedList=[];savedProblem=error.message;note(()=>problem(error),true);});
+  renderArticles();return view;
  }
  show('articles');
+ if(held)resume();
+ if(held?.loaded){loaded=true;schedule();return view;}
  started=Promise.resolve().then(action(async()=>{
-  note(t('Loading…'));
+  note(()=>t('Loading…'));
   const stopWaiting=articlesList.wait();
-  if(bridge.kept?.read){
-   const story=await bridge.kept.read(STORY).catch(()=>null),chosen=story?.value||story;
-   if(chosen&&typeof chosen==='object')prefs={...prefs,...Object.fromEntries(Object.entries(chosen).filter(([k])=>Object.hasOwn(prefs,k)))};
-   whenPick.value=prefs.when||'';
-   prefs.sizes={list:1,story:1,note:1,...(prefs.sizes&&typeof prefs.sizes==='object'?prefs.sizes:{})};applyLayout();listSizes.replaceChildren(sizeButtons('list'));
-   prefs.consents=consentKit.clean(prefs.consents);
-  }
+  await savedPrefs.open();showPrefs();
   // The list's waiting seconds stay until the first articles arrive (or an error says why).
   void stopWaiting;
   await call('rss_subscriptions');
@@ -972,10 +1037,29 @@ function mount(root,bridge){
   if(!source||!sources.some(s=>s.agentId===source))source=self;
   renderSources();
   await loadArticles();
- })).catch(error=>{note(say(error.message),true);articlesList.note(say(error.message),true);});
- return stop;
+ })).catch(error=>{note(()=>problem(error),true);articlesList.note(problem(error),true);});
+ return view;
 }
-globalThis.RSSReader=Object.freeze({mount});
+/** The page, following the Terminal's theme at once, and its language as soon as nothing under way or being typed would be
+ * cut off: it is then drawn again in it. Answers how to take it away. */
+function open(root,bridge){
+ let context={...(bridge.context||{})},view=mount(root,bridge,context),timer=null,typed=null;
+ const theme=()=>{root.dataset.theme=context.theme||'light';};
+ // A field typed in, until its value is committed (Enter) or the person leaves it (blur: text put back as it was gives no change).
+ const typing=()=>{try{return !!typed&&typed.isConnected;}catch{return false;}};
+ const onChange=()=>{const was=typed;typed=null;try{was?.removeEventListener?.('blur',onChange);}catch{}};
+ const onInput=event=>{if(typed===event.target)return;onChange();typed=event.target;typed?.addEventListener?.('blur',onChange);};
+ const follow=()=>{
+  timer=null;if(chinese(context)===zh)return;
+  if(typing()||view.busy()){timer=setTimeout(follow,1000);return;}
+  view=mount(root,bridge,context,view.dispose());
+ };
+ const onContext=event=>{context={...context,...(event.detail||{})};theme();if(timer===null)follow();};
+ theme();root.addEventListener('input',onInput);root.addEventListener('change',onChange);document.addEventListener('phemacast:context',onContext);
+ return ()=>{clearTimeout(timer);root.removeEventListener('input',onInput);root.removeEventListener('change',onChange);
+  document.removeEventListener('phemacast:context',onContext);view.dispose();};
+}
+globalThis.RSSReader=Object.freeze({mount:open});
 const bridge=globalThis.phemacastAgentView;
-if(bridge&&typeof document!=='undefined'){const root=document.querySelector('#rss-viewer');if(root)globalThis.disposeRSSReader=mount(root,bridge);}
+if(bridge&&typeof document!=='undefined'){const root=document.querySelector('#rss-viewer');if(root)globalThis.disposeRSSReader=open(root,bridge);}
 })();

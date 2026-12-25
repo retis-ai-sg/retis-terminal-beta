@@ -10,9 +10,7 @@ About 3 minutes, no command line. Needs macOS 12 or later (Apple silicon or Inte
 
    <img src="../images/mac-2-drag.png" width="540" alt="The installer's window: drag Retis Terminal onto Applications">
 
-3. Open **Applications** and double-click **Retis Terminal**. This beta isn't signed by Apple yet, so the first time macOS says it can't verify the developer: choose **Done** (not the blue **Move to Trash**), open **System Settings → Privacy & Security**, scroll down to **Security**, choose **Open Anyway** next to "“Retis Terminal” was blocked to protect your Mac", then **Open**. Only the first time.
-
-   <img src="../images/mac-3-blocked.en.png" width="260" alt="macOS says Retis Terminal was not opened; choose Done"> <img src="../images/mac-3-privacy.en.png" width="499" alt="Privacy &amp; Security, Security section: Retis Terminal was blocked; choose Open Anyway">
+3. Open **Applications** and double-click **Retis Terminal**. The app is signed by Retis AI Pte Ltd and checked by Apple. The first time, macOS says it was downloaded from the internet: choose **Open**.
 
 4. A Retis Terminal icon appears in the menu bar and your browser opens Retis Terminal. Click the icon to see the version, **Open**, **Check for Updates** and **Quit**. Continue with [First run](first-run.md).
 
@@ -32,3 +30,4 @@ Compare the long string it prints with the one in the `.sha256` file. If they ma
 - **Retis MAS Manager starts at login.** Retis Terminal comes with Retis MAS Manager, which installs and runs programs on this computer, such as [Local yfinance](local-yfinance.md) and [Local OpenStreetMap](local-openstreetmap.md). It starts when you log in to your Mac and keeps running in the background, also after you **Quit** Retis Terminal. macOS may tell you that a background item was added.
 - **Updates:** while it runs, Retis Terminal checks for a new version every hour, and shows a new version within about 13 hours of its release; to check now, choose **Check for Updates** in the menu-bar icon's menu, which answers that you're up to date or offers the new version. When there is one, a **New version** window appears and the menu-bar icon's menu shows **New version … → Download**. Choose **Download** and repeat steps 1–3. Your data and sign-in are kept.
 - **Uninstall:** first remove Local yfinance and Local OpenStreetMap in Retis MAS Manager, then move Retis Terminal from Applications to the Trash. Your workspaces stay in `~/Library/Application Support/Retis Terminal` until you delete them. If **System Settings → General → Login Items** still lists a Retis background item, switch it off.
+- If macOS says it can't verify the developer, see the [FAQ](faq.md#mac-says-it-cant-verify-the-developer).

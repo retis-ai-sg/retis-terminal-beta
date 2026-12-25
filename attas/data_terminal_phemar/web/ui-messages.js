@@ -6629,13 +6629,6 @@ export const MESSAGES = {
     "es": "Guardar Phema",
     "fr": "Enregistrer le Phema"
   },
-  "Load Phema": {
-    "zh-Hant": "載入 Phema",
-    "zh-Hans": "加载 Phema",
-    "ja": "Phema を読み込む",
-    "es": "Cargar Phema",
-    "fr": "Charger le Phema"
-  },
   "Edit component": {
     "zh-Hant": "編輯元件",
     "zh-Hans": "编辑组件",
@@ -6671,13 +6664,6 @@ export const MESSAGES = {
     "es": "Añadir bloque de datos",
     "fr": "Ajouter un bloc de données"
   },
-  "On this device": {
-    "zh-Hant": "此裝置",
-    "zh-Hans": "此设备",
-    "ja": "この端末",
-    "es": "En este dispositivo",
-    "fr": "Sur cet appareil"
-  },
   "New copy": {
     "zh-Hant": "新副本",
     "zh-Hans": "新副本",
@@ -6685,19 +6671,47 @@ export const MESSAGES = {
     "es": "Nueva copia",
     "fr": "Nouvelle copie"
   },
-  "Private to your signed-in account. Browser source mappings are saved separately.": {
-    "zh-Hant": "僅限目前登入帳戶存取。瀏覽器來源映射會另行儲存。",
-    "zh-Hans": "仅限当前登录账户访问。浏览器来源映射另行保存。",
-    "ja": "ログイン中のアカウントのみアクセス可能です。データソースの対応設定は別に保存されます。",
-    "es": "Privado para tu cuenta. Las asignaciones de fuentes se guardan por separado.",
-    "fr": "Privé pour votre compte. Les correspondances des sources sont enregistrées séparément."
+  "Replace {0}": {
+    "zh-Hant": "取代 {0}",
+    "zh-Hans": "替换 {0}",
+    "ja": "{0} を置き換える",
+    "es": "Reemplazar {0}",
+    "fr": "Remplacer {0}"
   },
-  "No saved Phemas.": {
-    "zh-Hant": "尚無已儲存的 Phema。",
-    "zh-Hans": "尚无已保存的 Phema。",
-    "ja": "保存済みの Phema はありません。",
-    "es": "No hay Phemas guardados.",
-    "fr": "Aucun Phema enregistré."
+  "Save as": {
+    "zh-Hant": "儲存為",
+    "zh-Hans": "保存为",
+    "ja": "保存先",
+    "es": "Guardar como",
+    "fr": "Enregistrer comme"
+  },
+  "Kept in this Terminal for your account, with the sources and values you chose. Open it with Change layout.": {
+    "zh-Hant": "保留在此 Terminal 的你的帳戶中，包含你選擇的來源與數值。可用「變更版面配置」開啟。",
+    "zh-Hans": "保留在此 Terminal 的你的账户中，包含你选择的来源与数值。可用“更改布局”打开。",
+    "ja": "選択したソースと値とともに、この Terminal のあなたのアカウントに保持されます。「レイアウトを変更」で開けます。",
+    "es": "Se guarda en este Terminal para tu cuenta, con las fuentes y los valores que elegiste. Ábrelo con Cambiar diseño.",
+    "fr": "Conservé dans ce Terminal pour votre compte, avec les sources et valeurs choisies. Ouvrez-le avec Changer de disposition."
+  },
+  "Saved from Phema Edit": {
+    "zh-Hant": "從 Phema 編輯儲存",
+    "zh-Hans": "从 Phema 编辑保存",
+    "ja": "Phema 編集から保存",
+    "es": "Guardado desde Editar Phema",
+    "fr": "Enregistré depuis Modifier Phema"
+  },
+  "This Phema was saved again in another window. Open Save Phema again.": {
+    "zh-Hant": "此 Phema 已在另一個視窗再次儲存。請重新開啟「儲存 Phema」。",
+    "zh-Hans": "此 Phema 已在另一个窗口再次保存。请重新打开“保存 Phema”。",
+    "ja": "この Phema は別のウィンドウで再度保存されました。「Phema を保存」を開き直してください。",
+    "es": "Este Phema se volvió a guardar en otra ventana. Abre Guardar Phema otra vez.",
+    "fr": "Ce Phema a été réenregistré dans une autre fenêtre. Rouvrez Enregistrer le Phema."
+  },
+  "At most 200 edited Phemas are kept here; remove one first.": {
+    "zh-Hant": "此處最多保留 200 個已編輯的 Phema；請先移除一個。",
+    "zh-Hans": "此处最多保留 200 个已编辑的 Phema；请先移除一个。",
+    "ja": "ここに保持できる編集済み Phema は最大 200 件です。先に 1 件削除してください。",
+    "es": "Aquí se guardan como máximo 200 Phemas editados; quita uno primero.",
+    "fr": "200 Phemas modifiés au maximum sont conservés ici ; retirez-en un d’abord."
   },
   "Choose a saved Phema.": {
     "zh-Hant": "請選擇已儲存的 Phema。",
@@ -9086,13 +9100,6 @@ export const MESSAGES = {
     "es": "Paso 1 de 3 · Completar en Plaza",
     "fr": "Étape 1 sur 3 · Terminer sur Plaza"
   },
-  "Step 1 of 3 · Sign in": {
-    "zh-Hant": "第 1 步（共 3 步）· 登入",
-    "zh-Hans": "第 1 步（共 3 步）· 登录",
-    "ja": "ステップ 1/3 · サインイン",
-    "es": "Paso 1 de 3 · Iniciar sesión",
-    "fr": "Étape 1 sur 3 · Se connecter"
-  },
   "Sign in to use {0}": {
     "zh-Hant": "登入以使用 {0}",
     "zh-Hans": "登录以使用 {0}",
@@ -9233,13 +9240,6 @@ export const MESSAGES = {
     "es": "El inicio de sesión se abre el {0}.",
     "fr": "La connexion ouvre le {0}."
   },
-  "The Plaza owner approved this Terminal.": {
-    "zh-Hant": "Plaza 擁有者已核准此終端。",
-    "zh-Hans": "Plaza 所有者已批准此终端。",
-    "ja": "Plaza 所有者がこのターミナルを承認しました。",
-    "es": "El propietario de Plaza aprobó este Terminal.",
-    "fr": "Le propriétaire de Plaza a approuvé ce Terminal."
-  },
   "Sign in as {0} to start.": {
     "zh-Hant": "以 {0} 登入即可開始。",
     "zh-Hans": "以 {0} 登录即可开始。",
@@ -9303,12 +9303,12 @@ export const MESSAGES = {
     "es": "Abrir Plaza",
     "fr": "Ouvrir Plaza"
   },
-  "Request access, wait for the Plaza owner to approve this Terminal, then sign in. Each window uses one Plaza at a time; choose Connect beside a trusted Plaza to switch this window. Each Plaza keeps its own approval and credentials.": {
-    "zh-Hant": "申請存取，等待 Plaza 擁有者核准此終端，然後登入。每個視窗一次使用一個 Plaza；在受信任的 Plaza 旁選擇「連線」即可切換此視窗。每個 Plaza 各自保存核准與憑證。",
-    "zh-Hans": "申请访问，等待 Plaza 所有者批准此终端，然后登录。每个窗口一次使用一个 Plaza；在受信任的 Plaza 旁选择“连接”即可切换此窗口。每个 Plaza 各自保存批准与凭证。",
-    "ja": "アクセスを申請し、Plaza 所有者がこのターミナルを承認するのを待ってからログインします。各ウィンドウは一度に 1 つの Plaza を使います。信頼するPlaza の横の「接続」を選ぶと、このウィンドウを切り替えられます。各 Plaza は独自の承認と認証情報を保持します。",
-    "es": "Solicita acceso, espera a que el propietario de Plaza apruebe este Terminal y luego inicia sesión. Cada ventana usa una Plaza a la vez; elige Conectar junto a una Plaza de confianza para cambiar esta ventana. Cada Plaza conserva su propia aprobación y sus credenciales.",
-    "fr": "Demandez l’accès, attendez que le propriétaire de Plaza approuve ce Terminal, puis connectez-vous. Chaque fenêtre utilise une Plaza à la fois ; choisissez Connecter à côté d’une Plaza de confiance pour changer cette fenêtre. Chaque Plaza conserve sa propre approbation et ses identifiants."
+  "Sign in, and this Terminal is ready. Each window uses one Plaza at a time; choose Connect beside a trusted Plaza to switch this window. Each Plaza keeps its own sign-in.": {
+    "zh-Hant": "登入後，此終端即可使用。每個視窗一次使用一個 Plaza；在受信任的 Plaza 旁選擇「連線」即可切換此視窗。每個 Plaza 各自保存登入。",
+    "zh-Hans": "登录后，此终端即可使用。每个窗口一次使用一个 Plaza；在受信任的 Plaza 旁选择“连接”即可切换此窗口。每个 Plaza 各自保存登录。",
+    "ja": "ログインすると、このターミナルを使えます。各ウィンドウは一度に 1 つの Plaza を使います。信頼する Plaza の横の「接続」を選ぶと、このウィンドウを切り替えられます。各 Plaza は独自のログインを保持します。",
+    "es": "Inicia sesión y este Terminal estará listo. Cada ventana usa una Plaza a la vez; elige Conectar junto a una Plaza de confianza para cambiar esta ventana. Cada Plaza conserva su propio inicio de sesión.",
+    "fr": "Connectez-vous et ce Terminal est prêt. Chaque fenêtre utilise une Plaza à la fois ; choisissez Connecter à côté d’une Plaza de confiance pour changer cette fenêtre. Chaque Plaza conserve sa propre connexion."
   },
   "Checking with Plaza…": {
     "zh-Hant": "正在向 Plaza 確認…",
@@ -10885,6 +10885,20 @@ export const MESSAGES = {
     "es": "Reembolso de la reserva",
     "fr": "Remboursement de la réservation"
   },
+  "Unused points returned": {
+    "zh-Hant": "未用點數退回",
+    "zh-Hans": "未用积分退回",
+    "ja": "未使用ポイントの返却",
+    "es": "Puntos no usados devueltos",
+    "fr": "Points non utilisés restitués"
+  },
+  "No points charged: Plaza returned the reserved points. This usually means the agent is your own or the call used nothing.": {
+    "zh-Hant": "未扣點：Plaza 已退回預留的點數。這通常表示代理是您自己的，或這次呼叫沒有用到點數。",
+    "zh-Hans": "未扣积分：Plaza 已退回预留的积分。这通常表示代理是您自己的，或这次调用没有用到积分。",
+    "ja": "ポイントは差し引かれていません。Plaza が予約分のポイントを返却しました。通常は、エージェントがご自身のものか、呼び出しでポイントを使わなかった場合です。",
+    "es": "No se cobraron puntos: Plaza devolvió los puntos reservados. Suele significar que el agente es suyo o que la llamada no usó nada.",
+    "fr": "Aucun point débité : Plaza a restitué les points réservés. En général, l’agent est le vôtre ou l’appel n’a rien utilisé."
+  },
   "Provider payment (quote)": {
     "zh-Hant": "供應者付款（報價）",
     "zh-Hans": "提供方付款（报价）",
@@ -11186,12 +11200,12 @@ export const MESSAGES = {
     "es": "Plaza no pudo enviar el correo.",
     "fr": "Plaza n’a pas pu envoyer l’e-mail."
   },
-  "Sign in with your {0} account, or create one. This window is ready as soon as {0} approves this Terminal.": {
-    "zh-Hant": "請以您的 {0} 帳戶登入，或建立新帳戶。{0} 核准此終端後，這個視窗即可使用。",
-    "zh-Hans": "请使用您的 {0} 账户登录，或创建新账户。{0} 批准此终端后，此窗口即可使用。",
-    "ja": "{0} のアカウントでログインするか、新しく作成してください。{0} がこのターミナルを承認すると、このウィンドウを使えます。",
-    "es": "Inicia sesión con tu cuenta de {0} o crea una. Esta ventana estará lista en cuanto {0} apruebe este Terminal.",
-    "fr": "Connectez-vous avec votre compte {0} ou créez-en un. Cette fenêtre sera prête dès que {0} aura approuvé ce Terminal."
+  "Sign in with your {0} account, or create one.": {
+    "zh-Hant": "請以您的 {0} 帳戶登入，或建立新帳戶。",
+    "zh-Hans": "请使用您的 {0} 账户登录，或创建新账户。",
+    "ja": "{0} のアカウントでログインするか、新しく作成してください。",
+    "es": "Inicia sesión con tu cuenta de {0} o crea una.",
+    "fr": "Connectez-vous avec votre compte {0} ou créez-en un."
   },
   "Sign in to request access again.": {
     "zh-Hant": "請登入以再次申請存取。",
@@ -12957,12 +12971,327 @@ export const MESSAGES = {
     "es": "Aplicaciones de IA",
     "fr": "Applications d’IA"
   },
-  "{0} changed this window.": {
-    "zh-Hant": "{0} 變更了這個視窗。",
-    "zh-Hans": "{0} 更改了此窗口。",
-    "ja": "{0} がこのウィンドウを変更しました。",
-    "es": "{0} cambió esta ventana.",
-    "fr": "{0} a modifié cette fenêtre."
+  "{0} opened {1}.": {
+    "zh-Hant": "{0} 開啟了「{1}」。",
+    "zh-Hans": "{0} 打开了“{1}”。",
+    "ja": "{0} が「{1}」を開きました。",
+    "es": "{0} abrió {1}.",
+    "fr": "{0} a ouvert {1}."
+  },
+  "{0} opened {1} in a new workspace.": {
+    "zh-Hant": "{0} 在新的工作區開啟了「{1}」。",
+    "zh-Hans": "{0} 在新的工作区打开了“{1}”。",
+    "ja": "{0} が新しいワークスペースで「{1}」を開きました。",
+    "es": "{0} abrió {1} en un espacio de trabajo nuevo.",
+    "fr": "{0} a ouvert {1} dans un nouvel espace de travail."
+  },
+  "{0} opened {1} for {2}.": {
+    "zh-Hant": "{0} 開啟了「{1}」，內容為 {2}。",
+    "zh-Hans": "{0} 打开了“{1}”，内容为 {2}。",
+    "ja": "{0} が {2} の「{1}」を開きました。",
+    "es": "{0} abrió {1} para {2}.",
+    "fr": "{0} a ouvert {1} pour {2}."
+  },
+  "{0} opened the workspaces of {1}.": {
+    "zh-Hant": "{0} 開啟了「{1}」的工作區。",
+    "zh-Hans": "{0} 打开了“{1}”的工作区。",
+    "ja": "{0} が「{1}」のワークスペースを開きました。",
+    "es": "{0} abrió los espacios de trabajo de {1}.",
+    "fr": "{0} a ouvert les espaces de travail de {1}."
+  },
+  "{0} opened the group {1}.": {
+    "zh-Hant": "{0} 開啟了群組「{1}」。",
+    "zh-Hans": "{0} 打开了群组“{1}”。",
+    "ja": "{0} がグループ「{1}」を開きました。",
+    "es": "{0} abrió el grupo {1}.",
+    "fr": "{0} a ouvert le groupe {1}."
+  },
+  "{0} closed {1}.": {
+    "zh-Hant": "{0} 關閉了「{1}」。",
+    "zh-Hans": "{0} 关闭了“{1}”。",
+    "ja": "{0} が「{1}」を閉じました。",
+    "es": "{0} cerró {1}.",
+    "fr": "{0} a fermé {1}."
+  },
+  "{0} brought {1} to the front.": {
+    "zh-Hant": "{0} 將「{1}」移到最前面。",
+    "zh-Hans": "{0} 将“{1}”移到最前面。",
+    "ja": "{0} が「{1}」を最前面に表示しました。",
+    "es": "{0} puso {1} al frente.",
+    "fr": "{0} a mis {1} au premier plan."
+  },
+  "{0} maximized {1}.": {
+    "zh-Hant": "{0} 將「{1}」放到最大。",
+    "zh-Hans": "{0} 将“{1}”放到最大。",
+    "ja": "{0} が「{1}」を最大化しました。",
+    "es": "{0} maximizó {1}.",
+    "fr": "{0} a agrandi {1} au maximum."
+  },
+  "{0} moved or resized {1}.": {
+    "zh-Hant": "{0} 移動了「{1}」或調整了大小。",
+    "zh-Hans": "{0} 移动了“{1}”或调整了大小。",
+    "ja": "{0} が「{1}」を移動またはサイズ変更しました。",
+    "es": "{0} movió {1} o cambió su tamaño.",
+    "fr": "{0} a déplacé ou redimensionné {1}."
+  },
+  "{0} arranged the open pages side by side.": {
+    "zh-Hant": "{0} 將開啟的頁面並排。",
+    "zh-Hans": "{0} 将打开的页面并排。",
+    "ja": "{0} が開いているページを並べました。",
+    "es": "{0} colocó las páginas abiertas una al lado de otra.",
+    "fr": "{0} a disposé les pages ouvertes côte à côte."
+  },
+  "{0} gathered the open pages on one screen.": {
+    "zh-Hant": "{0} 將開啟的頁面集中到同一個螢幕。",
+    "zh-Hans": "{0} 将打开的页面集中到同一个屏幕。",
+    "ja": "{0} が開いているページを 1 つの画面に集めました。",
+    "es": "{0} reunió las páginas abiertas en una pantalla.",
+    "fr": "{0} a rassemblé les pages ouvertes sur un seul écran."
+  },
+  "{0} showed all pages again after one was maximized.": {
+    "zh-Hant": "{0} 結束最大化，重新顯示所有頁面。",
+    "zh-Hans": "{0} 结束最大化，重新显示所有页面。",
+    "ja": "{0} が最大化を終了し、すべてのページを再び表示しました。",
+    "es": "{0} volvió a mostrar todas las páginas tras maximizar una.",
+    "fr": "{0} a réaffiché toutes les pages après l’agrandissement de l’une d’elles."
+  },
+  "{0} switched to the workspace {1}.": {
+    "zh-Hant": "{0} 切換到工作區「{1}」。",
+    "zh-Hans": "{0} 切换到工作区“{1}”。",
+    "ja": "{0} がワークスペース「{1}」に切り替えました。",
+    "es": "{0} cambió al espacio de trabajo {1}.",
+    "fr": "{0} est passé à l’espace de travail {1}."
+  },
+  "{0} added a copy of the workspace {1} from another window.": {
+    "zh-Hant": "{0} 從另一個視窗加入了工作區「{1}」的複本。",
+    "zh-Hans": "{0} 从另一个窗口添加了工作区“{1}”的副本。",
+    "ja": "{0} が別のウィンドウのワークスペース「{1}」のコピーを追加しました。",
+    "es": "{0} añadió una copia del espacio de trabajo {1} de otra ventana.",
+    "fr": "{0} a ajouté une copie de l’espace de travail {1} d’une autre fenêtre."
+  },
+  "{0} saved the workspace {1}.": {
+    "zh-Hant": "{0} 儲存了工作區「{1}」。",
+    "zh-Hans": "{0} 保存了工作区“{1}”。",
+    "ja": "{0} がワークスペース「{1}」を保存しました。",
+    "es": "{0} guardó el espacio de trabajo {1}.",
+    "fr": "{0} a enregistré l’espace de travail {1}."
+  },
+  "{0} renamed the workspace {1} to {2}.": {
+    "zh-Hant": "{0} 將工作區「{1}」重新命名為「{2}」。",
+    "zh-Hans": "{0} 将工作区“{1}”重命名为“{2}”。",
+    "ja": "{0} がワークスペース「{1}」の名前を「{2}」に変更しました。",
+    "es": "{0} cambió el nombre del espacio de trabajo {1} a {2}.",
+    "fr": "{0} a renommé l’espace de travail {1} en {2}."
+  },
+  "{0} duplicated the workspace {1} as {2}.": {
+    "zh-Hant": "{0} 將工作區「{1}」複製為「{2}」。",
+    "zh-Hans": "{0} 将工作区“{1}”复制为“{2}”。",
+    "ja": "{0} がワークスペース「{1}」を「{2}」として複製しました。",
+    "es": "{0} duplicó el espacio de trabajo {1} como {2}.",
+    "fr": "{0} a dupliqué l’espace de travail {1} sous le nom {2}."
+  },
+  "{0} restored an earlier version of this window’s workspaces.": {
+    "zh-Hant": "{0} 將這個視窗的工作區還原到較早的版本。",
+    "zh-Hans": "{0} 将此窗口的工作区恢复到较早的版本。",
+    "ja": "{0} がこのウィンドウのワークスペースを以前の版に戻しました。",
+    "es": "{0} restauró una versión anterior de los espacios de trabajo de esta ventana.",
+    "fr": "{0} a restauré une version antérieure des espaces de travail de cette fenêtre."
+  },
+  "{0} named this Terminal window {1}.": {
+    "zh-Hant": "{0} 將這個終端視窗命名為「{1}」。",
+    "zh-Hans": "{0} 将此终端窗口命名为“{1}”。",
+    "ja": "{0} がこのターミナルウィンドウの名前を「{1}」にしました。",
+    "es": "{0} llamó {1} a esta ventana de Terminal.",
+    "fr": "{0} a nommé cette fenêtre du Terminal {1}."
+  },
+  "{0} removed this Terminal window’s name.": {
+    "zh-Hant": "{0} 移除了這個終端視窗的名稱。",
+    "zh-Hans": "{0} 移除了此终端窗口的名称。",
+    "ja": "{0} がこのターミナルウィンドウの名前を削除しました。",
+    "es": "{0} quitó el nombre de esta ventana de Terminal.",
+    "fr": "{0} a supprimé le nom de cette fenêtre du Terminal."
+  },
+  "{0} changed Terminal settings.": {
+    "zh-Hant": "{0} 變更了終端設定。",
+    "zh-Hans": "{0} 更改了终端设置。",
+    "ja": "{0} がターミナル設定を変更しました。",
+    "es": "{0} cambió la configuración del terminal.",
+    "fr": "{0} a modifié les paramètres du terminal."
+  },
+  "{0} changed a field on {1}.": {
+    "zh-Hant": "{0} 變更了「{1}」的一個欄位。",
+    "zh-Hans": "{0} 更改了“{1}”的一个字段。",
+    "ja": "{0} が「{1}」の項目を 1 つ変更しました。",
+    "es": "{0} cambió un campo de {1}.",
+    "fr": "{0} a modifié un champ de {1}."
+  },
+  "{0} changed {2} fields on {1}.": {
+    "zh-Hant": "{0} 變更了「{1}」的 {2} 個欄位。",
+    "zh-Hans": "{0} 更改了“{1}”的 {2} 个字段。",
+    "ja": "{0} が「{1}」の項目を {2} 件変更しました。",
+    "es": "{0} cambió {2} campos de {1}.",
+    "fr": "{0} a modifié {2} champs de {1}."
+  },
+  "{0} set fields on {1} to the values they already had.": {
+    "zh-Hant": "{0} 設定了「{1}」的欄位，值與原本相同。",
+    "zh-Hans": "{0} 设置了“{1}”的字段，值与原来相同。",
+    "ja": "{0} が「{1}」の項目を設定しましたが、値は元と同じです。",
+    "es": "{0} puso en los campos de {1} los valores que ya tenían.",
+    "fr": "{0} a remis dans les champs de {1} les valeurs qu’ils avaient déjà."
+  },
+  "{0} changed a table cell on {1}.": {
+    "zh-Hant": "{0} 變更了「{1}」表格中的一格。",
+    "zh-Hans": "{0} 更改了“{1}”表格中的一格。",
+    "ja": "{0} が「{1}」の表のセルを変更しました。",
+    "es": "{0} cambió una celda de la tabla de {1}.",
+    "fr": "{0} a modifié une cellule du tableau de {1}."
+  },
+  "{0} chose a table row on {1}.": {
+    "zh-Hant": "{0} 選取了「{1}」表格中的一列。",
+    "zh-Hans": "{0} 选择了“{1}”表格中的一行。",
+    "ja": "{0} が「{1}」の表の行を選びました。",
+    "es": "{0} eligió una fila de la tabla de {1}.",
+    "fr": "{0} a choisi une ligne du tableau de {1}."
+  },
+  "{0} pressed “{2}” on {1}.": {
+    "zh-Hant": "{0} 在「{1}」按了「{2}」。",
+    "zh-Hans": "{0} 在“{1}”按了“{2}”。",
+    "ja": "{0} が「{1}」で「{2}」を押しました。",
+    "es": "{0} pulsó «{2}» en {1}.",
+    "fr": "{0} a cliqué sur « {2} » dans {1}."
+  },
+  "{0} ran “{2}” on {1}.": {
+    "zh-Hant": "{0} 在「{1}」執行了「{2}」。",
+    "zh-Hans": "{0} 在“{1}”执行了“{2}”。",
+    "ja": "{0} が「{1}」で「{2}」を実行しました。",
+    "es": "{0} ejecutó «{2}» en {1}.",
+    "fr": "{0} a lancé « {2} » dans {1}."
+  },
+  "{0} ran “{1}” from the command bar.": {
+    "zh-Hant": "{0} 從指令列執行了「{1}」。",
+    "zh-Hans": "{0} 从命令栏执行了“{1}”。",
+    "ja": "{0} がコマンドバーから「{1}」を実行しました。",
+    "es": "{0} ejecutó «{1}» desde la barra de comandos.",
+    "fr": "{0} a lancé « {1} » depuis la barre de commandes."
+  },
+  "{0} chose a data source on {1}.": {
+    "zh-Hant": "{0} 為「{1}」選擇了資料來源。",
+    "zh-Hans": "{0} 为“{1}”选择了数据源。",
+    "ja": "{0} が「{1}」のデータソースを選びました。",
+    "es": "{0} eligió una fuente de datos en {1}.",
+    "fr": "{0} a choisi une source de données dans {1}."
+  },
+  "{0} showed the data sources on {1}.": {
+    "zh-Hant": "{0} 在「{1}」顯示了資料來源。",
+    "zh-Hans": "{0} 在“{1}”显示了数据源。",
+    "ja": "{0} が「{1}」にデータソースを表示しました。",
+    "es": "{0} mostró las fuentes de datos en {1}.",
+    "fr": "{0} a affiché les sources de données dans {1}."
+  },
+  "{0} hid the data sources on {1}.": {
+    "zh-Hant": "{0} 在「{1}」隱藏了資料來源。",
+    "zh-Hans": "{0} 在“{1}”隐藏了数据源。",
+    "ja": "{0} が「{1}」のデータソースを非表示にしました。",
+    "es": "{0} ocultó las fuentes de datos en {1}.",
+    "fr": "{0} a masqué les sources de données dans {1}."
+  },
+  "{0} showed a saved snapshot on {1}.": {
+    "zh-Hant": "{0} 在「{1}」顯示了已儲存的快照。",
+    "zh-Hans": "{0} 在“{1}”显示了已保存的快照。",
+    "ja": "{0} が「{1}」に保存済みのスナップショットを表示しました。",
+    "es": "{0} mostró una instantánea guardada en {1}.",
+    "fr": "{0} a affiché un instantané enregistré dans {1}."
+  },
+  "{0} showed live content on {1}.": {
+    "zh-Hant": "{0} 在「{1}」顯示了即時內容。",
+    "zh-Hans": "{0} 在“{1}”显示了实时内容。",
+    "ja": "{0} が「{1}」に最新の内容を表示しました。",
+    "es": "{0} mostró el contenido en vivo en {1}.",
+    "fr": "{0} a affiché le contenu en direct dans {1}."
+  },
+  "{0} saved a snapshot of {1}.": {
+    "zh-Hant": "{0} 儲存了「{1}」的快照。",
+    "zh-Hans": "{0} 保存了“{1}”的快照。",
+    "ja": "{0} が「{1}」のスナップショットを保存しました。",
+    "es": "{0} guardó una instantánea de {1}.",
+    "fr": "{0} a enregistré un instantané de {1}."
+  },
+  "{0} added {1} to Favourites.": {
+    "zh-Hant": "{0} 將「{1}」加入我的最愛。",
+    "zh-Hans": "{0} 将“{1}”加入收藏。",
+    "ja": "{0} が「{1}」をお気に入りに追加しました。",
+    "es": "{0} añadió {1} a Favoritos.",
+    "fr": "{0} a ajouté {1} aux favoris."
+  },
+  "{0} removed {1} from Favourites.": {
+    "zh-Hant": "{0} 將「{1}」從我的最愛移除。",
+    "zh-Hans": "{0} 将“{1}”从收藏中移除。",
+    "ja": "{0} が「{1}」をお気に入りから削除しました。",
+    "es": "{0} quitó {1} de Favoritos.",
+    "fr": "{0} a retiré {1} des favoris."
+  },
+  "{0} saved the group {1}.": {
+    "zh-Hant": "{0} 儲存了群組「{1}」。",
+    "zh-Hans": "{0} 保存了群组“{1}”。",
+    "ja": "{0} がグループ「{1}」を保存しました。",
+    "es": "{0} guardó el grupo {1}.",
+    "fr": "{0} a enregistré le groupe {1}."
+  },
+  "{0} renamed the group {1} to {2}.": {
+    "zh-Hant": "{0} 將群組「{1}」重新命名為「{2}」。",
+    "zh-Hans": "{0} 将群组“{1}”重命名为“{2}”。",
+    "ja": "{0} がグループ「{1}」の名前を「{2}」に変更しました。",
+    "es": "{0} cambió el nombre del grupo {1} a {2}.",
+    "fr": "{0} a renommé le groupe {1} en {2}."
+  },
+  "changed (value not shown)": {
+    "zh-Hant": "已變更（不顯示內容）",
+    "zh-Hans": "已更改（不显示内容）",
+    "ja": "変更されました（値は表示しません）",
+    "es": "cambiado (valor no mostrado)",
+    "fr": "modifié (valeur non affichée)"
+  },
+  "{0}, row {1}": {
+    "zh-Hant": "{0}（第 {1} 列）",
+    "zh-Hans": "{0}（第 {1} 行）",
+    "ja": "{0}（{1} 行目）",
+    "es": "{0}, fila {1}",
+    "fr": "{0}, ligne {1}"
+  },
+  "Table row": {
+    "zh-Hant": "表格的列",
+    "zh-Hans": "表格的行",
+    "ja": "表の行",
+    "es": "Fila de la tabla",
+    "fr": "Ligne du tableau"
+  },
+  "A field": {
+    "zh-Hant": "一個欄位",
+    "zh-Hans": "一个字段",
+    "ja": "項目",
+    "es": "Un campo",
+    "fr": "Un champ"
+  },
+  "(empty)": {
+    "zh-Hant": "（空白）",
+    "zh-Hans": "（空白）",
+    "ja": "（空）",
+    "es": "(vacío)",
+    "fr": "(vide)"
+  },
+  "And {0} more": {
+    "zh-Hant": "還有 {0} 項",
+    "zh-Hans": "还有 {0} 项",
+    "ja": "ほか {0} 件",
+    "es": "Y {0} más",
+    "fr": "Et {0} de plus"
+  },
+  "Where pages open": {
+    "zh-Hant": "頁面開啟的位置",
+    "zh-Hans": "页面打开的位置",
+    "ja": "ページを開く場所",
+    "es": "Dónde se abren las páginas",
+    "fr": "Emplacement d’ouverture des pages"
   },
   "{0} asks to spend up to {1} more points today.": {
     "zh-Hant": "{0} 要求今天再多花費最多 {1} 點。",
@@ -12984,13 +13313,6 @@ export const MESSAGES = {
     "ja": "元に戻す",
     "es": "Deshacer",
     "fr": "Annuler"
-  },
-  "{0} changed {1}.": {
-    "zh-Hant": "{0} 變更了 {1}。",
-    "zh-Hans": "{0} 更改了 {1}。",
-    "ja": "{0} が {1} を変更しました。",
-    "es": "{0} cambió {1}.",
-    "fr": "{0} a modifié {1}."
   },
   "{0} asks to: {1}": {
     "zh-Hant": "{0} 要求：{1}",
@@ -16289,19 +16611,131 @@ export const MESSAGES = {
     "es": "Fuera de este ordenador",
     "fr": "Hors de cet ordinateur"
   },
-  "AI apps outside this computer can use this account's Terminal windows": {
-    "zh-Hant": "允許這台電腦以外的 AI 應用程式使用此帳戶的終端視窗",
-    "zh-Hans": "允许这台电脑以外的 AI 应用使用此账户的终端窗口",
-    "ja": "このコンピューターの外の AI アプリに、このアカウントのターミナルウィンドウの使用を認める",
-    "es": "Las apps de IA de fuera de este ordenador pueden usar las ventanas de Terminal de esta cuenta",
-    "fr": "Les apps d’IA hors de cet ordinateur peuvent utiliser les fenêtres du Terminal de ce compte"
+  "Each app needs your Allow. Retis's servers carry the apps' requests and answers.": {
+    "zh-Hant": "每個應用程式都需要你允許。應用程式的請求與回覆會經過 Retis 的伺服器。",
+    "zh-Hans": "每个应用都需要你允许。应用的请求与回复会经过 Retis 的服务器。",
+    "ja": "アプリごとに許可が必要です。アプリの要求と応答は Retis のサーバーを経由します。",
+    "es": "Cada app necesita su permiso. Los servidores de Retis transportan las solicitudes y respuestas de las apps.",
+    "fr": "Chaque app a besoin de votre autorisation. Les serveurs de Retis transportent les demandes et les réponses des apps."
   },
-  "Each app needs your Allow here. Retis's servers carry the apps' requests and answers.": {
-    "zh-Hant": "每個應用程式都需要你在此允許。應用程式的請求與回覆會經過 Retis 的伺服器。",
-    "zh-Hans": "每个应用都需要你在此允许。应用的请求与答复会经过 Retis 的服务器。",
-    "ja": "各アプリはここでの許可が必要です。アプリの要求と応答は Retis のサーバーを経由します。",
-    "es": "Cada app necesita que la permitas aquí. Los servidores de Retis transmiten las solicitudes y respuestas de las apps.",
-    "fr": "Chaque app doit être autorisée ici. Les serveurs de Retis acheminent les demandes et les réponses des apps."
+  "Connect {0}": {
+    "zh-Hant": "連接 {0}",
+    "zh-Hans": "连接 {0}",
+    "ja": "{0} を接続",
+    "es": "Conectar {0}",
+    "fr": "Connecter {0}"
+  },
+  "{0} opens with Retis already filled in. There, press Add, then Connect.": {
+    "zh-Hant": "{0} 會開啟，並已填好 Retis。在那裡按 Add，再按 Connect。",
+    "zh-Hans": "{0} 会打开，并已填好 Retis。在那里按 Add，再按 Connect。",
+    "ja": "{0} が開き、Retis は入力済みです。そこで Add、次に Connect を押してください。",
+    "es": "{0} se abre con Retis ya rellenado. Allí, pulse Add y después Connect.",
+    "fr": "{0} s'ouvre avec Retis déjà renseigné. Là, appuyez sur Add, puis sur Connect."
+  },
+  "Your browser blocked the page.": {
+    "zh-Hant": "瀏覽器封鎖了這個頁面。",
+    "zh-Hans": "浏览器拦截了这个页面。",
+    "ja": "ブラウザーがページをブロックしました。",
+    "es": "El navegador bloqueó la página.",
+    "fr": "Votre navigateur a bloqué la page."
+  },
+  "Open it here": {
+    "zh-Hant": "在此開啟",
+    "zh-Hans": "在此打开",
+    "ja": "ここから開く",
+    "es": "Ábrala aquí",
+    "fr": "Ouvrez-la ici"
+  },
+  "Retis's address, the same for everyone": {
+    "zh-Hant": "Retis 的位址，每個人都相同",
+    "zh-Hans": "Retis 的地址，每个人都相同",
+    "ja": "Retis のアドレス（全員共通）",
+    "es": "Dirección de Retis, la misma para todos",
+    "fr": "Adresse de Retis, la même pour tous"
+  },
+  "Code to type on the page": {
+    "zh-Hant": "在頁面上輸入的代碼",
+    "zh-Hans": "在页面上输入的代码",
+    "ja": "ページで入力するコード",
+    "es": "Código que debe escribir en la página",
+    "fr": "Code à saisir sur la page"
+  },
+  "Works once. {0} left.": {
+    "zh-Hant": "只能使用一次，剩餘 {0}。",
+    "zh-Hans": "只能使用一次，剩余 {0}。",
+    "ja": "1 回だけ使えます。残り {0}。",
+    "es": "Sirve una vez. Quedan {0}.",
+    "fr": "Utilisable une fois. Il reste {0}."
+  },
+  "This code has ended.": {
+    "zh-Hant": "這組代碼已失效。",
+    "zh-Hans": "这组代码已失效。",
+    "ja": "このコードは無効になりました。",
+    "es": "Este código ha caducado.",
+    "fr": "Ce code a expiré."
+  },
+  "OK": {
+    "zh-Hant": "確定",
+    "zh-Hans": "确定",
+    "ja": "OK",
+    "es": "Aceptar",
+    "fr": "OK"
+  },
+  "New code": {
+    "zh-Hant": "新的代碼",
+    "zh-Hans": "新的代码",
+    "ja": "新しいコード",
+    "es": "Código nuevo",
+    "fr": "Nouveau code"
+  },
+  "Use from outside this computer is off, so these apps can't use this Terminal now.": {
+    "zh-Hant": "目前已關閉從這台電腦以外使用，因此這些應用程式現在不能使用此終端。",
+    "zh-Hans": "目前已关闭从这台电脑以外使用，因此这些应用现在不能使用此终端。",
+    "ja": "このコンピューター以外からの利用はオフのため、これらのアプリは今このターミナルを使えません。",
+    "es": "El uso desde fuera de este equipo está desactivado, así que estas apps no pueden usar este Terminal ahora.",
+    "fr": "L'utilisation depuis l'extérieur de cet ordinateur est désactivée : ces apps ne peuvent pas utiliser ce Terminal pour le moment."
+  },
+  "Turn off use from outside this computer": {
+    "zh-Hant": "關閉從這台電腦以外使用",
+    "zh-Hans": "关闭从这台电脑以外使用",
+    "ja": "このコンピューター以外からの利用をオフにする",
+    "es": "Desactivar el uso desde fuera de este equipo",
+    "fr": "Désactiver l'utilisation depuis l'extérieur de cet ordinateur"
+  },
+  "Turn it on again": {
+    "zh-Hant": "重新開啟",
+    "zh-Hans": "重新开启",
+    "ja": "もう一度オンにする",
+    "es": "Volver a activarlo",
+    "fr": "La réactiver"
+  },
+  "{0} can now use this account's Terminal windows from outside this computer.": {
+    "zh-Hant": "{0} 現在可以從這台電腦以外使用此帳戶的終端視窗。",
+    "zh-Hans": "{0} 现在可以从这台电脑以外使用此账户的终端窗口。",
+    "ja": "{0} は、このコンピューター以外からこのアカウントのターミナルウィンドウを使えるようになりました。",
+    "es": "{0} ya puede usar las ventanas de Terminal de esta cuenta desde fuera de este equipo.",
+    "fr": "{0} peut désormais utiliser les fenêtres du Terminal de ce compte depuis l'extérieur de cet ordinateur."
+  },
+  "This Terminal hasn't reached Plaza yet. Try again in a moment.": {
+    "zh-Hant": "此終端尚未連上 Plaza。請稍後再試。",
+    "zh-Hans": "此终端尚未连上 Plaza。请稍后再试。",
+    "ja": "このターミナルはまだ Plaza に接続できていません。しばらくしてからもう一度お試しください。",
+    "es": "Este Terminal aún no ha llegado a Plaza. Inténtelo de nuevo en un momento.",
+    "fr": "Ce Terminal n'a pas encore atteint Plaza. Réessayez dans un instant."
+  },
+  "Plaza gave no code. Try again in a moment.": {
+    "zh-Hant": "Plaza 沒有提供代碼。請稍後再試。",
+    "zh-Hans": "Plaza 没有提供代码。请稍后再试。",
+    "ja": "Plaza からコードが返されませんでした。しばらくしてからもう一度お試しください。",
+    "es": "Plaza no dio ningún código. Inténtelo de nuevo en un momento.",
+    "fr": "Plaza n'a pas donné de code. Réessayez dans un instant."
+  },
+  "Choose the app to connect.": {
+    "zh-Hant": "請選擇要連接的應用程式。",
+    "zh-Hans": "请选择要连接的应用。",
+    "ja": "接続するアプリを選んでください。",
+    "es": "Elija la app que desea conectar.",
+    "fr": "Choisissez l'app à connecter."
   },
   "Connecting… {0} s": {
     "zh-Hant": "連線中… {0} 秒",
@@ -16317,20 +16751,6 @@ export const MESSAGES = {
     "es": "Desactivando… {0} s",
     "fr": "Désactivation… {0} s"
   },
-  "Replacing… {0} s": {
-    "zh-Hant": "替換中… {0} 秒",
-    "zh-Hans": "替换中… {0} 秒",
-    "ja": "置換中… {0} 秒",
-    "es": "Reemplazando… {0} s",
-    "fr": "Remplacement… {0} s"
-  },
-  "Address for this account": {
-    "zh-Hant": "此帳戶的位址",
-    "zh-Hans": "此账户的地址",
-    "ja": "このアカウントのアドレス",
-    "es": "Dirección de esta cuenta",
-    "fr": "Adresse de ce compte"
-  },
   "Copy": {
     "zh-Hant": "複製",
     "zh-Hans": "复制",
@@ -16345,26 +16765,12 @@ export const MESSAGES = {
     "es": "Copiada",
     "fr": "Copiée"
   },
-  "Replace address": {
-    "zh-Hant": "替換位址",
-    "zh-Hans": "替换地址",
-    "ja": "アドレスを置換",
-    "es": "Reemplazar dirección",
-    "fr": "Remplacer l’adresse"
-  },
-  "The address above stops, and every app below must be allowed again.": {
-    "zh-Hant": "上方的位址會停用，下方每個應用程式都必須重新允許。",
-    "zh-Hans": "上方的地址会停用，下方每个应用都必须重新允许。",
-    "ja": "上のアドレスは使えなくなり、下の各アプリをもう一度許可する必要があります。",
-    "es": "La dirección de arriba deja de funcionar y habrá que volver a permitir cada app de abajo.",
-    "fr": "L’adresse ci-dessus cesse de fonctionner et chaque app ci-dessous devra être autorisée à nouveau."
-  },
-  "Give an app this address as its MCP server. It asks you here when it signs in.": {
-    "zh-Hant": "在應用程式中將此位址設為 MCP 伺服器。它登入時會在這裡詢問你。",
-    "zh-Hans": "在应用中将此地址设为 MCP 服务器。它登录时会在这里询问你。",
-    "ja": "アプリの MCP サーバーにこのアドレスを設定します。サインイン時にここで確認します。",
-    "es": "Indica esta dirección en la app como su servidor MCP. Te preguntará aquí cuando inicie sesión.",
-    "fr": "Indiquez cette adresse dans l’app comme serveur MCP. Elle vous demandera ici lorsqu’elle se connectera."
+  "Connect another app": {
+    "zh-Hant": "連接其他應用程式",
+    "zh-Hans": "连接其他应用",
+    "ja": "別のアプリを接続",
+    "es": "Conectar otra app",
+    "fr": "Connecter une autre app"
   },
   "No app outside this computer is allowed yet.": {
     "zh-Hant": "尚未允許這台電腦以外的應用程式。",
@@ -16422,34 +16828,6 @@ export const MESSAGES = {
     "es": "Rechazado",
     "fr": "Refusé"
   },
-  "{0} wants to control this account's Terminal windows from outside this computer.": {
-    "zh-Hant": "{0} 想要從這台電腦以外操作此帳戶的終端視窗。",
-    "zh-Hans": "{0} 想要从这台电脑以外操作此账户的终端窗口。",
-    "ja": "{0} がこのコンピューターの外から、このアカウントのターミナルウィンドウの操作を求めています。",
-    "es": "{0} quiere controlar las ventanas de Terminal de esta cuenta desde fuera de este ordenador.",
-    "fr": "{0} veut contrôler les fenêtres du Terminal de ce compte depuis l’extérieur de cet ordinateur."
-  },
-  "Allow it only if you just started this sign-in. It goes back to {0}.": {
-    "zh-Hant": "只有在你剛才自己開始這次登入時才允許。登入後會返回 {0}。",
-    "zh-Hans": "只有在你刚才自己开始这次登录时才允许。登录后会返回 {0}。",
-    "ja": "自分で始めたサインインの場合だけ許可してください。完了後は {0} に戻ります。",
-    "es": "Permítela solo si acabas de iniciar tú este inicio de sesión. Después vuelve a {0}.",
-    "fr": "Ne l’autorisez que si vous venez de lancer cette connexion. Elle renvoie ensuite à {0}."
-  },
-  "Retis's servers carry this app's requests and answers.": {
-    "zh-Hant": "此應用程式的請求與回覆會經過 Retis 的伺服器。",
-    "zh-Hans": "此应用的请求与答复会经过 Retis 的服务器。",
-    "ja": "このアプリの要求と応答は Retis のサーバーを経由します。",
-    "es": "Los servidores de Retis transmiten las solicitudes y respuestas de esta app.",
-    "fr": "Les serveurs de Retis acheminent les demandes et les réponses de cette app."
-  },
-  "This account already allows as many apps outside its computers as it may. Revoke one in Settings, AI apps.": {
-    "zh-Hant": "此帳戶允許的電腦以外應用程式已達上限。請在設定的 AI 應用程式中撤銷一個。",
-    "zh-Hans": "此账户允许的电脑以外应用已达上限。请在设置的 AI 应用中撤销一个。",
-    "ja": "このアカウントで許可できる外部アプリの上限に達しています。設定の AI アプリで 1 つ取り消してください。",
-    "es": "Esta cuenta ya permite el máximo de apps de fuera de sus ordenadores. Revoca una en Ajustes, Apps de IA.",
-    "fr": "Ce compte autorise déjà le nombre maximal d’apps hors de ses ordinateurs. Révoquez-en une dans Réglages, Apps d’IA."
-  },
   "AI apps outside this computer can't use this Terminal: it isn't connected to a Plaza that relays them.": {
     "zh-Hant": "這台電腦以外的 AI 應用程式無法使用此終端：它未連接到可轉送的 Plaza。",
     "zh-Hans": "这台电脑以外的 AI 应用无法使用此终端：它未连接到可转送的 Plaza。",
@@ -16484,13 +16862,6 @@ export const MESSAGES = {
     "ja": "Plaza は今これを実行できません。少し待って再試行してください。",
     "es": "Plaza no pudo hacerlo ahora. Inténtalo en un momento.",
     "fr": "Plaza n’a pas pu le faire. Réessayez dans un instant."
-  },
-  "The address can be replaced once this Terminal is connected.": {
-    "zh-Hant": "此終端連線後才能替換位址。",
-    "zh-Hans": "此终端连接后才能替换地址。",
-    "ja": "このターミナルが接続してからアドレスを置換できます。",
-    "es": "La dirección se puede reemplazar cuando este Terminal esté conectado.",
-    "fr": "L’adresse peut être remplacée une fois ce Terminal connecté."
   },
   "This Terminal refuses that app from now on. Plaza didn't answer and is told the next time this list opens.": {
     "zh-Hant": "此終端從現在起拒絕該應用程式。Plaza 沒有回應，下次開啟此清單時會通知它。",
@@ -16659,5 +17030,33 @@ export const MESSAGES = {
     "ja": "このソースは別のベンダーホストを指定しています。そこから取得するには、Terminal 設定 → データソースで承認してください。",
     "es": "La fuente ahora indica otro host del proveedor. Acéptalo en Ajustes del Terminal → Fuentes de datos para obtener datos de allí.",
     "fr": "La source indique désormais un autre hôte du fournisseur. Acceptez-le dans Réglages du Terminal → Sources de données pour récupérer depuis celui-ci."
+  },
+  "Removed {0}.": {
+    "zh-Hant": "已移除「{0}」。",
+    "zh-Hans": "已移除“{0}”。",
+    "ja": "「{0}」を削除しました。",
+    "es": "Se quitó «{0}».",
+    "fr": "« {0} » supprimé."
+  },
+  "Minimize": {
+    "zh-Hant": "最小化",
+    "zh-Hans": "最小化",
+    "ja": "最小化",
+    "es": "Minimizar",
+    "fr": "Réduire"
+  },
+  "Maximize": {
+    "zh-Hant": "最大化",
+    "zh-Hans": "最大化",
+    "ja": "最大化",
+    "es": "Maximizar",
+    "fr": "Agrandir"
+  },
+  "Restore": {
+    "zh-Hant": "還原",
+    "zh-Hans": "还原",
+    "ja": "元に戻す",
+    "es": "Restaurar",
+    "fr": "Restaurer"
   }
 };

@@ -4,11 +4,12 @@ Each record is one Phema definition with where it came from: `bundled` (a starte
 seed folder), `local` (a Phema a component running on this computer ships, such as Retis MAS Manager's own page) or
 `app-consultant` (saved from the catalog, with the catalog key and revision it had then, so the selector can offer
 the catalog's newer revision) or `block` (a reusable block, a Phema carrying `phemacast:reusable-phemar`, that an agent
-kept for the person through a data request, tagged with that agent). The records are the account's own, in this
+kept for the person through a data request, tagged with that agent) or `edited` (a page the person saved from Phema
+Edit, with the sources and values they chose for it). The records are the account's own, in this
 Terminal's store; no agent keeps them.
 Bundled and local Phemas are added to an account once; one the user removed stays removed. A local Phema whose
-component now ships another copy (a newer revision, or other content) is offered as an update; one that calls a program
-this Terminal can't see is re-saved from the program it sees that ships the same page (`repoint`). A kept page of this
+program on this computer now ships another copy (a newer revision, or other content) is re-saved from it when the kept
+Phemas are listed (`refresh`); one of another computer is offered as an update. A kept page of this
 computer that no program here ships now is marked on its own (`page_marks`): this version doesn't include it, its
 component isn't installed, or its component isn't ready, as this Terminal's Retis MAS Manager says; unmarked when that
 can't be told.
@@ -32,6 +33,12 @@ SEEDS = Path(__file__).with_name('seed_phemas')
 TEXT = 300
 BLOCK = 'block'
 MAX_BLOCKS = 200  # per agent and account
+EDITED = 'edited'
+MAX_EDITED = 200  # per account
+# What a page saved from Phema Edit keeps beside its Phema (browser-phema-model.js keptSettings); a window that opens it
+# checks them again, as it does any page's.
+SETTINGS = ('fieldBindings', 'refreshOverrides', 'contentOverrides', 'instrumentOverrides', 'parameterValues', 'range', 'layoutTabs')
+REFRESH_WAIT = 3.0     # seconds a list of the kept Phemas waits for a program to give its current page
 STATUS_KEPT = 30.0     # seconds this Terminal's MAS Manager's list of components is used before it is asked again
 STATUS_WAIT = 3.0      # seconds the chooser's list waits for that MAS Manager
 STATUS_STALE = 600.0   # seconds its last answer stands in while it is slow or doesn't answer
@@ -77,6 +84,34 @@ def save(store, owner, *, phema, key, revision, name, description='', kind='app-
                'source': {'kind': kind, 'key': key, 'revision': revision, 'digest': fingerprint}}
     store.delete(owner, REMOVED, record_id(key))
     return summary(store.put(owner, KIND, record_id(key), payload))
+
+
+def save_edited(store, owner, body):
+    """Keep a page the person edited, under the name they gave it: a new copy, or over one they saved before
+    (`replaces`: its id and the revision they saw, so a copy saved again elsewhere is never overwritten unseen)."""
+    if not isinstance(body, dict) or set(body) - {'phema', 'name', 'settings', 'replaces'}:
+        raise HTTPException(422, 'Send the Phema, its name and its settings.')
+    name, settings, replaces = _text(body.get('name'), 80), body.get('settings', {}), body.get('replaces')
+    if not name:
+        raise HTTPException(422, 'Enter a Phema name.')
+    if not isinstance(settings, dict) or set(settings) - set(SETTINGS):
+        raise HTTPException(422, 'A saved page keeps its sources, values and display settings only.')
+    value, fingerprint = _checked(body.get('phema'))
+    if replaces is None:
+        if sum((row.get('source') or {}).get('kind') == EDITED for row in store.list(owner, KIND)) >= MAX_EDITED:
+            raise HTTPException(409, f'At most {MAX_EDITED} edited Phemas are kept here; remove one first.')
+        key, revision, expected = EDITED + ':' + secrets.token_hex(16), 1, 0
+    else:
+        row = store.get(owner, KIND, str(replaces.get('id')) if isinstance(replaces, dict) else '')
+        source = row.get('source') or {}
+        if source.get('kind') != EDITED:
+            raise HTTPException(409, 'Only a Phema saved from Phema Edit can be saved over.')
+        if source.get('revision') != replaces.get('revision'):
+            raise HTTPException(409, 'This Phema was saved again in another window. Open Save Phema again.')
+        key, revision, expected = source['key'], source['revision'] + 1, row['revision']
+    payload = {'phema': value, 'name': name, 'description': '', 'settings': settings,
+               'source': {'kind': EDITED, 'key': key, 'revision': revision, 'digest': fingerprint}}
+    return summary(store.put(owner, KIND, record_id(key), payload, expected))
 
 
 def _own_text(row):
@@ -241,36 +276,44 @@ def local_callees(phema):
         return set()
 
 
-async def repoint(store, owner, network, offers):
-    """Re-save each local Phema kept here that calls a program this Terminal can't see, from the program it sees that
-    ships the same page now (the offer with the same key). Returns the keys re-saved.
+async def refresh(store, owner, network, offers):
+    """Re-save each local Phema kept here that differs from the one the program this Terminal sees ships now (the offer
+    with the same key), as its Update does. Returns the keys re-saved.
 
-    A copy kept earlier names the program that shipped it then. That program may since run for another MAS Manager,
-    which this Terminal does not see, or be installed again under another id; the page then said its program was not
-    answering while Retis MAS Manager showed it running. A copy whose programs this Terminal sees
-    is left as kept: one that differs is offered as an update instead (`differs`)."""
+    The views inside a page always come from the program running now, so an earlier copy drew them in a layout that no
+    longer fits them, and the chooser found the page by its earlier name only. A program of this computer refreshes
+    its pages here. A page of another computer is refreshed only when it calls a program this Terminal can't see: that
+    program may now run for another MAS Manager, or be installed again under another id. Otherwise its new version is
+    offered (`differs`), as is that of a page whose program doesn't answer now. A window already open keeps its page."""
     clients = getattr(network, 'local_clients', None) if network is not None else None
-    discovery = getattr(clients, 'discovery', None)
-    if not discovery or not offers:
+    if not clients or not offers:
         return []
-    visible = {'local-' + row['id'] for row in discovery.resources()}
+    discovery = getattr(clients, 'discovery', None)
+    visible = {'local-' + row['id'] for row in discovery.resources()} if discovery else None
     by_key = {item['key']: item for item in offers}
-    done = []
+    due = []
     for row in store.list(owner, KIND):
         source = row.get('source') or {}
         item = by_key.get(source.get('key'))
         if source.get('kind') != 'local' or item is None or not differs(row, item):
             continue
-        if not local_callees(row.get('phema')) - visible:
+        if item.get('elsewhere') and (visible is None or not local_callees(row.get('phema')) - visible):
             continue
+        due.append((row, item))
+
+    async def renew(row, item):
         try:
-            value = await clients.phema(item['resource'], item['id'])
-            save(store, owner, phema=value['phema'], key=item['key'], revision=int(value.get('revision') or item['revision']),
-                 name=item['name'], kind='local')
-        except HTTPException:
-            continue  # the program did not answer now: the copy stays, offered as an update
-        done.append(item['key'])
-    return done
+            value = await asyncio.wait_for(clients.phema(item['resource'], item['id']), REFRESH_WAIT)
+            revision = int(value.get('revision') or item['revision'])
+            current = store.get(owner, KIND, row['id'])  # gone when the person removed it meanwhile: it stays removed
+            source = current.get('source') or {}
+            if (_checked(value['phema'])[1], revision) == (_kept_digest(current), source.get('revision')):
+                return None  # the program gives the copy kept here, whatever its description says
+            save(store, owner, phema=value['phema'], key=item['key'], revision=revision, name=item['name'], kind='local')
+        except (HTTPException, asyncio.TimeoutError):
+            return None  # the program did not answer now: the copy stays, offered as an update
+        return item['key']
+    return [key for key in await asyncio.gather(*(renew(row, item) for row, item in due)) if key]
 
 
 def _names(row):
@@ -467,7 +510,7 @@ async def local_offers(network, token, kept=frozenset(), removed=frozenset()):
             if elsewhere and entry.get('computer'):
                 name = f"{name} · {_text(entry['computer'])}"
             offer = {'key': key, 'name': name, 'revision': int(item.get('revision') or 1),
-                     'resource': entry['localId'], 'id': phema_id, 'phema': None,
+                     'resource': entry['localId'], 'id': phema_id, 'phema': None, 'elsewhere': bool(elsewhere),
                      # What it ships now, so a kept copy that differs is offered as an update (`differs`).
                      'digest': item['digest'] if isinstance(item.get('digest'), str) else None}
             identity = record_id(key)
@@ -521,7 +564,7 @@ def install_phema_library_routes(app, store, principal, folder: Path = SEEDS, ne
             local, answered = await local_offers(network, user.get('token', ''), kept, removed), True
         except HTTPException:
             local, answered = [], False  # the library still lists what it keeps when local discovery can't answer
-        await repoint(store, user['id'], network, local)
+        await refresh(store, user['id'], network, local)
         # What each kept page of this computer that no program here ships now is missing, each on its own, when what
         # runs here could be read and this Terminal's MAS Manager told which pages its components serve.
         # A page a program here ships now loses its earlier mark even when the MAS Manager can't tell now.
@@ -569,7 +612,12 @@ def install_phema_library_routes(app, store, principal, folder: Path = SEEDS, ne
     async def kept(identity: str, request: Request):
         user = await principal(request)
         row = store.get(user['id'], KIND, identity)
-        return {**summary(row), 'phema': row['phema']}
+        return {**summary(row), 'phema': row['phema'], **({'settings': row['settings']} if row.get('settings') else {})}
+
+    @app.post('/api/kept-phemas')
+    async def keep_edited(request: Request):
+        user = await principal(request)
+        return save_edited(store, user['id'], await request.json())
 
     @app.put('/api/kept-phemas')
     async def keep(request: Request):

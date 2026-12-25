@@ -17,13 +17,13 @@ export function ledgerCSV(rows) {
  for(const row of rows){const values={...row,payee:(row.payees||[]).map(p=>p.provider_username||p.provider_user_id).join('; ')};lines.push(keys.map(k=>csvCell(values[k])).join(','));}
  return '\ufeff'+lines.join('\r\n');
 }
-// Plaza holds an execution's points before it runs (a reservation) and returns them when it settles or refunds; the
-// payment is an entry of its own. The holds and returns are among a period's credits and debits and cancel out, except
+// Plaza holds an execution's points before it runs (a reservation) and returns them when it settles or refunds; what
+// the work didn't use (report_escrow_release) and the payment are entries of their own. The holds and returns are among a period's credits and debits and cancel out, except
 // for an execution with no settlement in this history: its points are still held (`open`, over `openRuns` executions).
 export function reservationTotals(rows=[]) {
  let held=0,returned=0;const runs=new Map();
  for(const row of rows){
-  const reserve=row.action==='report_escrow_reserve',settle=row.action==='report_escrow_capture'||row.action==='report_escrow_refund';
+  const reserve=row.action==='report_escrow_reserve',settle=['report_escrow_capture','report_escrow_refund','report_escrow_release'].includes(row.action);
   if(!reserve&&!settle)continue;
   const key=row.escrowId||row.request_id||row.id,run=runs.get(key)||{held:0,settled:false};runs.set(key,run);
   if(reserve){held+=Math.max(0,-row.delta);run.held+=Math.max(0,-row.delta);}

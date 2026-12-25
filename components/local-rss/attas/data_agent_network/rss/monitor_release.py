@@ -7,7 +7,7 @@ one (phemacast's list-detail kit). The view draws no input fields of its own (AG
 
 The stock is linked: the Phema publishes and takes its `instrument` page value as an `instrument` port, so a monitor in
 a link group follows the stock picked on a linked page (a stock page, a chart, a watchlist) and choosing a stock on a
-story sends it to them. The viewer decides which pages are linked.
+story sends it to them: on its own, and as a list of one (`selected`) for pages that take a list, as the Stock page does. The viewer decides which pages are linked.
 """
 from copy import deepcopy
 from pathlib import Path
@@ -27,7 +27,7 @@ PACKAGE = Path(__file__).resolve().parent
 RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
 CONTROL_PANEL = {'id': 'phemacast:control.panel', 'version': '1.0.0'}
 # A Terminal takes a new copy of the Phema only when this goes up; a test pins each revision's digest.
-PHEMA_REVISION = 2  # 2: its settings' choices in Chinese
+PHEMA_REVISION = 3  # 2: its settings' choices in Chinese. 3: the stock also goes to linked pages as a list of one
 TITLE = 'News Monitor'
 DESCRIPTION = ('One list of news for a stock, a topic or a source: your RSS subscriptions, news and TWSE/TPEx announcements '
                'from your sources, with the tags your analysts gave them. Follows the stock of linked pages.')
@@ -40,20 +40,25 @@ MESSAGES = {TITLE: '新聞監測', 'today': '今天',
             'e.g. 2330.TW': '例如 2330.TW', 'An analyst tag': '分析師標記', 'Any time': '不限', 'Today': '今天',
             'Last 24 hours': '最近 24 小時', 'Last 3 days': '最近 3 天', 'Last 7 days': '最近 7 天', 'Last 30 days': '最近 30 天',
             'All sources': '所有來源', 'RSS subscriptions': 'RSS 訂閱', 'Source news': '來源新聞', 'Announcements': '重大訊息',
-            'Stories': '新聞'}
+            'Stories': '新聞', 'Selected': '已選取'}
 PARAMETERS = {
     'instrument': {**deepcopy(MONITOR_QUERY['instrument']), 'title': 'Stock', 'default': ''},
     'topic': {**deepcopy(MONITOR_QUERY['topic']), 'title': 'Topic', 'default': ''},
     'source': {**deepcopy(MONITOR_QUERY['source']), 'title': 'Source', 'default': ''},
     'words': {**deepcopy(MONITOR_QUERY['words']), 'title': 'Words', 'default': ''},
     'when': {'enum': list(MONITOR_WHEN), 'title': 'Since', 'default': '3d'},
+    # The stock as a list of one, for linked pages that take a list (the Stock page); the view keeps it.
+    'selected': {'type': 'array', 'title': 'Selected', 'items': {'type': 'string', 'maxLength': 40}, 'maxItems': 1, 'default': []},
 }
 # The stock follows linked pages both ways; the other values stay this window's own.
 PORTS = {'publishes': [{'name': 'instrument', 'type': 'instrument', 'title': {'en': 'Stock', 'zh-Hant': '個股'},
-                        'from': {'$param': '/instrument'}}],
+                        'from': {'$param': '/instrument'}},
+                       {'name': 'instruments', 'type': 'instruments', 'title': {'en': 'Stock', 'zh-Hant': '個股'},
+                        'from': {'$param': '/selected'}}],
          'subscribes': [{'name': 'instrument', 'type': 'instrument', 'title': {'en': 'Stock', 'zh-Hant': '個股'},
                          'to': '/instrument'}],
-         'share': {'instrument': 'readWrite', 'topic': 'read', 'source': 'read', 'words': 'read', 'when': 'read'}}
+         'share': {'instrument': 'readWrite', 'topic': 'read', 'source': 'read', 'words': 'read', 'when': 'read',
+                   'selected': 'read'}}
 
 
 def label(name, text):

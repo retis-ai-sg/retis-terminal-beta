@@ -13,6 +13,7 @@ from prompits.core.capabilities import digest
 from phemacast.agent_view.contracts import CAPABILITY
 from phemacast.agent_view import ai_consent as consent_kit, list_detail
 from phemacast.agent_view import list_detail_script
+from phemacast.agent_view import saved_work
 from phemacast.agent_view.release import ViewRelease
 from phemacast.core.composition_permissions import KEY
 from phemacast.core.layout import GRAMMAR, from_layout
@@ -281,15 +282,15 @@ VIEW = RSSViewRelease(view_id=VIEW_ID, sources=PACKAGE / 'view', entry='viewer.j
 
 
 class ReaderRelease(ViewRelease):
-    """phemacast's list-detail kit, its consent question, opml.js and reader.js in one script, without a bundler: the
+    """phemacast's list-detail kit, its consent question, its saved-work kit, opml.js and reader.js in one script, without a bundler: the
     reader's lists are lists beside the chosen item (AGENTS.md "Lists are list and detail"), and it asks before a story
     goes to an outside AI provider (phemacast/core/ai_consent.py)."""
 
     def build(self, dependencies, directory):
         entry = Path(self.sources) / self.entry
         opml = PACKAGE / 'view/opml.js'
-        return (list_detail_script.plain_script() + '\n' + consent_kit.plain_script() + '\n' + opml.read_text(encoding='utf-8') + '\n'
-                + entry.read_text(encoding='utf-8')).encode('utf-8'), [list_detail.SCRIPT, consent_kit.SCRIPT, opml, entry]
+        return (list_detail_script.plain_script() + '\n' + consent_kit.plain_script() + '\n' + saved_work.plain_script() + '\n' + opml.read_text(encoding='utf-8') + '\n'
+                + entry.read_text(encoding='utf-8')).encode('utf-8'), [list_detail.SCRIPT, consent_kit.SCRIPT, saved_work.SCRIPT, opml, entry]
 
 
 READER = ReaderRelease(view_id=READER_VIEW_ID, sources=PACKAGE / 'view', entry='reader.js',

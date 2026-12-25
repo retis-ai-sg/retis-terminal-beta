@@ -1,12 +1,14 @@
 import {api,esc,browserState,applyBrowserPhemaEdit,searchPulses,loadPulses} from './connected.js';
-import {ui as html,label,attribute,applyUI,setUIText,clearUIText} from './i18n.js';
+import {ui as html,label,attribute,applyUI,setUIText,message,currentLocale} from './i18n.js';
 import {entryToPhema} from './phema-transfer.js';
-import {editableCopy,compatibleDisplays,updateDisplay,deleteComponent,updateTabs,browserSettings} from './browser-phema-model.js';
+import {editableCopy,compatibleDisplays,updateDisplay,deleteComponent,updateTabs,browserSettings,keptSettings} from './browser-phema-model.js';
 import {setTemplatePosition,setGridSnapping,addPulseTemplate} from './layout-composition.js';
 import {layoutScope,templateStyle,TEMPLATE_LABELS} from './layout-presentation.js';
 import {openPhemaEditor} from './phema-editor.js';
+import {undoToast} from './ai-commands.js';
+import {uiBundle,resolveUIMessage} from './phema-i18n.js';
 
-let controls;const busy=new Set();let gesture;
+let controls,removal;const busy=new Set();let gesture;
 const working=b=>b.customLayout||browserState(b).entry;
 export const phemaEditGesture=b=>gesture?.b===b;
 // One source per schema: the Phema's default sources (the ▣ Phema content dialog) and whether blocks show their sources.
@@ -14,7 +16,7 @@ function sourceTools(b){
  const defaults=b.panelSources?.[':phema'];if(!defaults?.schemas?.length)return '';
  return html`<button type="button" data-content-settings="${esc(b.id)}/">${label('Default sources…')}</button><label><input type="checkbox" data-source-display="${esc(b.id)}" ${defaults.showSource?'checked':''}>${label('Show source on blocks')}</label>`;
 }
-export function phemaEditToolbar(b){return b.editMode?html`<div class="phema-edit-toolbar" data-phema-browser="${esc(b.id)}"><strong>Phema Edit</strong><button data-phema-action="add">＋ ${label('Data block')}</button><button data-phema-action="media">＋ ${label('Media / Phema')}</button><label><input type="checkbox" data-phema-snap ${b.design.layout.snapToGrid!==false?'checked':''}>${label('Snap to grid')}</label>${sourceTools(b)}<button data-phema-action="save">${label('Save Phema')}</button><button data-phema-action="load">${label('Load Phema')}</button><span role="status" data-edit-feedback></span></div>`:'';}
+export function phemaEditToolbar(b){return b.editMode?html`<div class="phema-edit-toolbar" data-phema-browser="${esc(b.id)}"><strong>Phema Edit</strong><button data-phema-action="add">＋ ${label('Data block')}</button><button data-phema-action="media">＋ ${label('Media / Phema')}</button><label><input type="checkbox" data-phema-snap ${b.design.layout.snapToGrid!==false?'checked':''}>${label('Snap to grid')}</label>${sourceTools(b)}<button data-phema-action="save">${label('Save Phema')}</button><span role="status" data-edit-feedback></span></div>`:'';}
 function errorDialog(b,error){const dialog=document.createElement('dialog');dialog.className='phema-edit-dialog';dialog.dataset.uiLocale=b.uiLanguage||'';dialog.innerHTML=html`<p role="alert">${label(error.message)}</p><button data-close>${label('Close')}</button>`;document.body.append(dialog);applyUI(dialog);dialog.showModal();dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();}
 export function togglePhemaEdit(b){
  if(!b.editMode&&browserState(b).sourceMode==='snapshot'){errorDialog(b,new Error('Switch to parameter mode before editing a Phema.'));return;}
@@ -22,11 +24,30 @@ export function togglePhemaEdit(b){
 }
 async function apply(b,next,settings){
  if(busy.has(b.id))throw new Error('An edit is being saved. Try again shortly.');
- busy.add(b.id);try{await applyBrowserPhemaEdit(b,editableCopy(next),settings);controls.render(b);}finally{busy.delete(b.id);}
+ busy.add(b.id);try{await applyBrowserPhemaEdit(b,editableCopy(next),settings);endUndo(b);controls.render(b);}finally{busy.delete(b.id);}
 }
-function dialog(b,title,content){
+// A block's × removes it at once, with Undo for 60 s (the 設定 block's × sits just under the
+// window's own ×). Undo puts back the Phema as it was and what the removal dropped from the window's settings (the
+// block's sources, field mapping, refresh and values), keeping anything set since. Another edit of the page ends it.
+const RESTORED=['fieldBindings','refreshOverrides','contentOverrides','instrumentOverrides','parameterValues'];
+function endUndo(b){if(removal?.b!==b)return;removal.card?.remove();removal=null;}
+export async function removeBlock(b,id,run=apply){
+ const before=working(b),title=before.design.layout.children.find(n=>n.id===id)?.title,saved=browserSettings(b);
+ await run(b,deleteComponent(before,id));
+ const offer={b};
+ undoToast({text:label('Removed {0}.',message(title||'Block')),onUndo:async()=>{
+  if(removal!==offer||controls?.find(b.id)!==b)return;removal=null;
+  const now=browserSettings(b);
+  try{await run(b,before,Object.fromEntries(RESTORED.map(k=>[k,{...saved[k],...now[k]}])));}catch(error){errorDialog(b,error);}
+ }},{label,html});
+ // The window's language, and the Phema's own words for the block's title.
+ offer.card=document.querySelector('[data-ai-undo]');
+ if(offer.card){offer.card.dataset.uiLocale=b.uiLanguage||'';offer.card.dataset.phemaUi=JSON.stringify(uiBundle(before)||{});applyUI(offer.card);}
+ removal=offer;
+}
+function dialog(b,title,content,action='Apply'){
  const node=document.createElement('dialog');node.className='phema-edit-dialog';node.dataset.uiLocale=b.uiLanguage||'';
- node.innerHTML=html`<form><header><strong>${label(title)}</strong><button type="button" data-close aria-label="Close">×</button></header><div class="phema-edit-body">${content}<p role="status" data-feedback></p></div><footer><button type="button" data-close>${label('Cancel')}</button><button class="button primary" type="submit">${label('Apply')}</button></footer></form>`;
+ node.innerHTML=html`<form><header><strong>${label(title)}</strong><button type="button" data-close aria-label="Close">×</button></header><div class="phema-edit-body">${content}<p role="status" data-feedback></p></div><footer><button type="button" data-close>${label('Cancel')}</button><button class="button primary" type="submit">${label(action)}</button></footer></form>`;
  document.body.append(node);applyUI(node);node.showModal();node.querySelectorAll('[data-close]').forEach(n=>n.onclick=()=>node.close());node.onclose=()=>node.remove();return node;
 }
 function submit(node,callback){node.querySelector('form').onsubmit=async event=>{event.preventDefault();const button=node.querySelector('[type=submit]'),status=node.querySelector('[data-feedback]');button.disabled=true;status.style.color='var(--muted)';setUIText(status,'Applying changes…');applyUI(node);try{await callback(event.target.elements);node.close();}catch(error){status.style.color='var(--red)';setUIText(status,error.message);applyUI(node);}finally{button.disabled=false;}};}
@@ -74,19 +95,26 @@ async function addData(b){
  f.search.oninput=()=>{clearTimeout(timer);timer=setTimeout(search,300);};f.pulse.onchange=templates;search();
  submit(d,async()=>{const [pulse]=await loadPulses([f.pulse.value]);if(!pulse)throw new Error('This pulse could not be read from Plaza. Search again.');const entry=working(b),next=addPulseTemplate(entry,pulse.id,f.template.value);if(JSON.stringify(next)===JSON.stringify(entry))throw new Error('No free canvas space.');await apply(b,next);});
 }
-async function library(b,mode){
- const d=dialog(b,mode==='save'?'Save Phema':'Load Phema',html`<div class="phema-edit-fields"><label>${label('Location')}<select name="location"><option value="local">${label('On this device')}</option></select></label><label>${label('Saved Phema')}<select name="record"><option value="">${label('New copy')}</option></select></label>${mode==='save'?html`<label>${label('Name')}<input name="name" value="${esc(working(b).name)}" maxlength="80" required></label>`:''}</div><small>${label('Private to your signed-in account. Browser source mappings are saved separately.')}</small>`),f=d.querySelector('form').elements;
- const status=d.querySelector('[data-feedback]'),button=d.querySelector('[type=submit]');let records=[],generation=0;button.disabled=true;
- const base=()=>f.location.value==='local'?'/api/phema-library':'/api/phema-library/consultants/'+encodeURIComponent(f.location.value)+'/records';
- async function list(){const ticket=++generation;button.disabled=true;try{const data=await api(base());if(ticket!==generation)return;records=data.records;f.record.innerHTML=(mode==='save'?html`<option value="">${label('New copy')}</option>`:'')+records.map(r=>html`<option value="${esc(r.id)}">${esc(r.name)} · r${r.revision}</option>`).join('');clearUIText(status);status.textContent='';if(!records.length&&mode!=='save')setUIText(status,'No saved Phemas.');button.disabled=mode==='load'&&!records.length;applyUI(d);}catch(error){if(ticket===generation){setUIText(status,error.message);applyUI(d);}}}
- f.location.onchange=list;f.record.onchange=()=>{const r=records.find(r=>r.id===f.record.value);if(r&&f.name)f.name.value=r.name;};await list();
- // Local library remains usable while trusted connections are checked.
- api('/api/phema-library/consultants').then(data=>{if(!d.isConnected)return;f.location.insertAdjacentHTML('beforeend',data.consultants.map(c=>html`<option value="${esc(c.id)}">${esc(c.name)} · ${label('App Consultant')}</option>`).join(''));applyUI(d);}).catch(()=>{});
+// Save Phema keeps the page in this Terminal under a name, with the sources and values chosen for it: a new copy, or over
+// one saved here before. Change layout, New Data Browser and My Files open it.
+const reading=new Set();
+function feedback(b,key,...args){const node=[...document.querySelectorAll('.phema-edit-toolbar')].find(n=>n.dataset.phemaBrowser===b.id)?.querySelector('[data-edit-feedback]');if(!node)return;if(key)setUIText(node,key,...args);else node.textContent='';applyUI(node);}
+async function savePhema(b){
+ if(reading.has(b.id))return;reading.add(b.id);
+ // This Terminal's list may wait a few seconds for this computer's programs: the seconds show beside the button.
+ const started=Date.now(),tick=()=>feedback(b,'Loading Phemas… {0} s',Math.floor((Date.now()-started)/1000));tick();const waiting=setInterval(tick,1000);let listed;
+ try{listed=await api('/api/kept-phemas');}finally{clearInterval(waiting);reading.delete(b.id);feedback(b);}
+ const mine=(listed?.phemas||[]).filter(r=>r.source?.kind==='edited'),entry=working(b);
+ const own=mine.find(r=>r.source.key===b.selectionKey),name=own?.name||resolveUIMessage([uiBundle(entry)],b.uiLanguage||currentLocale(),entry.name);
+ const d=dialog(b,'Save Phema',html`<div class="phema-edit-fields"><label>${label('Name')}<input name="name" value="${esc(name)}" maxlength="80" required></label>${mine.length?html`<label>${label('Save as')}<select name="record"><option value="">${label('New copy')}</option>${mine.map(r=>html`<option value="${esc(r.id)}" ${r===own?'selected':''}>${label('Replace {0}',r.name)}</option>`).join('')}</select></label>`:''}</div><small>${label('Kept in this Terminal for your account, with the sources and values you chose. Open it with Change layout.')}</small>`,'Save'),f=d.querySelector('form').elements;
+ if(f.record)f.record.onchange=()=>{const row=mine.find(r=>r.id===f.record.value);if(row)f.name.value=row.name;};
  submit(d,async()=>{
-  if(mode==='load'){if(!f.record.value)throw new Error('Choose a saved Phema.');const record=await api(base()+'/'+encodeURIComponent(f.record.value));await apply(b,record.entry,record.browserSettings);}
-  else{const selected=records.find(r=>r.id===f.record.value),next=editableCopy(working(b));next.id=selected?.id||'custom-browser-'+crypto.randomUUID();next.name=f.name.value.trim();if(!next.name)throw new Error('Enter a Phema name.');next.design.title=next.name;
-   await api(base()+'/'+encodeURIComponent(next.id),{method:'PUT',body:{phema:entryToPhema(next),browserSettings:browserSettings(b),revision:selected?.revision||0}});
-  }
+  const row=mine.find(r=>r.id===f.record?.value),next=editableCopy(working(b));
+  next.name=f.name.value.trim();if(!next.name)throw new Error('Enter a Phema name.');next.design.title=next.name;
+  if(!row)next.id='custom-browser-'+crypto.randomUUID();
+  const kept=await api('/api/kept-phemas',{method:'POST',body:{phema:entryToPhema(next),name:next.name,settings:keptSettings(b),...(row?{replaces:{id:row.id,revision:row.source.revision}}:{})}});
+  b.selectionKey=kept.source.key;
+  feedback(b,'Saved in this Terminal');
  });
 }
 export function mountPhemaEdit(root,b){
@@ -107,7 +135,7 @@ export function installPhemaEdit(options){
  document.addEventListener('click',async event=>{
   const btn=event.target.closest('[data-phema-action],[data-phema-config],[data-phema-remove]');if(!btn)return;
   const b=controls.find(btn.closest('[data-phema-browser]').dataset.phemaBrowser);if(!b)return;event.preventDefault();
-  try{if(btn.dataset.phemaConfig)configure(b,btn.dataset.phemaConfig);else if(btn.dataset.phemaRemove)await apply(b,deleteComponent(working(b),btn.dataset.phemaRemove));else if(btn.dataset.phemaAction==='add')await addData(b);else if(btn.dataset.phemaAction==='media')openPhemaEditor(working(b),next=>apply(b,next),'',{uiLanguage:b.uiLanguage});else await library(b,btn.dataset.phemaAction);}catch(error){errorDialog(b,error);}
+  try{if(btn.dataset.phemaConfig)configure(b,btn.dataset.phemaConfig);else if(btn.dataset.phemaRemove)await removeBlock(b,btn.dataset.phemaRemove);else if(btn.dataset.phemaAction==='add')await addData(b);else if(btn.dataset.phemaAction==='media')openPhemaEditor(working(b),next=>apply(b,next),'',{uiLanguage:b.uiLanguage});else if(btn.dataset.phemaAction==='save')await savePhema(b);}catch(error){errorDialog(b,error);}
  });
  document.addEventListener('change',async event=>{if(!event.target.matches('[data-phema-snap]'))return;const b=controls.find(event.target.closest('[data-phema-browser]').dataset.phemaBrowser);try{await apply(b,setGridSnapping(working(b),event.target.checked));}catch(error){errorDialog(b,error);controls.render(b);}});
  document.addEventListener('pointerdown',event=>{

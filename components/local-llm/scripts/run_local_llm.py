@@ -106,7 +106,9 @@ def pulser_config(document):
     from phemacast.pulsers.local_models import MODELS_PULSE
     pulses = copy.deepcopy(site['supported_pulses']) + [copy.deepcopy(MODELS_PULSE)]
     for pulse in pulses:
-        pulse['cost'] = 0
+        # Free: the models run on this computer. The site's price, by tokens too, stays the site's.
+        pulse.pop('cost_calculation', None)
+        pulse.update(cost=0, cost_points=0)
     from phemacast.llm_chat.contracts import ADMIN_OPERATIONS, PULSE_DEFINITION, STREAM
     pulses.append(copy.deepcopy(PULSE_DEFINITION))
     # Every device Local LLM is switched on for uses all of it, as every shared component is used in the open version
@@ -116,6 +118,9 @@ def pulser_config(document):
     network = {key: value for key, value in document['local_network'].items() if key not in ('permission_groups', 'devices')}
     network['admin_operations'] = list(ADMIN_OPERATIONS)
     network['write_streams'] = [STREAM]
+    # A model on this computer may take minutes to answer; it is stopped a little sooner, with the reason.
+    from phemacast.pulsers.local_models import CALL_SECONDS
+    network['operation_seconds'] = {'llm_chat': CALL_SECONDS}
     return {'name': NAME, 'host': '127.0.0.1', 'port': network['port'], 'plaza_url': '', 'role': 'pulser',
             'description': 'LLM chat with the models on this computer (Ollama, LM Studio, vLLM, llama.cpp and others), '
                            'or with your own vendor key from your Terminal.',
@@ -128,6 +133,19 @@ def local_models(document, client=None):
     local = document.get('local_models') or {}
     return LocalModels(local.get('servers') or [], scan=local.get('scan', True) is not False, client=client,
                        known=local.get('known') or {})
+
+
+# The canonical models Local Chat's news and web search ask the person's Terminal for (phemacast/llm_chat/tools.py): a
+# stock's news, the person's news feeds, and web results.
+CHAT_MODELS = {'news': 'research.news.v1', 'feed': 'research.news_feed.v1', 'web': 'research.web_results.v1'}
+# The kinds of fact Local Chat's memory keeps about a person (release 0.3 #5): an investor's, shipped as data beside this
+# launcher. Without the file, memory keeps notes only.
+MEMORY_KINDS = ROOT / 'attas/configs/local_chat/memory_kinds.json'
+
+
+def memory_kinds(path=MEMORY_KINDS):
+    from phemacast.llm_chat.memory import kinds_from
+    return kinds_from(json.loads(Path(path).read_text()) if Path(path).is_file() else None)
 
 
 def build(path, *, client=None, computer=None, clients=None):
@@ -143,7 +161,7 @@ def build(path, *, client=None, computer=None, clients=None):
     pulser = LocalLLMPulser(config=config, auto_register=False, local_models=models,
                             preferred_model=(document.get('local_models') or {}).get('model') or '')
     state = Path(path).parent
-    chat = LocalChat(pulser, state, computer=computer)
+    chat = LocalChat(pulser, state, computer=computer, models=CHAT_MODELS, kinds=memory_kinds())
     pulser.local_chat = chat
     # Local Chat keeps long documents' passages in Local AssetStorage on this computer, found by Bonjour once serve()
     # starts looking (phemacast/llm_chat/documents.py AssetLink); nothing assumes it runs.

@@ -1,14 +1,17 @@
-// Retis Terminal for Windows: a tray app that starts the Terminal and opens it in the default browser.
+// Retis Terminal for Windows: a tray app that starts the Terminal and shows it in windows of its own (RetisWindows.cs).
 //
 // The Terminal itself is Python (kit\) run with the bundled Python (python\RetisRuntime.exe: python.exe under a Retis
 // name and version information, so Windows names Retis Terminal wherever it shows the program). This shell only keeps the
 // vault key with Windows DPAPI, asks kit\retis_desktop.py to start, stop, report and check for updates, and opens the
-// address it prints. The address carries this launch's local-access secret, so it goes straight to the browser.
+// address it prints in the Terminal's window, as the Mac app does (Alvin, 2026-12-22: "build windows and phema as the
+// same ui of mac app"); Open in Browser still opens it in the default browser. The address carries this launch's
+// local-access secret, so it goes straight to the window or the browser and is never shown.
 //
 // Written for the C# 5 compiler that ships with .NET Framework 4.8 on every Windows 10 and 11:
-//   csc /target:winexe /win32icon:RetisTerminal.ico /win32manifest:RetisTerminal.manifest
+//   csc /target:winexe /platform:x64 /win32icon:RetisTerminal.ico /win32manifest:RetisTerminal.manifest
 //       /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Security.dll /r:System.Web.Extensions.dll
-//       /out:RetisTerminal.exe RetisTerminal.cs
+//       /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll
+//       /out:RetisTerminal.exe RetisTerminal.cs RetisWindows.cs
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -43,6 +46,8 @@ namespace Retis
         }
 
         static readonly string Language = LanguageOf(CultureInfo.CurrentUICulture);
+        /// Read at the first word, never earlier, so a developer's --ui-language is set first.
+        static Words() { }
 
         public static string T(string hant, string hans, string en)
         {
@@ -137,8 +142,14 @@ namespace Retis
         /// One tray app runs per Windows session; the installer asks it to quit through this event (--quit-for-update).
         const string SingleName = "Local\\RetisTerminalTray";
         const string QuitEventName = "Local\\RetisTerminalTrayQuit";
+        /// Opening the app again asks the running one to show its Terminal window.
+        const string OpenEventName = "Local\\RetisTerminalTrayOpen";
         const int QuitWait = 150 * 1000;  // its own Quit: the Terminal's stop, and the person's answer if that fails
-        EventWaitHandle quitRequests;
+        EventWaitHandle quitRequests, openRequests;
+        /// The Terminal's windows in this app.
+        readonly TerminalWindows windows;
+        /// A developer's run against a Terminal already running here: it starts, stops and reads nothing (DevTerminal).
+        readonly string devAddress;
         readonly Controller controller = new Controller();
         readonly NotifyIcon icon = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
@@ -157,9 +168,13 @@ namespace Retis
         /// Set by Quit: a start still queued is skipped, so nothing starts the Terminal after the app has gone.
         volatile bool startsCancelled;
 
-        public TrayApp()
+        public TrayApp(string devAddress)
         {
+            this.devAddress = devAddress;
             invoker.CreateControl();
+            // A developer's run keeps its windows' places and storage apart from the app's own.
+            windows = new TerminalWindows(devAddress != null ? Path.Combine(controller.State, "dev-windows") : controller.State);
+            windows.Fallback = Browse;
             Thread worker = new Thread(() => { foreach (Action work in lifecycle.GetConsumingEnumerable()) work(); });
             worker.IsBackground = true;
             worker.Start();
@@ -173,6 +188,7 @@ namespace Retis
             ToolStripMenuItem open = new ToolStripMenuItem(Words.T("開啟", "打开", "Open"), null, (s, e) => OpenTerminal());
             open.Font = new Font(open.Font, FontStyle.Bold);
             menu.Items.Add(open);
+            menu.Items.Add(new ToolStripMenuItem(Words.T("在瀏覽器開啟", "在浏览器打开", "Open in Browser"), null, (s, e) => OpenInBrowser()));
             // A launcher, plus a check for a new Retis Terminal now rather than at the daily check. Everything else
             // (problem reports, components and their updates) is a Phema in the Terminal.
             menu.Items.Add(new ToolStripMenuItem(Words.T("檢查更新", "检查更新", "Check for Updates"), null, (s, e) => CheckUpdate(true)));
@@ -184,6 +200,31 @@ namespace Retis
             icon.ContextMenuStrip = menu;
             icon.DoubleClick += (s, e) => OpenTerminal();
             icon.Visible = true;
+            // Opening the app again (its Start menu entry, or the installer's Open now) shows the Terminal's window.
+            openRequests = new EventWaitHandle(false, EventResetMode.AutoReset, OpenEventName);
+            Thread opener = new Thread(() => { while (openRequests.WaitOne()) invoker.BeginInvoke((Action)OpenTerminal); });
+            opener.IsBackground = true;
+            opener.Start();
+            if (devAddress != null)
+            {
+                // A developer's run: Quit (and --quit-for-update) closes the windows and the app, and nothing else.
+                SetStatus(Words.T("執行中", "正在运行", "Running"));
+                phase = Phase.Running;
+                quitRequests = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+                Thread devQuit = new Thread(() =>
+                {
+                    while (quitRequests.WaitOne())
+                    {
+                        windows.Record("quit-asked", "handle", invoker.IsHandleCreated);
+                        try { invoker.BeginInvoke((Action)Quit); }
+                        catch (Exception error) { windows.Record("quit-failed", "message", error.Message); }
+                    }
+                });
+                devQuit.IsBackground = true;
+                devQuit.Start();
+                windows.Open(devAddress);
+                return;
+            }
             try { controller.VaultKeyValue = VaultKey.Load(controller.State); }
             catch (Exception error)
             {
@@ -285,7 +326,7 @@ namespace Retis
                 {
                     phase = Phase.Running;
                     SetStatus(Words.T("執行中", "正在运行", "Running"));
-                    if (open) Browse(address);
+                    if (open) windows.Open(address);
                     return;
                 }
                 phase = Phase.Idle;
@@ -302,13 +343,26 @@ namespace Retis
 
         void OpenTerminal()
         {
+            if (devAddress != null) { windows.Open(devAddress); return; }
             if (phase != Phase.Running) { Start(true); return; }
             Background(new[] { "address" }, result =>
             {
                 if (phase != Phase.Running) return;
                 string address = Text(result, "open");
-                if (address != null) Browse(address);
+                if (address != null) windows.Open(address);
                 else { phase = Phase.Idle; Start(true); }  // It stopped since; start it again.
+            });
+        }
+
+        /// The Terminal in the default browser instead, as before the app had windows of its own.
+        void OpenInBrowser()
+        {
+            if (devAddress != null) { Browse(devAddress); return; }
+            if (phase != Phase.Running) { Start(false); return; }
+            Background(new[] { "address" }, result =>
+            {
+                string address = Text(result, "open");
+                if (phase == Phase.Running && address != null) Browse(address);
             });
         }
 
@@ -447,9 +501,29 @@ namespace Retis
             MessageBox.Show(text, "Retis Terminal", MessageBoxButtons.OK, kind);
         }
 
+        /// Quit: the pages are asked first what is unsaved (Save, Don't Save or Cancel), and Cancel keeps everything
+        /// running. An installer replacing the app asks the same; the person may keep it running.
         void Quit()
         {
             if (phase == Phase.Stopping) return;
+            windows.Record("quit", "windows", windows.HasWindows);
+            if (windows.HasWindows)
+            {
+                windows.ConfirmClose(null, true, go =>
+                {
+                    if (!go) return;
+                    windows.CloseAll();
+                    QuitNow();
+                });
+                return;
+            }
+            QuitNow();
+        }
+
+        void QuitNow()
+        {
+            if (phase == Phase.Stopping) return;
+            if (devAddress != null) { Finish(); return; }
             SetStatus(Words.T("正在結束…", "正在退出…", "Stopping…"));
             timer.Stop();
             if (phase == Phase.Idle) { Finish(); return; }
@@ -530,12 +604,24 @@ namespace Retis
                 Environment.ExitCode = QuitForUpdate();
                 return;
             }
+            // A developer's run (--terminal-url) may speak another language than Windows' (--ui-language zh-TW), as the
+            // Mac app's tests pass -AppleLanguages: its questions are checked and pictured in each language.
+            int language = Array.IndexOf(args, "--ui-language");
+            if (DevTerminal.Address(args) != null && language >= 0 && language + 1 < args.Length)
+            {
+                CultureInfo culture = CultureInfo.GetCultureInfo(args[language + 1]);
+                CultureInfo.DefaultThreadCurrentUICulture = culture;
+                Thread.CurrentThread.CurrentUICulture = culture;
+            }
             bool first;
             using (Mutex single = new Mutex(true, SingleName, out first))
             {
                 if (!first)
                 {
-                    // Opening the app again opens the Terminal again.
+                    // Opening the app again opens the Terminal again: in the running app's window, or, for a running
+                    // app from before it had windows, in the browser.
+                    EventWaitHandle showIt;
+                    if (EventWaitHandle.TryOpenExisting(OpenEventName, out showIt)) { using (showIt) showIt.Set(); return; }
                     Controller other = new Controller();
                     try { other.VaultKeyValue = VaultKey.Load(other.State); } catch (Exception) { return; }
                     string address = Text(other.Run("address"), "open");
@@ -544,7 +630,7 @@ namespace Retis
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayApp());
+                Application.Run(new TrayApp(DevTerminal.Address(args)));
                 // Free at once, so an installer waiting for this app to quit goes on.
                 single.ReleaseMutex();
             }

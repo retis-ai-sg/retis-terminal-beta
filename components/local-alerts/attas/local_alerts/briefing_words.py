@@ -140,7 +140,8 @@ SYMBOL_WORD = re.compile(r'(?<![A-Za-z0-9.^])(\^?[A-Z]{1,5}(?:[.=][A-Z]{1,3})?|\
 HOURS_SAID = re.compile(r'(\d{1,3})\s*(?:小時|個小時|h\b|hrs?\b|hours?\b)', re.IGNORECASE)
 DAYS_SAID = re.compile(r'(\d{1,2}|[一二兩三])\s*(?:天|日|days?\b)', re.IGNORECASE)
 NOT_SYMBOLS = {'AM', 'PM', 'AI', 'TW', 'AND', 'ON', 'AT', 'THE', 'MY', 'ME', 'OF', 'FOR', 'TO', 'EVERY', 'DAY', 'A', 'I',
-               'H', 'HRS', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN', 'NEWS', 'LLM'}
+               'H', 'HRS', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN', 'NEWS', 'LLM',
+               'LINE', 'EMAIL', 'MAIL', 'PHONE'}  # where to send it; the LINE of a US listing goes in the Stocks field
 
 
 def _number(text: str) -> Optional[int]:

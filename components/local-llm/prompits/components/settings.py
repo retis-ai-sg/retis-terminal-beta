@@ -125,6 +125,12 @@ def parse_fields(component_id: str, raw: Any, *, entry: bool = False, nested: bo
                 if entry:
                     raise SettingsError(f'{where}: an entry\'s field has no {what}')
                 field[part] = _named(item[part], where, what)
+        # An entry's field may name its part: the heading its manager page draws it under, with the entry's other
+        # fields of that part (a session's channels, then who may ask it).
+        if item.get('part') is not None:
+            if not entry:
+                raise SettingsError(f'{where}: only an entry\'s field names a part')
+            field['part'] = _named(item['part'], where, 'part')
         if item.get('required') is not None:
             if item['required'] is not True or kind in ('boolean', 'number', 'secret'):
                 raise SettingsError(f'{where}: only a text, folder, list, choice or records may be required')
@@ -447,7 +453,7 @@ def shown(fields: Iterable[Mapping[str, Any]], values: Mapping[str, Any], langua
                 row[key] = field[key]
         if 'options_from' in field:
             row['options_from'] = dict(field['options_from'])
-        for part in ('group', 'section'):
+        for part in ('group', 'section', 'part'):
             if part in field:
                 row[part] = {'id': field[part]['id'], 'name': say(field[part]['names']) or field[part]['id']}
         if field['type'] == 'records':

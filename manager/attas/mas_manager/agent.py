@@ -401,7 +401,7 @@ class MasManager(Pulser):
                     if operation == 'mas_plaza_connect':
                         link.connect(parameters['site'])
                     elif operation == 'mas_plaza_disconnect':
-                        link.disconnect(parameters.get('site'))
+                        link.disconnect(parameters.get('site'), by_owner=True)
                     elif operation == 'mas_plaza_location':
                         link.set_location(parameters['location'])
                         self.tell_computer()
@@ -602,7 +602,7 @@ class MasManager(Pulser):
         - `desktop`: shown here with its full text, which stays on this computer.
         - `phone`: each paired phone that turned pushes on and sees the sender gets Plaza's fixed push, through this
           computer's Plaza link: nothing of the title or body goes with it; the phone reads them from this computer.
-        - `telegram`, `line`, `email`, or the delivery agent's ids for the owner's linked ones: through the link to the
+        - `line`, `email`, or the delivery agent's ids for the owner's linked ones: through the link to the
           site's delivery agent, carrying the lower of `style` and `cap` (phemacast/core/notices.py `chosen`), so text
           the notice's sources keep on the computer never reaches the link.
 

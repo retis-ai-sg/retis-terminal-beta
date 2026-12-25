@@ -2,7 +2,7 @@
 
 MCP stands for **Model Context Protocol**. It lets an AI app discover and call the tools another app exposes. Retis Terminal runs an MCP server on your computer. After you approve the connection, you can ask Codex, Claude Code or Hermes Agent to read your workspace, look up Phemas, or perform supported actions in Terminal.
 
-This walkthrough connects one AI app and verifies access with a read-only request. Use the [latest Retis Terminal](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) and run the AI app on the same computer. For an app on another computer, a phone or a web service, see [AI apps outside this computer](#ai-apps-outside-this-computer).
+This walkthrough connects one AI app and verifies access with a read-only request. Use the [latest Retis Terminal](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) and run the AI app on the same computer.
 
 ## 1. Copy the MCP address from Retis Terminal
 
@@ -101,13 +101,13 @@ Once allowed, the app can:
 - **Ask:** ask a Persona a question.
 - **Settings:** read and change this window's language, theme, time zone, number formats, window layout, workspace history and notification settings.
 
-When an AI app changes a window, the window says **{app} changed this window.**
+When an AI app changes a window, the window says what it did and on which page, such as **{app} opened Stock page · 2330.TW.** The notification center keeps the notice. For a changed field, its detail names the field, with the value before and after. It never shows a key, a password or an identifier.
 
 **Unsaved work:** when an AI app closes a window that has unsaved changes, the window stays open, and the app gets a list of what is unsaved. It may save it first, as **Save** would, and close it then. **Don't Save** is only yours.
 
 It can't read keys, approve access, change its own points budget, or take an agent view's delete, send or schedule actions.
 
-Local LLM on your computer asks for the same approval when a model in Local Chat first reads your Terminal windows. It only reads. See [Local Chat: Tools](local-chat.md#local-chat).
+Local LLM on your computer asks for the same approval when a model in Local Chat first uses your Terminal windows. After that it may read them; each change it asks for, such as opening a page, waits for your **Allow** on a card of its own. See [Let a model act in your Terminal](local-chat.md#let-a-model-act-in-your-terminal).
 
 ## Manage access and points
 
@@ -116,39 +116,3 @@ Local LLM on your computer asks for the same approval when a model in Local Chat
 
 <img src="../images/mcp-approved.zh-TW.jpg" width="594" alt="Retis Terminal’s Approved AI apps list in Traditional Chinese, with Codex and Claude Code entries and a Revoke action for each">
 
-## AI apps outside this computer
-
-An AI app on another computer, a phone or a web service can use your Terminal windows too. It connects through Plaza on the site, and Retis's servers carry its requests and answers. Nothing new listens on your computer: Retis Terminal connects out. It is off until you turn it on, for each account.
-
-### Turn it on
-
-1. In a signed-in Terminal window, open **Terminal settings → AI apps** and go to **Outside this computer**.
-2. Turn on **AI apps outside this computer can use this account's Terminal windows**. Wait while it shows **Connecting…**. If it stays there, the line below says why, for example **This Plaza doesn't offer remote use of AI apps yet.**
-3. Choose **Copy** beside the address. It looks like `https://<site>/mcp/t/<code>`. It is this account's address on this computer; the Terminal on another computer gets its own.
-
-### Connect the app
-
-1. In the AI app, add a remote MCP server (some apps call it a connector) and paste the address. The app must support MCP's OAuth sign-in.
-2. The app opens Plaza's **Allow an AI app** page in your browser. Sign in with the Plaza account that turned this on. If this browser is already signed in to Plaza, choose **Continue as** with your name.
-3. Keep that page open and switch to Retis Terminal on your computer. The approval card says **{app} wants to control this account's Terminal windows from outside this computer.** and where the sign-in goes back to. Choose **Allow** only if you just started this sign-in.
-4. The page says **Allowed. Going back to the app…**, and the app connects. Check it with the read-only request in [step 4](#4-verify-with-a-read-only-request).
-
-A sign-in request ends after 15 minutes if nobody allows it.
-
-### What it may do
-
-- The same tools as an app on this computer ([What an AI app can do](#what-an-ai-app-can-do)), in this one account's windows only.
-- Paid actions count against the **Points AI apps may spend per day** of the window it works in, as for an app on this computer.
-- It works only while Retis Terminal runs on your computer with a signed-in window of this account. Otherwise the app is told your Terminal is offline.
-- An account can allow up to 5 apps from outside its computers. To add another, revoke one first.
-- An app that hasn't used the address for 7 days signs in again, and you allow it again.
-- An app that calls the address straight from a web page in your browser can't connect yet.
-
-### See and remove access
-
-In **Terminal settings → AI apps → Outside this computer**:
-
-- **Revoke** beside an app stops it on this Terminal at once. The list shows each app's name, where its sign-in goes back to, and **Approved · last used**.
-- **What they used** lists each call: **Time**, **AI app**, **Tool**, **Window** and **Result**. It is kept on this computer for 30 days, without what the app asked or got.
-- **Replace**, then **Replace address**, gives this account a new address. The old one stops, and every app must be allowed again.
-- Turn the switch off to stop every outside app at once. Turn it on again, and the same address and apps work again.

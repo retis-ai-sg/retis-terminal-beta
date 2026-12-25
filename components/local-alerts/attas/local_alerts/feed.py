@@ -42,6 +42,8 @@ from .keyed import QUIET_FOR
 LOG = logging.getLogger('local_alerts')
 FIRST_RETRY, LAST_RETRY = 5, 300
 REFUSED_FOR = 600       # seconds a source that refused the stream, or had no room, is passed over for automatic alerts
+# What the alerts page says when a source has no place for one more stream (view/alerts.js has its Chinese).
+NO_ROOM = 'This source has no room for another live price stream now. Closing a page that shows live prices makes room.'
 FULL_AFTER = 3          # times a source answers 429 before automatic alerts pass it over (FIRST_RETRY steps: 15 s)
 DESCRIBE_EVERY = 60     # seconds between looks at which sources stream quotes
 NONE_FOUND_EVERY = 5    # the same while none is found, or one an alert names isn't: one that starts is found soon
@@ -100,6 +102,7 @@ class QuoteFeed:
         self.unplaced = set()    # automatic symbols no source takes now
         self.terms = {}          # resource -> its vendor's terms from its card (data_source.terms), or a stream's
         self.published = {}      # resource -> the source it publishes: {sourceId, specHash} (model_plans.published_source)
+        self.down = set()        # resources whose stream stopped and hasn't answered since, while it is tried again
         self.warned = {}         # resource -> when its stopped stream was last written to the log as a warning
 
     async def sources(self, *, force=False):
@@ -306,6 +309,7 @@ class QuoteFeed:
     async def _stop(self, resource):
         entry = self.tasks.pop(resource, None)
         self.status.pop(resource, None)
+        self.down.discard(resource)
         if entry:
             entry[1].cancel()
             if entry[1] is not asyncio.current_task():  # a stream stopping itself ends when this returns to it
@@ -335,6 +339,7 @@ class QuoteFeed:
                         self.terms[resource] = dict(event['terms'])
                     self._state(resource, 'live' if event.get('status') == 'live' else 'waiting')
                     self.full.pop(resource, None)
+                    self.down.discard(resource)
                     delay = FIRST_RETRY
                     rows = [row for row in rows if isinstance(row, dict)]
                     if self.keyed is not None and resource == self.keyed.resource:
@@ -375,7 +380,8 @@ class QuoteFeed:
                                     'while one is there', self.status.get(resource, {}).get('name', 'A source'), times)
                     if times >= FULL_AFTER and resource in self.placement.values():
                         self._replan_soon()  # with nowhere else to go they stay, and this stream goes on waiting
-                self._state(resource, 'retrying', str(error) or type(error).__name__)
+                self.down.add(resource)
+                self._state(resource, 'retrying', NO_ROOM if code == 429 else str(error) or type(error).__name__)
                 # A stop is a warning, so the log a person sends with a problem report has it (the
                 # component's log keeps warnings only); one that goes on stopping is written once every REFUSED_FOR.
                 level = logging.INFO if self._lately(self.warned.get(resource)) else logging.WARNING

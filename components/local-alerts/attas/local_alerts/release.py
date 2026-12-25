@@ -106,7 +106,7 @@ PARAMETERS = {
     'repeat': {'enum': ['once', 'every'], 'title': 'Repeat', 'default': 'once'},
     'cooldown_minutes': {'enum': list(COOLDOWNS), 'title': 'Cooldown', 'default': DEFAULT_COOLDOWN},
     'note': {'type': 'string', 'title': 'Note', 'maxLength': 200, 'default': ''},
-    # Where a firing goes (release 0.3 #2): this computer, phones, and the Telegram chats, LINE accounts and email
+    # Where a firing goes (release 0.3 #2): this computer, phones, and the LINE accounts and email
     # addresses the owner linked in Retis Notify, which the view's Send to lists in the person's language; it starts with
     # the two that need no link.
     'deliver': {'type': 'array', 'title': 'Send to', 'items': DESTINATION, 'uniqueItems': True, 'maxItems': 12,

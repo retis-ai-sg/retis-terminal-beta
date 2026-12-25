@@ -10,9 +10,31 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
+from phemacast.core.schema_security import validated
 
+from ..build_identity import base_hash
 from ..contracts import identifier, layout_operation
 from .broker import NetworkBroker
+
+SLOW_START = 3.0  # seconds; a page's Browser that takes this long to start is written to terminal.log
+START_PARTS = (('process', 'process start'), ('python', 'Python start'), ('imports', 'loading code'),
+               ('waited', 'waiting for the Terminal'), ('store', 'Terminal store'), ('page', 'checking the page'))
+
+
+def log_start(phema, took, timing, answered):
+    """One terminal.log line when a page's Browser took SLOW_START seconds or more to start, or to fail, so a problem
+    report shows where the time went. The parts follow each other; Plaza's trust check runs
+    beside them, and the worker waits for it once its code is loaded."""
+    if took < SLOW_START:
+        return
+    times = dict(timing)
+    if 'python' in times:  # counted from the spawn, so it holds the process start too
+        times['python'] = max(0.0, times['python'] - times.get('process', 0.0))
+    parts = ', '.join(f'{label} {times[key]:.1f} s' for key, label in START_PARTS if key in times)
+    trust = f"; Plaza trust {times['trust']:.1f} s" if 'trust' in times else ''
+    name = ' '.join(str((phema or {}).get('name') or (phema or {}).get('id') or 'layout').split())[:120]
+    print(time.strftime('%Y-%m-%d %H:%M:%S%z') + f" WARNING:  Browser start: {name} — {'answered in' if answered else 'failed after'} "
+          f'{took:.1f} s ({parts}){trust}', file=sys.stderr, flush=True)
 
 
 class Child:
@@ -153,9 +175,16 @@ class BrowserProcesses:
         r=self.network.registration
         return {k:getattr(r,k,None) for k in ('agent_id','agent_name','public_url','_token')}
 
-    async def invoke(self,child,method,rest='',body=None,initialize=False):
-        if getattr(self,'native_trust',None):await self.native_trust.apply(child.user,child.phema)
-        return await child.call({'operation':'initialize' if initialize else 'request','method':method,'rest':rest,'body':body,'user':child.user,'registration':self.authority(),'stateDir':str(self.store.path.parent),'plaza':self.network.plaza})
+    async def invoke(self,child,method,rest='',body=None,initialize=False,timing=None):
+        started=time.monotonic()
+        try:
+            if getattr(self,'native_trust',None):await self.native_trust.apply(child.user,child.phema)
+        finally:
+            if timing is not None:timing['trust']=time.monotonic()-started
+        # A new worker takes what this Terminal just found out, as hashes: the page's schema checks, each a process of its
+        # own, and its files' hash. It would repeat both before it answers.
+        known={'validated':validated(),'baseHash':base_hash()} if initialize else {}
+        return await child.call({**known,'operation':'initialize' if initialize else 'request','method':method,'rest':rest,'body':body,'user':child.user,'registration':self.authority(),'stateDir':str(self.store.path.parent),'plaza':self.network.plaza})
 
     async def close_owner(self,owner):
         self.epochs[owner]=self.epochs.get(owner,0)+1
@@ -204,12 +233,17 @@ class BrowserProcesses:
                 if epoch!=self.epochs.get(window_key,0):raise HTTPException(409,'Terminal session closed during Browser creation.')
                 if len(self.instances)+self.pending_slots>=self.max_processes:raise HTTPException(429,'Terminal supports at most 32 active Browser processes.')
                 self.pending_slots+=1;reserved=True
-                env={**os.environ,'PYTHONPATH':os.pathsep.join(p for p in sys.path if p),'PYTHONUNBUFFERED':'1'}
+                started=time.monotonic()
+                env={**os.environ,'PYTHONPATH':os.pathsep.join(p for p in sys.path if p),'PYTHONUNBUFFERED':'1','RETIS_BROWSER_SPAWNED_AT':repr(time.time())}
                 # Resolve modules from the running release, not an unrelated
                 # current checkout (which may contain cloud-only source files).
                 process=await asyncio.create_subprocess_exec(sys.executable,'-m','attas.data_terminal_phemar.browser.worker',stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,env=env,cwd=str(Path(__file__).resolve().parents[3]),limit=16_000_000)
+                timing={'process':time.monotonic()-started};answered=False
                 child=Child(process,user,self.broker);child.phema=body['phema'];self.starting.add(child)
-                result=await self.invoke(child,'POST',body=body,initialize=True)
+                try:
+                    result=await self.invoke(child,'POST',body=body,initialize=True,timing=timing)
+                    timing.update(result.pop('startup',{}));answered=True
+                finally:log_start(body['phema'],time.monotonic()-started,timing,answered)
                 if epoch!=self.epochs.get(window_key,0):raise HTTPException(409,'Terminal session closed during Browser creation.')
                 self.instances[result['id']]=child
                 return result
@@ -291,4 +325,15 @@ class BrowserProcesses:
                         await asyncio.sleep(2)
                 finally:child.subscribers-=1
             return StreamingResponse(events(),media_type='text/event-stream',headers={'X-Accel-Buffering':'no'})
-        return await self.invoke(child,request.method,rest,await request.json() if request.method in ('POST','PUT') else None)
+        body=await request.json() if request.method in ('POST','PUT') else None
+        trust=getattr(self,'native_trust',None)
+        if trust and len(parts)==1 and request.method=='PUT' and isinstance(body,dict) and ('entry' in body or 'phema' in body):
+            async def change():return await self.invoke(child,'PUT',rest,body),child.phema
+            result,remembered=await trust.edit(child.user,child.phema,change)
+            # The page answered before the Terminal knew the edit, so as one that asks. The window reads its approval only
+            # with a change of the page: answer with what the page says now.
+            if remembered:
+                try:result={**await self.invoke(child,'GET','/'+id),**{k:result[k] for k in ('leftOutSettings',) if k in result}}
+                except HTTPException:pass
+            return result
+        return await self.invoke(child,request.method,rest,body)

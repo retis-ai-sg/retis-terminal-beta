@@ -105,5 +105,8 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  // What the view says closing it removes (`keeps()`: {what} or null; null once closed).
  const keeps=()=>closed?null:node.keeps;
  // The view's call, as the container sees it (`call()`: its state or null); the container may show it beside the view.
- return Object.assign(dispose,{action:(name,input,options)=>node.action(name,input,options),actions:()=>node.actions,mountId:()=>node.mountId,preview,unsaved,save,keeps,call:()=>closed?null:node.call()});
+ // `reload()` opens the view again, as its Reload view button does: the container asks it after the page's approval
+ // changes, so the view calls once more under the new decision.
+ const again=()=>{if(closed)return Promise.resolve();stale.style.display='none';return mount();};
+ return Object.assign(dispose,{action:(name,input,options)=>node.action(name,input,options),actions:()=>node.actions,mountId:()=>node.mountId,preview,unsaved,save,keeps,call:()=>closed?null:node.call(),reload:again});
 }

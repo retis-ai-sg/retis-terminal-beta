@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
 
+from prompits.agents.base import BaseAgent
 from prompits.core.message import Message
 from prompits.core.practice import Practice
 
@@ -72,7 +73,9 @@ class GetPulseDataPractice(Practice):
             content = message.content or {}
             if not isinstance(content, dict):
                 raise HTTPException(status_code=400, detail="Pulser content must be a JSON object.")
-            return await run_in_threadpool(self.execute, **content)
+            # A `_caller` in the body is only the caller's claim, also when it holds a call grant for this agent. The
+            # verified one comes through /use_practice (enterprise agent security, S0).
+            return await run_in_threadpool(self.execute, **BaseAgent._without_caller_claims(content))
 
         app.include_router(router)
 
@@ -154,7 +157,7 @@ class QuotePulseDataPractice(Practice):
             content = message.content or {}
             if not isinstance(content, dict):
                 raise HTTPException(status_code=400, detail="Pulser quote content must be a JSON object.")
-            return await run_in_threadpool(self.execute, **content)
+            return await run_in_threadpool(self.execute, **BaseAgent._without_caller_claims(content))
 
         app.include_router(router)
 

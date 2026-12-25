@@ -122,6 +122,7 @@ body>main{height:100%}
 .lc-think summary{cursor:pointer}
 .lc-think-text{white-space:pre-wrap;word-break:break-word;border-left:2px solid var(--line);padding-left:8px;margin-top:2px}
 .lc-sources{font-size:12px;color:var(--muted);margin:4px 0 0;overflow-wrap:anywhere}
+.lc-sources .lc-md-link{color:var(--accent);text-decoration:underline;cursor:pointer}
 .lc-stats{font-size:11px;color:var(--muted);margin:2px 0 0;font-variant-numeric:tabular-nums}
 .lc-files{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
 .lc-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;background:var(--accent-bg);border-radius:12px;padding:1px 3px 1px 9px;
@@ -156,3 +157,24 @@ body>main{height:100%}
 .lc-call .lc-think summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lc-call.lc-call-error .lc-think summary{color:var(--danger)}
 .lc-call .lc-confirm{margin:2px 0 4px 14px}
+/* Release 0.3 #5: memory. The one-time question under the conversation, and what a question taught, with Undo, under its
+   answer. The Memory tab is drawn as the admin page's sections are. */
+.lc-memory-ask{margin:2px 0;font-size:12px}
+.lc-remembered{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 0;font-size:11px;color:var(--muted)}
+.lc-remembered[hidden]{display:none}
+.lc-mark{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:0 2px 0 8px}
+.lc-mark button{padding:0 6px;font-size:11px}
+/* Release 0.3 #10: a file's parts on the import page, and the bar that keeps the chosen ones, in view below them. */
+.lc-fill[hidden]{display:none}
+.lc-page{gap:6px}
+.lc-about{display:flex;flex-wrap:wrap;gap:2px 18px}
+.lc-parts{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.lc-part{border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+.lc-part.lc-part-on{border-color:var(--accent)}
+.lc-part-head{display:flex;gap:6px;align-items:flex-start}
+.lc-part-head strong{min-width:0;overflow-wrap:anywhere}
+.lc-part-head button{flex:none}
+.lc-part .lc-text{margin:3px 0;font-size:12px}
+.lc-part .lc-steps{align-items:center}
+.lc-parts-foot{position:sticky;bottom:-2px;background:var(--surface);border-top:1px solid var(--line);padding:4px 0}
+.lc-parts-foot .lc-steps{align-items:center;margin:0}

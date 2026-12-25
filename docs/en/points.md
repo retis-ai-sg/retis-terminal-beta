@@ -23,6 +23,7 @@ Points measure compute and data use on tw-001. They have **no cash value** and a
 | [Forum](forum.md#voice-rooms-and-video): watching a room's video | 2 for each 10 minutes |
 | [Forum](forum.md#recording): recording a room, paid by the person who started it | 1 for each 10 minutes |
 | [Retis Notify](notify.md) by email | 0 |
+| [Briefings](briefings.md) and alerts on your own computer | 0 |
 | [Marketplace](marketplace.md): **Buy**, or an auction's **Buy now** | the listing's price (the seller gets it less the site's 5% fee) |
 | Stock page | 0 with keyless sources; at most 30 for each panel whose source charges |
 | Taiwan Market Watch and Market Desk | 0 |
@@ -32,4 +33,8 @@ Points measure compute and data use on tw-001. They have **no cash value** and a
 
 Every answer from the site's own AI says that it was written by AI and is not a recommendation.
 
-Your balance shows in the top bar, beside the Plaza name. Click it, or open **Terminal settings → Plaza account → Points spending**; **Open history** lists each use and **Transactions** lists every ledger entry, such as the opening points and monthly top-ups. **Open history** can be saved as CSV. When points run out, the paid action pauses until the next top-up.
+## See your points, and when they run out
+
+Your balance shows in the top bar, beside the Plaza name. Click it, or open **Terminal settings → Plaza account → Points spending**; **Open history** lists each use and **Transactions** lists every ledger entry, such as the opening points, monthly top-ups and points returned to you. **Open history** can be saved as CSV.
+
+When your points run out, the paid action pauses until the next top-up, on the 1st of the month.

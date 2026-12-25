@@ -51,6 +51,14 @@ def component_update(viewer):
 # A panel whose program on this computer is not answering (native_trust.stopped_local). The window reads `message`
 # (local_resources.not_answering) in its language and reloads the layout once `program` runs again.
 NOT_ANSWERING='local-not-answering'
+# A panel whose page waits for Plaza to confirm its agents (native_trust.unconfirmed): the window reloads it by itself.
+TRUST_UNCONFIRMED='trust-unconfirmed'
+
+
+def waits_for_trust(content):
+    """Whether a panel, a component's too, was last read while Plaza had not confirmed the page's agents."""
+    return (any(isinstance(r,dict) and r.get('reason')==TRUST_UNCONFIRMED for r in (content.get('results') or {}).values())
+            or any(waits_for_trust(child) for child in (content.get('components') or {}).values() if isinstance(child,dict)))
 
 
 def not_answering(viewer,phema):
@@ -100,10 +108,12 @@ class BrowserEngine:
             stopped,waits=not_answering(viewer,instance['phema'])
             # Plaza did not answer the trust check: still not trusted, but not a 'no' either.
             unconfirmed=not grant and not waits and viewer.get('_nativeTrustUnconfirmed') is True
+            # Confirmed since, but a panel was read before that: the window reloads the page for it as well.
+            unread=bool(grant) and waits_for_trust(instance.get('content') or {})
             # A component on this computer ships a newer copy of this refused page: the window offers to take it.
             newer=component_update(viewer)
             result['security']={'approved':bool(grant), 'mediaOrigins':[], 'localOrigins':[], 'authorityBindings':binding_scope(instance),
-                                **({'trustUnconfirmed':True} if unconfirmed else {}),**({'componentUpdate':newer} if newer else {})}
+                                **({'trustUnconfirmed':True} if unconfirmed or unread else {}),**({'componentUpdate':newer} if newer else {})}
             result['results']=copy.deepcopy(result.get('results',{}))
             for requirement in instance.get('entry',{}).get('design',{}).get('dataRequirements',[]):
                 from phemacast.core.composition_permissions import requirement_permissions
@@ -120,7 +130,12 @@ class BrowserEngine:
                         if not grant and waits:
                             value['results'][id]=copy.deepcopy(said or waits)
                         elif not grant or id in private_ids and not grant.get('privateData'):
-                            value['results'][id]={'status':'blocked','reason':'trust-unconfirmed' if unconfirmed else 'permission-required'}
+                            was=value['results'][id] if isinstance(value['results'][id],dict) else {}
+                            value['results'][id]={'status':'blocked','reason':TRUST_UNCONFIRMED if unconfirmed else 'permission-required'}
+                            # A call this page refused keeps the digest of its own inputs, so its view knows at once
+                            # that its call was refused instead of waiting out its deadline. It carries no value.
+                            if not unconfirmed and was.get('status')=='blocked' and was.get('reason')=='permission-required' and isinstance(was.get('interactionDigest'),str):
+                                value['results'][id]['interactionDigest']=was['interactionDigest']
                         elif said and value['results'][id].get('status') in ('failed','unavailable'):
                             # Approved: what was read before stays; a read that failed says why.
                             value['results'][id]=copy.deepcopy(said)
@@ -402,6 +417,7 @@ class BrowserEngine:
                 settings=None
                 if editing:
                     from .settings import saved_settings
+                    from ..source_choice import DEFAULT_KEY  # an edit keeps the Phema's default sources too
                     valid={r['id']:r for r in updated_entry['design']['dataRequirements'] if r.get('mode')!='interactive'}
                     bindings={rid:{**binding,'fields':{f:v for f,v in binding['fields'].items() if f in valid[rid]['fields'] or f in binding['joinKeys']}} for rid,binding in instance.get('fieldBindings',{}).items() if rid in valid}
                     from phemacast.core.composition import reference_paths
@@ -409,7 +425,7 @@ class BrowserEngine:
                     settings=saved_settings(updated_phema,updated_entry,{
                         'fieldBindings':body.get('fieldBindings',bindings),
                         'refreshOverrides':body.get('refreshOverrides',{k:v for k,v in instance.get('refreshOverrides',{}).items() if k in valid}),
-                        'contentOverrides':body.get('contentOverrides',{k:v for k,v in instance.get('contentOverrides',{}).items() if k in content_ids}),
+                        'contentOverrides':body.get('contentOverrides',{k:v for k,v in instance.get('contentOverrides',{}).items() if k in content_ids or k==DEFAULT_KEY}),
                         'instrumentOverrides':instruments or {},'parameterValues':parameters or {},
                         'range':updated_range,'layoutTabs':tabs,'uiLanguage':body.get('uiLanguage',instance.get('uiLanguage'))})
                 # Presentation edits keep subscriptions and loaded datasets alive.

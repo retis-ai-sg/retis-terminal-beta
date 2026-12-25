@@ -1,8 +1,9 @@
 """Local Chat's one reference, `llm_local_chat`: an envelope {operation, parameters, request_key}.
 
 Local LLM (phemacast/pulsers/local_chat.py) answers `{response, channel_receipt}`, or `{error, channel_receipt}` with a
-message the page shows. `llm_chat_tool` may answer with a data request instead (phase 4): the person's Terminal runs one of
-its own read tools for a model's answer and calls again with `supplied_data`.
+message the page shows. `llm_chat_tool` may answer with a data request instead (phase 4, release 0.3 #4): the person's
+Terminal runs one of its own tools, or fetches from their data sources, for a model's answer and calls again with
+`supplied_data`.
 
 The chat operations are for everyone Local LLM is switched on for; the administrators' ones (`ADMIN_OPERATIONS`) go under
 Retis MAS Manager's `Manager: Configure`, so on the office network only this computer and Admin devices reach them, and
@@ -25,7 +26,11 @@ CHAT = ('llm_chat_start', 'llm_chat_read', 'llm_chat_stop', 'llm_chat_models', '
         'llm_chat_library',
         # Phase 4 (2026-12-09): pictures with a question, and the tools a model calls while it answers (the person's OK
         # when the settings ask for it, and a Terminal tool's data request carried by the page).
-        'llm_chat_attach_image', 'llm_chat_drop_image', 'llm_chat_image', 'llm_chat_tool', 'llm_chat_tool_ok')
+        'llm_chat_attach_image', 'llm_chat_drop_image', 'llm_chat_image', 'llm_chat_tool', 'llm_chat_tool_ok',
+        # Release 0.3 #5 (2026-12-22): the person's own memory (memory.py).
+        'llm_chat_memory',
+        # Release 0.3 #10 (2026-12-22): what other agents on this computer keep, brought in (importer.py).
+        'llm_chat_import')
 # Start, read and stop are also Local LLM's own operations, beside the envelope.
 DIRECT = ('llm_chat_start', 'llm_chat_read', 'llm_chat_stop')
 ADMIN = ('llm_admin_overview', 'llm_admin_set_models', 'llm_admin_stop', 'llm_admin_people', 'llm_admin_delete_person',

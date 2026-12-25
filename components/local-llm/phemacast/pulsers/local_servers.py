@@ -64,7 +64,8 @@ CHAT_SETTINGS = (
     {'id': 'log_days', 'type': 'number', 'integer': True, 'minimum': 1, 'maximum': 3650, 'default': 365,
      'names': {'en': 'Keep the log (days)', 'zh-Hant': '紀錄保留天數'}},
     # Phase 4 (Alvin, 2026-12-09, "config in settings"): whether a model may call tools while it answers, and whether
-    # each call waits for the person's OK (phemacast/llm_chat/tools.py). Every tool only reads.
+    # each call waits for the person's OK (phemacast/llm_chat/tools.py). These tools only read; the ones that act in the
+    # person's Terminal are `chat_actions` and `action_models`, and web search is `web_search` (release 0.3 #4).
     {'id': 'chat_tools', 'type': 'choice', 'default': 'on',
      'options': [{'value': 'on', 'names': {'en': 'On', 'zh-Hant': '開啟'}},
                  {'value': 'ask', 'names': {'en': 'Ask before each call', 'zh-Hant': '每次呼叫前詢問'}},
@@ -73,10 +74,44 @@ CHAT_SETTINGS = (
      'names': {'en': 'Tools in answers', 'zh-Hant': '回答時使用工具'},
      'descriptions': {'en': 'A model that can use tools may search the office library, the conversation\'s documents and '
                             'the person\'s own conversations, tell the time, calculate, and read the person\'s open Terminal '
-                            'windows through their Terminal. Every tool only reads. Ask: each call waits for the '
-                            'person\'s OK.',
-                      'zh-Hant': '能使用工具的模型可搜尋辦公室文件庫、對話的文件與使用者自己的對話、查看時間、計算，並透過使用者的終端機讀取其開啟的視窗。'
-                                 '所有工具都只讀取。詢問：每次呼叫都要等使用者同意。'}},
+                            'windows and news through their Terminal. These tools only read. Ask: each call waits for '
+                            'the person\'s OK. Off: no tools at all.',
+                      'zh-Hant': '能使用工具的模型可搜尋辦公室文件庫、對話的文件與使用者自己的對話、查看時間、計算，並透過使用者的終端機讀取其開啟的視窗與新聞。'
+                                 '這些工具只讀取。詢問：每次呼叫都要等使用者同意。關閉：完全不使用工具。'}},
+    # Release 0.3 #4 (Alvin, 2026-12-17, "Approve, use Brave"; docs/plans/release-0.3-4-local-chat-acts.md). Acting is
+    # never "on": the person's Terminal asks about each change (D9).
+    {'id': 'chat_actions', 'type': 'choice', 'default': 'ask',
+     'options': [{'value': 'ask', 'names': {'en': 'Ask in the Terminal', 'zh-Hant': '在終端機詢問'}},
+                 {'value': 'off', 'names': {'en': 'Off', 'zh-Hant': '關閉'}}],
+     'names': {'en': 'Acting in the Terminal', 'zh-Hant': '在終端機中操作'},
+     'descriptions': {'en': 'The models you let act may open pages, set parameters, use controls and arrange windows in '
+                            'the person\'s Terminal. The person allows each change on a card there. Never deletes, sends, '
+                            'schedules or trades.',
+                      'zh-Hant': '您允許操作的模型可在使用者的終端機開啟頁面、設定參數、使用控制項與排列視窗。每次變更都由使用者在終端機的卡片上同意。'
+                                 '絕不刪除、傳送、排程或交易。'}},
+    {'id': 'action_models', 'type': 'list', 'max_items': 32, 'max_length': 200, 'default': [], 'pattern': MODEL_NAME,
+     'names': {'en': 'Models that may act', 'zh-Hant': '可操作終端機的模型'},
+     'descriptions': {'en': 'Only these models may act in the Terminal, one per line. Empty: none.',
+                      'zh-Hant': '只有這些模型可在終端機中操作，每行一個。留空則沒有任何模型可操作。'}},
+    {'id': 'web_search', 'type': 'choice', 'default': 'off',
+     'options': [{'value': 'off', 'names': {'en': 'Off', 'zh-Hant': '關閉'}},
+                 {'value': 'ask', 'names': {'en': 'Ask before each search', 'zh-Hant': '每次搜尋前詢問'}},
+                 {'value': 'on', 'names': {'en': 'On', 'zh-Hant': '開啟'}}],
+     'names': {'en': 'Web search', 'zh-Hant': '網路搜尋'},
+     'descriptions': {'en': 'Uses each person\'s own search key, kept in their Terminal. The words searched for go to the '
+                            'search provider.',
+                      'zh-Hant': '使用每個人自己的搜尋金鑰，金鑰只保存在其終端機。搜尋的字詞會傳送給搜尋服務商。'}},
+    # Release 0.3 #5 (Alvin, 2026-12-22, "Approve the note"): whether people may let Local Chat remember what they tell
+    # it about themselves. Each person still turns it on for themselves.
+    {'id': 'chat_memory', 'type': 'choice', 'default': 'on',
+     'options': [{'value': 'on', 'names': {'en': 'Each person chooses', 'zh-Hant': '由每個人自行選擇'}},
+                 {'value': 'off', 'names': {'en': 'Off', 'zh-Hant': '關閉'}}],
+     'names': {'en': 'Memory', 'zh-Hant': '記憶'},
+     'descriptions': {'en': 'Each person may let Local Chat remember what they tell it about themselves, learned by the '
+                            'model on this computer and kept here for that person alone. Off: nothing is learned or used; '
+                            'what is kept stays until each person deletes it.',
+                      'zh-Hant': '每個人可讓本機對話記住自己說過的事，由這台電腦上的模型整理，只為本人保存在這台電腦。關閉：不再學習也不使用；'
+                                 '已保存的內容會保留，直到本人刪除。'}},
 )
 # Local Chat's documents (Alvin, 2026-12-09, phase 3), set in Retis MAS Manager only: the embedding model that turns
 # passages into vectors (a model a server on this computer already has; nothing is downloaded), and the office

@@ -1,14 +1,4 @@
 {
-  "ProducedDataSource": {
-    "contract_version": "source-symbology/1",
-    "status": "delegated",
-    "input_types": [],
-    "output_types": [],
-    "notes": "Identifier support is delegated to the selected backing source; this agent does not claim native conversions.",
-    "evidence": [
-      "attas/data_agent_network/data_source.py"
-    ]
-  },
   "ads": {
     "contract_version": "source-symbology/1",
     "status": "delegated",
@@ -480,7 +470,7 @@
     ],
     "notes": "Native identifier formats accepted by this adapter; availability and entitlements are checked separately. Endpoint-specific restrictions still apply.",
     "evidence": [
-      "attas/symbology/source_catalog.py"
+      "attas/data_agent_network/symbology_catalog.py"
     ]
   },
   "lseg_workspace": {
@@ -684,7 +674,7 @@
     ],
     "notes": "PermID quote and instrument levels remain distinct. Organization PermIDs are not accepted as security identifiers. Quote search needs a source token.",
     "evidence": [
-      "attas/symbology/source_catalog.py"
+      "attas/data_agent_network/symbology_catalog.py"
     ]
   },
   "planet": {

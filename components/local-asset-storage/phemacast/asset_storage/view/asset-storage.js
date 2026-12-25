@@ -5,7 +5,8 @@
    name with when it changed under it, a store's name with its state; the detail groups every field, and a JSON file's
    content reads as fields, its original text behind a button (Alvin, 2026-11-28: "the list should display 1 or 2 most
    important fields only ... no json should be displayed to user unless original format is necessary"). The view draws
-   no input fields of its own; the kit's filter and sort are the only things typed or chosen outside buttons. */
+   no input fields of its own; the kit's filter and sort are the only things typed or chosen outside buttons. When the
+   Terminal's language changes, the open page is told again in it with what it already holds (retell, at the end). */
 (()=>{
 'use strict';
 const bridge=globalThis.phemacastAgentView;
@@ -81,7 +82,8 @@ const status=el('p','as-status'),help=el('section','as-help');status.setAttribut
 const assetsBox=el('section','as-pane'),storesBox=el('section','as-pane'),storesNote=el('p','as-empty');
 tabs.append(assetsTab,storesTab);bar.append(title,usage,tabs,el('span','as-spacer'),refresh,helpButton);
 root.replaceChildren(bar,status,help,assetsBox,storesBox);
-const note=(text,error=false)=>{status.textContent=text?say(String(text)):'';status.className='as-status'+(error?' as-error':'');};
+let noted=['',false];
+const note=(text,error=false)=>{noted=[text,error];status.textContent=text?t(say(String(text))):'';status.className='as-status'+(error?' as-error':'');};
 
 // Every call shows that it is waiting, with the seconds counted, where its answer goes.
 function waiting(place){
@@ -100,10 +102,12 @@ async function call(operation,parameters={},place=null){
  }finally{stop();}
 }
 // One change at a time: a click while another runs waits for it. An AI app's action gets the error back.
-let queue=Promise.resolve();
+let queue=Promise.resolve(),asking=0;
+// Counted while it runs: the page is not told in another language meanwhile (follow).
+const counted=promise=>{asking++;const done=()=>{asking--;};promise.then(done,done);return promise;};
 function run(fn,raise=false){
  const next=queue.then(async()=>{if(disposed)throw Error('The view closed.');note('');try{return await fn();}catch(error){note(error.message,true);if(raise)throw error;}});
- queue=next.catch(()=>{});return next;
+ queue=next.catch(()=>{});return counted(next);
 }
 const storeName=id=>(state.overview?.stores||[]).find(s=>s.id===id)?.name||id;
 const sizeText=a=>a.items!==undefined?a.items+' '+t('items')+' · '+bytes(a.size):bytes(a.size);
@@ -117,7 +121,10 @@ const sizeText=a=>a.items!==undefined?a.items+' '+t('items')+' · '+bytes(a.size
 // replaces) is still the one it was made for.
 let openContents=null;
 const contentsFor=(s,key)=>state[key]===s?openContents:null;
-const assets=kit.mountListDetail(assetsBox,{name:'assets',label:t('Assets'),locale,kept:bridge.kept,filter:t('Search assets'),
+// Each list is drawn by its own function, again when the language changes: `was` is what the list before it held (its
+// controller's state), which then goes over what the Terminal keeps.
+const keptOf=was=>({read:key=>was?Promise.resolve(was):counted(Promise.resolve(bridge.kept?.read?.(key))),write:(key,value)=>bridge.kept?.write?.(key,value)});
+const drawAssets=was=>kit.mountListDetail(assetsBox,{name:'assets',label:t('Assets'),locale,kept:keptOf(was),start:was,filter:t('Search assets'),
  columns:[{key:'name',label:t('Name')},
   {key:'updated',label:t('Updated'),sort:'time',below:true,value:a=>a.updated_at,text:a=>when(a.updated_at)},
   {key:'size',label:t('Size'),sort:'number',hidden:true,value:a=>a.size,text:a=>sizeText(a)}],
@@ -125,8 +132,9 @@ const assets=kit.mountListDetail(assetsBox,{name:'assets',label:t('Assets'),loca
  sort:{key:'updated',descending:true},key:a=>a.asset_id,itemName:a=>a.name,
  search:a=>[a.name,a.description,t(KIND_NAME[a.kind]||a.kind),a.asset_type,a.media_type,storeName(a.store),...(a.tags||[])].join(' '),
  redraw:'choice',empty:t('No assets here yet.'),none:t('No assets match.'),
- load:a=>loadAsset(a),detail:(a,pane,{data})=>{drawAsset(pane,data);return ()=>{openContents=null;dropImages();};}});
-const storesList=kit.mountListDetail(storesBox,{name:'stores',label:t('Stores'),locale,kept:bridge.kept,filter:t('Search stores'),
+ load:a=>readAsset(a),detail:(a,pane,{data})=>{drawAsset(pane,data);if(place)scrollBack(pane,place);return ()=>{openContents=null;dropImages();};}});
+let assets=drawAssets();
+const drawStores=was=>kit.mountListDetail(storesBox,{name:'stores',label:t('Stores'),locale,kept:keptOf(was),start:was,filter:t('Search stores'),
  columns:[{key:'name',label:t('Name')},
   {key:'state',label:t('State'),align:'end',value:s=>t(s.state||'')},
   {key:'assets',label:t('Assets in it'),sort:'number',hidden:true,value:s=>s.assets??null},
@@ -136,13 +144,14 @@ const storesList=kit.mountListDetail(storesBox,{name:'stores',label:t('Stores'),
  // 「預設 否」 until another store was chosen).
  search:s=>[s.name,t(KIND_NAME[s.kind]||s.kind),s.backend_name,s.location,s.connection].join(' '),
  detail:(s,pane)=>{state.adding=false;drawStore(s,pane);}});
+let storesList=drawStores();
 const addButton=btn('Add a store','as-chip',()=>{state.adding=true;drawAdd(storesList.panes.detail);});
 const limitsNote=el('p','as-note');
-storesList.panes.extra.append(addButton,limitsNote);
 // A viewer who doesn't manage this AssetStorage sees one line instead of the stores. The list and the line both stay on
 // the page, one of them hidden: a list taken off the page is forgotten by the confined surface on a long-open page
 // (surface.mjs sweep), and its find and open actions, or the next reload once the viewer manages it, would then fail.
-storesBox.append(storesNote);storesNote.hidden=true;
+const dressStores=()=>{addButton.textContent=t('Add a store');storesList.panes.extra.append(addButton,limitsNote);storesBox.append(storesNote);};
+dressStores();storesNote.hidden=true;
 
 async function loadList(){
  const stop=assets.wait(t('Loading…')+' {0} s');
@@ -150,10 +159,11 @@ async function loadList(){
   let rows=[],cursor=null;
   do{const page=await call('list',{limit:PAGE,...(cursor?{cursor}:{})});rows=rows.concat(page.assets);cursor=page.next_cursor;}
   while(cursor&&rows.length<MOST);
-  assets.update(rows);if(cursor)assets.note(t('Showing the newest')+' '+rows.length);
+  state.more=!!cursor;assets.update(rows);noteMore();
   return rows;
  }finally{stop();}
 }
+const noteMore=()=>{if(state.more)assets.note(t('Showing the newest')+' '+assets.rows().length);};
 async function reload(){
  state.overview=await call('overview');
  drawBar();drawStoresTab();
@@ -178,6 +188,12 @@ function setTab(tab){
 
 // ---- one asset ------------------------------------------------------------------------------------------------------
 function dropImages(){if(images.length&&bridge.images?.drop){try{bridge.images.drop(...images);}catch{}}images=[];}
+// The open asset as it was read, or why it was not: a list told again in another language shows it from here (`told`).
+let read=null,told=null;
+function readAsset(a){
+ if(told?.id===a.asset_id)return told.answer;
+ const answer=counted(loadAsset(a));read={id:a.asset_id,answer};return answer;
+}
 async function loadAsset(a){
  state.confirm=null;
  state.table={offset:0,order:null,desc:false,result:null};state.vectors={offset:0,like:null,result:null};
@@ -207,7 +223,7 @@ function drawAsset(pane,detail){
   {label:t('Structure'),fields:structure}]);
  if(a.mine){
   if(state.confirm===a.asset_id)actions.append(btn('Confirm delete','as-danger',()=>run(async()=>{await call('delete',{asset_id:a.asset_id});
-   state.detail=null;state.confirm=null;dropImages();note(t('Deleted'));await reload();})),btn('Cancel','as-ghost',()=>{state.confirm=null;drawAsset(pane);}));
+   state.detail=null;state.confirm=null;dropImages();note('Deleted');await reload();})),btn('Cancel','as-ghost',()=>{state.confirm=null;drawAsset(pane);}));
   else actions.append(btn('Delete','as-ghost',()=>{state.confirm=a.asset_id;drawAsset(pane);}));
  }
  pane.replaceChildren(head,facts,el('h4','as-contents-title',t('Contents')),contents);openContents=contents;
@@ -230,9 +246,9 @@ function drawContents(contents,detail){
   // A JSON file reads as fields; its original text shows only on request.
   let value;if(!p.truncated){try{value=JSON.parse(p.text);}catch{value=undefined;}}
   contents.replaceChildren();
-  if(value!==undefined){kit.drawContent(contents,{value,text:p.text,locale});return;}
-  const original=el('pre','as-text',p.text);original.hidden=true;
-  const toggle=btn('Show the original','as-ghost',()=>{original.hidden=!original.hidden;toggle.textContent=t(original.hidden?'Show the original':'Hide the original');});
+  if(value!==undefined){const drawn=kit.drawContent(contents,{value,text:p.text,locale});if(place?.original)drawn.showOriginal(true);return;}
+  const original=el('pre','as-text',p.text);original.hidden=!place?.original;
+  const toggle=btn(original.hidden?'Show the original':'Hide the original','as-ghost',()=>{original.hidden=!original.hidden;toggle.textContent=t(original.hidden?'Show the original':'Hide the original');});
   contents.append(el('p','as-note',t('This file is too large to show as fields.')),toggle,original);
   return;
  }
@@ -382,9 +398,9 @@ function drawStore(s,pane){
    named('Where',s.connection?t('Connection')+' '+s.connection:s.location),s.builtin?named('Place',t('Built-in store')):null]},
   {label:t('State'),fields:[named('State',t(s.state||'')+(s.reason?' · '+say(s.reason):'')),named('Default',s.default?t('Yes'):t('No'))]},
   {label:t('Contents'),fields:[named('Assets in it',s.assets),named('Size',s.bytes===undefined?'':bytes(s.bytes))]}]);
- if(!s.default)actions.append(btn('Make default','as-chip',()=>run(async()=>{await call('store_change',{store_id:s.id,fields:{default:true}});note(t('Saved'));await reload();})));
+ if(!s.default)actions.append(btn('Make default','as-chip',()=>run(async()=>{await call('store_change',{store_id:s.id,fields:{default:true}});note('Saved');await reload();})));
  if(!s.builtin&&!s.assets){
-  if(state.confirm==='store:'+s.id)actions.append(btn('Confirm remove','as-danger',()=>run(async()=>{await call('store_remove',{store_id:s.id});state.confirm=null;note(t('Store removed'));await reload();})),
+  if(state.confirm==='store:'+s.id)actions.append(btn('Confirm remove','as-danger',()=>run(async()=>{await call('store_remove',{store_id:s.id});state.confirm=null;note('Store removed');await reload();})),
    btn('Cancel','as-ghost',()=>{state.confirm=null;drawStore(s,pane);}));
   else actions.append(btn('Remove','as-chip',()=>{state.confirm='store:'+s.id;drawStore(s,pane);}));
  }
@@ -392,7 +408,7 @@ function drawStore(s,pane){
  pane.replaceChildren(head,facts);
 }
 function newStoreName(kind,place){
- const base=t(KIND_NAME[kind])+(place?.name?' · '+place.name:'');
+ const base=t(KIND_NAME[kind])+(place?.name?' · '+(place.location?t(place.name):place.name):'');
  const taken=new Set((state.overview?.stores||[]).map(s=>s.name.toLowerCase()));
  if(!taken.has(base.toLowerCase()))return base.slice(0,60);
  for(let n=2;n<100;n++){const name=(base+' '+n).slice(0,60);if(!taken.has(name.toLowerCase()))return name;}
@@ -410,7 +426,7 @@ function drawAdd(pane){
    const offered=(o.connections||[]).filter(c=>c.backend===a.backend);
    if(offered.length)step('Choose the connection.',offered.map(c=>btn(c.name,'as-chip'+(a.place?.connection===c.name?' as-on':''),()=>{a.place={connection:c.name,name:c.name};again();})));
    else box.append(el('p','as-note',zh()?'尚未設定這種資料庫連線，請在 AssetStorage 的設定中新增。':'No connection of this kind is set up. Add one to the AssetStorage configuration.'));
-  }else step('Choose the folder.',(o.places||[]).map(p=>btn(t(p.name)+' · '+p.path,'as-chip'+(a.place?.location===p.path?' as-on':''),()=>{a.place={location:p.path,name:t(p.name)};again();})));
+  }else step('Choose the folder.',(o.places||[]).map(p=>btn(t(p.name)+' · '+p.path,'as-chip'+(a.place?.location===p.path?' as-on':''),()=>{a.place={location:p.path,name:p.name};again();})));
  }
  if(a.kind&&a.backend&&a.place){
   const line=el('div','as-chips');
@@ -418,7 +434,7 @@ function drawAdd(pane){
    btn('Add store','as-primary',()=>run(async()=>{
     const fields={name:newStoreName(a.kind,a.place),kind:a.kind,backend:a.backend,default:a.default,...(a.place.connection?{connection:a.place.connection}:{location:a.place.location})};
     const added=await call('store_add',{fields});state.add={kind:null,backend:null,place:null,default:false};state.adding=false;
-    note(t('Store added'));await reload();storesList.select(added.store.id);})));
+    note('Store added');await reload();storesList.select(added.store.id);})));
   box.append(line);
  }
  box.append(btn('Cancel','as-ghost',()=>{state.adding=false;state.add={kind:null,backend:null,place:null,default:false};storesList.redraw();}));
@@ -567,7 +583,7 @@ const ACTIONS={
   const o=await managed(),s=storeNamed(o,input?.store);
   if(s.default)throw Error(s.name+' is already the default for '+t(KIND_NAME[s.kind]||s.kind)+'.');
   const before=(o.stores||[]).find(x=>x.kind===s.kind&&x.default);
-  await call('store_change',{store_id:s.id,fields:{default:true}});note(t('Saved'));await reload();
+  await call('store_change',{store_id:s.id,fields:{default:true}});note('Saved');await reload();
   setTab('stores');storesList.select(s.id);
   return {store:s.name,default_for:t(KIND_NAME[s.kind]||s.kind),...(before?{undo:{action:'make_default',input:{store:before.name}}}:{})};
  },true),
@@ -593,7 +609,7 @@ const ACTIONS={
   }
   const fields={name:newStoreName(kind,place),kind,backend:backend.id,default:!!a.default,...(place.connection?{connection:place.connection}:{location:place.location})};
   const added=await call('store_add',{fields});state.add={kind:null,backend:null,place:null,default:false};state.adding=false;
-  note(t('Store added'));await reload();setTab('stores');storesList.select(added.store.id);
+  note('Store added');await reload();setTab('stores');storesList.select(added.store.id);
   return {added:added.store.name,keeps:t(KIND_NAME[kind]),kept_in:backend.name,where:place.name,default:!!added.store.default};
  },true),
 };
@@ -601,24 +617,64 @@ for(const [name,fn] of Object.entries(ACTIONS))try{bridge.actions?.handle?.(name
 // The kit's find and open for each list, which also show the list's tab.
 const onTab=(tab,actions)=>actions&&typeof actions.handle==='function'?{handle:(name,fn)=>actions.handle(name,input=>{
  const loading=setTab(tab);return loading?loading.then(()=>fn(input)):fn(input);})}:null;
-assets.handleActions(onTab('assets',bridge.actions),{find:'find_assets',open:'open_assets'});
-storesList.handleActions(onTab('stores',bridge.actions),{find:'find_stores',open:'open_stores'});
+function handleLists(){
+ assets.handleActions(onTab('assets',bridge.actions),{find:'find_assets',open:'open_assets'});
+ storesList.handleActions(onTab('stores',bridge.actions),{find:'find_stores',open:'open_stores'});
+}
+handleLists();
 
 // ---- start ----------------------------------------------------------------------------------------------------------
 let clockShown=clockOf(context);
 function clockOf(value){return JSON.stringify([value?.timezone||'',value?.format?.dateTime||'',value?.format?.clock||'']);}
 function applyContext(detail){
- locale=String(detail?.locale||locale);root.dataset.theme=detail?.theme==='light'?'light':'dark';
- drawBar();drawHelp();
+ wanted=String(detail?.locale||wanted);root.dataset.theme=detail?.theme==='light'?'light':'dark';
  // A new display zone or format redraws the times the list and the open asset show.
  const clock=clockOf(detail);
  if(clock!==clockShown){clockShown=clock;assets.update(assets.rows(),{detail:false});assets.redraw();
  }
+ if(timer===null)follow();
+}
+// The Terminal's language, once nothing is being read or changed and the filter is not being typed in (from its first
+// letter until it is left): the page waits for that a second at a time.
+let wanted=locale,timer=null,typed=null,place=null;
+// Heard only to know that a field is being typed in: from its first letter (input) until Enter or until it is left (change,
+// or blur alone when its text was put back as it was). One blur listener at a time: the frame keeps every one it is given.
+const leftField=()=>{const field=typed;typed=null;try{field?.removeEventListener('blur',leftField);}catch{}};
+const heard={input:({target})=>{if(target===typed)return;leftField();typed=target;target.addEventListener('blur',leftField);},change:leftField};
+for(const [type,hear] of Object.entries(heard))root.addEventListener(type,hear);
+const typing=()=>{try{return !!typed&&typed.isConnected&&typed.value!=='';}catch{return false;}};
+function follow(){
+ timer=null;const same=/^zh/i.test(wanted)===zh();if(disposed)return;
+ if(!same&&(asking||typing())){timer=setTimeout(follow,1000);return;}
+ locale=wanted;if(!same)retell();
+}
+// Where a list and its detail are scrolled to, with what scrolls inside the detail: a grid of values, a file's fields, a text.
+const SCROLLS='.as-scroll,.ld-content,.as-text';
+const scrolled=({panes})=>({rows:panes.rows.scrollTop,top:panes.detail.scrollTop,inner:[...panes.detail.querySelectorAll(SCROLLS)].map(node=>[node.scrollTop,node.scrollLeft])});
+function scrollBack(pane,{top,inner}){
+ [...pane.querySelectorAll(SCROLLS)].forEach((node,at)=>{if(inner[at])[node.scrollTop,node.scrollLeft]=inner[at];});pane.scrollTop=top;
+}
+/* Every word again in the new language, from what the page holds: the lists are drawn again with their choice, filter,
+   sort, width and scroll, and the open detail with its page, its sort, a confirmation or an unfinished form. */
+function retell(){
+ const again=(list,draw)=>{const was=list.state();list.dispose();return draw(was);};
+ drawBar();drawHelp();note(...noted);
+ // The open asset's detail follows in a moment, from the answer it was read with, before the next timer runs.
+ const pane=assets.panes.detail,rows=assets.rows();
+ place={...scrolled(assets),original:pane.querySelector('.ld-original-toggle')?.getAttribute('aria-pressed')==='true'||pane.querySelector('.as-text')?.hidden===false};
+ told=read;setTimeout(()=>{told=place=null;},0);
+ // A list that could not be read is not an empty one: it says nothing, as before.
+ assets=again(assets,drawAssets);assets.update(rows,state.more===undefined?{empty:''}:{});noteMore();assets.panes.rows.scrollTop=place.rows;
+ const at=scrolled(storesList),{adding}=state;state.adding=false;
+ storesList=again(storesList,drawStores);dressStores();if(state.overview)drawStoresTab();
+ if(adding){state.adding=true;drawAdd(storesList.panes.detail);}
+ storesList.panes.rows.scrollTop=at.rows;scrollBack(storesList.panes.detail,at);
+ handleLists();
 }
 document.addEventListener('phemacast:context',event=>applyContext(event.detail||{}));
 root.dataset.theme=context.theme==='light'?'light':'dark';
 showTab('assets');drawHelp();
 run(()=>reload());
-globalThis.disposeAssetStorage=()=>{disposed=true;dropImages();assets.dispose();storesList.dispose();
+globalThis.disposeAssetStorage=()=>{disposed=true;clearTimeout(timer);dropImages();assets.dispose();storesList.dispose();
 };
 })();

@@ -23,13 +23,29 @@ from .browser.live import MAX_DATA
 LOG = logging.getLogger(__name__)
 
 
+def detail_text(detail):
+    """The text of an error's `detail`: itself, or the `message` an agent puts beside its decision
+    ({message, risk} from the Order Processor's checks); '' when it holds no text."""
+    if isinstance(detail, dict):
+        detail = detail.get('message')
+    return detail.strip() if isinstance(detail, str) else ''
+
+
 def reason(error):
+    """Why a requested item failed, for the view that asked: the agent's own words when it refused (T1 walk F44: a
+    Risk Controller's refusal showed as "Client error '403 Forbidden'"), else the error itself."""
     from .public_transport import site_refusal
-    busy = site_refusal(getattr(error, 'response', None))
+    response = getattr(error, 'response', None)
+    busy = site_refusal(response)
     if busy:
         return busy['detail']  # the site gateway refused before anything was sent on; nothing ran
-    detail = getattr(error, 'detail', None)
-    return str(detail if isinstance(detail, str) else error)[:300] or type(error).__name__
+    text = detail_text(getattr(error, 'detail', None))
+    if not text and callable(getattr(response, 'json', None)):
+        try:
+            text = detail_text(response.json().get('detail'))
+        except (ValueError, AttributeError, RuntimeError):  # RuntimeError: a streamed answer not read (ResponseNotRead)
+            text = ''  # no JSON answer with a detail (a proxy's page, say): the error itself says what happened
+    return (text or str(error))[:300] or type(error).__name__
 
 
 async def source_data(network, store, user, agent_id, pulse, parameters):
@@ -224,6 +240,9 @@ async def source_list(network, store, user, models):
                      # The user's own paired copy, so a processor can offer it first.
                      **({'local': True} if agent.get('localId') else {}),
                      **({'device': True} if device else {}),
+                     # What the source says its vendor allows (its card's data_source.terms), so a processor that hands
+                     # its data to an AI model can leave out a source that forbids it.
+                     **({'terms': dict(profile['terms'])} if isinstance(profile.get('terms'), dict) and profile['terms'] else {}),
                      # A copy on this computer is not on Plaza, where a view reads a source's credit and licence: the
                      # row carries the ones its card publishes (OpenStreetMap's "© OpenStreetMap contributors").
                      **(card_texts(profile) if agent.get('localId') else {}),

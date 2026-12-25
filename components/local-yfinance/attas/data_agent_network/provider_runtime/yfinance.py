@@ -1,7 +1,7 @@
 """Yahoo live quotes via yfinance, exposed by the existing source over SSE.
 
-The wire fields are an explicit vendor mapping. Sequence numbers count adapter
-events, not exchange ticks; Yahoo offers no replay or completeness guarantee.
+The Data Consultant's plan says how a message becomes a row (phemacast/data_source/planned_streams.py). Sequence numbers
+count adapter events, not exchange ticks; Yahoo offers no replay or completeness guarantee.
 
 Local yfinance streams them to the Terminal on its own computer (local_resources.py). A site's stream route, behind a
 Plaza sign-in, and the source class that serves it are provider_runtime/yfinance_hosted.py's.
@@ -9,12 +9,10 @@ Plaza sign-in, and the source class that serves it are provider_runtime/yfinance
 import asyncio
 import uuid
 import json
-import math
 import re
 import ssl
-from datetime import datetime, timezone
 
-from attas.data_agent_network.canonical.stream import model_stream_event
+from phemacast.data_source.planned_streams import PlannedStream
 
 from fastapi import HTTPException
 
@@ -32,7 +30,7 @@ ROW_SCHEMA = {'type': 'object', 'properties': {
     for key in FIELDS}}
 SPEC = {'endpoint_id': 'yfinance.live.quotes', 'operation': 'yfinance.live.quotes',
         'name': 'Yahoo live price stream', 'description': 'Continuous Yahoo price messages via yfinance. No tick replay; missing fields remain unknown.',
-        'semantic_schema_id': SCHEMA, 'canonical_response_schema': {'type': 'array', 'items': ROW_SCHEMA},
+        'semantic_schema_id': SCHEMA, 'response_schema': {'type': 'array', 'items': ROW_SCHEMA},
         'mode': 'stream', 'transport': 'sse', 'executable': True,
         'authentication': {'required': False, 'plaza_login_required': True},
         'cost': {'amount': 0, 'currency': 'plaza_point', 'unit': 'subscription'},
@@ -49,24 +47,7 @@ def symbols(value):
     return sorted(set(v.upper() for v in values))
 
 
-def quote(message):
-    def number(key):
-        value = message.get(key)
-        try:
-            return float(value) if not isinstance(value, bool) and value is not None and math.isfinite(float(value)) else None
-        except (ValueError, TypeError):
-            return None
-    timestamp = number('time')
-    try:
-        observed = datetime.fromtimestamp(timestamp / 1000, timezone.utc).isoformat() if timestamp is not None else None
-    except (ValueError, OverflowError, OSError):
-        observed = None
-    return {'ticker': message.get('id'), 'last': number('price'), 'priceKind':'provider-price', 'volumeUnit':'provider-unspecified', 'volumeScope':'session-cumulative', 'changePercent': number('change_percent'),
-            'volume': number('day_volume'), 'observedAt': observed, 'currency': message.get('currency') or None,
-            'exchange': message.get('exchange') or None, 'marketHours': message.get('market_hours')}
-
-
-async def yahoo_events(tickers, sequence=None, factory=None):
+async def yahoo_events(tickers, sequence=None, factory=None, *, models):
     if factory is None:
         import certifi
         from yfinance import AsyncWebSocket
@@ -84,13 +65,14 @@ async def yahoo_events(tickers, sequence=None, factory=None):
     rows = {ticker: {'ticker': ticker, **{key: None for key in FIELDS if key != 'ticker'}} for ticker in tickers}
     count = sequence or 0
     stream_id = uuid.uuid4().hex
+    live = await asyncio.to_thread(PlannedStream, models, SCHEMA, tickers)
     async with factory(verbose=False) as socket:
         await socket.subscribe(tickers)
         # yfinance 1.2 listen() reuses a closed socket on reconnect. Read the
         # subscribed transport here so EOF/errors unwind and StreamHub creates
         # a fresh client. The library still owns subscription/protobuf decoding.
         count += 1
-        yield model_stream_event('yfinance', {'sequence': count, 'rows': list(rows.values()), 'status': 'waiting', 'data': DATA_MODE, 'snapshot': True}, SCHEMA, stream_id=stream_id)
+        yield live.event({'sequence': count, 'rows': list(rows.values()), 'status': 'waiting', 'data': DATA_MODE, 'snapshot': True}, stream_id)
         async for raw in socket._ws:
             if len(raw) > 500_000:
                 raise ValueError('Oversized Yahoo message.')
@@ -98,10 +80,13 @@ async def yahoo_events(tickers, sequence=None, factory=None):
             message = socket._decode_message(envelope.get('message', ''))
             if not isinstance(message, dict) or message.get('id') not in rows:
                 continue
-            row = quote(message)
+            row = live.row(message['id'], message)
+            if row is None:
+                continue
+            row = {**row, 'marketHours': message.get('market_hours')}
             previous = rows[row['ticker']]
             if previous.get('observedAt') and row.get('observedAt') and row['observedAt'] < previous['observedAt']:
                 continue
             rows[row['ticker']] = row
             count += 1
-            yield model_stream_event('yfinance', {'sequence': count, 'rows': list(rows.values()), 'status': 'live', 'data': DATA_MODE, 'snapshot': True}, SCHEMA, stream_id=stream_id)
+            yield live.event({'sequence': count, 'rows': list(rows.values()), 'status': 'live', 'data': DATA_MODE, 'snapshot': True}, stream_id)

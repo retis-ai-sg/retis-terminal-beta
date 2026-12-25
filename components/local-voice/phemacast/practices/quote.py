@@ -7,6 +7,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
 
+from prompits.agents.base import BaseAgent
 from prompits.core.message import Message
 from prompits.core.practice import Practice
 
@@ -42,7 +43,7 @@ class QuoteRequestPractice(Practice):
             content = message.content or {}
             if not isinstance(content, dict):
                 raise HTTPException(status_code=400, detail="Quote content must be a JSON object.")
-            return await run_in_threadpool(self.execute, **content)
+            return await run_in_threadpool(self.execute, **BaseAgent._without_caller_claims(content))
 
         app.include_router(router)
 

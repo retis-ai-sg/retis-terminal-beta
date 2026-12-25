@@ -15,12 +15,14 @@
 import {GraphModel,COLORS,SIZES,WIDTHS,ID_CAPTION,TYPE_CAPTION,MAX_SHOWN,WIDE,INITIAL_NODES,EXPAND_LIMIT} from '../../agent_view/kit/graph-model.mjs';
 import {mountGraphCanvas} from '../../agent_view/kit/graph-canvas.mjs';
 import {parseGraph,base64Bytes,utf8Text,MAX_ELEMENTS,WARNINGS} from '../../agent_view/kit/graph-formats.mjs';
+import {savedWork} from '../../agent_view/kit/saved.mjs';
 import {mountListDetail,fieldsMarkup,escapeHTML,waitingLine,opaque} from '../../agent_view/kit/list-detail.mjs';
 import {wordsFor,fill} from './words.mjs';
 import {SAMPLES,SAMPLE_IDS} from './samples.mjs';
 
 export const REFERENCE='graph';
-export const KEPT='graph-view';
+// What the person chose here is kept under KEPT; releases until 2026-12-24 kept it under FIRST_KEPT (kit/saved.mjs).
+export const KEPT='graph-view.choices',FIRST_KEPT='graph-view';
 const CALL_SECONDS=120;
 const INSPECTOR={min:200,max:640,start:300,step:16};
 // Graph + Table: the table's width beside the canvas.
@@ -45,6 +47,9 @@ export function mountGraphView(root,{bridge,context={}}){
   styles:{labels:{},types:{},order:[]},only:false,before:null,menu:null,styleFor:null,help:false,settings:false,busy:0,keptTimer:null,findTimer:null,
   tableDirty:true,textDirty:true,stores:null,disposed:false,undo:null,limits:{initial:INITIAL_NODES,expand:EXPAND_LIMIT},readMs:null,syncing:false};
  let canvas=null,table=null;
+ // The language last asked for and the timer that looks again, the note as last said, and the table's state while it is drawn
+ // again (settled: until it stands as before).
+ let next=locale,again=null,noted=null,held=null,settled=null;
 
  root.innerHTML=`<div class="gvw" data-theme="dark">
 <header class="gvw-head"><div class="gvw-tools">
@@ -88,44 +93,74 @@ export function mountGraphView(root,{bridge,context={}}){
  }
  function setContext(value={}){
   if(value.theme)frame.setAttribute('data-theme',value.theme==='light'?'light':'dark');
-  if(value.locale!==undefined&&value.locale!==locale){locale=value.locale||'';w=wordsFor(locale);applyWords();redrawAll();}
+  if(value.locale!==undefined){next=value.locale||'';if(again===null)follow();}
  }
- const kept=bridge?.kept;
+ // The table's filter or menu typed in, until its value is committed (Enter) or the person leaves it (blur: text put back as
+ // it was gives no change). The find box is never drawn again, so it holds nothing up.
+ let typed=null;
+ const typing=()=>{try{return !!typed&&typed.isConnected;}catch{return false;}};
+ const left=()=>{const was=typed;typed=null;try{was?.removeEventListener?.('blur',left);}catch{}};
+ const enter=event=>{if(typed===event.target)return;left();typed=event.target;typed?.addEventListener?.('blur',left);};
+ for(const [type,run] of Object.entries({input:enter,change:left}))tablePane.addEventListener(type,run);
+ /** The words in the Terminal's language, once no answer is waited for and the table isn't being typed in. */
+ function follow(){
+  again=null;if(state.disposed)return;
+  if(wordsFor(next)===w){locale=next;return;}
+  if(state.busy||typing()){again=setTimeout(follow,1000);return;}
+  const sample=state.source?.kind==='sample'?state.source.id:null,was=w.sampleNames[sample];
+  locale=next;w=wordsFor(locale);
+  // A sample's name is the view's own word; a file added to it is named after it.
+  if(was&&state.name.startsWith(was)){state.name=w.sampleNames[sample]+state.name.slice(was.length);canvasBox.querySelector('[data-graph]')?.setAttribute('aria-label',state.name);}
+  applyWords();redrawAll();
+ }
+ const plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+ const saved=savedWork(typeof bridge?.kept?.read==='function'&&typeof bridge.kept.write==='function'?bridge.kept:null,{name:KEPT,first:FIRST_KEPT,check:plain,
+  join:(own,before)=>({...before,...own,styles:{labels:{...before.styles?.labels,...own.styles?.labels},types:{...before.styles?.types,...own.styles?.types},
+   order:own.styles?.order?.length?own.styles.order:before.styles?.order||[]}}),adopt:adoptKept});
+ // Every change writes all of them, so they are read first: one made before that, or while they can't be read, never
+ // replaces the others.
  function keep(){
-  if(!kept?.write||state.disposed)return;clearTimeout(state.keptTimer);
-  state.keptTimer=setTimeout(()=>{try{Promise.resolve(kept.write(KEPT,{styles:state.styles,inspector:state.inspector,side:state.side,tab:state.tab,limits:state.limits})).catch(()=>{});}catch{}},400);
+  if(state.disposed)return;clearTimeout(state.keptTimer);
+  state.keptTimer=setTimeout(()=>saved.keep(()=>({styles:state.styles,inspector:state.inspector,side:state.side,tab:state.tab,limits:state.limits})),400);
  }
- function readKept(){
-  if(!kept?.read)return;
-  try{Promise.resolve(kept.read(KEPT)).then(answer=>{
-   const value=answer&&typeof answer==='object'&&'value' in answer?answer.value:answer;
-   if(!value||typeof value!=='object'||state.disposed)return;
+ // What the person changed before the kept ones came stays as they set it.
+ let began=null;const untouched=name=>JSON.stringify(state[name])===began[name];
+ function adoptKept(value){
+   if(state.disposed)return;
    if(value.styles&&typeof value.styles==='object'){
     const order=state.styles.order?.length||!Array.isArray(value.styles.order)?state.styles.order||[]:value.styles.order.filter(label=>typeof label==='string').slice(0,50);
     state.styles={labels:{...(value.styles.labels||{}),...state.styles.labels},types:{...(value.styles.types||{}),...state.styles.types},order};
     if(state.model){state.model.styles=state.styles;canvas?.sync();drawLegend();}
    }
-   if(value.limits&&typeof value.limits==='object'){
+   if(value.limits&&typeof value.limits==='object'&&untouched('limits')){
     if(INITIAL_CHOICES.includes(value.limits.initial))state.limits.initial=value.limits.initial;
     if(EXPAND_CHOICES.includes(value.limits.expand))state.limits.expand=value.limits.expand;
     drawSettings();
    }
-   if(Number.isFinite(value.inspector))setInspector(value.inspector,false);
-   if(Number.isFinite(value.side))setSide(value.side,false);
+   if(Number.isFinite(value.inspector)&&untouched('inspector'))setInspector(value.inspector,false);
+   if(Number.isFinite(value.side)&&untouched('side'))setSide(value.side,false);
    if(TABS.includes(value.tab)&&state.tab==='graph')showTab(value.tab,false);
-  }).catch(()=>{});}catch{}
  }
 
  // ---- notes and waiting --------------------------------------------------------------------------------------------
- function note(text,error=false){noteLine.textContent=String(text||'');noteLine.hidden=!text;noteLine.classList.toggle('gvw-error',!!error);}
+ /** The note under the tabs: its text, or how it is said (said again in another language). */
+ function note(text,error=false){
+  noted={text,error};const words=typeof text==='function'?text():text;
+  noteLine.textContent=String(words||'');noteLine.hidden=!words;noteLine.classList.toggle('gvw-error',!!error);
+ }
+ /** An error in the view's own words, which `said` says in the language of the moment. */
+ const trouble=(key,...args)=>Object.assign(Error(fill(w[key],...args)),{told:[key,args]});
  // A file the kit can't read is said in the window's language when the words have its code (English reads the kit's own).
  const WIDE_ALL=new RegExp(WIDE.source,'gu');
- const said=error=>error?.code&&w.formatErrors?.[error.code]?fill(w.formatErrors[error.code],...(error.args||[])):String(error?.message||error||'');
+ const said=error=>error?.told?fill(w[error.told[0]],...error.told[1]):error?.code&&w.formatErrors?.[error.code]?fill(w.formatErrors[error.code],...(error.args||[])):String(error?.message||error||'');
  const warned=text=>{const code=Object.keys(WARNINGS).find(key=>WARNINGS[key]===text);return code&&w.formatWarnings?.[code]?fill(w.formatWarnings[code],MAX_ELEMENTS.toLocaleString(locale||undefined)):text;};
- /** A waiting line with its seconds where the answer goes; returns stop(). */
- function waiting(node,label){const line=waitingLine(node,label,locale);line.node.classList.add('gvw-wait');return ()=>line.stop();}
+ /** A waiting line with its seconds where the answer goes; returns stop(). Another language waits for it (busy). */
+ function waiting(node,label){
+  const line=waitingLine(node,label,locale);line.node.classList.add('gvw-wait');state.busy+=1;let counted=true;
+  return ()=>{if(counted){counted=false;state.busy-=1;}line.stop();};
+ }
  function run(fn,raise=false){
-  return Promise.resolve().then(async()=>{try{return await fn();}catch(error){note(said(error),true);if(raise)throw error;}});
+  return Promise.resolve().then(async()=>{try{return await fn();}catch(error){note(()=>said(error),true);if(raise)throw error;}});
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
@@ -135,18 +170,18 @@ export function mountGraphView(root,{bridge,context={}}){
   // The frame's timers wait at most 30 s each, so a longer limit waits in steps.
   return new Promise((resolve,reject)=>{
    let left=seconds*1000,timer=null,done=false;
-   const step=()=>{if(done)return;if(left<=0){done=true;reject(Error(w.noComponent));return;}const wait=Math.min(left,25000);left-=wait;timer=setTimeout(step,wait);};
+   const step=()=>{if(done)return;if(left<=0){done=true;reject(trouble('noComponent'));return;}const wait=Math.min(left,25000);left-=wait;timer=setTimeout(step,wait);};
    step();promise.then(value=>{done=true;clearTimeout(timer);resolve(value);},error=>{done=true;clearTimeout(timer);reject(error);});
   });
  }
  let chain=Promise.resolve();
  function call(operation,parameters={}){
   const next=chain.then(async()=>{
-   if(!bridge?.invoke)throw Error(w.noComponent);
+   if(!bridge?.invoke)throw trouble('noComponent');
    const reply=await limited(Promise.resolve(bridge.invoke({compositionReference:REFERENCE,sourceMode:'parameters',
     input:{operation,parameters,request_key:requestKey()}})),CALL_SECONDS);
    if(reply?.error)throw Error(String(reply.error));
-   if(!reply||!('response' in reply))throw Error(w.noComponent);
+   if(!reply||!('response' in reply))throw trouble('noComponent');
    return reply.response;
   });
   chain=next.catch(()=>{});return next;
@@ -168,8 +203,8 @@ export function mountGraphView(root,{bridge,context={}}){
     return {name:picked.name,text:utf8Text(all),ms:Date.now()-began};
    }finally{stop();try{Promise.resolve(bridge.dropDocument?.(picked.file)).catch(()=>{});}catch{}}
   }
-  if(typeof bridge?.pickTextFile==='function'){note(w.noPicker);return await bridge.pickTextFile();}
-  throw Error(w.noPicker);
+  if(typeof bridge?.pickTextFile==='function'){note(()=>w.noPicker);return await bridge.pickTextFile();}
+  throw trouble('noPicker');
  }
  const emptyOrCanvas=()=>state.model?canvasBox:emptyBox;
  /** Parse after the waiting line has drawn: the parse itself runs at once. */
@@ -194,21 +229,21 @@ export function mountGraphView(root,{bridge,context={}}){
     if(state.source?.kind==='store')state.source={kind:'file'};
     // What was added is laid out with the rest, and the view fits it all again once the layout settles.
     canvas.sync({fitAfter:true});changed({layout:false,legend:true});
-    note(fill(w.opened,file.name,FORMAT_NAMES[result.format]||result.format)+warningText(result.warnings));
+    note(()=>fill(w.opened,file.name,FORMAT_NAMES[result.format]||result.format)+warningText(result.warnings));
     return;
    }
    useGraph(result.graph,{name:file.name,format:result.format,source:{kind:'file'},warnings:result.warnings,ms:result.ms});
   });
  }
  function openSample(id){
-  const make=SAMPLES[id];if(!make)throw Error(fill(w.noMatches,id));
+  const make=SAMPLES[id];if(!make)throw trouble('noMatches',id);
   const began=Date.now(),graph=make();
   useGraph(graph,{name:w.sampleNames[id]||id,format:'sample',source:{kind:'sample',id},warnings:[],ms:Date.now()-began});
   return {opened:w.sampleNames[id]||id};
  }
  function warningText(warnings){return warnings?.length?' '+fill(w.warnings,warnings.length)+': '+warnings.slice(0,3).map(warned).join(' '):'';}
  function useGraph(graph,{name,format,source,warnings,complete=true,total=null,ms=null}){
-  canvas?.dispose();canvas=null;table?.dispose();table=null;
+  canvas?.dispose();canvas=null;table?.dispose();table=null;held=null;
   state.model=new GraphModel(graph,{styles:state.styles});state.styles=state.model.styles;
   state.name=name;state.format=format;state.source=source;state.warnings=warnings||[];state.before=null;state.styleFor=null;
   state.readMs=Number.isFinite(ms)?ms:null;forget();
@@ -222,11 +257,11 @@ export function mountGraphView(root,{bridge,context={}}){
   canvas.sync({fitAfter:true});
   changed({legend:true});
   const shown=state.model.counts();
-  if(total&&total>shown.nodes)note(fill(w.partly,shown.nodes,total));
-  else if(shown.nodes>shown.shownNodes)note(fill(w.tooBig,shown.nodes,shown.shownNodes)+warningText(state.warnings));
+  if(total&&total>shown.nodes)note(()=>fill(w.partly,shown.nodes,total));
+  else if(shown.nodes>shown.shownNodes)note(()=>fill(w.tooBig,shown.nodes,shown.shownNodes)+warningText(state.warnings));
   else if(format==='sample')note('');
-  else if(source?.kind==='store')note(fill(w.openedStore,name,source.storeName||''));
-  else note(fill(w.opened,name,FORMAT_NAMES[format]||format)+warningText(state.warnings));
+  else if(source?.kind==='store')note(()=>fill(w.openedStore,name,source.storeName||''));
+  else note(()=>fill(w.opened,name,FORMAT_NAMES[format]||format)+warningText(state.warnings));
  }
 
  // ---- what changed: the canvas, the legend, the status, the inspector, the other tabs -------------------------------
@@ -240,7 +275,10 @@ export function mountGraphView(root,{bridge,context={}}){
  }
  function redrawAll(){
   drawStatus();drawLegend();drawInspector();drawEmpty();drawUndo();if(state.menu)drawMenu();if(state.styleFor)drawStyle();drawSettings();
-  state.tableDirty=true;state.textDirty=true;table?.dispose();table=null;
+  if(noted)note(noted.text,noted.error);
+  state.tableDirty=true;state.textDirty=true;
+  // The next table, drawn now or when its tab opens, starts as this one stands.
+  if(table){held={...table.state(),rows:table.panes.rows.scrollTop,detail:table.panes.detail.scrollTop};table.dispose();table=null;}
   drawTabs();
  }
  /** The Table and Text tabs drawn again when shown (the Table also in Graph + Table). */
@@ -272,7 +310,7 @@ export function mountGraphView(root,{bridge,context={}}){
  }
  function collapse(id){
   const model=state.model,name=model.caption(model.nodes.get(id));
-  remember(fill(w.collapseWhat,name));
+  remember(()=>fill(w.collapseWhat,name));
   const hidden=model.collapse(id);changed();
   return {collapsed:name,hidden:hidden.length};
  }
@@ -286,17 +324,18 @@ export function mountGraphView(root,{bridge,context={}}){
     model.add({nodes:found.nodes||[],relationships:found.relationships||[]});state.fetched.add(id);
    }finally{stop();}
   }
-  remember(fill(w.expandWhat,model.caption(model.nodes.get(id))));
+  const name=model.caption(model.nodes.get(id));remember(()=>fill(w.expandWhat,name));
   const added=model.expand(id,state.limits.expand);changed({legend:true});
-  return {expanded:model.caption(model.nodes.get(id)),added:added.length};
+  return {expanded:name,added:added.length};
  }
 
  // ---- undo: one step back after a hide, expand or collapse ---------------------------------------------------------
+ /** `what`: how the step is said, in the language of the moment. */
  function remember(what,extra={}){if(!state.model)return;state.undo={snapshot:state.model.snapshot(),what,...extra};drawUndo();}
  function forget(){state.undo=null;drawUndo();}
  function drawUndo(){
   undoButton.disabled=!state.undo;
-  const title=state.undo?fill(w.undoWhat,state.undo.what):w.undoNone;
+  const title=state.undo?fill(w.undoWhat,state.undo.what()):w.undoNone;
   // The title says what Undo takes back; the button's name stays Undo.
   undoButton.title=title;
  }
@@ -305,7 +344,7 @@ export function mountGraphView(root,{bridge,context={}}){
   state.undo=null;model.restore(step.snapshot);
   if(step.limits){state.limits={...step.limits};keep();drawSettings();}
   changed();drawUndo();
-  return {undone:step.what};
+  return {undone:step.what()};
  }
 
  // ---- the inspector --------------------------------------------------------------------------------------------------
@@ -351,11 +390,11 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
   if(kind==='collapse'){collapse(id);return;}
   if(kind==='pin'||kind==='unpin'){canvas.pin(id,kind==='pin');drawInspector();return;}
   if(kind==='center'){canvas.center(id);return;}
-  if(kind==='hide'){remember(fill(w.hideWhat,model.caption(model.nodes.get(id))));model.hide(id);changed();}
+  if(kind==='hide'){const name=model.caption(model.nodes.get(id));remember(()=>fill(w.hideWhat,name));model.hide(id);changed();}
  }
  function hideRelationship(id){
   const model=state.model,r=model?.relationships.get(id);if(!r||!model.isShown('relationship',id))return;
-  remember(fill(w.hideWhat,model.relationshipName(r)));
+  const name=model.relationshipName(r);remember(()=>fill(w.hideWhat,name));
   model.hideRelationship(id);changed();
  }
  function chooseNode(id){if(!state.model?.nodes.has(id))return;if(!state.model.shown.has(id)){state.model.show([id]);canvas.sync();}state.model.select('node',id);canvas.draw();drawInspector();chooseRow();canvas.center(id);}
@@ -467,7 +506,7 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
    state.limits.initial=initial;
    const model=state.model;
    if(model){
-    remember(fill(w.limitWhat,initial.toLocaleString(locale||undefined)),{limits:before});
+    remember(()=>fill(w.limitWhat,initial.toLocaleString(locale||undefined)),{limits:before});
     model.showInitial(initial);state.before=null;
     const query=findBox.value;
     if(String(query).trim()){if(state.only)state.before={shown:new Set(model.shown),expanded:new Map(model.expanded)};model.find(query,{only:state.only});}
@@ -513,7 +552,7 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
   try{
    const found=await call('graph_places',{assets:kind==='stored'});
    state.stores=Array.isArray(found?.stores)?found.stores:[];
-  }catch(error){state.stores=[];note(said(error),true);}
+  }catch(error){state.stores=[];note(()=>said(error),true);}
   finally{stop();}
   if(state.menu===kind)drawMenu();
   return state.stores;
@@ -540,7 +579,7 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
   return {opened:asset.name,nodes:nodes.length,relationships:relationships.length,complete};
  }
  async function saveTo(store){
-  const model=state.model;if(!model)throw Error(w.nothingToSave);
+  const model=state.model;if(!model)throw trouble('nothingToSave');
   openMenu(null);
   const name=String(state.name||w.title).slice(0,120);
   let done=0;const total=model.nodes.size+model.relationships.size;
@@ -555,8 +594,9 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
    };
    await write('nodes',[...model.nodes.values()].map(node=>({id:node.id,labels:node.labels,properties:node.properties})));
    await write('relationships',[...model.relationships.values()].map(r=>({id:r.id,type:r.type,source:r.source,target:r.target,properties:r.properties})));
-   note(fill(w.saved,name,store.name,model.nodes.size,model.relationships.size));
-   return {saved:name,store:store.name,nodes:model.nodes.size,relationships:model.relationships.size};
+   const saved={saved:name,store:store.name,nodes:model.nodes.size,relationships:model.relationships.size};
+   note(()=>fill(w.saved,saved.saved,saved.store,saved.nodes,saved.relationships));
+   return saved;
   }finally{stop();}
  }
  /** Items in calls each well under the frame's limit. */
@@ -591,24 +631,37 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
   sideBar.hidden=!state.model||state.tab!=='both';
   if(state.tab==='both')setSide(state.side,false);
  }
+ function rowChosen(row){
+  state.model.select(row.kind,row.id);drawInspector();
+  // Graph + Table: a row chosen in the table is chosen on the canvas, and a node outside the view brought into it.
+  if(state.tab==='both'&&canvas&&!state.syncing){if(row.kind==='node')canvas.reveal(row.id);else canvas.draw();}
+ }
  function drawTable(){
   if(!state.model)return;
   const rows=state.model.rows();
   if(!table){
-   table=mountListDetail(tablePane,{name:'graph-items',label:w.table,locale,kept,minList:220,minDetail:260,key:row=>row.key,
+   // Drawn again for another language: the table starts from the earlier one's state, and tells the graph no choice of its own.
+   const kept=bridge?.kept,from=held,was=from&&Promise.resolve(from);held=null;settled=was;
+   const keeps=from?{read:()=>was,...(kept?.write?{write:(key,value)=>kept.write(key,value)}:{})}:kept;
+   table=mountListDetail(tablePane,{name:'graph-items',label:w.table,locale,kept:keeps,sort:from?.sort,start:from,minList:220,minDetail:260,key:row=>row.key,
     // The filter looks in each row's properties too (a value such as a role, as well as the caption and labels).
     search:row=>[row.name,row.what,row.kind,row.text].join(' '),
     columns:[{key:'name',label:w.caption},{key:'what',label:w.what,width:'minmax(0,40%)'},{key:'kind',label:w.kind,hidden:true},{key:'degree',label:w.degree,hidden:true,sort:'number'}],
     itemName:row=>row.name,shows:[{id:'all',label:w.nodes+' + '+w.relationships},{id:'node',label:w.nodes,test:row=>row.kind==='node'},{id:'relationship',label:w.relationships,test:row=>row.kind==='relationship'}],
     rows,detail:(row,pane)=>{pane.innerHTML=detailMarkup({kind:row.kind,id:row.id},{buttons:false});},
-    onSelect:row=>{
-     if(!row)return;
-     state.model.select(row.kind,row.id);drawInspector();
-     // Graph + Table: a row chosen in the table is chosen on the canvas, and a node outside the view brought into it.
-     if(state.tab==='both'&&canvas&&!state.syncing){if(row.kind==='node')canvas.reveal(row.id);else canvas.draw();}
-    }});
+    onSelect:row=>{if(row&&!settled)rowChosen(row);}});
    // The kit's find and open, which the view's own find_rows and open_rows reach after showing this tab.
    table.handleActions({handle:(name,fn)=>{tableActions[name]=fn;}},{find:'find_rows',open:'open_rows'});
+   // Once the kit has read that state: the graph's own choice, which the filter may hide or the canvas have changed since,
+   // and the places read.
+   const mine=table;
+   if(from)settled=was.then(()=>{
+    if(table!==mine)return;settled=null;
+    const key=state.model.selected?keyOf(state.model.selected):null;
+    if(key!==null&&mine.selectedKey()!==key)chooseRow();
+    if(mine.selectedKey()===from.selected){mine.panes.rows.scrollTop=from.rows;mine.panes.detail.scrollTop=from.detail;}
+    else if(key===null&&mine.selected())rowChosen(mine.selected());
+   });
   }else if(state.tableDirty)table.update(rows);
   state.tableDirty=false;
  }
@@ -641,7 +694,7 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
    const kind=act.getAttribute('data-act');
    if(kind==='open'||kind==='add'){openMenu(null);openFile(kind==='add'&&!!state.model);}
    else if(kind==='samples'||kind==='stored')openMenu(kind);
-   else if(kind==='save'){if(!state.model)note(w.nothingToSave,true);else openMenu('save');}
+   else if(kind==='save'){if(!state.model)note(()=>w.nothingToSave,true);else openMenu('save');}
    else if(kind==='only'){setOnly(!state.only);applyFind();}
    else if(kind==='undo')undo();
    else if(kind==='settings'){state.settings=!state.settings;drawSettings();}
@@ -690,10 +743,11 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
  // ---- AI actions (release.py AI_ACTIONS): each runs what the click runs ------------------------------------------------
  const need=()=>{if(!state.model)throw Error(w.empty);return state.model;};
  const nodeNamed=(name,label)=>{const node=need().findNode(name,label);if(!node)throw Error(fill(w.noMatches,name));return node;};
+ const tableAct=async(name,input)=>{need();if(!SHOWS[state.tab].includes(TABLE_TAB))showTab(TABLE_TAB);await settled;return tableActions[name](input);};
  const actions={
   describe:()=>({open:!!state.model,name:state.name,format:FORMAT_NAMES[state.format]||state.format||'',
    source:state.source?.kind||'',store:state.source?.storeName||'',tab:state.tab,warnings:state.warnings.slice(0,10),
-   readMs:state.readMs,limits:{...state.limits},undo:state.undo?.what||null,
+   readMs:state.readMs,limits:{...state.limits},undo:state.undo?.what()||null,
    ...(state.model?state.model.describe({limit:60}):{}),view:canvas?.viewState()||null}),
   open_sample:input=>openSample(String(input?.sample||'')),
   find:input=>{
@@ -747,14 +801,15 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
   show_tab:input=>{showTab(String(input?.tab||''));return {tab:state.tab};},
   fit:()=>{need();showTab('graph');canvas.fit();return {fitted:true};},
   // The Table tab's list (the list-detail kit): shown first, as a person would open it.
-  find_rows:input=>{need();if(!SHOWS[state.tab].includes(TABLE_TAB))showTab(TABLE_TAB);return tableActions.find_rows(input);},
-  open_rows:input=>{need();if(!SHOWS[state.tab].includes(TABLE_TAB))showTab(TABLE_TAB);return tableActions.open_rows(input);},
+  find_rows:input=>tableAct('find_rows',input),
+  open_rows:input=>tableAct('open_rows',input),
  };
 
  // ---- start ----------------------------------------------------------------------------------------------------------
- applyWords();setContext(context);setInspector(INSPECTOR.start,false);drawEmpty();readKept();
+ applyWords();setContext(context);setInspector(INSPECTOR.start,false);drawEmpty();
+ began=Object.fromEntries(['limits','inspector','side'].map(name=>[name,JSON.stringify(state[name])]));saved.open();
  return {actions,setContext,showTab,openSample,state,
-  dispose(){state.disposed=true;clearTimeout(state.keptTimer);clearTimeout(state.findTimer);canvas?.dispose();table?.dispose();}};
+  dispose(){state.disposed=true;clearTimeout(again);clearTimeout(state.keptTimer);clearTimeout(state.findTimer);canvas?.dispose();table?.dispose();}};
 }
 
 // ---- the page ---------------------------------------------------------------------------------------------------------

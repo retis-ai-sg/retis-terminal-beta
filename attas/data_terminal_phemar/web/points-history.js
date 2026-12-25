@@ -1,6 +1,6 @@
 // Plaza points this account spent: the latest few in settings, the whole history in a
 // dialog that filters and saves to CSV. Agents show by name, never by ID; operations by the name their agent gives them.
-import {ui as uiHTML,label,setUIText,t} from './i18n.js';
+import {ui as uiHTML,attribute,label,setUIText,t} from './i18n.js';
 import {displayDateTime,displayTimezone} from './time-display.js';
 import {csvCell} from './transactions-model.js';
 import {operationHTML,operationText,plainOperation} from './operation-names.js';
@@ -24,11 +24,11 @@ export function spendingRows(terminalRows=[],ledger=null){
  const own=new Set(terminalRows.map(row=>row.id)),charged=new Map(),labels=new Map();
  // The name the provider's quote gave the operation (operation-names.js), where Plaza recorded one.
  const runLabel=entries=>(entries||[]).map(entry=>entry.operationLabel).find(Boolean)||'';
- // Plaza settles each of this Terminal's executions; where its ledger holds the whole run (reserved, then captured or
- // refunded), its net is what the run cost. Older records kept the quote even when Plaza paid no provider.
+ // Plaza settles each of this Terminal's executions; where its ledger holds the whole run (reserved, then captured,
+ // refunded or returned unused), its net is what the run cost. Older records kept the quote even when Plaza paid nobody.
  for(const run of ledger?.executions||[]){
   const actions=new Set((run.entries||[]).map(entry=>entry.action));
-  if(!actions.has('report_escrow_reserve')||!(actions.has('report_escrow_capture')||actions.has('report_escrow_refund')))continue;
+  if(!actions.has('report_escrow_reserve')||!['report_escrow_capture','report_escrow_refund','report_escrow_release'].some(action=>actions.has(action)))continue;
   for(const entry of run.entries)if(own.has(entry.executionId))charged.set(entry.executionId,Math.max(0,-run.net));
  }
  const starts=new Map();
@@ -43,7 +43,7 @@ export function spendingRows(terminalRows=[],ledger=null){
   const named=labels.has(saved.id)&&!saved.label?{...saved,label:labels.get(saved.id)}:saved;
   const row=starts.has(saved.id)?{...named,startedAt:starts.get(saved.id)}:named,points=charged.get(row.id);
   if(points===undefined||!['settled','refunded'].includes(row.state)||points===Number(row.points))return row;
-  return {...row,points,...(points===0?{state:'refunded',explanation:'No Plaza points charge: Plaza paid no provider and returned the reserved points.'}:{})};
+  return {...row,points,...(points===0?{state:'refunded',explanation:'No points charged: Plaza returned the reserved points. This usually means the agent is your own or the call used nothing.'}:{})};
  });
  for(const run of ledger?.executions||[]){
   const entries=run.entries||[];
@@ -58,7 +58,7 @@ export function spendingRows(terminalRows=[],ledger=null){
 }
 
 export function pointsRowsHTML(rows,agentName,operationName=plainOperation){
- return uiHTML`<table class="points-table"><thead><tr><th>Date / time</th><th>Agent</th><th>Operation</th><th>State</th><th class="numeric">Points</th></tr></thead><tbody>${rows.map(row=>`<tr><td class="nowrap">${esc(displayDateTime(ranAt(row)))}</td><td>${agentLabel(row,agentName)?esc(agentLabel(row,agentName)):label('Unlisted agent')}</td><td>${operationHTML(operationName(row))}</td><td title="${esc(row.explanation)}">${label(STATES[stateGroup(row)])}${row.canReconcile?uiHTML` <button type="button" data-connected-action="reconcile" data-id="${esc(row.id)}">Reconcile reservation</button>`:''}</td><td class="numeric">${esc(row.points)}</td></tr>`).join('')}</tbody></table>`;
+ return uiHTML`<table class="points-table"><thead><tr><th>Date / time</th><th>Agent</th><th>Operation</th><th>State</th><th class="numeric">Points</th></tr></thead><tbody>${rows.map(row=>`<tr><td class="nowrap">${esc(displayDateTime(ranAt(row)))}</td><td>${agentLabel(row,agentName)?esc(agentLabel(row,agentName)):label('Unlisted agent')}</td><td>${operationHTML(operationName(row))}</td><td ${row.explanation?attribute('title',row.explanation):''}>${label(STATES[stateGroup(row)])}${row.canReconcile?uiHTML` <button type="button" data-connected-action="reconcile" data-id="${esc(row.id)}">Reconcile reservation</button>`:''}</td><td class="numeric">${esc(row.points)}</td></tr>`).join('')}</tbody></table>`;
 }
 
 export function filterPoints(rows,{query='',state='',from='',to=''}={},agentName=()=>'',operationName=plainOperation){

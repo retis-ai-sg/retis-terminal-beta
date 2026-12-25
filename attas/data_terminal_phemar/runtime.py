@@ -182,7 +182,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     discover_local = os.environ.get('PHEMACAST_LOCAL_DISCOVERY') == '1' and kind == 'data-terminal'
     local_token = secrets.token_urlsafe(32)
     local_owner = 'local-installation:' + agent_id
-    local_service = None
+    local_service = manager_link = None
     network.local_only = local_only
     network.pairings = None
     if discover_local or local_only:
@@ -220,6 +220,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         from phemacast.network.binding import ManagerBinding
         binding = ManagerBinding.from_env(state_dir / 'mas-manager')
         network.local_clients = LocalClients(RelayDiscovery(discovery or Discovery(), network.relay_rows_now), binding)
+        if public_connection and accounts:
+            # Its owner's sign-in links that MAS Manager to the same Plaza (Alvin, 2026-12-23: "Link at sign-in").
+            from .manager_link import ManagerLink
+            manager_link = ManagerLink(binding.folder, public_connection['publicOrigin'])
     catalog_snapshots = {}
     from attas.data_terminal_phemar.browser.engine import BrowserEngine
     execution_engine = BrowserEngine(store, network)
@@ -229,7 +233,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # Plaza's current trust decision approves a Phema whose links all reach agents it trusts
         # for the viewer, in every Terminal; other links still use the stored Phema approval.
         from .native_trust import NativeTrust
-        engine.native_trust = engine.broker.native_trust = NativeTrust(network)
+        engine.native_trust = engine.broker.native_trust = NativeTrust(network, store)
         # A Phema call reads its window login's current token at each use (browser/broker.py).
         engine.broker.terminal_scope = terminal_scope
     scheduled_runs = None  # set once principal exists; Data Terminal only
@@ -300,6 +304,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     session_checks = {}  # access-token digest -> (expiry, successful Plaza session check, when Plaza answered it)
     session_asking = {}  # (access-token digest, event loop) -> the Plaza session check in flight, shared by its requests
     session_refused = {}  # access-token digest -> (until, limit): the site gateway refused its check; ask again after
+    signed_out_at = {}  # window scope -> when someone last signed it out here (Sign out, or the window deleted)
     async def sign_out_refused(request, window, reason):
         """Plaza refused this window's session: close what the window runs, end its sign-in here, and keep the
         reason, so the signed-out window says why."""
@@ -346,7 +351,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         terminal_hint=terminal_hint or event_hint
         # One login for the whole request: the session this browser's live binding holds now,
         # checked again once Plaza has answered.
-        sid = session_id(request)
+        sid, began = session_id(request), time.monotonic()
         probe = getattr(request.state,'remembered_login_probe',False)
         session = store.read_session(sid)
         token = (session or {}).get('access_token') or (request.headers.get('authorization', '').removeprefix('Bearer ') if not window else None) or (request.cookies.get('attas_plaza_access_token') if not window and request.cookies.get(cookie)!='signed-out' else None)
@@ -468,9 +473,13 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                 # The window may have signed out (or signed in again) while Plaza was asked. Its login is still this
                 # browser's binding to this session, for this account, or the request is signed out; nothing is bound
                 # again here.
-                login = store.browser_login(window_scope(terminal_scope,window),sid,browser_digest(request))
+                scope = window_scope(terminal_scope,window)
+                login = store.browser_login(scope,sid,browser_digest(request))
                 if not login or login['owner'] != str(id):
-                    if required:raise HTTPException(401,'This window signed out. Sign in again.')
+                    # The page says "It was signed out in another tab." for the first reason only (window-signed-out.js):
+                    # a sign-in can also end by itself, such as at its last day.
+                    if required:raise HTTPException(401,'This window signed out. Sign in again.' if signed_out_at.get(scope,-1)>=began
+                                                    else 'Plaza session expired. Sign in again.')
                     return None
             if kind=='data-terminal':
                 try:
@@ -855,6 +864,8 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # An account that has not approved this Terminal yet calls no agent, discovery included (account_access).
         other = bool(accounts and user and accounts.other(user['id']))
         ready = not other or accounts.approved(user['id'])
+        if manager_link and user and str(user['id']) == accounts.owner():
+            manager_link.soon(store.read_session(session_id(request)))
         directory = {'consultants':[], 'terminalOrigins':[]} if request.query_params.get('discovery') == 'background' or unreachable or not ready else await discover(user)
         consultant_cards, terminal_origins = directory['consultants'], directory['terminalOrigins']
         # A window signed in to another account reports that account's own approval and registration (account_access.py).
@@ -921,6 +932,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             # A deleted account's other windows on this Terminal close too: nothing of it stays open.
             if window and kind=='data-terminal' and not deleted_owner:await engine.close_window(owner,window)
             else:await engine.close_owner(owner)
+            signed_out_at[scope]=time.monotonic()
             store.release_terminal(scope,owner)
         if window and user:
             # The signed-out window names this account when it asks to sign in again.
@@ -1113,6 +1125,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             scope = window_scope(terminal_scope, window)
             binding = store.terminal_login(scope)
             if binding and binding['owner'] == user['id']:
+                signed_out_at[scope] = time.monotonic()
                 store.release_terminal(scope, user['id'])
                 with store.connect() as db:
                     shared = db.execute('SELECT 1 FROM terminal_logins WHERE session_id=? AND expires>?', (binding['session_id'], time.time())).fetchone()
@@ -1666,6 +1679,14 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             raise HTTPException(404)
         path, media = kit[filename]
         return FileResponse(path, media_type=media, headers={'Cache-Control': 'no-cache'})
+
+    # The Terminal's own fonts, which styles.css reads (web/fonts): the same words look the same on every computer.
+    @app.get('/fonts/{filename}')
+    async def terminal_font(filename: str):
+        path = web / 'fonts' / filename
+        if not re.fullmatch(r'[A-Za-z0-9-]+\.woff2', filename) or not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type='font/woff2', headers={'Cache-Control': 'no-cache'})
 
     @app.get('/{filename}')
     async def asset(filename: str):

@@ -28,6 +28,18 @@ LOG = logging.getLogger(__name__)
 DECLARED_FAILURES = frozenset({'local-source-unreachable', 'site-busy', 'ai-points-limit'})
 
 
+# Why a result is shown as stale though nothing failed: what it was made from has been read again since.
+WAITING_CHANGED = 'manual-dependency-changed'
+
+
+class AuthorizationPending(PermissionError):
+    """The host can't decide now whether a reference may run, such as while its program restarts. Not a refusal: the
+    reference doesn't run, and its result is `state`, the host's own closed words for what it waits for."""
+    def __init__(self, state):
+        super().__init__('Authorization is pending.')
+        self.state = dict(state)
+
+
 def resolution_failure(error):
     """Closed failure categories; upstream text and credentials never escape."""
     if getattr(error, 'failure_category', None) in DECLARED_FAILURES:
@@ -220,10 +232,15 @@ class CompositionResolver:
         # only the results bound to it (earlier_results); each component applies the same rule to its own parameters.
         if previous and previous.get('authorizationScopeHash') != digest(authorization_scope): previous = {}
         results = earlier_results(refs, previous, parameters)
+        before = dict(results)
         all_paths = reference_paths(value)
         if refresh is not None and set(refresh) - set(all_paths): raise ValueError('Unknown refresh reference.')
         chosen = set(refs) if refresh is None else set(refresh)
         chosen &= set(refs)
+        # A manual reference, or a live stream, runs only in a viewer's refresh that names it or covers the whole Phema.
+        # A refresh of what it reads never runs it.
+        waits = {id for id, ref in refs.items() if ref.get('refresh', {}).get('trigger') in ('manual', 'stream')
+                 and (trigger != 'manual' or id not in chosen)}
         # Refresh downstream only; unchanged upstream results remain usable.
         while True:
             downstream = {id for id, ref in refs.items() if dependencies(ref) & chosen}
@@ -248,38 +265,80 @@ class CompositionResolver:
             cached = self.store.cached(owner, key)
             return {**cached, 'kept': True} if cached and cached.get('status') == 'ready' else None
 
+        async def settle(id):
+            if id not in tasks: tasks[id] = asyncio.create_task(resolve_one(id))
+            await tasks[id]
+
+        def asks_the_same(ref):
+            """Whether the reference would ask now what it asked for its earlier result."""
+            try: return bound_request(ref, parameters, before) == bound_request(ref, parameters, results)
+            except (KeyError, IndexError, TypeError, ValueError): return False
+
+        def followed(ref, state):
+            """Whether a reference it names only in dependsOn, which its inputs can't show, was read after this result."""
+            unbound = set(ref.get('dependsOn', [])) - dependencies({k: v for k, v in ref.items() if k != 'dependsOn'})
+            return any((results[dep].get('resolvedAt') or 0) > (state.get('resolvedAt') or 0) for dep in unbound)
+
+        async def waiting(id, ref, rule):
+            """What a reference that waits for the viewer shows: its last result, or that it waits. Runs nothing.
+
+            A refresh of what it reads leaves that result shown as stale. An opening isn't a refresh: the result is stale
+            only if what it was made from has changed, so what it reads settles first."""
+            idle = {'status': 'pending', 'reason': 'manual'}
+            state, reads = results.get(id), dependencies(ref)
+            if reads and (state is None or refresh is None):
+                if state is None: await report(id, idle)
+                for dep in sorted(reads): await settle(dep)
+            if state is None:
+                # The last result fetched for exactly this request, marked kept, until the viewer refreshes it.
+                state = (ref['refresh']['trigger'] == 'manual' and kept(ref, rule)) or idle
+                changed = False
+            else:
+                changed = bool(reads & chosen) and (refresh is not None or not asks_the_same(ref))
+            if state.get('value') is not None and (changed or followed(ref, state)):
+                state = {**state, 'status': 'stale', 'reason': WAITING_CHANGED}
+            return state
+
         async def resolve_one(id):
             ref = refs[id]
             try:
                 if not self.authorize: raise PermissionError('Host authorization is required.')
                 interactive_idle = bool(ref.get('interaction')) and id not in (interaction_inputs or {})
-                execute=id in chosen and not interactive_idle and not (ref.get('refresh',{}).get('trigger') in ('manual','stream') and trigger!='manual')
+                execute=id in chosen and not interactive_idle and id not in waits
                 context={'owner':owner,'authorizationScope':authorization_scope,'trigger':trigger,'ancestorPermissions':ancestor_permissions,'execute':execute}
                 decision=self.authorize(value,ref,context)
                 if asyncio.iscoroutine(decision):decision=await decision
+            except AuthorizationPending as exc:
+                # Nothing was refused, so a reference this run didn't choose keeps what it has.
+                if id in chosen or id not in results: await report(id,{**exc.state,'waiting':True})
+                return results[id]
             except PermissionError:
+                # A reference this run didn't choose that was already refused keeps its own refusal: one view's
+                # refused call must not overwrite another's, whose digest tells that view its own call was refused.
+                if id not in chosen and results.get(id, {}).get('status') == 'blocked': return results[id]
                 await report(id,{'status':'blocked','reason':'permission-required'});return results[id]
-            if id not in chosen and id in results:return results[id]
+            # The host decides again: a reference that only waited for that starts over.
+            waited = results.get(id, {}).get('waiting') is True
+            if id not in chosen and id in results and not (waited and ref.get('interaction')):return results[id]
+            if waited: del results[id]
             # Reloading a view may refresh all references. Interactive channels
             # require their separately validated inputs; a reload must not send
             # an empty action or overwrite its last result with a schema error.
             if ref.get('interaction') and id not in (interaction_inputs or {}):
                 await report(id, results.get(id, {'status': 'pending', 'reason': 'interaction-required'}))
                 return results[id]
-            policy = ref.get('refresh', {}).get('trigger', 'open')
-            # A live stream starts like a manual reference: when the viewer asks.
-            if policy in ('manual', 'stream') and trigger != 'manual':
-                # A reference that waits for the viewer's refresh shows the last result fetched for exactly this
-                # request, marked kept, until the viewer refreshes it. Showing it runs nothing and spends nothing.
-                state = results[id] if id in results else (policy == 'manual' and kept(ref, decision)) or {'status': 'pending', 'reason': 'manual'}
-                if dependencies(ref) & chosen and state.get('value') is not None:
-                    state = {**state, 'status':'stale', 'reason':'manual-dependency-changed'}
+            if id in waits:
+                state = await waiting(id, ref, decision)
                 await report(id, state); return state
             for dep in sorted(dependencies(ref)):
-                if dep not in tasks: tasks[dep] = asyncio.create_task(resolve_one(dep))
-                await tasks[dep]
+                await settle(dep)
                 if results[dep]['status'] != 'ready':
-                    state = {'status': 'pending', 'reason': 'dependency', 'dependency': dep}
+                    state, last = {'status': 'pending', 'reason': 'dependency', 'dependency': dep}, results.get(id, {})
+                    # It can't run until the viewer asks for what it reads: its result stays shown, stale, as that one's
+                    # does. A manual reference the viewer asked for says what it waits for instead.
+                    if (results[dep].get('reason') == WAITING_CHANGED and last.get('value') is not None
+                            and ref.get('refresh', {}).get('trigger') not in ('manual', 'stream')):
+                        state = {**last, 'status': 'stale', 'reason': WAITING_CHANGED}
                     await report(id, state); return state
             last_known=copy.deepcopy(results.get(id, {}))
             await report(id, {**last_known, 'status': 'resolving'})

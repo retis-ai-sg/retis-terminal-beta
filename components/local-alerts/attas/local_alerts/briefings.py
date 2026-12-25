@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 from phemacast.core import notices
 from phemacast.core.data_requests import AGENTS, MODEL_SOURCES, REQUEST
+from phemacast.network.own_programs import own_programs
 from prompits.core import schedule
 
 from . import briefing_words as words
@@ -126,6 +127,16 @@ class Briefings:
             return []
         return [moment.isoformat(timespec='minutes') for moment in runs]
 
+    def guessed(self, briefing: dict, runs: List[str]) -> List[str]:
+        """Those of a trading-day briefing's `runs` on days the kept schedule doesn't cover, so counted as weekdays: a
+        market's schedule can name only the next year while this one still has days off. None while nothing is kept."""
+        when = briefing['when']
+        kept = self.store.calendar(when.get('market') or '') if when.get('days') == 'trading_days' else {}
+        if not kept.get('fetched_at'):
+            return []
+        zone = ZoneInfo(MARKETS[when['market']]['zone'])
+        return [at for at in runs if not covers(kept, datetime.fromisoformat(at).astimezone(zone).date())]
+
     def report(self) -> dict:
         today = self.store.now().date()
         calendars = {}
@@ -142,7 +153,8 @@ class Briefings:
     # ---- the tick -------------------------------------------------------------------------------------------------
 
     async def look(self, force: bool = False) -> None:
-        """Find Local Analyst and Local LLM on this computer (never a paired one): once a minute, or now."""
+        """Find Local Analyst and Local LLM on this computer (never a paired one): this MAS Manager's own, else one no
+        MAS Manager started (own_programs), never another MAS Manager's. Once a minute, or now."""
         if not force and self.looked_at is not None and self.clock() - self.looked_at < LOOK_EVERY:
             return
         self.looked_at = self.clock()
@@ -150,7 +162,7 @@ class Briefings:
             described = await self.clients.all_described()
         except Exception:
             described = []
-        here = [row for row in described if not row.get('paired') and not row.get('relay')]
+        here = own_programs([row for row in described if not row.get('paired') and not row.get('relay')])
         self.analyst = next((row for row in here if {ANALYST_PULSE, FETCH} <= set(row.get('operations') or [])), None)
         self.llm = next((row for row in here if LLM_PULSE in (row.get('operations') or [])), None)
 
@@ -296,10 +308,11 @@ class Briefings:
                               self.llm_wait)
 
     async def ask(self, prompt: str, model: Optional[str], wait: float, tokens: int = 400) -> Tuple[Optional[str], str, str]:
-        """Local LLM's answer: (text or None, the model, '' or why there is none: no-llm, slow, or what it said)."""
+        """Local LLM's answer: (text or None, the model, '' or why there is none: no-llm, slow, cut, or what it said).
+        No thinking is asked for: a thinking model spent the whole limit on it, so its answer was cut or never began."""
         if self.llm is None:
             return None, '', 'no-llm'
-        parameters = {'prompt': prompt, 'max_tokens': tokens}
+        parameters = {'prompt': prompt, 'max_tokens': tokens, 'reasoning_effort': 'none'}
         if model:
             parameters['model'] = model
         try:
@@ -315,6 +328,8 @@ class Briefings:
         text = found.get('response') or found.get('text') or found.get('content')
         if not isinstance(text, str) or not text.strip():
             return None, '', str(found.get('error') or 'empty')[:200]
+        if found.get('stop_reason') == 'length':
+            return None, '', 'cut'  # it stopped mid-sentence at the limit: the plain list says it all instead
         return ' '.join(text.split())[:SUMMARY], str(found.get('model') or model or '')[:120], ''
 
     async def understand(self, text: str, missing: List[str], today: date) -> Tuple[dict, str]:

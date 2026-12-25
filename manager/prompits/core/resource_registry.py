@@ -16,7 +16,7 @@ import re
 import sqlite3
 import time
 
-from .capabilities import canonical, digest, version
+from .capabilities import canonical, digest, may_break, version
 
 NAMESPACE = re.compile(r"^[a-z][a-z0-9]*(?:[.-][a-z0-9][a-z0-9_-]*)*$")
 HASH = re.compile(r"^[0-9a-f]{64}$")
@@ -177,7 +177,7 @@ class ResourceRegistry:
                     outcome = compare(json.loads(row["payload"]), resource)
                     if outcome.get("semanticChange"):
                         raise ValueError("Meaning changed; publish a new resource ID.")
-                    if outcome.get("breaking") and version(resource["version"])[0] <= version(json.loads(row["payload"])["version"])[0]:
+                    if outcome.get("breaking") and not may_break(resource["version"], json.loads(row["payload"])["version"]):
                         raise ValueError("Incompatible contract change requires a new major version.")
             for dependency in resource.get("dependencies", []):
                 record = self._get(db, dependency, actor)

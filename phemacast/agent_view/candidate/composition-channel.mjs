@@ -3,6 +3,7 @@
  * adapter accepts no URL, target, identity, credential or new scope from code.
  */
 import {sha256} from './host.mjs';
+import {PERMISSION_REQUIRED} from '../confined/channel_words.mjs';
 const stable=value=>value&&typeof value==='object'?Array.isArray(value)?value.map(stable):Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])])):value;
 const encoded=value=>JSON.stringify(stable(value));
 const HASH=/^[a-f0-9]{64}$/;
@@ -19,6 +20,8 @@ const failures={
  'ai-points-limit':'This step would pass the points AI apps may spend today in this Terminal window. Raise the limit in Settings → AI apps, or allow more points when the AI app asks.',
  'source-timeout':'The source timed out. Check its result before retrying.',
  'source-failed':'The source failed before returning a verified result.',
+ // The page isn't approved yet in this window: the view says so at once (its frame says it in the viewer's language).
+ 'permission-required':PERMISSION_REQUIRED,
 };
 const scopeParts=state=>[state.parameterValues||{},state.instrumentOverrides||{},state.contentOverrides||{},state.entry?.design?.params||{}];
 const mountScope=state=>encoded([state.generation??null,...scopeParts(state)]);
@@ -446,7 +449,9 @@ export class CompositionViewChannel{
   const request=this.request,id=this.remoteId;forgetRead(request,id);
   try{return await request(path,options);}finally{forgetRead(request,id);}
  }
- stale(message=STALE){this.onStale();return Error(message);}
+ // A closed channel (its view reloaded or closed) says nothing: a call it still waited for ends quietly, and never puts the
+ // lost-link notice over the view that replaced it.
+ stale(message=STALE){if(!this.closed)this.onStale();return Error(message);}
  async current(){
   // The Terminal may replace this panel's instance, e.g. after a restart. Wait for the replacement.
   const deadline=Date.now()+30000;

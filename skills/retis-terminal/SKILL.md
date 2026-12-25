@@ -58,7 +58,7 @@ Read first. Change only what the person asked for.
 - The Terminal asks again itself for some actions: spending beyond today's AI points budget, and page actions marked
   to ask every time. It shows an Allow card in the window and waits 45 seconds. If nobody answers, nothing was done.
   Tell the person; don't retry in a loop.
-- Each change shows "<app> changed this window." in the Terminal. Some page edits offer Undo for 60 seconds.
+- Each change shows a notice in the Terminal that says what you did and on which page. Some page edits offer Undo for 60 seconds.
 - A window with unsaved work is never closed. `close_window` says what is unsaved. Save it only if the person agrees
   (`save`). Closing without saving is always the person's choice.
 - A window that keeps content in it (such as the Strategy Monitor's strategies) is never closed by an AI app.

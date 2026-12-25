@@ -19,9 +19,9 @@ const DAYS=[['every_day','Every day'],['weekdays','Weekdays (Mon to Fri)'],['day
 const HOURS_TEXT={6:'6 hours',12:'12 hours',24:'1 day',72:'3 days'};
 const RUN_STATE={sent:'On time',late:'Late',now:'Sent on request',missed:'Missed',failed:'Not sent'};
 const FIELD={times:'Times',days:'Days',symbols:'Stocks'};
-const KINDS=[['telegram',/telegram/i],['line',/\bline\b|賴/i],['email',/e-?mail|電子郵件|信箱|郵件/i],['phone',/\bphone\b|手機/i],
+const KINDS=[['line',/\bline\b|賴/i],['email',/e-?mail|電子郵件|信箱|郵件/i],['phone',/\bphone\b|手機/i],
  ['desktop',/this computer|\bdesktop\b|這台電腦|電腦/i]];
-const PLACE_EN={telegram:'Telegram',line:'LINE',email:'Email',phone:'Phone',desktop:'This computer'};
+const PLACE_EN={line:'LINE',email:'Email',phone:'Paired phone',desktop:'This computer'};
 const ZH={'Briefings':'定時摘要','Create briefing':'建立定時摘要','Read my words':'讀取文字','Save changes':'儲存變更','New briefing':'新定時摘要',
  'Briefing':'定時摘要','Next run':'下次送出','Search briefings':'搜尋定時摘要','No briefings match.':'沒有符合的定時摘要。','No briefings yet.':'尚無定時摘要。',
  'Say it':'用一句話描述','Every trading day at 08:30, sentiment on 2330 and 2454':'每個交易日早上 8:30，給我 2330 和 2454 的情緒摘要',
@@ -39,6 +39,7 @@ const ZH={'Briefings':'定時摘要','Create briefing':'建立定時摘要','Rea
  'A plain list of the scores':'分數清單','A plain list for now: Local LLM is not running':'目前為分數清單：Local LLM 未執行','Language':'語言',
  'English':'英文','Traditional Chinese':'繁體中文','this computer is now in {0}':'這台電腦目前在 {0}',
  'Trading days':'交易日','Known until':'已知至','Fetched':'取得時間','Days off ahead':'接下來的休市日',
+ 'The market\'s schedule doesn\'t cover {0}, so these count as weekdays and may be days off.':'市場的開休市日期未涵蓋 {0}，這幾天以平日計算，可能是休市日。',
  'Not known yet: it runs on weekdays, and its message says so.':'尚不清楚：以平日送出，訊息中會註明。',
  'Last run':'最近一次','Earlier runs':'較早的紀錄','Due':'應送出','Message':'內容','Scores':'分數','Model':'模型',
  'On time':'準時','Late':'遲送','Sent on request':'手動送出','Missed':'未送出','none':'無評分',
@@ -76,7 +77,7 @@ const SAID_ZH_PATTERNS=[[/^You have (\d+) briefings, the most/,m=>'已有 '+m[1]
  [/^This computer doesn't know the time zone ([^ ]+)\.$/,m=>'這台電腦不認得時區 '+m[1]+'。'],
  [/^The trading days could not be read: ?(.*)$/,m=>'無法讀取交易日：'+m[1]]];
 const HELP_EN='A briefing is a message at set times, sent from this computer while the Terminal is closed too. Choose New briefing at the top of the list '
- +'and write it in Say it, such as "every trading day at 08:30, sentiment on 2330 and 2454, send it to my Telegram", and press Read my words: '
+ +'and write it in Say it, such as "every trading day at 08:30, sentiment on 2330 and 2454, send it to my email", and press Read my words: '
  +'the form fills in and a draft shows what was understood with the next three runs. Or fill the form yourself. Nothing is made until you press '
  +'Create briefing. A briefing\'s Change opens the same form in its detail; Save changes keeps what you changed. '
  +'At each time it reads the scores Local Analyst already keeps for your stocks over the Window; it never starts scoring and spends no points. '
@@ -84,7 +85,7 @@ const HELP_EN='A briefing is a message at set times, sent from this computer whi
  +'After this computer slept, the newest run is sent late if it is less than 12 hours old; older ones are listed as missed. '
  +'Each briefing keeps its own time zone. Trading days come from TWSE\'s market schedule, which your Terminal brings when this tab opens; '
  +'for a day it does not cover, weekdays are used and the message says so. Messages off this computer carry the summary and scores, never a headline.';
-const HELP_ZH='定時摘要會在設定的時間從這台電腦送出訊息，Terminal 關閉時也一樣。選擇清單最上方的「新定時摘要」，在「用一句話描述」寫下需求，例如「每個交易日早上 8:30，給我 2330 和 2454 的情緒摘要，傳到 Telegram」，'
+const HELP_ZH='定時摘要會在設定的時間從這台電腦送出訊息，Terminal 關閉時也一樣。選擇清單最上方的「新定時摘要」，在「用一句話描述」寫下需求，例如「每個交易日早上 8:30，給我 2330 和 2454 的情緒摘要，寄到我的電子郵件」，'
  +'再按「讀取文字」：表單會自動填好，並顯示草稿，包含讀到的內容與接下來三次送出時間。也可以自己填表單。按下「建立定時摘要」之前不會建立任何內容。'
  +'定時摘要的「修改」會在它的詳細資料中開啟同一份表單，按「儲存變更」保存修改。'
  +'每到時間，它會讀取本機分析師在期間內為這些股票保存的分數；它不會啟動評分，也不花點數。Local LLM 只依分數撰寫簡短摘要；Local LLM 未執行或關閉 AI 摘要時，改送分數清單。'
@@ -92,14 +93,16 @@ const HELP_ZH='定時摘要會在設定的時間從這台電腦送出訊息，Te
  +'未涵蓋的日子以平日送出，並在訊息中註明。傳到電腦以外的訊息只含摘要與分數，不含新聞標題。';
 
 function mount(api){
- const {box,bridge,context,kit,t,f,el,btn,zh,snapshot,note,serial,call,live,say,placeName,sendToOf,sendToGroup,sentFields,
-  formValues,setValues,values,controls,pair,bound,choice,sendItems,offComputer,NEW,linked}=api;
+ // before: what the tab held when the page was drawn again in another language (its `dispose`).
+ const {box,bridge,context,kit,t,f,el,btn,zh,snapshot,note,noteError,clear,clearOnRow,refusal,errorText,wording,serial,call,live,say,placeName,sendToOf,sendToGroup,sentFields,
+  formValues,setValues,values,press,controls,pair,bound,choice,sendItems,offComputer,NEW,linked,before,keptOf}=api;
  const language=context.locale||'en',sep=zh?'、':', ';
  // draft: what Read my words (or an AI app) understood, shown in New briefing's detail. editing: the briefing whose detail
  // shows the form (Change), with its row as it was then and the New briefing form's values before it, which come back
  // after Save changes or Cancel. form: the briefing form drawn now, {top, body, briefing}.
- let disposed=false,listing=null,loaded=false,draft=null,editing=null,form=null,removing=null,pending=null,loadingRuns='',calendarAsked=false,calendarError='';
- const runs=new Map();
+ let disposed=false,listing=before?.listing||null,loaded=!!before?.loaded,draft=before?.draft||null,editing=before?.editing||null,form=null,removing=before?.removing||null,
+  pending=null,loadingRuns='',runsLine=null,calendarAsked=!!before?.calendarAsked,calendarError=before?.calendarError||'',calendarSaid=null;  // calendarSaid: the page's own words for it, as `note` takes them
+ const runs=new Map(before?.runs);
  const rows=()=>listing?.briefings||[];
  const options={locale:context.locale,format:context.format};
 
@@ -110,6 +113,8 @@ function mount(api){
   let day='';try{day=new Intl.DateTimeFormat(zh?'zh-TW':'en',{weekday:'short',timeZone:zone}).format(Date.parse(value))+' ';}catch{}
   return day+when(value,zone);
  }
+ // The next runs on days the kept schedule doesn't cover, as a field under them: they count as weekdays.
+ const guessedField=(runs,zone)=>runs?.length?{label:t('Trading days'),value:f(t('The market\'s schedule doesn\'t cover {0}, so these count as weekdays and may be days off.'),runs.map(x=>runTime(x,zone)).join(sep)),wide:true}:null;
  function daysText(w){
   if(w.days==='days_of_week')return WEEK.filter(d=>(w.weekdays||[]).includes(d)).map(d=>t(WEEK_EN[d])).join(sep);
   if(w.days==='dates')return (w.dates||[]).join(sep);
@@ -130,7 +135,7 @@ function mount(api){
  // The list's first entry, kept first in its own group whatever the sort: its detail is the form for a new briefing.
  const NEW_ROW=Object.freeze({id:NEW,name:t('New briefing'),isNew:true});
  const rowsOf=()=>snapshot?[]:[NEW_ROW,...rows().map(b=>editing&&b.id===editing.id?editing.row:b)];
- const list=kit.mountListDetail(listBox,{name:'briefings',label:t('Briefings'),locale:context.locale,kept:bridge.kept,filter:t('Search briefings'),
+ const list=kit.mountListDetail(listBox,{name:'briefings',onSelect:clearOnRow(),label:t('Briefings'),locale:context.locale,kept:keptOf(before?.list),start:before?.list,filter:t('Search briefings'),
   columns:[{key:'name',label:t('Briefing'),value:b=>briefingName(b)},
    {key:'next',label:t('Next run'),sort:'time',below:true,value:b=>b.isNew?null:b.next_runs?.[0]||null,
     text:b=>b.isNew?'':b.state==='paused'?t('Paused'):b.next_runs?.[0]?runTime(b.next_runs[0],b.when.zone):t('Nothing left to run')},
@@ -139,7 +144,7 @@ function mount(api){
   group:b=>b.isNew?{key:NEW,label:t('New'),rank:0}:{key:'briefings',label:t('Briefings'),rank:1},
   search:b=>b.isNew?b.name:[briefingName(b),(b.what?.symbols||[]).join(' '),daysText(b.when),b.said].filter(Boolean).join(' '),
   empty:t('No briefings yet.'),none:t('No briefings match.'),
-  detail:(b,pane)=>{if(b.isNew)drawNew(pane);else draw(b,pane);return ()=>{form=null;};}});
+  detail:(b,pane)=>{if(b.isNew)drawNew(pane);else draw(b,pane);return ()=>{form=null;if(runsLine){runsLine.stop();runsLine=null;}};}});
 
  // --- the form: phemacast's declarative controls in the detail pane, its values this window's page values ----------
  const split=value=>String(value||'').split(/[,，、;；\s]+/).map(x=>x.trim()).filter(Boolean);
@@ -149,26 +154,26 @@ function mount(api){
  const symbolsOf=value=>[...new Set(split(value).map(symbolOf))];
  function clockOf(text){
   const m=/^(\d{1,2})[:：](\d{2})$/.exec(text);
-  if(!m||Number(m[1])>23||Number(m[2])>59)throw Error(f(t('"{0}" is not a time. Write it as 08:30.'),text.slice(0,20)));
+  if(!m||Number(m[1])>23||Number(m[2])>59)throw refusal('"{0}" is not a time. Write it as 08:30.',text.slice(0,20));
   return m[1].padStart(2,'0')+':'+m[2];
  }
  function fromForm(v){
   const times=[...new Set(split(v.briefing_times).map(clockOf))].sort();
-  if(!times.length)throw Error(t('Type a time such as 08:30.'));
-  if(times.length>limits().times)throw Error(f(t('A briefing has at most {0} times a day.'),limits().times));
+  if(!times.length)throw refusal('Type a time such as 08:30.');
+  if(times.length>limits().times)throw refusal('A briefing has at most {0} times a day.',limits().times);
   const days=['every_day','weekdays','days_of_week','trading_days','dates'].includes(v.briefing_days)?v.briefing_days:'weekdays';
   const rule={times,days,zone:v.briefing_zone||listing?.zone||context.timezone||'UTC'};
-  if(days==='days_of_week'){rule.weekdays=WEEK.filter(d=>(v.briefing_weekdays||[]).includes(d));if(!rule.weekdays.length)throw Error(t('Tick the days of the week.'));}
+  if(days==='days_of_week'){rule.weekdays=WEEK.filter(d=>(v.briefing_weekdays||[]).includes(d));if(!rule.weekdays.length)throw refusal('Tick the days of the week.');}
   if(days==='dates'){
-   rule.dates=[...new Set(split(v.briefing_dates))];if(!rule.dates.length)throw Error(t('Type the dates as 2027-01-04.'));
+   rule.dates=[...new Set(split(v.briefing_dates))];if(!rule.dates.length)throw refusal('Type the dates as 2027-01-04.');
    const wrong=rule.dates.find(d=>!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d+'T00:00:00Z')));
-   if(wrong)throw Error(f(t('"{0}" is not a date. Write it as 2027-01-04.'),wrong.slice(0,20)));rule.dates.sort();
+   if(wrong)throw refusal('"{0}" is not a date. Write it as 2027-01-04.',wrong.slice(0,20));rule.dates.sort();
   }
   if(days==='trading_days')rule.market=MARKET;
   if(/^\d{4}-\d{2}-\d{2}/.test(String(v.briefing_until||'')))rule.until=String(v.briefing_until).slice(0,10);
   const symbols=symbolsOf(v.briefing_symbols);
-  if(!symbols.length)throw Error(t('Type the stocks, such as 2330, 2454.'));
-  if(symbols.length>limits().symbols)throw Error(f(t('A briefing has at most {0} stocks.'),limits().symbols));
+  if(!symbols.length)throw refusal('Type the stocks, such as 2330, 2454.');
+  if(symbols.length>limits().symbols)throw refusal('A briefing has at most {0} stocks.',limits().symbols);
   const hours=HOURS.includes(Number(v.briefing_hours))?Number(v.briefing_hours):24;
   return {name:String(v.briefing_name||'').trim().slice(0,80),when:rule,what:{recipe:'sentiment_summary',symbols,hours,ai:v.briefing_ai!==false}};
  }
@@ -213,7 +218,8 @@ function mount(api){
  // A gesture's values go to the Terminal. Days and Send to change the fields shown, so the form is drawn again; a draft
  // follows what changed.
  async function changed(set){
-  try{await setValues(set);if('briefing_days' in set||'briefing_deliver' in set)drawForm();follow().catch(()=>{});}catch(error){note(say(error.message),true);}
+  clear();
+  try{await setValues(set);if('briefing_days' in set||'briefing_deliver' in set)drawForm();follow().catch(()=>{});}catch(error){noteError(error);}
  }
  // Whether the person is typing in the form (controls-entry.mjs keeps it: the confined frame has no activeElement). It
  // is drawn again now when they aren't, else once they leave it; while they type, only the form shows, so only it waits.
@@ -233,8 +239,8 @@ function mount(api){
   pane.replaceChildren();
   const head=el('div','al-head');head.append(el('h3','',t('New briefing')));
   const top=el('div','al-form'),body=el('div','al-form');
-  const reading=el('div','al-actions'),read=btn('Read my words');read.addEventListener('click',()=>readWords());reading.append(read);
-  const actions=el('div','al-actions'),create=btn('Create briefing','al-primary');create.addEventListener('click',()=>save());actions.append(create);
+  const reading=el('div','al-actions'),read=btn('Read my words');press(read,()=>readWords());reading.append(read);
+  const actions=el('div','al-actions'),create=btn('Create briefing','al-primary');press(create,()=>save());actions.append(create);
   pane.append(head,top,reading,card,body,actions);drawForm({top,body,briefing:null});drawCard();
  }
 
@@ -250,17 +256,19 @@ function mount(api){
   // A briefing removed while its form was open: the New briefing form gets its values back.
   if(editing&&!rows().some(b=>b.id===editing.id)){const was=editing;editing=null;setValues(was.before).catch(()=>null);}
   list.update(rowsOf(),{detail:true});if(changed)redrawSoon();
+  tellChips(value);settle();
+ }
+ function tellChips(value){
   analystChip.textContent=t(value.analyst?'Local Analyst: running':'Local Analyst: not running');analystChip.dataset.state=value.analyst?'live':'none';
   analystChip.title=t(value.analyst?'Its scores are what a briefing reads.':'Local Analyst is not running, so there are no scores to read.');
   llmChip.textContent=t(value.llm?'Local LLM: running':'Local LLM: not running');llmChip.dataset.state=value.llm?'live':'';
   llmChip.title=t(value.llm?'Local LLM writes the summary.':'Local LLM is not running, so the plain list is sent.');
-  settle();
  }
  async function reload(first=false){
   if(snapshot||disposed)return;
   const stop=first||!loaded?list.wait(t('Loading briefings… {0} s')):null;
   try{take(await call('alerts_briefings',{language}));}
-  catch(error){if(stop)stop();if(stop)list.note(say(error.message),true);else note(say(error.message),true);return;}
+  catch(error){if(stop)stop();if(stop)list.note(errorText(error),true);else noteError(error,true);return;}
   await follow().catch(()=>{});
  }
  // Run now waits for its run, counting the seconds where it will show; the poll is quick until then.
@@ -269,21 +277,24 @@ function mount(api){
   const b=rows().find(x=>x.id===pending.id),done=!b||(b.last?.run||0)!==pending.last,long=Date.now()-pending.at>150000;
   if(!done&&!long){clearTimeout(pending.timer);pending.timer=setTimeout(()=>reload(),2000);return;}
   pending.line.stop();clearTimeout(pending.timer);pending=null;writing.hidden=true;
-  if(b)note(t(done?'Sent: see Last run.':'It is still being written. It shows under Last run when it is sent.'));
+  if(b)note(w=>w.t(done?'Sent: see Last run.':'It is still being written. It shows under Last run when it is sent.'));
  }
 
  // --- trading days (B8): the person's Terminal hands them over when the kept ones are old ----------------------------
  async function calendar(force=false){
   const kept=listing?.calendars?.[MARKET];
   if(snapshot||disposed||!kept||(!force&&(calendarAsked||!kept.stale)))return;
-  calendarAsked=true;calendarError='';calendarLine.replaceChildren();calendarLine.hidden=false;
+  calendarAsked=true;calendarError='';calendarSaid=null;calendarLine.replaceChildren();calendarLine.hidden=false;
   const line=kit.waitingLine(calendarLine,t('Reading the trading days… {0} s'),context.locale);
   try{const answer=await call('alerts_briefing_calendar',{market:MARKET,...(force?{force:true}:{})});calendarError=answer.error||answer.calendar?.error||'';}
-  catch(error){calendarError=error.message;}
+  catch(error){calendarError=error.message;calendarSaid=error.said;}
   line.stop();calendarLine.hidden=true;
   // Who uses no trading days needn't hear that they couldn't be read.
   if(calendarError&&usesTradingDays()){calendarLine.textContent=t('Trading days')+(zh?'：':': ')+say(calendarError);calendarLine.hidden=false;}
-  if(!disposed)await reload();
+  if(disposed)return;
+  await reload();
+  // A draft on screen was worked out before these days came.
+  if(draft?.draft.when?.days==='trading_days')await follow(true).catch(()=>{});
  }
 
  // --- a draft: the person's words, or an AI app's, in the form with its next runs ------------------------------------
@@ -297,20 +308,20 @@ function mount(api){
   const facts=el('div');
   facts.innerHTML=kit.fieldsMarkup([{label:'',fields:[{label:t('When'),value:[w.days?daysText(w):'',(w.times||[]).join(', ')].filter(Boolean).join(' · ')},
    {label:t('Time zone'),value:w.zone},{label:t('Until'),value:w.until,kind:'date'},{label:t('Stocks'),value:(what.symbols||[]).join(', ')},
-   {label:t('Window'),value:windowText(what.hours)},{label:t('Next runs'),value:next.map(x=>runTime(x,w.zone)),wide:true}]}],options);
+   {label:t('Window'),value:windowText(what.hours)},{label:t('Next runs'),value:next.map(x=>runTime(x,w.zone)),wide:true},guessedField(draft.next_guessed,w.zone)]}],options);
   const says=[];
   if(missing.length)says.push(el('p','al-error',f(t('Could not read: {0}. Fill it in below.'),missing.map(x=>t(FIELD[x]||x)).join(sep))));
   for(const kind of draft.unlinked||[])says.push(el('p','al-error',f(t('{0} is not linked in Retis Notify.'),t(PLACE_EN[kind]))));
   const actions=el('div','al-actions'),drop=btn('Discard draft');
-  drop.addEventListener('click',()=>{draft=null;drawCard();note('');});
+  press(drop,()=>{draft=null;drawCard();note('');});
   actions.append(drop,el('span','al-said',t('Nothing is made until you press Create briefing.')));
   card.append(...[head,draft.said?el('p','al-said',(zh?'「':'“')+draft.said+(zh?'」':'”')):null,...says,facts,actions].filter(Boolean));
  }
  // The card follows the form: when the person changes it, what is understood and the next runs are worked out again.
- async function follow(){
+ async function follow(again=false){
   if(!draft||editing||snapshot||disposed)return;
   let now;try{now=fromForm(values());}catch{return;}
-  if(!draft||keyOf(now)===draft.key)return;
+  if(!draft||(!again&&keyOf(now)===draft.key))return;
   const answer=await call('alerts_briefing_draft',{when:now.when,what:now.what,language});
   if(!draft||disposed)return;
   draft={...draft,...answer,said:draft.said,read_by:draft.read_by,key:keyOf(now)};drawCard();
@@ -334,56 +345,55 @@ function mount(api){
   if(answer.draft.when?.days==='trading_days')calendar().catch(()=>{});
  }
  async function readWords(){
-  try{
+  // From the press: the last field may still be on its way to the Terminal.
+  await serial(async()=>{
    live();const v=await formValues();
    const text=String(v.briefing_text||'').replace(/\s+/g,' ').trim().slice(0,300);
-   if(!text)throw Error(t('Say what you want in Say it, such as: every trading day at 08:30, sentiment on 2330 and 2454.'));
-   await serial(async()=>{
-    const held=symbolsOf(v.briefing_symbols).slice(0,limits().symbols);
-    const answer=await call('alerts_briefing_draft',{text,language,...(v.briefing_zone?{zone:v.briefing_zone}:{}),...(held.length?{symbols:held}:{})});
-    await show(answer,{said:text,...placesIn(text)});
-    note(answer.missing.length?'':t('Draft ready: check it, then press Create briefing.'));
-   },'Reading your words… {0} s');
-  }catch(error){note(say(error.message),true);}
+   if(!text)throw refusal('Say what you want in Say it, such as: every trading day at 08:30, sentiment on 2330 and 2454.');
+   const held=symbolsOf(v.briefing_symbols).slice(0,limits().symbols);
+   const answer=await call('alerts_briefing_draft',{text,language,...(v.briefing_zone?{zone:v.briefing_zone}:{}),...(held.length?{symbols:held}:{})});
+   await show(answer,{said:text,...placesIn(text)});
+   note(answer.missing.length?'':w=>w.t('Draft ready: check it, then press Create briefing.'));
+  },'Reading your words… {0} s');
  }
 
  // --- making and changing one: the person's own buttons ---------------------------------------------------------------
  async function save(){
-  try{
-   live();const v=await formValues();
+  await serial(async()=>{
+   // What the form shows is checked at once (a time like 25:00); what is made is what the Terminal keeps, once saved.
+   live();fromForm(values());const v=await formValues();
    const made=fromForm(v),sendTo=sendToOf({deliver:v.briefing_deliver,style:v.briefing_style},false);
    const said=draft?.said||'';
-   await serial(async()=>{const answer=await call('alerts_briefing_add',{...(made.name?{name:made.name}:{}),when:made.when,what:made.what,...sendTo,language,
+   const answer=await call('alerts_briefing_add',{...(made.name?{name:made.name}:{}),when:made.when,what:made.what,...sendTo,language,
      ...(said?{said:said.slice(0,200)}:{}),origin:{kind:draft?.byAI?'ai':'view'}});
-    draft=null;drawCard();await reload();list.select(answer.briefing.id);
-    const next=answer.briefing.next_runs?.[0];
-    note(t('Briefing created')+': '+briefingName(answer.briefing)+(next?' · '+t('Next run')+' '+runTime(next,answer.briefing.when.zone):''));},'Creating… {0} s');
+   draft=null;drawCard();await reload();list.select(answer.briefing.id);
+   const next=answer.briefing.next_runs?.[0];
+   note(w=>w.t('Briefing created')+': '+w.briefingName(answer.briefing)+(next?' · '+w.t('Next run')+' '+w.runTime(next,answer.briefing.when.zone):''));
    if(made.when.days==='trading_days')calendar().catch(()=>{});
-  }catch(error){note(say(error.message),true);}
+  },'Creating… {0} s');
  }
  // Change: the briefing's values in the form, in its own detail, until Save changes or Cancel puts the New briefing form back.
- async function startEditing(b){
-  try{
-   live();
-   const before=editing?editing.before:Object.fromEntries(BRIEFING_KEYS.map(key=>[key,values()[key]]));
-   editing={id:b.id,row:b,before};
-   await setValues({...formOf({...b,name:b.name||''}),briefing_deliver:b.deliver?.length?[...b.deliver]:['desktop','phone'],briefing_style:b.style==='none'?'none':'short'});
-   list.redraw();
-  }catch(error){note(say(error.message),true);}
- }
+ const startEditing=b=>serial(async()=>{
+  live();
+  const before=editing?editing.before:Object.fromEntries(BRIEFING_KEYS.map(key=>[key,values()[key]]));
+  editing={id:b.id,row:b,before};
+  await setValues({...formOf({...b,name:b.name||''}),briefing_deliver:b.deliver?.length?[...b.deliver]:['desktop','phone'],briefing_style:b.style==='none'?'none':'short'});
+  list.redraw();
+ },null);
  async function endEditing(){
   const was=editing;editing=null;
   if(was)await setValues(was.before);
  }
  const changeBriefing=b=>serial(async()=>{
-  live();const v=await formValues();
+  live();fromForm(values());const v=await formValues();
   const made=fromForm(v),sendTo=sendToOf({deliver:v.briefing_deliver,style:v.briefing_style},false);
   const answer=await call('alerts_briefing_change',{id:b.id,fields:{name:made.name,when:made.when,what:{...b.what,...made.what},...sendTo}});
-  await endEditing();await reload();list.select(b.id);list.redraw();note(t('Briefing saved')+': '+briefingName(answer.briefing));
+  await endEditing();await reload();list.select(b.id);list.redraw();note(w=>w.t('Briefing saved')+': '+w.briefingName(answer.briefing));
   if(made.when.days==='trading_days')calendar().catch(()=>{});
  },'Saving… {0} s');
- const cancelEditing=b=>serial(async()=>{await endEditing();list.update(rowsOf(),{detail:true});list.redraw();note(f(t('Changes to {0} were not saved.'),briefingName(b)));});
+ const cancelEditing=b=>serial(async()=>{await endEditing();list.update(rowsOf(),{detail:true});list.redraw();note(w=>w.f(w.t('Changes to {0} were not saved.'),w.briefingName(b)));});
  function runNow(b){
+  if(pending?.id===b.id)return;  // it is being written already
   serial(async()=>{
    await call('alerts_briefing_run',{id:b.id});
    if(pending){pending.line.stop();clearTimeout(pending.timer);}
@@ -403,7 +413,7 @@ function mount(api){
   if(loadingRuns||disposed)return;
   loadingRuns=b.id;const key=b.last?.run||0;
   try{runs.set(b.id,{key,rows:(await call('alerts_briefing_runs',{id:b.id,limit:20})).runs||[]});}
-  catch(error){runs.set(b.id,{key,rows:b.last?[b.last]:[],error:error.message});}
+  catch(error){runs.set(b.id,{key,rows:b.last?[b.last]:[],error});}
   loadingRuns='';if(!disposed&&!removing)list.redraw();
  }
  function draw(b,pane){
@@ -413,26 +423,26 @@ function mount(api){
   // Being changed: the form in place of its detail, with Save changes and Cancel under it.
   if(editing?.id===b.id&&!snapshot){
    const body=el('div','al-form'),actions=el('div','al-actions'),save=btn('Save changes','al-primary'),cancel=btn('Cancel');
-   save.addEventListener('click',()=>changeBriefing(b));cancel.addEventListener('click',()=>cancelEditing(b));actions.append(save,cancel);
+   press(save,()=>changeBriefing(b));press(cancel,()=>cancelEditing(b));actions.append(save,cancel);
    pane.append(head,body,actions);drawForm({top:null,body,briefing:b});return;
   }
-  const actions=el('div','al-actions'),act=(text,fn,cls)=>{const n=btn(text,cls);n.addEventListener('click',fn);actions.append(n);};
+  const actions=el('div','al-actions'),act=(text,fn,cls)=>{const n=press(btn(text,cls),fn);actions.append(n);};
   if(!snapshot){
    if(removing===b.id){
     actions.append(el('span','al-said',t('Remove this briefing and its runs?')));
-    act('Yes, remove',()=>{removing=null;serial(async()=>{await call('alerts_briefing_remove',{id:b.id});await reload();note(t('Removed')+': '+briefingName(b));},null);},'al-danger');
+    act('Yes, remove',()=>{removing=null;serial(async()=>{await call('alerts_briefing_remove',{id:b.id});await reload();note(w=>w.t('Removed')+': '+w.briefingName(b));},null);},'al-danger');
     act('Cancel',()=>{removing=null;list.redraw();});
    }else{
     act('Run now',()=>runNow(b));
     act(b.state==='active'?'Pause':'Resume',()=>serial(async()=>{await call(b.state==='active'?'alerts_briefing_pause':'alerts_briefing_resume',{id:b.id});
-     await reload();note(t(b.state==='active'?'Paused':'Resumed')+': '+briefingName(b));},null));
+     await reload();note(w=>w.t(b.state==='active'?'Paused':'Resumed')+': '+w.briefingName(b));},null));
     act('Change',()=>startEditing(b));act('Remove',()=>{removing=b.id;list.redraw();},'al-danger');
    }
   }
   const w=b.when||{},what=b.what||{},own=listing?.zone,kept=listing?.calendars?.[MARKET]||{};
   const groups=[{label:t('When'),fields:[{label:t('Days'),value:daysText(w)},{label:t('Times'),value:(w.times||[]).join(', ')},
     {label:t('Time zone'),value:w.zone+(own&&own!==w.zone?' · '+f(t('this computer is now in {0}'),own):'')},{label:t('Until'),value:w.until,kind:'date'},
-    {label:t('Next runs'),value:b.state==='paused'?t('Paused'):b.next_runs?.length?b.next_runs.map(x=>runTime(x,w.zone)):t('Nothing left to run'),wide:true}]},
+    {label:t('Next runs'),value:b.state==='paused'?t('Paused'):b.next_runs?.length?b.next_runs.map(x=>runTime(x,w.zone)):t('Nothing left to run'),wide:true},guessedField(b.next_guessed,w.zone)]},
    {label:t('What'),fields:[{label:t('Stocks'),value:(what.symbols||[]).join(', ')},{label:t('Window'),value:windowText(what.hours)},
     {label:t('Written by'),value:t(what.ai===false?'A plain list of the scores':listing?.llm?'Local LLM, from the scores':'A plain list for now: Local LLM is not running')},
     what.min_confidence!=null?{label:t('Min confidence'),value:String(what.min_confidence)}:null,
@@ -457,8 +467,8 @@ function mount(api){
   if(had.length>1)groups.push({label:t('Earlier runs'),fields:had.slice(1).map(r=>({label:when(r.due,w.zone)+' · '+t(RUN_STATE[r.state]||'Not sent'),value:runText(r),wide:true}))});
   const facts=el('div');facts.innerHTML=kit.fieldsMarkup(groups,{...options,timezone:context.timezone});
   pane.append(head,...(b.said?[el('p','al-said',(zh?'「':'“')+b.said+(zh?'」':'”'))]:[]),actions,facts);
-  if(b.last&&cached?.key!==b.last.run&&!snapshot){if(!cached)kit.waitingLine(pane,t('Loading runs… {0} s'),context.locale);loadRuns(b);}
-  else if(cached?.error)pane.append(el('p','al-error',say(cached.error)));
+  if(b.last&&cached?.key!==b.last.run&&!snapshot){if(!cached)runsLine=kit.waitingLine(pane,t('Loading runs… {0} s'),context.locale);loadRuns(b);}
+  else if(cached?.error)pane.append(el('p','al-error',errorText(cached.error)));
  }
 
  // --- what an AI app may do: read briefings and fill a draft; never make, send, change or remove one --------------------
@@ -493,7 +503,7 @@ function mount(api){
     return result;
    },'Reading your words… {0} s',true);
    return {draft:{when:answer.draft.when,stocks:answer.draft.what.symbols||[],hours:answer.draft.what.hours,ai_summary:answer.draft.what.ai!==false},
-    next_runs:answer.next_runs,missing:answer.missing,made:false,
+    next_runs:answer.next_runs,...(answer.next_guessed?.length?{may_be_days_off:answer.next_guessed}:{}),missing:answer.missing,made:false,
     next:'The draft is in the New briefing form. The person checks it, chooses where it goes in Send to, and presses Create briefing.'};
   },
   list_briefing_runs:async input=>{
@@ -504,8 +514,12 @@ function mount(api){
  };
  try{for(const [name,fn] of Object.entries(actions))bridge.actions?.handle?.(name,fn);}catch{}
  list.handleActions(bridge.actions,{find:'find_briefings',open:'open_briefings'});
+ Object.assign(wording,{briefingName,runTime});
  if(!snapshot)list.update(rowsOf());
- return {chips:[analystChip,llmChip],reload,redraw:redrawSoon,drawForm:formSoon,
+ if(listing)tellChips(listing);
+ if(before?.calendarTold){calendarSaid=before.calendarSaid;if(calendarSaid)calendarError=calendarSaid(wording);
+  calendarLine.textContent=t('Trading days')+(zh?'：':': ')+say(calendarError);calendarLine.hidden=false;}
+ return {chips:[analystChip,llmChip],panes:list.panes,loaded:()=>loaded,busy:()=>!!pending,reload,redraw:redrawSoon,drawForm:formSoon,
   opened:()=>reload(!loaded).then(()=>calendar()),refresh:async()=>{await reload();await calendar(usesTradingDays());},
   describe:async()=>{if(!snapshot)await reload();const kept=listing?.calendars?.[MARKET]||{},v=values();
    return {briefings:rows().map(summary),local_analyst:listing?.analyst?'running':'not running',local_llm:listing?.llm?'running':'not running',time_zone:listing?.zone||'',
@@ -514,7 +528,10 @@ function mount(api){
     briefing_form:{text:v.briefing_text||'',stocks:v.briefing_symbols||'',times:v.briefing_times||'',days:v.briefing_days||'',weekdays:v.briefing_weekdays||[],
      dates:v.briefing_dates||'',until:v.briefing_until||null,zone:v.briefing_zone||listing?.zone||'',hours:v.briefing_hours??null,ai_summary:v.briefing_ai!==false,
      name:v.briefing_name||'',send_to:(Array.isArray(v.briefing_deliver)?v.briefing_deliver:[]).map(placeName),...(editing?{changing:briefingName(editing.row)}:{})}};},
-  dispose(){disposed=true;if(pending){pending.line.stop();clearTimeout(pending.timer);}list.dispose();}};
+  dispose(){
+   const held={listing,loaded,draft,editing,removing,runs,calendarAsked,calendarError,calendarSaid,calendarTold:!calendarLine.hidden,list:list.state()};
+   disposed=true;if(pending){pending.line.stop();clearTimeout(pending.timer);}list.dispose();return held;
+  }};
 }
 globalThis.localAlertsBriefings={mount,ZH,SAID_ZH,SAID_ZH_PATTERNS,HELP_EN,HELP_ZH};
 })();

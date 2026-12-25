@@ -9,8 +9,8 @@ from __future__ import annotations
 import copy
 import dataclasses
 from typing import Any, Mapping
+from phemacast.data_source.endpoint_specs import EndpointExecutionResult
 
-from ..scaffold.models import EndpointExecutionResult
 from ..scaffold.provider_access import PROVIDER_EXECUTION_POLICIES
 from ..scaffold.source_base import FinancialProviderDataSource
 from .definition import DEFINITION, POLICY

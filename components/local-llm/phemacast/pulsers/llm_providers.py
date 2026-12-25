@@ -140,9 +140,21 @@ class OpenAIChat(Adapter):
         tokens = next(k for k, v in endpoint["body"].items() if v == "$max_tokens")
         body = {"model": model, tokens: pulser.max_tokens(input_data, provider), "messages": messages}
         headers = {"Authorization": "Bearer " + key} if key else {}
+        # A thinking model's thinking counts in the token limit, so a short one can run out before the answer starts. A
+        # caller may say how long it thinks (`reasoning_effort`, "none" for not at all); a model or a server on this
+        # computer that takes no such field refuses it at once and is asked without it.
+        effort = _text(input_data.get("reasoning_effort")).lower() if local else ""
         try:
-            response = pulser.http().post(endpoint["url"], json=body, headers=headers,
-                                          timeout=pulser.timeout_seconds(provider))
+            for asked in ([{**body, "reasoning_effort": effort}] if effort else []) + [body]:
+                response = pulser.http().post(endpoint["url"], json=asked, headers=headers,
+                                              timeout=pulser.timeout_seconds(provider))
+                if response.status_code not in (400, 422):
+                    break
+        except httpx.ReadTimeout:
+            # It was reached and is still working: a slow model, not a server that is gone.
+            seconds = int(pulser.timeout_seconds(provider))
+            slow = " The model may be too slow for this computer: choose a smaller one." if local else ""
+            return {**base, "error": f"{provider['name']} did not finish answering within {seconds} seconds.{slow}"}
         except httpx.HTTPError:
             return {**base, "error": f"Could not reach the {provider['name']} API."}
         try:

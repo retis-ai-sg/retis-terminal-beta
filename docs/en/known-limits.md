@@ -9,21 +9,24 @@ Things the beta doesn't do yet, or does differently from what you might expect. 
 - **Street maps need Local OpenStreetMap or a key.** Globe View's street and topographic maps come from [Local OpenStreetMap](local-openstreetmap.md) on your computer (Macs with Apple silicon and Windows), or from a map tile provider you add your own key for. Its free tile servers ask for light use: moving around the globe very quickly can pause new tiles for a moment.
 - **Long backtests may not finish.** A 12-month pairs backtest can stay on "Fetching history and replaying calculations…". Start with six months or less.
 - **Download report saves no file.** Expand the content under the report and copy it instead.
-- **Paper orders are manual.** Signals light up; you place and close the paper orders yourself.
 - **Both stocks need a price at the same time.** Markets with different trading hours (for example a Taiwan stock paired with a US stock) may give no spread.
 - **Data may be delayed or incomplete.** tw-001 is a test site: data may be delayed, missing, or reset after notice.
 - **Notes on stories and Analyst Sentiment records stay on your computer.** They need [Local AssetStorage](local-components.md#local-assetstorage). Strategy Builder strategies and chart indicator sets can be kept there or in this site's AssetStorage.
 - **Your designs stay yours until you share them.** **Permissions** beside one of your Phemas in **New Data Browser** sets who may see, open and change it, and the Marketplace lists one for others. A page or block of yours kept in the App Consultant is removed when nobody has opened it for 7 days; keep it in **This Terminal** to keep it longer.
 - **Stock page drawings aren't kept.** Drawings and chart choices last until the page closes.
-- **Market Desk:** its notes are in English. Bond valuation and US Treasury data aren't offered on this site yet.
-- **Alerts on a phone aren't offered yet.** Local Alerts notifies you on the computer it runs on.
+- **Market Desk:** US Treasury data isn't offered on this site yet. Valuing a bond needs [Local QuantLib](local-components.md#local-quantlib) on your computer.
+- **Local QuantLib:** a bond that matures on the last day of a month shorter than 31 days can be valued one coupon too low just before a coupon is paid. A bond whose first or last coupon period has an irregular length can't be valued.
+- **Alerts on a phone aren't offered yet.** Local Alerts & Briefings shows them on the computer it runs on, and can [email you](local-components.md#send-an-alert-to-your-email).
+- **Alerts and briefings need the computer on.** They run with Retis Terminal closed, but not while the computer is off or asleep.
 - **Snapshots aren't in My Files.** Open a snapshot from **New Data Browser** in **Snapshot** source mode.
 - **Separate windows in a browser need pop-ups.** Allow pop-ups for the Terminal's address. The Windows app doesn't ask about unsaved work when you close the browser; the browser's own leave-page box does.
+- **An AI app can lose its approval.** While Plaza is slow or restarting, your Terminal can end an AI app's approval by mistake. [Connect the app](mcp.md) again and choose **Allow**.
 - **"The site is busy" is in English.** When the site refuses a request because it is busy, the message names the limit and the seconds to wait, in English.
 - **Standard encryption only.** This version uses standard encryption between Retis's own parts. Post-quantum connections are a [Retis Enterprise feature](enterprise.md), which is not open source.
-- **Local Chat reads your Terminal only while its page is open.** Its tools only read: no web search, and nothing changes in your windows.
-- **Forum:** no guests on tw-001 and no direct messages yet. Only accounts on tw-001 take part. An older Terminal that can't hold calls shows who is in a voice room, stage or meeting, with the chat; join at forum.retis.ai or in the Retis Forum app instead. A file attached to a message, other than a picture, can't be opened in the view yet. Mentions show in the Forum itself, and through Retis Notify; the bell of Retis Terminal 0.2.2 and earlier doesn't show them.
-- **Retis Notify sends email only on tw-001.** Telegram and LINE aren't offered on this site yet.
-- **No Marketplace bidding in this version.** In an auction, **Bid** says "Bidding needs a Terminal that can hold points. Update the Terminal." Buying at a fixed price, getting free listings and selling work. Points can't be bought during the beta.
-- **An AI app outside this computer can open any of your Phemas.** It is refused trading, paper trading included, in a page's actions, refreshes, controls and parameters, but opening a Phema isn't checked: its panels run as they do when you open it. See [AI apps outside this computer](mcp.md#ai-apps-outside-this-computer).
+- **Local Chat works in your Terminal only while its page is open.** A model changes nothing there until the administrator lets it act, and you allow each change on a card. It never deletes, sends, schedules or trades.
+- **Local Chat can't import from other apps on Windows yet.**
+- **Forum:** no direct messages yet. Guests come in only where a forum's owner lets them.
+- **Retis Forum for Mac and Windows:** the Windows installer isn't signed, and the app doesn't check for updates. It takes no guests, and Claude Code and Codex follow a forum from the Mac app only. No Linux version yet.
+- **Retis Notify sends email only on tw-001.** LINE isn't offered on this site yet.
+- **Points can't be bought during the beta.**
 - **One site at a time.** Retis Terminal connects to tw-001 by default.

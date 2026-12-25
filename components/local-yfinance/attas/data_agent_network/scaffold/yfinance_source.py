@@ -1,7 +1,8 @@
 """The yfinance Data Source: Yahoo Finance's public data through the installed yfinance library.
 
 Local yfinance (scripts/run_local_yfinance.py) runs it on its owner's computer, since Yahoo's terms don't allow serving
-its data from a Retis server. The hosted class, which also refreshes its catalog from yfinance's reference, is
+its data from a Retis server. It answers model requests from the Data Consultant's plans, which its Retis MAS Manager asks
+for (planned_source.py). The hosted class, which also refreshes its catalog from yfinance's reference, is
 scaffold/sources.py's.
 """
 
@@ -10,10 +11,10 @@ from __future__ import annotations
 from typing import Any, Dict, Mapping
 
 from fastapi import HTTPException
+from phemacast.data_source.endpoint_specs import EndpointExecutionResult, EndpointSpec
+from phemacast.data_source.source import deep_merge, json_safe
 
-from ..canonical.sources import yfinance as _canonical  # noqa: F401  its rows; the package carries no other vendor's
-from .models import EndpointExecutionResult, EndpointSpec
-from .source_base import AbstractDataSource, _deep_merge, _json_safe
+from .planned_source import PlannedDataSource
 
 
 # Yahoo fills a period in which a listing did not trade (an exchange holiday, a week of holidays) with a placeholder
@@ -60,13 +61,16 @@ def without_yahoo_placeholder_bars(frame: Any, interval: Any = "1d") -> Any:
     return frame[~placeholder] if placeholder.any() else frame
 
 
-class YFinanceDataSource(AbstractDataSource):
+class YFinanceDataSource(PlannedDataSource):
     """YFinance source with a complete public API catalog and direct execution (Local yfinance runs it on its owner's
     computer; scaffold/sources.py has the hosted one, which also refreshes its catalog from yfinance's reference)."""
 
+    MODEL_HISTORY = {"start": "start", "end": "end", "interval": "interval", "date_only": False, "default_interval": "1d",
+                     "intervals": ("1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h", "1d", "5d", "1wk", "1mo", "3mo")}
+
     def source_profile(self) -> Mapping[str, Any]:
         configured = self._config_data.get("source_profile") if isinstance(self._config_data.get("source_profile"), Mapping) else {}
-        return _deep_merge(
+        return deep_merge(
             {
                 "source_id": "yfinance",
                 "source_name": "YFinance Data Source",
@@ -98,7 +102,7 @@ class YFinanceDataSource(AbstractDataSource):
             raise HTTPException(422, "Unsupported stream parameters.")
         if parameters.get("schema") != SCHEMA:
             raise HTTPException(422, "Unsupported quote schema.")
-        events = yahoo_events(symbols(parameters.get("symbols")), parameters.get("sequence"))
+        events = yahoo_events(symbols(parameters.get("symbols")), parameters.get("sequence"), models=self.planned_models)
         try:
             async for event in events:
                 yield event
@@ -174,8 +178,8 @@ class YFinanceDataSource(AbstractDataSource):
             if operation == "Ticker.history":
                 raw = without_yahoo_placeholder_bars(raw, call_parameters.get("interval", "1d"))
             if operation in ('Ticker.funds_data','Ticker.get_funds_data'):
-                raw = {'top_holdings':_json_safe(raw.top_holdings), 'description':str(raw.description or '')}
-            normalized = _json_safe(raw)
+                raw = {'top_holdings':json_safe(raw.top_holdings), 'description':str(raw.description or '')}
+            normalized = json_safe(raw)
             data = normalized if isinstance(normalized, Mapping) else {"items": normalized}
             return EndpointExecutionResult(
                 status="completed",

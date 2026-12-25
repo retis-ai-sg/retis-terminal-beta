@@ -1,6 +1,7 @@
 /* Analyst Sentiment: the Local Analyst's view. Rules stay in the Terminal (page values), each rule's automatic runs are
    the Terminal's scheduled runs, and the results are read back from the AssetStorage the viewer picks. The analysts are
-   the analyst Personas this Terminal can use, wherever they live (this computer, a Plaza, behind Pipeline). */
+   the analyst Personas this Terminal can use, wherever they live (this computer, a Plaza, behind Pipeline). When the
+   Terminal's language changes, the open page words itself again in it with what it already holds (`speak`). */
 (()=>{
 'use strict';
 const REF='analyst-local',MAX_TAG_RULES=8,MAX_SENT_RULES=16,MAX_STOCK_RULES=8,MAX_TAGS=12,MAX_LISTS=12,MAX_RULE_LISTS=6,MAX_SOURCES=4,MAX_STATIC=300;
@@ -8,7 +9,7 @@ const REFRESH=[[1,'1 h'],[6,'6 h'],[24,'1 day'],[168,'1 week']];
 const EVERY=[[15,'15 min'],[30,'30 min'],[60,'1 h'],[180,'3 h'],[360,'6 h'],[1440,'1 day']],PERIODS=[1,2,3,4,6,12,24];
 const TAG=/^[\p{L}\p{N}_ .-]{1,30}$/u;
 const ZH={'Taiwan Stock, FX':'台股, 外匯','Taiwan Stock':'台股','Analyst Sentiment':'分析師情緒','Rules':'規則','How to Use':'使用說明','Refresh':'更新','AssetStorage':'檔案庫','Choose…':'請選擇…',
- 'Rule':'規則','New rule':'新規則','Add rule':'新增規則','Tagging':'標記','Sentiment':'情緒','Stock':'個股',
+ 'Rule':'規則','Tag':'標籤','New rule':'新規則','Add rule':'新增規則','Tagging':'標記','Sentiment':'情緒','Stock':'個股',
  'Tagging: tag every new news item':'標記：為每則新新聞加上標籤','Sentiment: score a tag\'s news per period':'情緒：按時段為某標籤的新聞評分',
  'Stock: score each listed stock a news item names':'個股：為新聞提到的清單股票逐檔評分',
  'Analyst':'分析師','News source':'新聞來源','Tags':'標籤','Also tag members of':'也標記這些清單的成員','Run every':'執行頻率',
@@ -71,15 +72,21 @@ const SAID_ZH_PATTERNS=[[/^Nothing was saved, so this run is refunded: (.+)$/s,(
  [/^(.+?) gave no news: (.+)$/s,(m,said)=>said(m[1])+' 沒有提供新聞：'+said(m[2])]];
 const HELP_EN='Named lists say who or what news can be about: a static list you type (one per line: code, name, other names), or a dynamic list read from public URLs every hour, day or week, such as all Taiwan stocks; presets add Taiwan stocks, currencies and industries. A tagging rule has one analyst read the news from a source and tag every new item with the tags you list (for example Taiwan Stock, FX) and with the members of the lists you tick: names found in the text are confirmed by the analyst, and an item with a member also gets the list\'s name as a tag. A sentiment rule has one analyst score the news of one tag, one record per period (for example every 6 hours): a comment and a score from -100 to +100. A period with no tagged news gets no record. A stock rule has one analyst score each tagged news item for each member of one list it names (for example 2330.TW), from -100 to +100 with a confidence; the sentiment strategy templates in Strategy Monitor read these scores. Choose the kind of rule and its analyst, then Add rule; each rule has its own analyst. Analysts are the analyst personas this Terminal can use: on this computer, on a Plaza, or behind Pipeline. Tick Run automatically to run a rule on its own schedule while this Terminal window is signed in, even with this panel closed; Run now runs it once. Each analyst call costs that analyst\'s points. Records stay in the AssetStorage you choose; select a row to read its comment and articles. The named lists, the rules and the AssetStorage you chose are kept in this window: closing it removes them, so the Terminal asks first. An Analyst Sentiment you closed is in Recently closed for 7 days, and in Workspace history. Rules that run automatically keep running after it closes; stop them in Terminal settings → Scheduled runs.';
 const HELP_ZH='具名清單說明新聞可能涉及的對象：您輸入的固定清單（每行一項：代碼、名稱、其他名稱），或每小時、每天或每週從公開網址讀取的動態清單，例如全部台股；範本可加入台股、外匯幣別與產業別。標記規則讓一位分析師讀取某個來源的新聞，為每則新新聞加上您列出的標籤（例如 Taiwan Stock、FX）及您勾選清單中的項目：文中找到的名稱由分析師確認，含有清單項目的新聞也會加上該清單名稱作為標籤。情緒規則讓一位分析師為某個標籤的新聞評分，每個時段（例如每 6 小時）一筆：評論與 -100 到 +100 的分數；沒有標記新聞的時段不產生紀錄。個股情緒規則讓一位分析師為每則已標記新聞中、某個清單的每個項目（例如 2330.TW）評分，-100 到 +100 並附信心程度；策略監看的新聞情緒策略範本會讀取這些分數。選擇規則種類與分析師，再按「新增規則」；每條規則都有自己的分析師。分析師是此終端可用的分析師角色：在這台電腦、Plaza 上，或透過 Pipeline。勾選「自動執行」可在此終端視窗保持登入時依排程執行規則，即使關閉此面板；「立即執行」只執行一次。每次詢問分析師都會扣該分析師的點數。紀錄保存在您選擇的檔案庫；選取一列可閱讀評論與文章。具名清單、規則與您選擇的檔案庫保存在這個視窗中：關閉視窗會移除它們，因此終端會先詢問。已關閉的分析師情緒可在「最近關閉」中找回（保留 7 天），也可在「工作區歷史」中找到。自動執行的規則在關閉後仍會繼續執行；請在「終端設定 → 排程執行」停止。';
+const languageOf=locale=>/^zh/i.test(locale||'')?'zh':'en';
 function mount(root,bridge){
- const context=bridge.context||{};const language=/^zh/i.test(context.locale||'')?'zh':'en';
+ const context=bridge.context||{};let locale=context.locale||'',language=languageOf(locale);
  const t=(key,...values)=>{let text=language==='zh'?(ZH[key]||key):key;values.forEach((v,i)=>{text=text.replace('{'+i+'}',v);});return text;};
  // A message from the Local Analyst (or another agent's words inside one) in the viewer's language; one this view
  // doesn't know stays as it came.
  const said=message=>{const text=String(message??'');if(language!=='zh')return text;if(Object.hasOwn(SAID_ZH,text))return SAID_ZH[text];
   for(const [pattern,words] of SAID_ZH_PATTERNS){const m=pattern.exec(text);if(m)return words(m,said);}return text;};
  const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
- const btn=(text,cls)=>{const n=el('button',cls,t(text));n.type='button';return n;};
+ // once: how each part drawn only once (`first`) puts its words on, so a new language words it again; the rules, the
+ // records and the detail are drawn again whole.
+ const once=[];let first=true;
+ const word=(node,key,put=(n,text)=>{n.textContent=text;})=>{put(node,t(key));if(first)once.push(()=>put(node,t(key)));return node;};
+ const naming=(n,text)=>n.setAttribute('aria-label',text);
+ const btn=(text,cls)=>{const n=word(el('button',cls),text);n.type='button';return n;};
  const option=(text,value)=>{const n=el('option','',text);n.value=String(value);return n;};
  const requestKey=()=>typeof bridge.requestKey==='function'?String(bridge.requestKey()):crypto.randomUUID();
  const newId=()=>requestKey().replace(/[^0-9a-f]/gi,'').toLowerCase().slice(-8)||String(Date.now()%1e8);
@@ -88,41 +95,52 @@ function mount(root,bridge){
  // Text being typed and not yet taken (its change event comes when the field is left), by field: the rule or list it
  // belongs to. Drawing the rules again would lose it, so an AI app's action waits for it (see `actions` below).
  const typing=new Map();
- const typed=(control,item)=>{control.addEventListener('input',()=>typing.set(control,item));control.addEventListener('change',()=>typing.delete(control));return control;};
+ // The text fields drawn now, by `key`, and those left with a text the view refused, which only the field still has.
+ const fields=new Map(),refused=new Set();
+ const typed=(control,item,key)=>{fields.set(key,control);
+  control.addEventListener('input',()=>typing.set(control,item));control.addEventListener('change',()=>{typing.delete(control);refused.delete(key);});return control;};
  root.dataset.theme=context.theme||'light';
- const onContext=event=>{root.dataset.theme=event.detail?.theme||'light';};document.addEventListener('phemacast:context',onContext);
- const bar=el('div','la-bar'),brand=el('span','la-wordmark',t('Analyst Sentiment')),store=el('select'),rulesButton=btn('Rules'),refresh=btn('Refresh'),help=btn('How to Use');
+ // The Terminal's theme shows at once, its language once nothing is under way (`asking`) or being typed (`speak`).
+ let wanted=locale,later=null,asking=0;
+ const onContext=event=>{root.dataset.theme=event.detail?.theme||'light';wanted=event.detail?.locale??wanted;if(later===null)speak();};
+ document.addEventListener('phemacast:context',onContext);
+ const bar=el('div','la-bar'),brand=word(el('span','la-wordmark'),'Analyst Sentiment'),store=el('select'),rulesButton=btn('Rules'),refresh=btn('Refresh'),help=btn('How to Use');
  bar.append(brand);
  const status=el('p','la-status');status.setAttribute('role','status');
- const helpPanel=el('p','la-help',language==='zh'?HELP_ZH:HELP_EN);helpPanel.hidden=true;help.onclick=()=>{helpPanel.hidden=!helpPanel.hidden;};
+ const helpPanel=word(el('p','la-help'),'',n=>{n.textContent=language==='zh'?HELP_ZH:HELP_EN;});helpPanel.hidden=true;help.onclick=()=>{helpPanel.hidden=!helpPanel.hidden;};
  // Every control has its caption above it, which is also its name (Alvin, 2026-11-26: "otherwise nobody knows what 動態
  // and 1 小時 mean"); a box of several controls, or a value shown as text, is a captioned group.
- function field(caption,control,cls=''){const f=el('label','la-field'+(cls?' '+cls:''));control.setAttribute('aria-label',t(caption));
-  f.append(el('span','la-cap',t(caption)),control);return f;}
- function group(caption,node,cls=''){const f=el('div','la-field'+(cls?' '+cls:''));f.setAttribute('role','group');f.setAttribute('aria-label',t(caption));
-  f.append(el('span','la-cap',t(caption)),node);return f;}
+ function field(caption,control,cls=''){const f=el('label','la-field'+(cls?' '+cls:''));word(control,caption,naming);
+  f.append(word(el('span','la-cap'),caption),control);return f;}
+ function group(caption,node,cls=''){const f=el('div','la-field'+(cls?' '+cls:''));f.setAttribute('role','group');word(f,caption,naming);
+  f.append(word(el('span','la-cap'),caption),node);return f;}
  // One list of rules of every kind, in the order they were added (Alvin, 2026-11-26): choose the kind and its analyst,
  // then Add rule. Each rule keeps its own analyst.
  const KINDS=[['tag','Tagging: tag every new news item'],['sent','Sentiment: score a tag\'s news per period'],['stock','Stock: score each listed stock a news item names']];
  const KIND_NAME={tag:'Tagging',sent:'Sentiment',stock:'Stock'},MAX_RULES={tag:MAX_TAG_RULES,sent:MAX_SENT_RULES,stock:MAX_STOCK_RULES};
  const DRAFT={tag:{tags:[],every_minutes:60,enabled:false},sent:{period_hours:6,enabled:false},stock:{every_minutes:60,enabled:false}};
  const rulesPanel=el('section','la-rules'),ruleList=el('div','la-rule-list'),newKind=el('select'),newAnalyst=el('select'),addRule=btn('Add rule');
- newKind.append(...KINDS.map(([k,label])=>option(t(label),k)));
+ newKind.append(...KINDS.map(([k,label])=>word(option('',k),label)));
  const ruleBar=el('div','la-rule la-add');ruleBar.append(field('New rule',newKind,'la-kindpick'),field('Analyst',newAnalyst),addRule);
  let order=[];  // rule keys (kind:id) in the order they were added; kept rules come by kind when the view opens
- const listList=el('div','la-list-list'),addList=btn('Add list'),presets=el('select'),listBar=el('div','la-rule');presets.setAttribute('aria-label',t('Add from preset…'));listBar.append(addList,presets);
- rulesPanel.append(el('h4','',t('Named lists')),listList,listBar,el('h4','',t('Rules')),ruleList,ruleBar);
- bar.append(field('AssetStorage',store,'la-inline'),rulesButton,refresh,help);
+ const listList=el('div','la-list-list'),addList=btn('Add list'),presets=el('select'),listBar=el('div','la-rule');word(presets,'Add from preset…',naming);listBar.append(addList,presets);
+ rulesPanel.append(word(el('h4'),'Named lists'),listList,listBar,word(el('h4'),'Rules'),ruleList,ruleBar);
+ bar.append(field('AssetStorage',store,'la-inline'),rulesButton,refresh,help);first=false;
  rulesButton.onclick=()=>{rulesPanel.hidden=!rulesPanel.hidden;};
  const recent=el('div','la-recent'),table=el('div','la-table'),detail=el('section','la-detail');detail.hidden=true;
  root.replaceChildren(bar,status,helpPanel,rulesPanel,recent,table,detail);
- const note=(text,error=false)=>{status.textContent=text;status.className='la-status'+(error?' la-error':'');};
- const stop=()=>{if(saidKeeps){saidKeeps='';try{bridge.keeps.set(null);}catch{}}disposed=true;document.removeEventListener('phemacast:context',onContext);};
+ // What the status line and the detail show, each as the function that words it, so a new language can say it again.
+ let noted=()=>'',opened=()=>{};
+ const note=(text,error=false)=>{noted=typeof text==='function'?text:()=>text;status.textContent=noted();status.className='la-status'+(error?' la-error':'');};
+ // An error in the viewer's words, which keeps the words it came in for `why`.
+ const problem=as=>Object.assign(Error(said(as)),{as}),why=error=>said(error.as??error.message);
+ const stop=()=>{clearTimeout(later);if(saidKeeps){saidKeeps='';try{bridge.keeps.set(null);}catch{}}disposed=true;document.removeEventListener('phemacast:context',onContext);};
+ const under=async run=>{asking++;try{return await run();}finally{asking--;}};
  async function call(operation,parameters){
-  const reply=await bridge.invoke({compositionReference:REF,sourceMode:'parameters',input:{operation,parameters,request_key:requestKey()}});
-  if(reply&&reply.error)throw Error(said(reply.error));
-  if(!reply||!reply.response)throw Error(said('The Local Analyst returned no result.'));
-  if(reply.response.status==='unavailable')throw Error(said(reply.response.reason||'unavailable'));
+  const reply=await under(()=>bridge.invoke({compositionReference:REF,sourceMode:'parameters',input:{operation,parameters,request_key:requestKey()}}));
+  if(reply&&reply.error)throw problem(reply.error);
+  if(!reply||!reply.response)throw problem('The Local Analyst returned no result.');
+  if(reply.response.status==='unavailable')throw problem(reply.response.reason||'unavailable');
   return reply.response;
  }
  const keep=(choice,fields)=>Object.fromEntries(fields.filter(k=>choice&&choice[k]!==undefined&&choice[k]!=='').map(k=>[k,choice[k]]));
@@ -143,10 +161,10 @@ function mount(root,bridge){
   n.value=key;return n;
  }
  async function save(changes){
-  if(outdated){note(t('This Analyst Sentiment is an older copy without rules. In New Data Browser, select Analyst Sentiment, click 更新 and open a new one.'),true);return false;}
+  if(outdated){note(()=>t('This Analyst Sentiment is an older copy without rules. In New Data Browser, select Analyst Sentiment, click 更新 and open a new one.'),true);return false;}
   for(const [k,v] of Object.entries(changes))if(k==='store')values[k]=v;
   if(typeof bridge.setParameters!=='function')return true;
-  try{await bridge.setParameters(changes);return true;}catch(error){note(t('Settings could not be saved: ')+error.message,true);return false;}
+  try{await under(()=>bridge.setParameters(changes));return true;}catch(error){note(()=>t('Settings could not be saved: ')+error.message,true);return false;}
  }
  const OPERATION={tag:'analyst_tag',sent:'analyst_score',stock:'analyst_stock_score'},FIELD={tag:'tagging_rules',sent:'sentiment_rules',stock:'stock_rules'};
  const stockList2=rule=>keptLists().filter(l=>l.id===rule.list);  // a stock rule's one list, while it is kept
@@ -165,11 +183,11 @@ function mount(root,bridge){
  async function follow(kind,rule){
   const found=runs.find(r=>r.key===runKey(kind,rule)&&r.status!=='stopped');
   if(rule.enabled&&ready(kind,rule)){
-   if(typeof bridge.schedule!=='function'){note(t('Automatic runs need a Terminal that keeps scheduled runs. Update this Terminal.'),true);return;}
-   const made=await bridge.schedule({compositionReference:REF,key:runKey(kind,rule),label:t('Analyst Sentiment')+' · '+runLabel(kind,rule),
-    everySeconds:kind==='sent'?rule.period_hours*3600:rule.every_minutes*60,input:runInput(kind,rule),keyField:'request_key'});
+   if(typeof bridge.schedule!=='function'){note(()=>t('Automatic runs need a Terminal that keeps scheduled runs. Update this Terminal.'),true);return;}
+   const made=await under(()=>bridge.schedule({compositionReference:REF,key:runKey(kind,rule),label:t('Analyst Sentiment')+' · '+runLabel(kind,rule),
+    everySeconds:kind==='sent'?rule.period_hours*3600:rule.every_minutes*60,input:runInput(kind,rule),keyField:'request_key'}));
    runs=[...runs.filter(r=>r.key!==runKey(kind,rule)),{...made,key:runKey(kind,rule),status:'running'}];
-  }else if(found&&typeof bridge.stopRun==='function'){await bridge.stopRun({id:found.id});runs=runs.filter(r=>r!==found);}
+  }else if(found&&typeof bridge.stopRun==='function'){await under(()=>bridge.stopRun({id:found.id}));runs=runs.filter(r=>r!==found);}
  }
  async function change(kind,index,patch,remove=false){
   const field=FIELD[kind],list=[...(values[field]||[])],before=list[index];
@@ -178,20 +196,20 @@ function mount(root,bridge){
   // stays in this view until it is complete.
   values={...values,[field]:list};
   if(!await save({[field]:list.filter(rule=>complete(kind,rule))}))return false;
-  try{await follow(kind,remove?{...before,enabled:false}:list[index]);}catch(error){note(error.message,true);}
+  try{await follow(kind,remove?{...before,enabled:false}:list[index]);}catch(error){note(()=>why(error),true);}
   renderRules();return true;
  }
  function tagRow(rule,index,number){
   const c=choices||{analysts:[],news:[]},row=el('div','la-rule');
   const who=select('Analyst',c.analysts,rule.analyst,analystLabel,a=>a.agentId),news=select('News source',c.news,rule.news,s=>s.name+where(s),s=>s.agentId);
-  const tags=typed(el('input'),'Rule '+number);tags.type='text';tags.maxLength=400;tags.placeholder=t('Taiwan Stock, FX');tags.value=(rule.tags||[]).join(', ');
+  const tags=typed(el('input'),'Rule '+number,'tags:'+rule.id);tags.type='text';tags.maxLength=400;tags.placeholder=t('Taiwan Stock, FX');tags.value=(rule.tags||[]).join(', ');
   const every=el('select');for(const [v,label] of EVERY)every.append(option(t(label),v));every.value=String(rule.every_minutes||60);
   const auto=el('input');auto.type='checkbox';auto.checked=!!rule.enabled;
   const now=runButton('tag',rule),drop=btn('Remove');
   who.onchange=()=>{const a=c.analysts.find(x=>x.agentId===who.value);if(a)change('tag',index,{analyst:keep(a,['agentId','name','local'])});};
   news.onchange=()=>{const s=c.news.find(x=>x.agentId===news.value);if(s)change('tag',index,{news:keep(s,['agentId','name','local','modelRef'])});};
   tags.onchange=()=>{const list=[...new Set(tags.value.split(/[,，、]+/).map(s=>s.trim()).filter(Boolean))];
-   if(list.length>MAX_TAGS||list.some(s=>!TAG.test(s))){note(t('Tags are 1 to 12 words of up to 30 letters, digits, spaces, dots or dashes.'),true);return;}
+   if(list.length>MAX_TAGS||list.some(s=>!TAG.test(s))){refused.add('tags:'+rule.id);note(()=>t('Tags are 1 to 12 words of up to 30 letters, digits, spaces, dots or dashes.'),true);return;}
    change('tag',index,{tags:list});};
   // The named lists this rule finds members of, ticked by name.
   const pick=el('span','la-lists');pick.hidden=!keptLists().length;
@@ -249,19 +267,19 @@ function mount(root,bridge){
   // A stock rule whose list is removed waits as a draft until another list is chosen; its automatic run stops.
   if(remove)changes.stock_rules=(values.stock_rules||[]).filter(r=>complete('stock',r));
   if(!await save(changes))return false;
-  for(const rule of values.tagging_rules||[])if((rule.lists||[]).includes(before.id)||remove)try{await follow('tag',rule);}catch(error){note(error.message,true);}
-  for(const rule of values.stock_rules||[])if(rule.list===before.id)try{await follow('stock',rule);}catch(error){note(error.message,true);}
+  for(const rule of values.tagging_rules||[])if((rule.lists||[]).includes(before.id)||remove)try{await follow('tag',rule);}catch(error){note(()=>why(error),true);}
+  for(const rule of values.stock_rules||[])if(rule.list===before.id)try{await follow('stock',rule);}catch(error){note(()=>why(error),true);}
   renderRules();return true;
  }
  const listStatus=l=>{const c=checked[l.id];if(!c)return '';if(c.status!=='ready')return said(c.reason||'');
   return t('{0} entries',String(c.entries).replace(/\B(?=(\d{3})+(?!\d))/g,','))+(c.fetched_at?' · '+t('read {0}',fmt(c.fetched_at)):'')+((c.notes||[]).length?' — '+c.notes[0]:'');};
  async function checkList(l,button,raise=false){
-  if(!TAG.test(l.name||'')){note(t('A list name is up to 30 letters, digits, spaces, dots or dashes.'),true);if(raise)throw Error(status.textContent);return null;}
+  if(!TAG.test(l.name||'')){note(()=>t('A list name is up to 30 letters, digits, spaces, dots or dashes.'),true);if(raise)throw Error(status.textContent);return null;}
   if(button){checking.add(l.id);button.disabled=true;}note(t('Checking…'));
   let found=null,failure=null;
   try{found=await call('analyst_list_check',{list:l});checked[l.id]=found;for(const s of found.sources||[])columns[s.url]=s.columns||[];
-   note(found.status==='ready'?l.name+': '+listStatus(l):said(found.reason||''),found.status!=='ready');}
-  catch(error){failure=error;note(error.message,true);}finally{if(button)checking.delete(l.id);}
+   note(()=>found.status==='ready'?l.name+': '+listStatus(l):said(found.reason||''),found.status!=='ready');}
+  catch(error){failure=error;note(()=>why(error),true);}finally{if(button)checking.delete(l.id);}
   if(!disposed)renderRules();
   if(failure&&raise)throw failure;
   return found;
@@ -278,7 +296,7 @@ function mount(root,bridge){
   for(const c of [...(columns[url]||[]),...(current&&!(columns[url]||[]).includes(current)?[current]:[])])n.append(option(c,c));n.value=current||'';return n;
  }
  function sourceRow(l,index,source,si){
-  const item=l.name||'A new list',row=el('div','la-rule la-source'),url=typed(el('input'),item),suffix=typed(el('input'),item);
+  const item=l.name||'A new list',row=el('div','la-rule la-source'),url=typed(el('input'),item,'url:'+l.id+':'+si),suffix=typed(el('input'),item,'suffix:'+l.id+':'+si);
   url.type='url';url.maxLength=500;url.placeholder='https://';url.value=source.url||'';
   suffix.type='text';suffix.maxLength=8;suffix.placeholder='.TW';suffix.value=source.suffix||'';
   const code=columnSelect('Code column',source.url,source.code),name=columnSelect('Name column',source.url,source.name);
@@ -286,7 +304,7 @@ function mount(root,bridge){
   const drop=btn('Remove source');
   const put=patch=>{const sources=[...(l.sources||[])];sources[si]={...sources[si],...patch};
    for(const k of Object.keys(sources[si]))if(sources[si][k]===''||(Array.isArray(sources[si][k])&&!sources[si][k].length))delete sources[si][k];changeList(index,{sources});};
-  url.onchange=()=>put({url:url.value.trim()});suffix.onchange=()=>{if(/^[.A-Za-z0-9-]*$/.test(suffix.value))put({suffix:suffix.value});};
+  url.onchange=()=>put({url:url.value.trim()});suffix.onchange=()=>{if(/^[.A-Za-z0-9-]*$/.test(suffix.value))put({suffix:suffix.value});else refused.add('suffix:'+l.id+':'+si);};
   code.onchange=()=>put({code:code.value});name.onchange=()=>put({name:name.value});
   for(const o of other)o.onchange=()=>put({aliases:[...new Set(other.map(x=>x.value).filter(Boolean))]});
   drop.onclick=()=>changeList(index,{sources:(l.sources||[]).filter((_,k)=>k!==si)});
@@ -297,11 +315,11 @@ function mount(root,bridge){
  }
  function listRow(l,index){
   const box=el('div','la-list'),row=el('div','la-rule');
-  const name=typed(el('input'),l.name||'A new list');name.type='text';name.maxLength=30;name.value=l.name||'';name.placeholder=t('Taiwan Stock');
+  const name=typed(el('input'),l.name||'A new list','name:'+l.id);name.type='text';name.maxLength=30;name.value=l.name||'';name.placeholder=t('Taiwan Stock');
   const kind=el('select');kind.append(option(t('Typed in (static)'),'static'),option(t('Read from URLs (dynamic)'),'dynamic'));kind.value=l.kind||'static';
   const every=el('select');for(const [v,label] of REFRESH)every.append(option(t(label),v));every.value=String(l.refresh_hours||24);
   const status=el('span','la-hint',listStatus(l)),check=btn('Check'),edit=btn(editing.has(l.id)?'Done':'Edit'),drop=btn('Remove');
-  name.onchange=()=>{if(!TAG.test(name.value.trim())){note(t('A list name is up to 30 letters, digits, spaces, dots or dashes.'),true);return;}changeList(index,{name:name.value.trim()});};
+  name.onchange=()=>{if(!TAG.test(name.value.trim())){refused.add('name:'+l.id);note(()=>t('A list name is up to 30 letters, digits, spaces, dots or dashes.'),true);return;}changeList(index,{name:name.value.trim()});};
   kind.onchange=()=>changeList(index,kind.value==='dynamic'?{kind:'dynamic',entries:undefined,sources:l.sources||[{url:''}],refresh_hours:l.refresh_hours||24}:{kind:'static',sources:undefined,refresh_hours:undefined,entries:l.entries||[]});
   every.onchange=()=>changeList(index,{refresh_hours:Number(every.value)});
   check.disabled=checking.has(l.id);check.onclick=()=>checkList(clean(l),check);
@@ -315,7 +333,7 @@ function mount(root,bridge){
     (l.sources||[]).forEach((source,si)=>editor.append(sourceRow(l,index,source,si)));
     const more=btn('Add source');more.disabled=(l.sources||[]).length>=MAX_SOURCES;more.onclick=()=>changeList(index,{sources:[...(l.sources||[]),{url:''}]});editor.append(more);
    }else{
-    const area=typed(el('textarea'),l.name||'A new list');area.rows=6;area.value=lines(l);area.placeholder='2330, 台積電, TSMC\nUSD, 美元, US dollar';
+    const area=typed(el('textarea'),l.name||'A new list','entries:'+l.id);area.rows=6;area.value=lines(l);area.placeholder='2330, 台積電, TSMC\nUSD, 美元, US dollar';
     area.onchange=()=>changeList(index,{entries:parseLines(area.value)});editor.append(field('Entries',area,'la-entries'),el('p','la-hint',t('One per line: code, name, other names. A line with one value is a name.')));
    }
    box.append(editor);
@@ -333,7 +351,7 @@ function mount(root,bridge){
   const l={...JSON.parse(JSON.stringify(p.list)),id:newId()};values.named_lists=[...(values.named_lists||[]),l];
   await changeList(values.named_lists.length-1,{});await checkList(l);};
  function renderRules(){
-  typing.clear();  // the fields drawn before are gone
+  typing.clear();fields.clear();refused.clear();  // the fields drawn before are gone
   listList.replaceChildren(...(values.named_lists||[]).map(listRow));addList.disabled=(values.named_lists||[]).length>=MAX_LISTS;
   presets.replaceChildren(option(t('Add from preset…'),''),...(choices?.presets||[]).map(p=>option(p.title?.[language]||p.title?.en||p.id,p.id)));presets.hidden=!(choices?.presets||[]).length;
   const ROW={tag:tagRow,sent:sentRow,stock:stockRow};
@@ -391,13 +409,13 @@ function mount(root,bridge){
   return result.tag+': '+parts.join(' · ')+(bad?' — '+said(bad.reason):'');
  }
  async function runOnce(kind,rule,button,raise=false){
-  if(!ready(kind,rule)){note(t(kind==='tag'?'Choose an analyst, news and tags or lists, and an AssetStorage.':kind==='stock'?'Choose an analyst and a list, and an AssetStorage.':'Choose an analyst and a tag, and an AssetStorage.'),true);if(raise)throw Error(status.textContent);return null;}
+  if(!ready(kind,rule)){note(()=>t(kind==='tag'?'Choose an analyst, news and tags or lists, and an AssetStorage.':kind==='stock'?'Choose an analyst and a list, and an AssetStorage.':'Choose an analyst and a tag, and an AssetStorage.'),true);if(raise)throw Error(status.textContent);return null;}
   const key=runKey(kind,rule);if(button){running.add(key);button.disabled=true;}note(t('Running…'));
-  try{const result=await call(OPERATION[kind],runInput(kind,rule).parameters);if(!disposed){note(summary(kind,result));await history();}return result;}
-  catch(error){if(!disposed)note(error.message,true);if(raise)throw error;return null;}
+  try{const result=await call(OPERATION[kind],runInput(kind,rule).parameters);if(!disposed){note(()=>summary(kind,result));await history();}return result;}
+  catch(error){if(!disposed)note(()=>why(error),true);if(raise)throw error;return null;}
   finally{if(button){running.delete(key);const drawn=!disposed&&ruleList.querySelector('[data-run="'+key+'"]');if(drawn)drawn.disabled=false;}}
  }
- const fmt=value=>{try{return new Intl.DateTimeFormat(context.locale||undefined,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(value).getTime());}catch{return String(value||'');}};
+ const fmt=value=>{try{return new Intl.DateTimeFormat(locale||undefined,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(value).getTime());}catch{return String(value||'');}};
  const tone=score=>score==null?'la-none':score>=20?'la-up':score<=-20?'la-down':'la-flat';
  function renderTable(){
   // The latest tagging runs: each opens to show its items, their tags and the list members found in them.
@@ -415,9 +433,7 @@ function mount(root,bridge){
  }
  async function open(row){
   selected=row.asset_id;renderTable();detail.hidden=false;detail.replaceChildren(el('p','la-status',t('Loading…')));
-  try{
-   const found=(await call('analyst_detail',{store:values.store,asset_id:row.asset_id})).record;
-   if(disposed||selected!==row.asset_id)return;
+  const draw=found=>{
    const close=btn('Close');close.onclick=()=>{selected='';detail.hidden=true;renderTable();};
    if(String(found.schema||'').startsWith('attas.analyst.stock-sentiments')){
     const items=found.items||[],list=el('ol','la-articles'),head=el('div','la-detail-head');
@@ -441,13 +457,18 @@ function mount(root,bridge){
    detail.replaceChildren(head,el('p','la-meta',[found.analyst?.name,t(sentiment.label||'unknown'),sentiment.score==null?'—':String(sentiment.score)].filter(Boolean).join(' · ')),
     el('p','la-body',found.comment||''),el('h4','',t('Articles')+' ('+(found.items||[]).length+')'),list);
    return found;
-  }catch(error){if(!disposed)detail.replaceChildren(el('p','la-status la-error',error.message));return null;}
+  };
+  try{
+   const found=(await call('analyst_detail',{store:values.store,asset_id:row.asset_id})).record;
+   if(disposed||selected!==row.asset_id)return;
+   opened=()=>draw(found);return opened();
+  }catch(error){if(!disposed){opened=()=>detail.replaceChildren(el('p','la-status la-error',why(error)));opened();}return null;}
  }
  // `raise`: an AI app's refresh gets the error back as well as the note.
  async function history(raise=false){
   if(!values.store){rows=[];tagging=[];scored=[];renderTable();return;}
   try{const found=await call('analyst_history',{store:values.store,limit:50});rows=found.rows||[];tagging=found.tagging||[];scored=found.stock||[];}
-  catch(error){note(error.message,true);if(raise){if(!disposed)renderTable();throw error;}}
+  catch(error){note(()=>why(error),true);if(raise){if(!disposed)renderTable();throw error;}}
   if(!disposed)renderTable();
  }
  refresh.onclick=()=>history();
@@ -458,17 +479,29 @@ function mount(root,bridge){
     sentiment_rules:Array.isArray(saved.sentiment_rules)?saved.sentiment_rules:[],stock_rules:Array.isArray(saved.stock_rules)?saved.stock_rules:[],
     ...(saved.store?{store:saved.store}:{})};}
   catch{values={named_lists:[],tagging_rules:[],sentiment_rules:[],stock_rules:[]};}
-  if(outdated)note(t('This Analyst Sentiment is an older copy without rules. In New Data Browser, select Analyst Sentiment, click 更新 and open a new one.'),true);
+  if(outdated)note(()=>t('This Analyst Sentiment is an older copy without rules. In New Data Browser, select Analyst Sentiment, click 更新 and open a new one.'),true);
   rulesPanel.hidden=values.sentiment_rules.length>0||values.stock_rules.length>0;renderRules();renderTable();if(!outdated)note(t('Loading…'));
-  try{choices=await call('analyst_choices',{});if(!outdated)note('');}catch(error){choices={analysts:[],news:[],stores:[],failed:true};note(error.message,true);}
+  try{choices=await call('analyst_choices',{});if(!outdated)note('');}catch(error){choices={analysts:[],news:[],stores:[],failed:true};note(()=>why(error),true);}
   if(disposed)return;
   if(!choices.failed&&!outdated){const missing=[!choices.analysts.length&&'No analyst is available to this Terminal.',!choices.news.length&&'No news source offers a news feed.',
    !choices.stores.length&&'No AssetStorage is available. Install Local AssetStorage in Retis MAS Manager, or use the site\'s.'].filter(Boolean);
-   if(missing.length)note(missing.map(m=>t(m)).join(' '),true);}
+   if(missing.length)note(()=>missing.map(m=>t(m)).join(' '),true);}
   if(typeof bridge.runs==='function'){try{runs=((await bridge.runs())?.runs||[]).filter(r=>/^(tag|sent|stock)-/.test(r.key||''));}catch{runs=[];}}
   renderRules();await history();
  }
- const starting=start();
+ // The Terminal's new language, on the page as it is: nothing is asked again, and what is being typed, a call or a run
+ // under way is waited for, since drawing the rules again would cut it off. A text the view refused goes back in its field.
+ function speak(){
+  later=null;if(languageOf(wanted)===language)return;
+  if(asking||typing.size){later=setTimeout(speak,1000);return;}
+  locale=wanted;language=languageOf(locale);
+  const left=[...fields].map(([key,field])=>[key,field.scrollTop,refused.has(key)?field.value:null]),places=[table,detail].map(node=>[node,node.scrollTop]);
+  for(const again of once)again();
+  renderRules();renderTable();if(!detail.hidden)opened();status.textContent=noted();
+  for(const [key,top,text] of left){const drawn=fields.get(key);if(!drawn)continue;if(text!==null){drawn.value=text;refused.add(key);}drawn.scrollTop=top;}
+  for(const [node,top] of places)node.scrollTop=top;
+ }
+ const starting=under(start);
  // --- What an AI app may ask (release.py VIEW_ACTIONS) ----------------------------------------------------------------
  // Each action takes the steps a click takes, through the same functions, so the window shows the outcome and the
  // Terminal keeps the rules as it always does. Items are named as people name them: a list by its name; an analyst, news

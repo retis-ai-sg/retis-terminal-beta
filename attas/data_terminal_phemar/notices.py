@@ -271,7 +271,7 @@ def install_notice_routes(app, principal, store, network):
     """The inbox's routes for this Terminal window's account."""
     asked = {}  # account -> when it last asked its programs
     late = {}   # account -> its ask of the Plaza's agents, when that took longer than SITE_WAIT
-    said = {}   # account -> (title, when) of its last Terminal notice
+    said = {}   # account -> (title, body, when) of its last Terminal notice
 
     async def owner(request):
         user = await principal(request)
@@ -294,20 +294,20 @@ def install_notice_routes(app, principal, store, network):
 
     @app.post('/api/notices')
     async def add(request: Request):
-        """One of the Terminal's own notices (what its short pop-ups say), kept beside the agents' ones. It was on screen
-        when it was said, so it is kept as read; only agents' notices wait unread."""
+        """One of the Terminal's own notices (what its short pop-ups say, and any detail), kept beside the agents' ones.
+        It was on screen when it was said, so it is kept as read; only agents' notices wait unread."""
         account, value = await owner(request), await body(request)
-        title = contract.words(value.get('title'), 1, 200)
-        if not title or set(value) - {'title', 'level'}:
+        title, detail = contract.words(value.get('title'), 1, 200), contract.words(value.get('body', ''), 0, contract.BODY_CHARS)
+        if not title or detail is None or set(value) - {'title', 'body', 'level'}:
             raise HTTPException(422, 'A Terminal notice is a short line of text.')
         now = time.time()
         last = said.get(account)
-        if last and last[0] == title and now - last[1] < SAME_NOTICE:
+        if last and last[:2] == (title, detail) and now - last[2] < SAME_NOTICE:
             return {'added': False}
-        said[account] = (title, now)
+        said[account] = (title, detail, now)
         level = value.get('level') if value.get('level') in contract.LEVELS else 'info'
-        identity = hashlib.sha256(f'{title}\n{now}'.encode()).hexdigest()[:32]
-        keep(store, account, TERMINAL, 'Retis Terminal', {'id': identity, 'title': title, 'body': '', 'level': level, 'at': now}, now, read=True)
+        identity = hashlib.sha256(f'{title}\n{detail}\n{now}'.encode()).hexdigest()[:32]
+        keep(store, account, TERMINAL, 'Retis Terminal', {'id': identity, 'title': title, 'body': detail, 'level': level, 'at': now}, now, read=True)
         return {'added': True}
 
     @app.post('/api/notices/collect')

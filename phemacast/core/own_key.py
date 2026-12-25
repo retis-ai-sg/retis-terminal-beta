@@ -406,10 +406,20 @@ def publishes(agent, pulse):
 async def data_consultants(network, token, pulse):
     """Every Data Consultant Plaza trusts for this account that publishes `pulse`, in a stable order; all are in use at
     once. Plaza's trust decides, never the directory listing alone; each pulse call checks it with Plaza again. One
-    narrowed search of the agents Plaza trusts that offer `pulse`, in its pulse view."""
-    rows = await network.trusted_agents(token, pulse=pulse, view='pulse', local=False)
-    return sorted((agent for agent in rows if agent.get('_plazaTrusted') is True and publishes(agent, pulse)),
-                  key=lambda agent: (str(agent.get('name') or '').casefold(), str(agent.get('id') or '')))
+    narrowed search of the agents Plaza trusts that offer `pulse`, in its pulse view.
+
+    A caller without Plaza (a Terminal started local-only) uses instead the Data Consultants running on this computer
+    that publish `pulse`: being on this computer is their trust (AGENTS.md, local resources), and each call checks that
+    the program still runs here. Never one another computer shares, paired or through Pipeline. A caller with Plaza
+    never uses one on this computer."""
+    if getattr(network, 'local_only', False) is True:
+        rows = await network.trusted_agents(token, pulse=pulse, view='pulse', local=True)
+        kept = [agent for agent in rows if agent.get('localId') and not agent.get('paired') and not agent.get('relay')
+                and publishes(agent, pulse)]
+    else:
+        rows = await network.trusted_agents(token, pulse=pulse, view='pulse', local=False)
+        kept = [agent for agent in rows if agent.get('_plazaTrusted') is True and publishes(agent, pulse)]
+    return sorted(kept, key=lambda agent: (str(agent.get('name') or '').casefold(), str(agent.get('id') or '')))
 
 
 async def consultant_mappings(network, token):
@@ -417,7 +427,8 @@ async def consultant_mappings(network, token):
     cannot answer is left out; the others still serve."""
     consultants = await data_consultants(network, token, MAPPINGS_PULSE)
     if not consultants:
-        raise HTTPException(409, 'No Data Consultant publishes how vendor data maps to models. Your key was not sent anywhere.')
+        here = ' on this computer' if getattr(network, 'local_only', False) is True else ''
+        raise HTTPException(409, f'No Data Consultant{here} publishes how vendor data maps to models. Your key was not sent anywhere.')
     answers = []
     for consultant in consultants:
         hit = MAPPINGS.get(consultant['id'])

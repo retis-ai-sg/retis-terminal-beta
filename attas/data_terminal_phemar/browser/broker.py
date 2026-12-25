@@ -85,7 +85,9 @@ class NetworkBroker:
             if not getattr(self, 'native_trust', None): return None
             await self.native_trust.apply(user, child.phema, force=True)
             child.user['_nativeTrust'] = user.get('_nativeTrust')
-            return user.get('_nativeTrust')
+            waiting = {key: user[key] for key in (*WAIT_MARKS, '_nativeTrustNames') if user.get(key)}
+            # No proof, but no 'no' either: the page records what it waits for, not that it needs approval (content.py).
+            return user.get('_nativeTrust') or ({'waiting': waiting} if waiting else None)
         if method == 'directory':
             # One narrowed lookup, never Plaza's whole directory: only these options, as Network.directory takes them.
             return await self.network.directory(user['token'], **directory_options(args))

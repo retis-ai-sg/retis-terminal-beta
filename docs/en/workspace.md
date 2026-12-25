@@ -96,6 +96,7 @@ The **▣** button (**Phema content**) on a window opens the page's content.
 
 - **Default sources:** one list per kind of data the page reads: **Automatic**, or a source you choose. **Show source on blocks** shows each block's source.
 - In **Phema Edit**, **Default sources…** sets the same lists, and each block has its own source menu, starting with **Phema default**.
+- **Save Phema**, in Phema Edit, keeps the page you changed in this Terminal under a name. **Change layout** and **New Data Browser** open it again. If the original page opens without asking you, so does one where you only moved, resized, renamed or removed blocks. Anything new in it still asks.
 - Outside Phema Edit, drag the border between two panels to resize them, or double-click it to hide or show a panel.
 
 ## Workspace history

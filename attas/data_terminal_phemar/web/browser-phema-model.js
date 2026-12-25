@@ -29,6 +29,25 @@ export function updateDisplay(entry,id,{title,template,position,tabId}){
  if(position&&JSON.stringify(moved.design.layout.children.find(n=>n.id===id)?.position)!==JSON.stringify(position))throw new Error('Component overlaps another block or is outside the grid.');
  const normalized=normalizeLayoutEntry(moved);if(!normalized)throw new Error('Invalid component configuration.');return normalized;
 }
+// The references the remaining blocks call: a block's own (referenceId), the ones an agent view declares in its media
+// (phemacast:composition-references) and the ones a control binds ({"$result": …}). An agent view names its reference
+// only in its media, so removing one block used to drop every view's reference too.
+const VIEW_BINDINGS='phemacast:composition-references';
+function calledReferences(nodes){
+ const called=new Set();
+ const bound=(value,depth=0)=>{
+  if(depth>12||!value||typeof value!=='object')return;
+  if(!Array.isArray(value)&&Object.hasOwn(value,'$result')){const ref=value.$result,id=typeof ref==='string'?ref:ref?.reference;if(typeof id==='string')called.add(id);return;}
+  for(const child of Object.values(value))bound(child,depth+1);
+ };
+ for(const node of nodes){
+  if(node.referenceId)called.add(node.referenceId);
+  const bindings=node.media?.extensions?.[VIEW_BINDINGS]?.bindings;
+  for(const row of Array.isArray(bindings)?bindings:[])if(typeof row?.id==='string')called.add(row.id);
+  bound(node.media);
+ }
+ return called;
+}
 export function deleteComponent(entry,id){
  const next=toComposableEntry(entry),removed=next.design.layout.children.find(n=>n.id===id);
  if(!removed)throw new Error('Unknown component.');
@@ -36,7 +55,7 @@ export function deleteComponent(entry,id){
  for(const rid of [removed.requirementId,...(removed.supplementalRequirementIds||[])].filter(Boolean)){
   if(!used.some(n=>n.requirementId===rid||n.supplementalRequirementIds?.includes(rid))&&!next.design.dataRequirements.some(r=>r.id!==rid&&r.dependsOn===rid))next.design.dataRequirements=next.design.dataRequirements.filter(r=>r.id!==rid);
  }
- if(next.composition){next.composition.references=(next.composition.references||[]).filter(r=>used.some(n=>n.referenceId===r.id));next.composition.components=(next.composition.components||[]).filter(c=>used.some(n=>n.componentId===c.id));}
+ if(next.composition){const called=calledReferences(used);next.composition.references=(next.composition.references||[]).filter(r=>called.has(r.id));next.composition.components=(next.composition.components||[]).filter(c=>used.some(n=>n.componentId===c.id));}
  const normalized=normalizeLayoutEntry(next);if(!normalized)throw new Error('A Phema needs at least one component.');return normalized;
 }
 export function updateTabs(entry,position,titles){
@@ -48,3 +67,5 @@ export function updateTabs(entry,position,titles){
  const normalized=normalizeLayoutEntry(moved);if(!normalized)throw new Error('Invalid component configuration.');return normalized;
 }
 export function browserSettings(b){return Object.fromEntries(['fieldBindings','refreshOverrides','contentOverrides','instrumentOverrides','parameterValues','range','layoutTabs','uiLanguage'].map(k=>[k,b[k]??(k==='range'?'1M':k==='uiLanguage'?null:{})]));}
+/** What a page saved from Phema Edit keeps beside its Phema: its settings, less the window's own language (phema_library.py SETTINGS). */
+export function keptSettings(b){const {uiLanguage,...kept}=browserSettings(b);return kept;}

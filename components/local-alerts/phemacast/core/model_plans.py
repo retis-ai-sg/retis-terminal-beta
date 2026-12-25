@@ -13,6 +13,11 @@ A call with a `page` may have more rows than one reply holds: a vendor that answ
 rest. When a reply is full, next_page gives the call that continues it, moved to the time of the last row it got
 (its `moves` argument), and carrying the rows the two calls share at that time (`overlap`) so call_rows leaves them
 out. A caller runs it like any planned call and asks again until next_page answers None.
+
+Several calls may make one request: a vendor's whole-market table answers each listing asked for. MAX_CALLS counts the
+requests; whoever makes the calls may make each request once (request_key). A mapped name that starts with `$` is a value
+the plan only computes with (`derived`, once the rows are joined), such as a company's shares times its close; it never
+leaves with a row.
 """
 from __future__ import annotations
 
@@ -24,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from prompits.core.capabilities import digest
-from prompits.core.pulse_mapping import execute_mapping, read_rows
+from prompits.core.pulse_mapping import execute_mapping, path_value, read_rows
 
 from .csv_reply import rows as csv_rows
 from .data_requests import MODEL_DATA
@@ -34,6 +39,8 @@ PLAN_PULSE = 'data_model_plan'
 PLAN_SCHEMA = 'phemacast:model-plan/1'
 FETCH_PULSE = 'data_fetch'
 MAX_CALLS = 48
+MAX_INSTRUMENTS = 12  # listings one plan is asked for
+MAX_PLANNED = 12 * 7  # calls a plan may list, repeats of a request included: 12 instruments, a route's own call and six parts
 MAX_OVERLAP = 2000  # rows two pages may share at one moment; more and the vendor's page cannot move past them
 DECODERS: Dict[str, Callable[[Any], List[Dict[str, Any]]]] = {'csv': csv_rows, 'sdmx-json': sdmx_rows}
 
@@ -82,6 +89,11 @@ def answered(entry: Any) -> Any:
     return payload
 
 
+def request_key(call: Mapping[str, Any]) -> str:
+    """What a call asks the vendor: calls with one key get one reply."""
+    return json.dumps([call['endpointId'], dict(call['parameters'])], sort_keys=True, ensure_ascii=False, default=str)
+
+
 def plan_of(entry: Any) -> Dict[str, Any]:
     """The plan in a supplied planner answer; ValueError with the planner's reason when it could not plan."""
     plan = answered(entry)
@@ -90,13 +102,17 @@ def plan_of(entry: Any) -> Dict[str, Any]:
     if plan.get('error'):
         raise ValueError(str(plan['error'])[:300])
     calls, mappings = plan.get('calls'), plan.get('mappings')
-    if (plan.get('schema') != PLAN_SCHEMA or not isinstance(calls, list) or not 1 <= len(calls) <= MAX_CALLS
+    if calls == [] and plan.get('notes'):  # nothing to ask the vendor for; the notes say why
+        raise ValueError('; '.join(str(note.get('note') or '') for note in plan['notes'] if isinstance(note, Mapping))[:300])
+    if (plan.get('schema') != PLAN_SCHEMA or not isinstance(calls, list) or not 1 <= len(calls) <= MAX_PLANNED
             or not isinstance(mappings, Mapping) or not isinstance(plan.get('agentId'), str)):
         raise ValueError('The planner answered with a plan this caller cannot read.')
     for call in calls:
         if (not isinstance(call, Mapping) or not isinstance(call.get('id'), str) or not isinstance(call.get('endpointId'), str)
                 or not isinstance(call.get('parameters'), Mapping) or call.get('mapping') not in mappings):
             raise ValueError('The planner answered with a call this caller cannot read.')
+    if len({request_key(call) for call in calls}) > MAX_CALLS:
+        raise ValueError('The planner answered with a plan this caller cannot read.')
     return dict(plan)
 
 
@@ -138,13 +154,16 @@ def _decoded(plan: Mapping[str, Any], call: Mapping[str, Any], entry: Any) -> Tu
 
 def _context(call: Mapping[str, Any]) -> Dict[str, Any]:
     # The mapping reads the call's vendor parameters, the canonical instrument and the instrument's vendor value
-    # (`symbol`), which a whole-market endpoint (one taking no instrument) is never sent but a mapping filters on.
-    return {**dict(call['parameters']), 'instrument': call.get('instrument'),
+    # (`symbol`), which a whole-market endpoint (one taking no instrument) is never sent but a mapping filters on, and
+    # what the plan has it read of the request itself (`reads`), such as how a ranking is ordered. `retrievedAt` is when
+    # the reply is read, for a vendor whose reply never says when it was true.
+    return {'retrievedAt': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
+            **dict(call['parameters']), **copy.deepcopy(dict(call.get('reads') or {})), 'instrument': call.get('instrument'),
             **({'symbol': call['symbol']} if isinstance(call.get('symbol'), str) else {})}
 
 
 def _row_key(row: Mapping[str, Any]) -> str:
-    return json.dumps(row, sort_keys=True, ensure_ascii=False, default=str)
+    return json.dumps({name: value for name, value in row.items() if name != VENDOR_ROW}, sort_keys=True, ensure_ascii=False, default=str)
 
 
 def _without(found: List[Dict[str, Any]], overlap: Any) -> List[Dict[str, Any]]:
@@ -162,11 +181,72 @@ def _without(found: List[Dict[str, Any]], overlap: Any) -> List[Dict[str, Any]]:
     return kept
 
 
-def call_rows(plan: Mapping[str, Any], call: Mapping[str, Any], entry: Any) -> Dict[str, Any]:
+# Where a canonical row carries the vendor's own row, until its reader puts the two together. No model has such a field.
+VENDOR_ROW = '$vendor'
+
+
+def is_helper(name: str) -> bool:
+    """Whether a mapped name is a value the plan only computes with, never a field of the model."""
+    return name.startswith('$') and name != VENDOR_ROW
+
+
+def _entries(data: Any, rule: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    found = path_value(data, rule['in'])
+    return [entry for entry in found if isinstance(entry, Mapping)] if isinstance(found, list) else []
+
+
+def _tagged(rule: Mapping[str, Any], output: Dict[str, Any], call: Mapping[str, Any], data: Any) -> Dict[str, Any]:
+    """The rows of a search's reply that name the listing asked for in their tags (`tagged`), each tag once. A search
+    asked again by the issuer's name also keeps a row that names another listing the reply gives for the same issuer."""
+    named, again = {str(call.get('symbol') or '').upper()}, rule.get('again')
+    if call.get('issuer') is not None and isinstance(again, Mapping):
+        named |= {str(entry.get(again['symbol']) or '').upper() for entry in _entries(data, again)
+                  if entry.get(again['issuer']) == call['issuer']}
+    named.discard('')
+    rows, moved = [], {}
+    for index, row in enumerate(output['rows']):
+        tags = list(dict.fromkeys(tag for tag in row.get(rule['field']) or [] if isinstance(tag, str)))
+        if named & {tag.upper() for tag in tags}:
+            moved[index] = len(rows)
+            rows.append({**row, rule['field']: tags})
+    return {'rows': rows, 'issues': [{**issue, 'row': moved[issue['row']]} for issue in output['issues'] if issue.get('row') in moved]}
+
+
+def _again(rule: Mapping[str, Any], call: Mapping[str, Any], data: Any) -> Optional[Dict[str, Any]]:
+    """The one further search, by the name the vendor gives the listing's issuer, when no row named the listing itself."""
+    again, asked = rule.get('again'), str(call.get('symbol') or '').upper()
+    if not isinstance(again, Mapping) or call.get('issuer') is not None or not asked:
+        return None
+    entry = next((e for e in _entries(data, again) if str(e.get(again['symbol']) or '').upper() == asked), {})
+    name = next((entry[path] for path in again['ask'] if isinstance(entry.get(path), str) and entry[path]), None)
+    if not entry.get(again['issuer']) or name is None:
+        return None
+    return {**copy.deepcopy(dict(call)), 'id': f"{call['id']}.again", 'issuer': entry[again['issuer']],
+            'parameters': {**dict(call['parameters']), again['parameter']: name}}
+
+
+def call_rows(plan: Mapping[str, Any], call: Mapping[str, Any], entry: Any, *, vendor_rows: bool = False) -> Dict[str, Any]:
     """One call's reply as canonical rows (in the vendor's order), with the mapping's issues and digest. A page that
-    continues an earlier one leaves out the rows that page already gave (`overlap`)."""
+    continues an earlier one leaves out the rows that page already gave (`overlap`). With `vendor_rows`, a mapping the
+    planner marks `vendorFields` also gives each row the vendor's own row it was read from, as its VENDOR_ROW. A reply
+    that says it is for another symbol than the call asked for (`match`) is refused, and a search's rows are kept only
+    when their tags name the listing (`tagged`)."""
     data, described = _decoded(plan, call, entry)
-    output = execute_mapping(described['mapping'], data, _context(call))
+    mapping, match = described['mapping'], described.get('match')
+    if isinstance(match, Mapping):
+        got, asked = path_value(data, match.get('path')), call['parameters'].get(match.get('parameter'))
+        if got and str(got).upper() != str(asked).upper():
+            raise ValueError('Returned listing does not match the requested instrument.')
+    kept: Any = ()
+    if vendor_rows and described.get('vendorFields') is True:
+        execution = mapping['execution']
+        mapping = {**mapping, 'execution': {**execution, 'fields': {**execution['fields'], VENDOR_ROW: {'path': ''}}}}
+        kept = execution['rows'].get('keep') or () if isinstance(execution.get('rows'), Mapping) else ()
+    output = execute_mapping(mapping, data, _context(call))
+    if isinstance(described.get('tagged'), Mapping):
+        output = _tagged(described['tagged'], output, call, data)
+    for row in output['rows'] if kept else ():  # what the mapping read from beside the vendor's rows is not in them
+        row[VENDOR_ROW] = {name: value for name, value in row[VENDOR_ROW].items() if name not in kept}
     return {'rows': _without(output['rows'], call.get('overlap')), 'issues': output['issues'],
             'mappingRef': {'id': described.get('id', call['mapping']), 'digest': digest(described['mapping'])}}
 
@@ -193,11 +273,16 @@ def _page_value(boundary: datetime, page: Mapping[str, Any]) -> Tuple[Any, datet
 
 def next_page(plan: Mapping[str, Any], call: Mapping[str, Any], entry: Any,
               found: Optional[List[Mapping[str, Any]]] = None) -> Optional[Dict[str, Any]]:
-    """The call that continues a full reply of a paged call; None when the reply holds every row there is.
+    """The call that continues a full reply of a paged call; None when the reply holds every row there is. A search that
+    named the listing in no row is asked once more, by its issuer's name (`tagged`, `again`).
 
     `found` are the call's canonical rows before any overlap was left out (mapped again when not given). ValueError
     when the reply is full but the page cannot move: every row at one moment, or rows without their times."""
     page = call.get('page')
+    tagged = (plan['mappings'].get(call['mapping']) or {}).get('tagged')
+    if isinstance(tagged, Mapping):
+        found = call_rows(plan, call, entry)['rows'] if found is None else found
+        return None if found else _again(tagged, call, _decoded(plan, call, entry)[0])
     if not isinstance(page, Mapping):
         return None
     data, described = _decoded(plan, call, entry)
@@ -242,22 +327,78 @@ def rows(plan: Mapping[str, Any], answers: Mapping[str, Any], *, prefix: str,
          fields: Optional[List[str]] = None) -> Dict[str, Any]:
     """Map every planned call's reply and join the rows on the plan's key.
 
-    `answers` are the supplied answers by item id (`prefix`-`call id`). Where two calls give one field for the same
-    row, the earlier call's value stands. Returns canonical rows with only the wanted fields (the plan's fields when
-    none are named), the wanted fields no row has, mapping issues and the mappings used."""
+    `answers` are the supplied answers by item id (`prefix`-`call id`); the rest is `join`'s."""
+    outputs = []
+    for call in plan['calls']:
+        identity = f'{prefix}-{call["id"]}'
+        if identity not in answers:
+            raise KeyError(identity)
+        outputs.append((call, call_rows(plan, call, answers[identity])))
+    return join(plan, outputs, fields)
+
+
+def newest_days(found: List[Dict[str, Any]], field: str, count: int) -> List[Dict[str, Any]]:
+    """The rows of each instrument's newest `count` days, by the date its rows' times are written with. Only rows with a
+    time of day count: a vendor that ignores the bar size and answers daily bars has none to give."""
+    timed = [row for row in found if len(str(row.get(field) or '')) > 10]
+    if found and not timed:
+        raise ValueError('Source returned daily bars; the requested intraday interval is unavailable.')
+    days: Dict[Any, set] = {}
+    for row in timed:
+        days.setdefault(row.get('ticker'), set()).add(str(row[field])[:10])
+    newest = {ticker: set(sorted(dates)[-int(count):]) for ticker, dates in days.items()}
+    return [row for row in timed if str(row[field])[:10] in newest[row.get('ticker')]]
+
+
+def _shown(row: Mapping[str, Any], field: str, joined: Mapping[tuple, Mapping[str, Any]]) -> bool:
+    """Whether a joined row of the same instrument already gives this row's value of `field`; numbers to four places."""
+    def plain(value: Any) -> Any:
+        return round(value, 4) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+    return any(other.get('ticker') == row.get('ticker') and other.get(field) is not None and plain(other[field]) == plain(row.get(field))
+               for other in joined.values())
+
+
+def _derive(rules: Mapping[str, Any], found: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Give each joined row the fields the plan computes from its other values (`derived`); the issues met."""
+    output = execute_mapping({'execution': {'kind': 'projection', 'rows': 'items', 'fields': dict(rules)}}, {'items': found})
+    for row, more in zip(found, output['rows']):
+        for name, value in more.items():
+            if row.get(name) is None:
+                row[name] = value
+    return output['issues']
+
+
+def join(plan: Mapping[str, Any], outputs: List[Tuple[Mapping[str, Any], Mapping[str, Any]]],
+         fields: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Join mapped replies, each with its call (`call_rows`), on the plan's key.
+
+    Where two calls give one field for the same row, the earlier call's value stands. A plan for a number of trading days
+    (`sessions`) keeps each instrument's newest ones. A reply whose mapping says `adds` only adds rows of its own: one is
+    left out when a row there already has its key, or shows its value of the field `unless` names. A reply whose mapping
+    says `on` describes what those fields name (a listing's currency, on its ticker): it adds no row, and its values go on
+    every row there with the same ones. A reply that gives a row nothing but helper values (is_helper) adds none. Returns canonical rows with only the wanted fields (the plan's
+    fields when none are named), the wanted fields no row has, mapping issues and the mappings used."""
     key = list((plan.get('join') or {}).get('key') or [])
     sort = (plan.get('join') or {}).get('sort')
     joined: Dict[tuple, Dict[str, Any]] = {}
     loose: List[Dict[str, Any]] = []
     issues: List[Dict[str, Any]] = []
     used: Dict[str, Dict[str, Any]] = {}
-    for call in plan['calls']:
-        identity = f'{prefix}-{call["id"]}'
-        if identity not in answers:
-            raise KeyError(identity)
-        output = call_rows(plan, call, answers[identity])
+    facts: Dict[tuple, Dict[tuple, Dict[str, Any]]] = {}
+    for call, output in outputs:
         used.setdefault(call['mapping'], output['mappingRef'])
         issues.extend({**issue, 'call': call['id']} for issue in output['issues'][:20])
+        described = plan['mappings'].get(call['mapping']) or {}
+        adds = described.get('adds')
+        if described.get('on'):
+            held = facts.setdefault(tuple(described['on']), {})
+            for row in output['rows']:
+                about = held.setdefault(tuple(row.get(name) for name in described['on']), {})
+                about.update({name: value for name, value in row.items() if about.get(name) is None and name != VENDOR_ROW})
+            continue
+        mapped = ((described.get('mapping') or {}).get('execution') or {}).get('fields') or {}
+        # Read for helper values alone: such a reply adds no row, with its values or without them.
+        helps = any(is_helper(name) for name in mapped) and all(name in key or is_helper(name) for name in mapped)
         for row in output['rows']:
             if not key:
                 loose.append(row)
@@ -266,15 +407,29 @@ def rows(plan: Mapping[str, Any], answers: Mapping[str, Any], *, prefix: str,
             if any(value is None for value in identity_key):
                 issues.append({'call': call['id'], 'reason': 'A row without its ' + ', '.join(key) + ' was left out.'})
                 continue
+            if isinstance(adds, Mapping) and (identity_key in joined or _shown(row, str(adds.get('unless')), joined)):
+                continue
+            if identity_key not in joined and (helps or len(row) > len(key) and all(name in key or is_helper(name) for name in row)):
+                continue
             target = joined.setdefault(identity_key, {})
             for name, value in row.items():
-                if target.get(name) is None:
+                if name == VENDOR_ROW:
+                    target[name] = {**value, **target.get(name, {})}
+                elif target.get(name) is None:
                     target[name] = value
     output_rows = list(joined.values()) + loose
+    for on, held in facts.items():
+        for row in output_rows:
+            about = held.get(tuple(row.get(name) for name in on), {})
+            row.update({name: value for name, value in about.items() if row.get(name) is None})
+    if plan.get('derived'):
+        issues.extend({**issue, 'call': plan['calls'][0]['id']} for issue in _derive(plan['derived'], output_rows)[:20])
     if sort:
         output_rows.sort(key=lambda row: (_order(row.get('ticker')), _order(row.get(sort))))
+        if plan.get('sessions'):
+            output_rows = newest_days(output_rows, sort, plan['sessions'])
     wanted = list(dict.fromkeys([*key, *(fields or plan.get('fields') or [])]))
-    output_rows = [{name: row[name] for name in wanted if row.get(name) is not None} for row in output_rows]
+    output_rows = [{name: row[name] for name in (*wanted, VENDOR_ROW) if row.get(name) is not None} for row in output_rows]
     missing = sorted(name for name in wanted if not any(name in row for row in output_rows))
     # A field one instrument's rows never carry, though others' do (a vendor that adjusts some listings only).
     by_instrument: Dict[str, List[str]] = {}

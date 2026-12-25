@@ -24,6 +24,11 @@ have it fix (`fix`: {"id", "key", "text", "texts", "action", "actions", "asked"}
 manager asks the component with `POST <health_path>/fix` and a JSON body {"field", "fix", "rows": [keys], "language"}
 (`ask_fix`), which a component that serves `fix` answers with {"said": [lines]} (Alvin, 2026-12-19: "it should popup a
 dialog to ask user if want to solve now, not just display it").
+
+Its answer may name what the owner has here (a consultant's sessions and forums, the models found), so a web page may
+not read it: every request to this port, a read too, is refused with 403 when it carries an `Origin` header or any
+`Host` but `127.0.0.1:<port>` (a name that resolves here, DNS rebinding), as on a local resource's own port. `probe`
+and `ask_fix` send that `Host` and no `Origin`.
 """
 from __future__ import annotations
 
@@ -174,7 +179,7 @@ async def serve_health(port: int, report: Callable[[], dict], *, path: str = "/h
     now what its settings form lists. With `fix`, `POST <path>/fix` and a JSON body calls `fix(body)` off the event loop
     and answers what it returns (a ValueError's text is a refusal): the owner asked to fix a row of its settings form.
     Anything else gets 404. It listens on loopback only, for the manager on this computer, and keeps the browser guards
-    for the one request that changes something: no `Origin`, `Host: 127.0.0.1:<port>`, a JSON body.
+    on every request, reads too: no `Origin`, `Host: 127.0.0.1:<port>`; `fix` also takes only a JSON body.
     """
     import inspect
     try:
@@ -186,10 +191,11 @@ async def serve_health(port: int, report: Callable[[], dict], *, path: str = "/h
         return (f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n"
                 f"Cache-Control: no-store\r\nConnection: close\r\n\r\n").encode() + body
 
+    refused = answered("403 Forbidden", b'{"error": "Only programs on this computer are accepted."}')
+
     async def fixed(reader: asyncio.StreamReader, headers: dict) -> bytes:
-        kind = headers.get("content-type", "").split(";")[0].strip().lower()
-        if "origin" in headers or headers.get("host") != f"127.0.0.1:{port}" or kind != "application/json":
-            return answered("403 Forbidden", b'{"error": "Only Retis MAS Manager on this computer asks this."}')
+        if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return refused
         try:
             length = int(headers.get("content-length", ""))
         except ValueError:
@@ -221,7 +227,9 @@ async def serve_health(port: int, report: Callable[[], dict], *, path: str = "/h
                 headers[name.strip().lower()] = value.strip()
             parts = line.decode("latin-1").split()
             target = parts[1] if len(parts) >= 2 else ""
-            if len(parts) >= 2 and parts[0] == "GET" and target in (path, path + "?refresh=1"):
+            if "origin" in headers or headers.get("host") != f"127.0.0.1:{port}":
+                reply = refused  # a web page, or a name that resolves here: before the report or a fix runs
+            elif len(parts) >= 2 and parts[0] == "GET" and target in (path, path + "?refresh=1"):
                 again = target != path and takes_refresh
                 try:
                     answer = await (asyncio.to_thread(report, refresh=True) if again else asyncio.to_thread(report))

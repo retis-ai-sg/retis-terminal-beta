@@ -1058,7 +1058,7 @@ export function installPhemaSelector({request,toEntry,workspaceId,text=x=>x,onOp
      const kept=await request('/api/kept-phemas/'+encodeURIComponent(item.saved.id));
      if(closed)return;
      toEntry(kept.phema);
-     await onOpen({phema:kept.phema,sourceMode:'parameters',target:target.value,selectionKey:kept.source?.key||null,...placed});noteOpened(item);dialog.close();
+     await onOpen({phema:kept.phema,...(kept.settings?{settings:kept.settings}:{}),sourceMode:'parameters',target:target.value,selectionKey:kept.source?.key||null,...placed});noteOpened(item);dialog.close();
      return;
     }
     // A snapshot opens the same definition with the symbols it was saved with.

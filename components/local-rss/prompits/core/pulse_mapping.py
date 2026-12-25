@@ -1,8 +1,8 @@
 """Bounded declarative projections and explicitly installed mapping methods.
 
 A projection reads rows from a reply (``execution.rows``, at most 50,000), keeps the rows its ``filter`` allows,
-optionally ``pivot``s them, maps at most 10,000 rows through ``fields`` and finally applies ``order``. Every path may be
-dotted text or a list of literal segments (see ``path_value``)."""
+optionally ``pivot``s them, maps at most 10,000 rows through ``fields``, keeps the mapped rows ``having`` allows and finally
+applies ``order``. Every path may be dotted text or a list of literal segments (see ``path_value``)."""
 from __future__ import annotations
 
 import copy
@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from prompits.core.capabilities import digest, version
 
-OPERATIONS = {"number", "integer", "string", "scale", "enum", "timestamp", "suffix", "multiply", "date"}
+OPERATIONS = {"number", "integer", "string", "scale", "enum", "timestamp", "suffix", "multiply", "date", "round", "text", "time"}
 MAX_ZIP = 100
 MAX_READ = 50_000
 MAX_ROWS = 10_000
@@ -25,12 +25,16 @@ SCALARS = (str, int, float, bool, type(None))
 # A thousands separator also covers its typographic forms: no-break spaces, a right single quote.
 SEPARATORS = {",": (",",), " ": (" ", " ", " "), "'": ("'", "’"), "_": ("_",)}
 UNITS = {"s": 1, "ms": 1000, "us": 1_000_000}
-DATE_FORMATS = ("iso", "compact", "roc")
+DATE_FORMATS = ("iso", "compact", "roc", "roc-month")
 DIRECTIONS = ("ascending", "descending")
 OPERATORS = {"add": (2, 8), "subtract": (2, 2), "multiply": (2, 8), "divide": (2, 2), "negate": (1, 1), "abs": (1, 1)}
 SHAPES = ("zip", "entries", "columns", "tuples", "values", "each", "unpivot")
 ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[Tt ](?:[01]\d|2[0-3]):[0-5]\d(?::(?:[0-5]\d|60)(?:[.,]\d{1,9})?)?"
                       r"(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?)?")
+INPUTS = ("path", "parameter", "constant", "coalesce", "cases", "compute", "join")
+PART = {"path", "parameter", "compute", "number", "missing", "steps"}
+BOUNDS = {"above": lambda value, bound: value > bound, "from": lambda value, bound: value >= bound}
+MAX_WAYS = 1000  # how many ways a condition's pattern may try to fit one value
 ROC_DATE = re.compile(r"(\d{1,3})([/-])(\d{1,2})\2(\d{1,2})")
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -98,26 +102,59 @@ def same(value, allowed):
 
 
 def check_values(condition, message):
+    if "matches" in condition:
+        return check_pattern(condition["matches"])
     values = [condition["equals"]] if "equals" in condition else condition["in"]
     if not isinstance(values, list) or not 1 <= len(values) <= 20 or any(not isinstance(v, SCALARS) for v in values):
         raise ValueError(message)
 
 
+def check_pattern(pattern):
+    """A pattern a whole text value must match, such as "[1-9][0-9]{3}" or "https?://.*": up to 60 characters, with no
+    group or alternative and no unbounded repeat but a last ".*". Its repeats together allow at most MAX_WAYS lengths, so
+    that no value can make it slow."""
+    body = pattern.removesuffix(".*") if isinstance(pattern, str) else ""
+    if (not isinstance(pattern, str) or not 1 <= len(pattern) <= 60 or re.search(r"[()|*+]", body)
+            or re.search(r"\{(?![0-9]{1,2}(,[0-9]{1,2})?\})", body)):
+        raise ValueError("A pattern is up to 60 characters, with short repeats and no groups or alternatives.")
+    ways = 2 ** body.count("?")
+    for low, high in re.findall(r"\{([0-9]+),([0-9]+)\}", body):
+        ways *= max(int(high) - int(low), 0) + 1
+    if ways > MAX_WAYS:
+        raise ValueError("A pattern's repeats leave too many ways to match a value.")
+    try:
+        re.compile(pattern)
+    except re.error:
+        raise ValueError("A condition's pattern cannot be read.") from None
+
+
+def met(value, condition):
+    """Whether a value is the one a condition names ("equals"), one of those it lists ("in") or text its pattern
+    ("matches") covers whole; text over 200 characters matches no pattern."""
+    if "matches" in condition:
+        return isinstance(value, str) and len(value) <= 200 and re.fullmatch(condition["matches"], value) is not None
+    return same(value, [condition["equals"]] if "equals" in condition else condition["in"])
+
+
 def validate_case(case):
-    """A case has an optional condition on a row path or a request parameter, one path or constant, and its own
+    """A case has an optional condition on a row path or a request parameter, one path, constant or join, and its own
     optional steps, applied before the field's."""
-    if (not isinstance(case, dict) or set(case) - {"when", "path", "constant", "steps"}
-            or sum(key in case for key in ("path", "constant")) != 1):
-        raise ValueError("A case declares an optional condition and exactly one path or constant.")
+    if (not isinstance(case, dict) or set(case) - {"when", "path", "constant", "join", "steps"}
+            or sum(key in case for key in ("path", "constant", "join")) != 1):
+        raise ValueError("A case declares an optional condition and exactly one path, constant or join.")
     if "path" in case:
         path_value({}, case["path"])
+    if "join" in case:
+        validate_join(case["join"])
     if "steps" in case:
         validate_steps(case["steps"])
-    when = case.get("when")
-    if when is None:
-        return
-    if (not isinstance(when, dict) or set(when) - {"path", "parameter", "equals", "in"}
-            or sum(key in when for key in ("equals", "in")) != 1):
+    if case.get("when") is not None:
+        validate_when(case["when"])
+
+
+def validate_when(when):
+    if (not isinstance(when, dict) or set(when) - {"path", "parameter", "equals", "in", "matches"}
+            or sum(key in when for key in ("equals", "in", "matches")) != 1):
         raise ValueError("A case condition compares one path with a value or a list of values.")
     if sum(key in when for key in ("path", "parameter")) != 1:
         raise ValueError("A case condition names the data path it tests.")
@@ -129,20 +166,25 @@ def matches(row, when, parameters=None):
     if when is None:
         return True
     value = path_value(row, when["path"]) if "path" in when else path_value(parameters or {}, when["parameter"])
-    return same(value, [when["equals"]] if "equals" in when else when["in"])
+    return met(value, when)
 
 
 def validate_filter(conditions):
-    """A row is kept only when every condition holds: {"path", "equals"} or {"path", "in"} compare strictly, like a
-    case condition; {"path", "parameter"} compares the row value with a request parameter as stripped text, ignoring
-    case (a missing parameter keeps no row)."""
+    """A row is kept only when every condition holds: {"path", "equals"}, {"path", "in"} and {"path", "matches"} compare
+    strictly, like a case condition; {"path", "parameter"} compares the row value with a request parameter as stripped
+    text, ignoring case (a missing parameter keeps no row). A condition with "when", a case condition on a request
+    parameter, is asked only of the requests that meet it."""
     if not isinstance(conditions, list) or not 1 <= len(conditions) <= 4:
         raise ValueError("A row filter lists one to four conditions.")
     for condition in conditions:
-        if (not isinstance(condition, dict) or set(condition) - {"path", "equals", "in", "parameter"}
-                or sum(key in condition for key in ("equals", "in", "parameter")) != 1):
-            raise ValueError("A row filter condition compares one path with a value, a list of values or a request parameter.")
+        if (not isinstance(condition, dict) or set(condition) - {"path", "equals", "in", "matches", "parameter", "when"}
+                or sum(key in condition for key in ("equals", "in", "matches", "parameter")) != 1):
+            raise ValueError("A row filter condition compares one path with a value, a list of values, a pattern or a request parameter.")
         needs_path(condition.get("path"), "A row filter condition names the data path it tests.")
+        if "when" in condition:
+            validate_when(condition["when"])
+            if "parameter" not in condition["when"]:
+                raise ValueError("A row filter condition is asked only for a request parameter's value.")
         if "parameter" in condition:
             needs_path(condition["parameter"], "A row filter condition names the request parameter it compares.")
         else:
@@ -153,13 +195,37 @@ def kept(row, conditions, parameters):
     if not isinstance(row, dict):
         raise ValueError("Mapping rows must be objects.")
     for condition in conditions:
+        if "when" in condition and not matches(row, condition["when"], parameters):
+            continue
         value = path_value(row, condition["path"])
         if "parameter" in condition:
             wanted = path_value(parameters, condition["parameter"])
             if not (isinstance(value, (str, int, float)) and isinstance(wanted, (str, int, float))
                     and str(value).strip().casefold() == str(wanted).strip().casefold()):
                 return False
-        elif not same(value, [condition["equals"]] if "equals" in condition else condition["in"]):
+        elif not met(value, condition):
+            return False
+    return True
+
+
+def validate_having(conditions, fields):
+    """A mapped row is kept only when every condition holds: {"field", "above" | "from": a number, a text (ISO dates
+    compare as text) or {"parameter": p}}. A row without the field, or with a value of the other kind, is left out."""
+    if not isinstance(conditions, list) or not 1 <= len(conditions) <= 4:
+        raise ValueError("Mapped rows are kept by one to four conditions.")
+    for condition in conditions:
+        if (not isinstance(condition, dict) or condition.get("field") not in fields or set(condition) - {"field", *BOUNDS}
+                or sum(key in condition for key in BOUNDS) != 1):
+            raise ValueError("A condition on mapped rows compares one mapped field with one bound.")
+        check_setting(next(condition[key] for key in BOUNDS if key in condition),
+                      lambda v: finite(v) or isinstance(v, str) and 1 <= len(v) <= 40, "A bound is a number, a text or a request parameter.")
+
+
+def within(row, conditions, parameters):
+    for condition in conditions:
+        name = next(key for key in BOUNDS if key in condition)
+        value, bound = row.get(condition["field"]), setting(condition[name], parameters)
+        if not (finite(value) and finite(bound) or isinstance(value, str) and isinstance(bound, str)) or not BOUNDS[name](value, bound):
             return False
     return True
 
@@ -415,14 +481,21 @@ def validate_steps(steps):
             raise ValueError("A multiply step needs a finite non-zero factor.")
         if step["op"] == "date":
             check_date(step)
+        if step["op"] == "round" and not (type(step.get("digits")) is int and 0 <= step["digits"] <= 12):
+            raise ValueError("A round step keeps zero to 12 decimal places.")
+        if step["op"] == "text" and step.get("lines", "keep") not in ("keep", "join"):
+            raise ValueError("A text step keeps its lines or joins them into one.")
 
 
 def check_expr(expr, depth=0):
-    """Return the node count of a computed expression: a number, {"path": p}, {"parameter": p} or [op, expr, ...]."""
+    """Return the node count of a computed expression: a number, {"path": p}, {"parameter": p} or [op, expr, ...]. A path
+    or parameter may name the number that stands for it when it is missing ("else")."""
     if isinstance(expr, dict):
-        if len(expr) != 1 or not set(expr) <= {"path", "parameter"}:
+        if set(expr) - {"path", "parameter", "else"} or sum(key in expr for key in ("path", "parameter")) != 1:
             raise ValueError('A computed operand is {"path": p}, {"parameter": p} or a number.')
-        needs_path(next(iter(expr.values())), "A computed operand names its path.")
+        if "else" in expr and not finite(expr["else"]):
+            raise ValueError("A missing operand counts as a finite number.")
+        needs_path(expr["path"] if "path" in expr else expr["parameter"], "A computed operand names its path.")
         return 1
     if isinstance(expr, list):
         if not expr or not isinstance(expr[0], str) or expr[0] not in OPERATORS:
@@ -436,6 +509,56 @@ def check_expr(expr, depth=0):
     if not finite(expr):
         raise ValueError('A computed operand is {"path": p}, {"parameter": p} or a finite number.')
     return 1
+
+
+def validate_join(parts):
+    """A joined text: two to eight parts, each a literal text or an input of its own ({"path" | "parameter" | "compute",
+    "missing", "number", "steps"}), written one after another. When a part's value is missing, so is the text."""
+    if not isinstance(parts, list) or not 2 <= len(parts) <= 8 or all(isinstance(part, str) for part in parts):
+        raise ValueError("A joined text has two to eight parts, one of them read from the row or the request.")
+    for part in parts:
+        if isinstance(part, str):
+            if not 1 <= len(part) <= 40:
+                raise ValueError("A joined text's literal parts have one to 40 characters.")
+        elif not isinstance(part, dict) or set(part) - PART:
+            raise ValueError("A joined text's part is a literal text, a path, a parameter or a computed value.")
+        else:
+            validate_field(part)
+
+
+def validate_field(field):
+    if sum(key in field for key in INPUTS) != 1:
+        raise ValueError("A field must declare exactly one input.")
+    if "cases" in field:
+        cases = field["cases"]
+        if not isinstance(cases, list) or not 1 <= len(cases) <= 8:
+            raise ValueError("A field selects from one to eight cases.")
+        for case in cases:
+            validate_case(case)
+    if "path" in field:
+        path_value({}, field["path"])
+    if "coalesce" in field:
+        paths = field["coalesce"]
+        if not isinstance(paths, list) or not paths or len(paths) > 8:
+            raise ValueError("Coalescing is limited to eight explicit paths.")
+        for path in paths:
+            path_value({}, path)
+    if "parameter" in field:
+        path_value({}, field["parameter"])
+    if "join" in field:
+        validate_join(field["join"])
+    if "compute" in field and check_expr(field["compute"]) > 16:
+        raise ValueError("A computed field has at most 16 nodes.")
+    if "number" in field:
+        if "compute" not in field or not isinstance(field["number"], dict) or set(field["number"]) - {"thousands", "percent"}:
+            raise ValueError("Number options belong to a computed field and name only thousands and percent.")
+        check_number_options(field["number"])
+    if "missing" in field:
+        markers = field["missing"]
+        if (not isinstance(markers, list) or not 1 <= len(markers) <= 10
+                or any(not isinstance(m, SCALARS) or isinstance(m, str) and len(m) > 200 for m in markers)):
+            raise ValueError("Missing markers are one to ten plain values.")
+    validate_steps(field.get("steps", []))
 
 
 def check_setting(value, ok, message):
@@ -481,40 +604,13 @@ def validate_execution(execution):
     for name, field in fields.items():
         if not isinstance(name, str) or not name or not isinstance(field, dict):
             raise ValueError("Invalid mapping field.")
-        if sum(key in field for key in ("path", "parameter", "constant", "coalesce", "cases", "compute")) != 1:
-            raise ValueError("A field must declare exactly one input.")
-        if "cases" in field:
-            cases = field["cases"]
-            if not isinstance(cases, list) or not 1 <= len(cases) <= 8:
-                raise ValueError("A field selects from one to eight cases.")
-            for case in cases:
-                validate_case(case)
-        if "path" in field:
-            path_value({}, field["path"])
-        if "coalesce" in field:
-            paths = field["coalesce"]
-            if not isinstance(paths, list) or not paths or len(paths) > 8:
-                raise ValueError("Coalescing is limited to eight explicit paths.")
-            for path in paths:
-                path_value({}, path)
-        if "parameter" in field:
-            path_value({}, field["parameter"])
-        if "compute" in field and check_expr(field["compute"]) > 16:
-            raise ValueError("A computed field has at most 16 nodes.")
-        if "number" in field:
-            if "compute" not in field or not isinstance(field["number"], dict) or set(field["number"]) - {"thousands", "percent"}:
-                raise ValueError("Number options belong to a computed field and name only thousands and percent.")
-            check_number_options(field["number"])
-        if "missing" in field:
-            markers = field["missing"]
-            if (not isinstance(markers, list) or not 1 <= len(markers) <= 10
-                    or any(not isinstance(m, SCALARS) or isinstance(m, str) and len(m) > 200 for m in markers)):
-                raise ValueError("Missing markers are one to ten plain values.")
-        validate_steps(field.get("steps", []))
+        validate_field(field)
     if "filter" in execution:
         validate_filter(execution["filter"])
     if "pivot" in execution:
         validate_pivot(execution["pivot"])
+    if "having" in execution:
+        validate_having(execution["having"], fields)
     if "order" in execution:
         validate_order(execution["order"], fields)
 
@@ -535,7 +631,7 @@ def to_number(value, thousands=None, percent=False):
 
 
 def to_date(value, step):
-    """An ISO calendar date YYYY-MM-DD, never an invented instant."""
+    """An ISO calendar date YYYY-MM-DD, never an invented instant; a month (roc-month) is YYYY-MM."""
     if "unit" in step:
         if isinstance(value, (bool, dict, list)):
             raise ValueError("Invalid epoch date.")
@@ -558,9 +654,31 @@ def to_date(value, step):
         if year < 1:
             raise ValueError("Not a roc date.")
         year += 1911
+    elif form == "roc-month" and re.fullmatch(r"\d{4,5}", text) and int(text[:-2]) and 1 <= int(text[-2:]) <= 12:
+        return f"{int(text[:-2]) + 1911:04d}-{text[-2:]}"  # a month has no day, and is given none
     else:
         raise ValueError(f"Not a {form} date.")
     return date(year, month, day).isoformat()
+
+
+def to_text(value, step):
+    """Text as one reads it: each line without its outer spaces, no empty lines, any line ending; "lines": "join" writes a
+    wrapped subject as one line."""
+    if not isinstance(value, str):
+        raise ValueError("Not a text.")
+    lines = [line.strip() for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    return ("" if step.get("lines", "keep") == "join" else "\n").join(line for line in lines if line)
+
+
+def to_time(value):
+    """A time of day HH:MM:SS from its digits: 70004 is 07:00:04."""
+    text = str(value).strip()
+    if isinstance(value, bool) or not re.fullmatch(r"\d{5,6}", text):
+        raise ValueError("Not a time of day.")
+    text = text.zfill(6)
+    if int(text[:2]) > 23 or int(text[2:4]) > 59 or int(text[4:]) > 59:
+        raise ValueError("Not a time of day.")
+    return f"{text[:2]}:{text[2:4]}:{text[4:]}"
 
 
 def convert(value, step, row, parameters=None):
@@ -591,6 +709,12 @@ def convert(value, step, row, parameters=None):
         return value
     if op == "date":
         return to_date(value, step)
+    if op == "round":
+        return round(to_number(value), step["digits"])
+    if op == "text":
+        return to_text(value, step)
+    if op == "time":
+        return to_time(value)
     if op == "string":
         if isinstance(value, (dict, list)):
             raise ValueError("Structured data cannot be cast to a label.")
@@ -664,6 +788,27 @@ def computed(field, operands):
     return result
 
 
+def joined(parts, row, parameters):
+    """A joined text and the paths it was read from; None when one of its parts is missing."""
+    texts, sources = [], []
+    for part in parts:
+        if isinstance(part, str):
+            texts.append(part)
+            continue
+        value, source, _ = field_input(part, row, parameters)
+        sources.extend(source if "compute" in part else [] if source is None else [source])
+        if value is None:
+            return None, sources
+        if "compute" in part:
+            value = computed(part, value)
+        for step in part.get("steps", []):
+            value = convert(value, step, row, parameters)
+        if isinstance(value, (dict, list, bool)):
+            raise ValueError("Structured data cannot be joined into a text.")
+        texts.append(str(value))
+    return "".join(texts), sources
+
+
 def field_input(field, row, parameters):
     """Return (value, sourcePath, case steps). A value of None, or one of the field's missing markers, is missing; a
     computed field's value is the list of its operands, or None when any is missing."""
@@ -674,12 +819,13 @@ def field_input(field, row, parameters):
 
     if "compute" in field:
         refs = list(references(field["compute"]))
-        operands = [path_value(row, ref["path"]) if "path" in ref else path_value(parameters, ref["parameter"]) for ref in refs]
+        operands = [found(path_value(row, ref["path"]) if "path" in ref else path_value(parameters, ref["parameter"])) for ref in refs]
+        operands = [ref.get("else") if value is None else value for ref, value in zip(refs, operands)]
         sources = []
         for ref in refs:
             if "path" in ref and ref["path"] not in sources:
                 sources.append(given(ref["path"]))
-        return (None if any(found(value) is None for value in operands) else operands), sources, []
+        return (None if any(value is None for value in operands) else operands), sources, []
     if "coalesce" in field:
         path = next((p for p in field["coalesce"] if found(path_value(row, p)) is not None), None)
         return (None if path is None else path_value(row, path)), given(path), []
@@ -690,9 +836,13 @@ def field_input(field, row, parameters):
             return None, None, []
         if "constant" in case:
             return copy.deepcopy(case["constant"]), None, case.get("steps", [])
+        if "join" in case:
+            return (*joined(case["join"], row, parameters), case.get("steps", []))
         return found(path_value(row, case["path"])), given(case["path"]), case.get("steps", [])
     if "constant" in field:
         return copy.deepcopy(field["constant"]), None, []
+    if "join" in field:
+        return (*joined(field["join"], row, parameters), [])
     if "parameter" in field:
         return found(path_value(parameters, field["parameter"])), None, []
     return found(path_value(row, field["path"])), given(field["path"]), []
@@ -701,12 +851,13 @@ def field_input(field, row, parameters):
 def map_row(fields, row, parameters, index, issues):
     mapped, lineage = {}, {}
     for name, field in fields.items():
-        value, source_path, case_steps = field_input(field, row, parameters)
-        if value is None:
-            lineage[name] = {"status": "missing", "sourcePath": source_path}
-            continue
-        steps = [*case_steps, *field.get("steps", [])]
+        source_path = None
         try:
+            value, source_path, case_steps = field_input(field, row, parameters)
+            if value is None:
+                lineage[name] = {"status": "missing", "sourcePath": source_path}
+                continue
+            steps = [*case_steps, *field.get("steps", [])]
             if "compute" in field:
                 value = computed(field, value)
             raw = copy.deepcopy(value)
@@ -784,6 +935,11 @@ def execute_mapping(mapping, payload, parameters=None, *, methods=None):
             raise ValueError("Mapping rows must be objects.")
         mapped, fields = map_row(execution["fields"], row, parameters, index, issues)
         output.append(mapped); lineage.append(fields)
+    if "having" in execution:
+        rows_kept = [i for i, row in enumerate(output) if within(row, execution["having"], parameters)]
+        moved = {old: new for new, old in enumerate(rows_kept)}
+        output, lineage = [output[i] for i in rows_kept], [lineage[i] for i in rows_kept]
+        issues = [{**issue, "row": moved[issue["row"]]} for issue in issues if issue["row"] in moved]
     if "order" in execution:
         output, lineage, issues = ordered(execution["order"], execution["fields"], output, lineage, issues, parameters)
     return {"rows": output, "lineage": lineage, "issues": issues, "mappingDigest": digest(mapping)}

@@ -194,9 +194,21 @@ REQUESTS_PER_MINUTE = 1200
 # Calls and streams a resource runs at once, for every caller together; Retis MAS Manager's door keeps one of each for
 # this computer's own callers (attas/mas_manager/door.py).
 CALLS_AT_ONCE = 4
-STREAMS_AT_ONCE = 4
+# How long one call may run, and the most the program may allow one of its own operations (`operation_seconds` in its
+# local configuration: {operation: seconds}), such as a model that takes minutes to answer.
+CALL_SECONDS, LONGEST_CALL_SECONDS = 120, 240
+# Each page with live prices holds one while it is open, so this leaves room for Local Alerts beside a window full of them
+# (four such pages once took every place).
+STREAMS_AT_ONCE = 12
+# A call waits this long for one of those places, with at most this many waiting, before it is told the resource is
+# busy: several scheduled runs or panels of one Terminal may ask in the same second.
+CALL_WAIT_SECONDS = 5
+CALLS_WAITING = 16
 # How long an ended stream keeps its slot while what it read from closes; after that the slot is free either way.
 STREAM_CLOSE_SECONDS = 5
+# The largest call a resource takes, unless the program says its own (`max_request`): one whose calls carry the data it
+# asked its Terminal for may need more (Local Download Commander; Alvin, 2026-12-22).
+MAX_REQUEST_BYTES = 1_000_000
 
 
 def endpoint(config):
@@ -252,12 +264,12 @@ class SlotStream(StreamingResponse):
 
 
 class LocalResource:
-    def __init__(self, config, describe, handlers, *, streams=None, views=None, phemas=None):
+    def __init__(self, config, describe, handlers, *, streams=None, views=None, phemas=None, max_request=MAX_REQUEST_BYTES):
         """`views` maps an agent-view release digest to the folder holding its files (`/local/v2/views/<release>/<file>`).
         `phemas` maps a Phema id to `{'name', 'revision', 'phema'}`: Phemas this resource ships, which the Terminal
         keeps in its own library (`/local/v2/phemas/<id>`), each with the `picture` of what it shows when it has one
         (phemacast.core.phema_picture), which the Terminal's Phema chooser draws and never keeps."""
-        self.config, self.describe, self.handlers = config, describe, handlers
+        self.config, self.describe, self.handlers, self.max_request = config, describe, handlers, int(max_request)
         self.streams = streams or {}
         self.views = views if views is not None else {}
         self.phemas = {key: value for key, value in (phemas or {}).items() if PHEMA_ID.fullmatch(key)}
@@ -292,6 +304,11 @@ class LocalResource:
                 self.config['acceptLocalConnections'] = False
         return self.config
 
+    def seconds_for(self, operation):
+        declared = self.config.get('operation_seconds')
+        asked = declared.get(operation) if isinstance(declared, dict) else None
+        return min(asked, LONGEST_CALL_SECONDS) if type(asked) in (int, float) and asked > CALL_SECONDS else CALL_SECONDS
+
     def descriptor(self):
         label, runner = label_text(self.config.get('label')), self.config.get('runBy')
         return {'protocol': PROTOCOL, 'id': self.config['resourceId'], 'name': self.config['name'], 'kind': self.config['kind'],
@@ -303,7 +320,7 @@ class LocalResource:
                 **({'caller': {'component': self.component, 'mark': key_mark(self.terminal_key)}} if self.terminal_key else {})}
 
     def _install(self):
-        counts, inflight = [time.monotonic(), 0], asyncio.Semaphore(CALLS_AT_ONCE)
+        counts, inflight, waiting = [time.monotonic(), 0], asyncio.Semaphore(CALLS_AT_ONCE), 0
         host = f"{LOOPBACK}:{int(self.config['port'])}"
 
         @self.app.middleware('http')
@@ -323,7 +340,7 @@ class LocalResource:
             payload = bytearray()
             async for chunk in request.stream():
                 payload.extend(chunk)
-                if len(payload) > 1_000_000:return JSONResponse({'detail': 'Request too large.'}, 413)
+                if len(payload) > self.max_request:return JSONResponse({'detail': 'Request too large.'}, 413)
             request._body = bytes(payload)
             # Who asked: this computer, unless a manager forwarded the call and says who (see the module's notes).
             header, request.state.caller = request.headers.get(CALLER_HEADER), None
@@ -407,16 +424,20 @@ class LocalResource:
 
         @self.app.post('/local/v2/call')
         async def call(request: Request):
+            nonlocal waiting
             value = await body(request)
             if set(value) != {'operation', 'parameters'} or not isinstance(value['parameters'], dict):
                 raise HTTPException(422, 'Provide an operation and parameter object.')
             handler = self.handlers.get(value['operation'])
             if handler is None:raise HTTPException(403, 'This resource has no such operation.')
-            try:await asyncio.wait_for(inflight.acquire(), timeout=.05)
+            if waiting >= CALLS_WAITING:raise HTTPException(429, 'Resource is busy.')
+            waiting += 1
+            try:await asyncio.wait_for(inflight.acquire(), timeout=CALL_WAIT_SECONDS)
             except asyncio.TimeoutError:raise HTTPException(429, 'Resource is busy.')
+            finally:waiting -= 1
             try:
                 asked = dict(getattr(request.state, 'caller', None) or CALLER)
-                result = await asyncio.wait_for(handler(value['parameters'], asked), 120)
+                result = await asyncio.wait_for(handler(value['parameters'], asked), self.seconds_for(value['operation']))
                 if len(json.dumps(result, default=str)) > 16_000_000:raise HTTPException(413, 'Result too large.')
                 return result
             except asyncio.TimeoutError:raise HTTPException(504, 'Local operation timed out; it was not replayed.')

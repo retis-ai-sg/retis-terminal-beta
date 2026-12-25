@@ -53,8 +53,9 @@ def places(home: Path | None = None) -> list[dict[str, str]]:
 
 
 def is_project(folder: Path) -> bool:
-    """A git project: its folder holds `.git` (a folder, or a file in a linked worktree)."""
-    return (folder / '.git').exists()
+    """A git project: its folder holds `.git` (a folder, or a file in a linked worktree). One this user may not look into
+    (/lost+found on Linux) is not one: `Path.exists` raises there before Python 3.14, `os.path.exists` never does."""
+    return os.path.exists(folder / '.git')
 
 
 def listing(path: str | None = None, *, home: Path | None = None, files: bool = False,

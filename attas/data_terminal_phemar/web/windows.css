@@ -219,6 +219,20 @@ dialog.unsaved-dialog>form{display:flex;flex-direction:column;min-height:0}
 /* In the Retis Terminal app (P7) the window's own buttons sit at the top left of the Phema bar and the toolbar; the
    app moves the window from the bar (retisHost.regions). */
 [data-titlebar="host"] .retis-body .browser-chrome,[data-titlebar="host"] .retis-toolbar{padding-left:80px;min-height:32px;-webkit-user-select:none;user-select:none}
+/* In the Windows app the Phema bar and the toolbar are the window's caption (WebView2 hands CSS app-region to Windows:
+   drag, snap, double-click), with the window's own buttons at its right, as Windows draws them (app.js hostCaption). */
+[data-titlebar="host-windows"] .retis-body .browser-chrome,[data-titlebar="host-windows"] .retis-toolbar{app-region:drag;-webkit-app-region:drag;
+  padding-right:calc(var(--host-caption-width,138px) + 8px);min-height:32px;-webkit-user-select:none;user-select:none}
+[data-titlebar="host-windows"] .retis-body .browser-chrome :is(button,a,select,input,form,details,summary,label,[role=button]),[data-titlebar="host-windows"] .retis-toolbar :is(button,a,select,input,form,details,summary,label,[role=button]){app-region:no-drag;-webkit-app-region:no-drag}
+.host-caption{position:fixed;right:0;top:0;z-index:2147483000;display:flex;align-items:stretch;app-region:no-drag;-webkit-app-region:no-drag}
+.host-caption[data-strip=true]{right:1px;top:1px!important}
+.host-caption button{width:46px;border:0;border-radius:0;padding:0;margin:0;background:transparent;color:var(--text,#e6edf3);
+  font:10px/1 "Segoe Fluent Icons","Segoe MDL2 Assets";display:flex;align-items:center;justify-content:center;cursor:default}
+.host-caption button:hover{background:color-mix(in srgb,var(--text,#e6edf3) 12%,transparent)}
+.host-caption button:active{background:color-mix(in srgb,var(--text,#e6edf3) 20%,transparent)}
+.host-caption button[data-caption=close]:hover{background:#c42b1c;color:#fff}
+.host-caption button[data-caption=close]:active{background:#c42b1c99;color:#fff}
+.host-caption[data-strip=true] button[data-caption=close]{border-top-right-radius:9px}
 /* The Retis Terminal logo in either top bar: the app's own icon. */
 .brand .retis-logo{width:24px;height:24px;border-radius:6px;flex:none;display:block}
 /* Terminal settings in a window of their own: Settings fill the window, with no dialog frame around them. */

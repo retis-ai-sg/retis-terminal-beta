@@ -20,8 +20,8 @@ Retis Terminal 是在您自己電腦上執行的投資研究工具。安裝後�
 
 | 繁體中文 | English |
 | --- | --- |
-| [使用指南（PDF，2026/12/10）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.2.0-beta/Retis-Terminal-beta-user-guide.zh-TW.pdf) | [User guide (PDF, 2026-12-10)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.2.0-beta/Retis-Terminal-beta-user-guide.en.pdf) |
-| [策略監看手冊（PDF，2026/12/10）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.2.0-beta/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) | [Strategy Monitor handbook (PDF in Chinese, 2026-12-10)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/download/v0.2.0-beta/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) |
+| [使用指南（PDF）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest/download/Retis-Terminal-beta-user-guide.zh-TW.pdf) | [User guide (PDF)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest/download/Retis-Terminal-beta-user-guide.en.pdf) |
+| [策略監看手冊（PDF）](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest/download/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) | [Strategy Monitor handbook (PDF in Chinese)](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest/download/Retis-Terminal-strategy-monitor-handbook.zh-TW.pdf) |
 | [關於 Retis Terminal 與 Attas](docs/zh-TW/about.md) | [About Retis Terminal and Attas](docs/en/about.md) |
 | [Mac 安裝](docs/zh-TW/install-mac.md) | [Install on Mac](docs/en/install-mac.md) |
 | [Windows 安裝](docs/zh-TW/install-windows.md) | [Install on Windows](docs/en/install-windows.md) |
@@ -29,6 +29,7 @@ Retis Terminal 是在您自己電腦上執行的投資研究工具。安裝後�
 | [本機 yfinance](docs/zh-TW/local-yfinance.md) | [Local yfinance](docs/en/local-yfinance.md) |
 | [本機 OpenStreetMap](docs/zh-TW/local-openstreetmap.md) | [Local OpenStreetMap](docs/en/local-openstreetmap.md) |
 | [本機元件與 Retis MAS 管理員](docs/zh-TW/local-components.md) | [Local components and Retis MAS Manager](docs/en/local-components.md) |
+| [定時摘要](docs/zh-TW/briefings.md) | [Briefings](docs/en/briefings.md) |
 | [本機 LLM 與本機對話](docs/zh-TW/local-chat.md) | [Local LLM and Local Chat](docs/en/local-chat.md) |
 | [工作區、視窗與搜尋](docs/zh-TW/workspace.md) | [Workspaces, windows and search](docs/en/workspace.md) |
 | [網站上的頁面與 AI 功能](docs/zh-TW/pages.md) | [Pages on the site and AI features](docs/en/pages.md) |
@@ -43,6 +44,7 @@ Retis Terminal 是在您自己電腦上執行的投資研究工具。安裝後�
 | [常見問題](docs/zh-TW/faq.md) | [FAQ](docs/en/faq.md) |
 | [已知限制](docs/zh-TW/known-limits.md) | [Known limits](docs/en/known-limits.md) |
 | [Retis 企業版功能](docs/zh-TW/enterprise.md) | [Retis Enterprise features](docs/en/enterprise.md) |
+| [AI 控管與金管會 AI 指引對照](docs/zh-TW/fsc-ai-controls.md) | [AI controls and the FSC's AI guidance](docs/en/fsc-ai-controls.md) |
 | [隱私](legal/PRIVACY.zh-TW.md) | [Privacy](legal/PRIVACY.en.md) |
 | [使用條款](legal/TERMS.zh-TW.md) | [Terms of use](legal/TERMS.en.md) |
 | [回報問題](docs/zh-TW/report-a-problem.md) | [Report a problem](docs/en/report-a-problem.md) |

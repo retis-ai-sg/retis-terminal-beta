@@ -115,6 +115,10 @@ class PlazaClient:
     (``card_factory``), so every Phemar shares the same hardened reconnect and
     credential lifecycle under its own identity. A subclass may set
     ``default_agent_name`` for callers that leave the name out.
+
+    ``own_key`` is the agent's own key at this Plaza, which signs its registrations and
+    renewals (an ``AgentIdentity`` of ``prompits.core.agent_identity``, made with
+    ``keeps_id``). Without one it registers with its saved api_key, as before.
     """
 
     default_agent_name = AGENT_NAME
@@ -131,6 +135,7 @@ class PlazaClient:
         clock: Callable[[], float] = time.monotonic,
         agent_name: str | None = None,
         card_factory: Callable[[str], dict[str, Any]],
+        own_key: Any = None,
     ):
         self.plaza_url = str(plaza_url).rstrip("/")
         self.public_url = str(public_url).rstrip("/")
@@ -148,6 +153,7 @@ class PlazaClient:
         self._token_deadline = 0.0
         self._agent_id: str | None = None
         self._pending_credentials: Credentials | None = None
+        self._own_key = own_key
         self._last_result = "idle"
         self._rejected_since: float | None = None
         try:
@@ -157,6 +163,8 @@ class PlazaClient:
             self._last_result = "configuration_error"
         if saved is not None:
             self._agent_id = saved.agent_id
+        elif own_key is not None:
+            self._agent_id = own_key.agent_id
         from prompits.core.asgi_observability import ASGIObservability
         self.telemetry = ASGIObservability(self)
 
@@ -265,8 +273,13 @@ class PlazaClient:
             saved = self._pending_credentials
             self._pending_credentials = None
 
+        own_key, payload = self._own_key, self._registration_payload(saved)
         try:
-            response = await self._client.post("/register", json=self._registration_payload(saved))
+            if own_key is None:
+                response = await self._client.post("/register", json=payload)
+            else:
+                response = await own_key.run_async(own_key.registration(payload),
+                                                   lambda path, body: self._client.post(path, json=body))
         except httpx.RequestError as exc:
             LOGGER.warning("Plaza registration unavailable: %s", type(exc).__name__)
             self._last_result = "retry"
@@ -299,6 +312,9 @@ class PlazaClient:
         agent_id = body.get("agent_id") if isinstance(body, dict) else None
         api_key = body.get("api_key") if isinstance(body, dict) else None
         expires_in = body.get("expires_in") if isinstance(body, dict) else None
+        proved = own_key is not None and isinstance(body, dict) and isinstance(body.get("identity"), dict)
+        if proved:  # Plaza took its key and sends no api_key; the saved one is its way back
+            api_key = saved.api_key if saved is not None else "-"
         if (
             not isinstance(token, str)
             or not token.strip()
@@ -315,7 +331,7 @@ class PlazaClient:
             LOGGER.error("Plaza attempted to replace the saved identity; the response was rejected.")
             self._last_result = "configuration_error"
             return self._last_result
-        if saved is None:
+        if saved is None and not proved:
             self._pending_credentials = current
             self._agent_id = current.agent_id
             try:
@@ -329,6 +345,8 @@ class PlazaClient:
         self._agent_id = current.agent_id
         self._token = token.strip()
         self._token_deadline = self._clock() + expires_in
+        if saved is None and not proved and own_key is not None:
+            await self.register_once()  # a new agent: tie its key to the id it just got; it is registered either way
         self._last_result = "success"
         self._rejected_since = None
         LOGGER.info("Registered %s with Plaza.", self.agent_name)
@@ -336,12 +354,15 @@ class PlazaClient:
 
     async def renew_once(self) -> str:
         assert self._client is not None and self._token is not None
+        own_key = self._own_key
+        payload, headers = {"agent_name": self.agent_name, "expires_in": 3600}, {"Authorization": f"Bearer {self._token}"}
         try:
-            response = await self._client.post(
-                "/renew",
-                headers={"Authorization": f"Bearer {self._token}"},
-                json={"agent_name": self.agent_name, "expires_in": 3600},
-            )
+            if own_key is None:
+                response = await self._client.post("/renew", headers=headers, json=payload)
+            else:
+                response = await own_key.run_async(
+                    own_key.renewal(payload, address=self.public_url, card=self._card_factory(self.public_url)),
+                    lambda path, body: self._client.post(path, headers=headers if path == "/renew" else None, json=body))
         except httpx.RequestError:
             return "retry"
         if response.status_code == 401:

@@ -20,7 +20,12 @@
    pasted or dropped too where the Terminal offers it), shown as thumbnails drawn on the frame's own canvas, for a model
    the menu marks "pictures"; an AI app attaches one through `attach_image`. While it answers, a model may call tools:
    each call shows folded above the answer, like thinking, with Allow and Skip when the administrators' setting asks
-   first (never an AI action), and the page carries a Terminal read to the person's Terminal as a data request. */
+   first (never an AI action), and the page carries a Terminal read to the person's Terminal as a data request.
+   Release 0.3 #5 (Alvin, 2026-12-22, "Approve the note"): memory. A line under the conversation asks once whether Local
+   Chat may remember what the person tells it about themselves; the Memory tab (memory.js) lists what it keeps (and,
+   since #10, brings in what other agents on the computer keep: import.js). Under an
+   answer, "Remembered: …" names what its question taught, each with Undo, read again while it is still learning. A
+   question an AI app asks (`ask`, `edit_question`) says so (`by: app`): it teaches nothing. */
 (()=>{
 'use strict';
 const bridge=globalThis.phemacastAgentView;
@@ -38,14 +43,15 @@ const ZH={'Something went wrong.':'發生錯誤。','Local Chat':'本機對話',
  'Sending… {0} s':'送出中… {0} 秒','Waiting for Local LLM… {0} s':'等待本機 LLM… {0} 秒',
  'The administrator keeps a log of questions and answers on this computer.':'管理員會在這台電腦上記錄問題與回答。',
  'Select the text to copy it; this window cannot copy for you.':'請選取文字後複製；這個視窗無法替您複製。',
- 'Local LLM did not answer in time.':'本機 LLM 未及時回應。','Local LLM returned no result.':'本機 LLM 沒有回傳結果。',
+ 'Local LLM did not answer in time.':'本機 LLM 未及時回應。','Local LLM had received your question.':'本機 LLM 已收到您的問題。',
+ 'Local LLM returned no result.':'本機 LLM 沒有回傳結果。',
  'Ctrl+Enter or ⌘+Enter sends.':'按 Ctrl+Enter 或 ⌘+Enter 送出。','Ask a question':'輸入問題','The view closed.':'檢視已關閉。',
  'Deleted':'已刪除','Conversations are kept {0} days on that computer.':'對話在那台電腦上保留 {0} 天。',
  // Phases 1 to 3.
  'Edit':'編輯','Answer again':'重新回答','Save and send':'儲存並送出','Delete this message?':'要刪除這則訊息嗎？','Rename':'重新命名',
  'Pin':'釘選','Unpin':'取消釘選','Pinned':'已釘選','Export':'匯出','Settings':'設定','Save':'儲存','Close':'關閉','Name':'名稱',
  'Preset':'預設提示','No preset':'不使用預設提示','System prompt':'系統提示','Instructions for the model in this conversation':'這個對話給模型的指示',
- 'My instructions':'我的指示','Instructions for all your conversations, such as how to answer. Nothing else is remembered.':'給您所有對話的指示，例如回答的方式。不會自動記住其他內容。',
+ 'My instructions':'我的指示','Instructions for all your conversations, such as how to answer.':'給您所有對話的指示，例如回答的方式。',
  'Library':'文件庫','Ask against':'詢問的集合','No library collections yet.':'還沒有文件庫集合。','{0} files':'{0} 個檔案','1 file':'1 個檔案','{0} passages':'{0} 個段落','1 passage':'1 個段落',
  'Attach':'附加文件','Remove':'移除','Remove {0}?':'要移除 {0} 嗎？','Reading…':'讀取中…','Read whole only':'僅能整份讀取',
  'Sending {0} · part {1} of {2}':'傳送 {0} · 第 {1}/{2} 部分','Reading the documents… {0} s':'讀取文件中… {0} 秒','Attached {0}.':'已附加 {0}。',
@@ -64,7 +70,13 @@ const ZH={'Something went wrong.':'發生錯誤。','Local Chat':'本機對話',
  'Waiting for your OK… {0} s':'等待您的同意… {0} 秒','Reading your Terminal… {0} s':'讀取您的終端機… {0} 秒',
  'Using tools… {0} s':'使用工具中… {0} 秒','Allowed':'已允許','Skipped':'已略過',
  'Tools in answers':'回答時使用工具','Use at once':'直接使用','Ask before each call':'每次呼叫前詢問','Ask once a conversation':'每個對話詢問一次',
+ // Release 0.3 #4: changes in the person's Terminal, which asks about each on its own card, and web addresses to open.
+ 'Waiting for your OK in the Terminal… {0} s':'等待您在終端機同意… {0} 秒','Opens {0}':'開啟 {0}',
  // The admin page's words (admin.js).
+ 'Acts in the Terminal':'在終端機中操作','Let it act in the Terminal':'允許它在終端機中操作','Stop letting it act':'停止允許它操作',
+ 'It was already allowed to act.':'這個模型原本就可在終端機中操作。','It was already not allowed to act.':'這個模型原本就不可在終端機中操作。',
+ "No: its server says it can't use tools":'否：它的伺服器表示它不能使用工具','Yes, but acting is off in Settings':'是，但設定中已關閉操作','may act':'可操作終端機',
+ 'A model that may act can open pages, set parameters and use controls in the person’s Terminal; they allow each change on a card there.':'可操作的模型能在使用者的終端機中開啟頁面、設定參數與使用控制項；每次變更都由使用者在終端機的卡片上同意。',
  'Models':'模型','Now':'目前','People':'使用者','Log':'紀錄','Refresh':'重新整理','Search models':'搜尋模型',
  'Server':'伺服器','default':'預設','offered':'提供中','not offered':'未提供','Offer every model':'提供所有模型','About':'概要',
  'Offered in Local Chat':'在本機對話中提供','Default model':'預設模型','Yes':'是','No':'否','Stop offering it':'停止提供','Offer it':'提供',
@@ -94,10 +106,45 @@ const ZH={'Something went wrong.':'發生錯誤。','Local Chat':'本機對話',
  'Collections':'集合','Search collections':'搜尋集合','Collection':'集合','Files':'檔案','Passages':'段落','Read again':'重新讀取',
  'Folder':'資料夾','Embedding model':'嵌入模型','Not set':'未設定','The folder and the embedding model are set in Retis MAS Manager (Local LLM settings).':'資料夾與嵌入模型請在 Retis MAS Manager（本機 LLM 設定）中設定。',
  'Reading {0}':'讀取中 {0}','Read':'讀取時間','ready':'已讀取','Ready':'已讀取','{0} ready':'已讀取 {0} 個','Waiting to be read':'等待讀取','No collections yet.':'還沒有集合。','Characters':'字元數',
- 'Local AssetStorage':'本機資產儲存','Found':'已找到','Not found':'未找到'};
+ 'Local AssetStorage':'本機資產儲存','Found':'已找到','Not found':'未找到',
+ // Release 0.3 #5: memory (here and memory.js).
+ 'Memory':'記憶','Search memory':'搜尋記憶','New memory':'新增記憶','Nothing is remembered yet.':'目前沒有記住任何內容。',
+ 'Kind':'類型','What to remember':'要記住的內容','Where it came from':'來源','Learned':'自動記住','Learned from {0}':'從「{0}」記住',
+ 'Brought from {0}':'從 {0} 匯入','Typed by you':'您自己輸入','Undo brings back what it replaced.':'復原會還原它取代的內容。',
+ 'Undo':'復原','Undone':'已復原','Delete this memory?':'要刪除這項記憶嗎？','Turn memory on':'開啟記憶','Turn memory off':'關閉記憶',
+ 'Share with AI apps':'分享給 AI 應用程式','Stop sharing with AI apps':'停止分享給 AI 應用程式','Forget everything':'全部忘記',
+ 'Forget everything Local Chat remembers about you? This cannot be undone.':'要忘記本機對話記住的所有關於您的內容嗎？此動作無法復原。',
+ 'Forgotten':'已全部忘記',
+ 'The administrator has turned memory off here. What is kept stays until you delete it.':'管理員已在這裡關閉記憶。已保存的內容會保留，直到您刪除。',
+ 'On: kept on this computer for you alone, and given to AI apps you allow. {0} of {1} kept.':'開啟：只為您保存在這台電腦，並提供給您允許的 AI 應用程式。已保存 {0} / {1} 項。',
+ 'On: kept on this computer for you alone; AI apps do not get it. {0} of {1} kept.':'開啟：只為您保存在這台電腦；AI 應用程式不會取得。已保存 {0} / {1} 項。',
+ 'Off: Local Chat learns nothing about you and tells the model nothing it kept.':'關閉：本機對話不會記住關於您的任何事，也不會把保存的內容告訴模型。',
+ 'The person does not share their memory with AI apps.':'使用者未將記憶分享給 AI 應用程式。',
+ 'Remembered:':'已記住：','updated':'已更新','Not now':'暫時不要',
+ 'Local Chat can remember what you tell it about yourself, such as what you hold and the risk you accept, on this computer and for you alone.':'本機對話可以記住您提到的自身資訊，例如持有的資產與可接受的風險，只為您保存在這台電腦。',
+ 'Learning from your question… {0} s':'正在從您的問題學習… {0} 秒',
+ // Release 0.3 #10: import from another app (import.js).
+ 'Import from another app':'從其他應用程式匯入','Back to memory':'返回記憶','All files':'所有檔案','Files found':'找到的檔案','Search files':'搜尋檔案',
+ 'File':'檔案','App':'應用程式','Shared skills':'共用技能','Skill':'技能','Instructions':'指示','Project memories':'專案記憶','Long note':'長篇備註',
+ 'Nothing was found from Hermes, OpenClaw, Claude Code or Codex.':'找不到 Hermes、OpenClaw、Claude Code 或 Codex 的檔案。',
+ 'Only names are listed so far. Open a file to read it, then keep the parts you want. The other apps’ files are never changed.':'目前只列出檔名。開啟檔案後才會讀取，再選擇要保存的段落。其他應用程式的檔案絕不會被更改。',
+ 'Memories Claude Code keeps for {0}. Open a file to read it.':'Claude Code 為 {0} 保存的記憶。開啟檔案後才會讀取。',
+ 'Mostly notes about work on that project. Its files are listed when you open it.':'大多是該專案的工作筆記。開啟後才會列出其中的檔案。',
+ 'Open project':'開啟專案','Open':'開啟','Where it is':'位置','Size':'大小','{0} KB':'{0} KB','{0} bytes':'{0} 位元組',
+ 'This file is too large to bring in.':'這個檔案太大，無法匯入。','Looks like it holds a key or number: not kept':'看起來含有金鑰或號碼：不會保存',
+ 'Kept already':'已保存','Keep this':'保存這段','Chosen':'已選擇','Goes to':'保存到','Keep {0} part':'保存 {0} 段','Keep {0} parts':'保存 {0} 段',
+ 'Kept {0} part.':'已保存 {0} 段。','Kept {0} parts.':'已保存 {0} 段。','Show more ({0} of {1})':'顯示更多（{0} / {1}）',
+ 'My instructions tell every model how to answer you. Read this part before you keep it.':'「我的指示」會告訴每個模型如何回答您。保存前請先讀過這一段。',
+ 'Room left: {0} memories, {1} long notes, {2} characters of My instructions.':'剩餘空間：{0} 項記憶、{1} 篇長篇備註、「我的指示」{2} 個字元。',
+ 'This file has no text to keep.':'這個檔案沒有可保存的文字。','Looking for files… {0} s':'正在尋找檔案… {0} 秒',
+ 'Memory is off, so parts can go only to My instructions. Turn memory on to keep the others.':'記憶已關閉，因此只能保存到「我的指示」。開啟記憶後才能保存其他段落。',
+ 'A long note is told to the model by its title; a model that can use tools reads its text when it needs it.':'模型只會先得知長篇備註的標題；能使用工具的模型需要時會讀取內文。',
+ 'This file changed since you opened it. Open it again.':'這個檔案在您開啟後已變更。請重新開啟。',
+ 'Instructions for all your conversations, such as how to answer. What Local Chat remembers about you is on the Memory tab.':'給您所有對話的指示，例如回答的方式。本機對話記住的關於您的內容在「記憶」分頁。'};
 const SAID_ZH={'Local LLM could not check who asked. Restart Local LLM from Retis MAS Manager.':'本機 LLM 無法確認提問者。請從 Retis MAS Manager 重新啟動本機 LLM。',
  'Write a question first.':'請先輸入問題。','The administrator has not allowed that model.':'管理員未開放這個模型。',
  'That model is not on this computer now.':'這台電腦目前沒有這個模型。','You have an answer running and one waiting. Wait for one to finish.':'您已有一個回答進行中、一個在排隊。請等其中一個完成。',
+ 'This question came too late, and the page has put it back. Send it again.':'這個問題太晚送達，頁面已將它放回輸入框。請再送出一次。',
  'Wait for the answer in this conversation to finish.':'請等這個對話的回答完成。','No such conversation.':'找不到這個對話。',
  'Stop the answer in this conversation first.':'請先停止這個對話的回答。','It waited too long in line. Ask again.':'排隊太久，請重新提問。',
  'It reached the longest answer.':'已達最長回答時間。','The model gave no answer.':'模型沒有回答。','The answer failed. Try again.':'回答失敗，請再試一次。',
@@ -152,7 +199,39 @@ const SAID_ZH={'Local LLM could not check who asked. Restart Local LLM from Reti
  'The person did not answer in time, so this call did not run.':'您未及時回應，這次呼叫沒有執行。',
  "No room is left in this model's window for that result.":'這個模型的上下文已放不下這個結果。',
  'Your Terminal did not answer. Keep the Local Chat page open while the answer is written.':'您的終端機沒有回應。回答撰寫期間請保持本機對話頁面開啟。',
- 'Only an answer the Local Chat page follows may read your Terminal.':'只有本機對話頁面正在追蹤的回答可以讀取您的終端機。',
+ 'Only an answer the Local Chat page follows may use your Terminal.':'只有本機對話頁面正在追蹤的回答可以使用您的終端機。',
+ // Release 0.3 #4: acting in the Terminal, news and web search.
+ 'Give the models that may act as a list.':'請以清單列出可操作終端機的模型。',
+ 'Your Terminal answered in a way Local Chat could not read.':'本機對話無法讀取您終端機的回應。',
+ 'The person did not allow this.':'您未允許這項變更。','The person did not allow this action.':'您未允許這個動作。',
+ "No page of the person's own library (library Local) has that name. Pages of other libraries can be opened, not described.":'您自己的頁面庫（Local）中沒有這個名稱的頁面。其他頁面庫的頁面可以開啟，但無法查看說明。',
+ 'That window is Local Chat itself; it takes no action while it writes this answer.':'那個視窗就是本機對話；撰寫這個回答時它不會執行動作。',
+ 'Your Terminal could not list your data sources.':'您的終端機無法列出您的資料來源。',
+ 'None of your data sources offers this.':'您的資料來源都不提供這項資料。',
+ 'Nothing on your Plaza says how to read the web search source yet.':'您的 Plaza 上還沒有讀取網路搜尋來源的方式。',
+ // Release 0.3 #5: memory.
+ 'That memory is gone.':'這項記憶已不存在。','Say whether memory is on, or shared with AI apps.':'請說明是否開啟記憶，或是否分享給 AI 應用程式。',
+ 'The administrator has turned memory off here.':'管理員已在這裡關閉記憶。',
+ 'Only something Local Chat learned is undone. Delete this one instead.':'只有本機對話自動記住的內容可以復原。這一項請直接刪除。',
+ 'Confirm before forgetting everything.':'全部忘記前請先確認。','No such memory action.':'沒有這個記憶動作。',
+ 'Choose one of the kinds.':'請選擇其中一種類型。','Write what to remember.':'請輸入要記住的內容。',
+ 'Memory never keeps passwords, keys, or card, account or ID numbers.':'記憶絕不保存密碼、金鑰，或卡號、帳號、身分證號碼。',
+ // Release 0.3 #10: import from another app.
+ 'Bringing in from another app works only at this computer, for its owner.':'只有電腦擁有者在這台電腦上才能從其他應用程式匯入。',
+ 'Bringing in from another app does not work on this kind of computer yet.':'這種電腦還不支援從其他應用程式匯入。',
+ 'That project is not there any more.':'該專案已不存在。','That file is not there any more.':'該檔案已不存在。',
+ 'This file is too large to bring in.':'這個檔案太大，無法匯入。','This file could not be read.':'無法讀取這個檔案。','This file is not text.':'這個檔案不是文字檔。',
+ 'No such import action.':'沒有這個匯入動作。','Say which part to start from.':'請說明從哪一段開始。',
+ 'This file changed since you opened it. Open it again.':'這個檔案在您開啟後已變更。請重新開啟。','Choose the parts to keep.':'請選擇要保存的段落。',
+ 'Say where each part goes.':'請說明每一段要保存到哪裡。','Turn memory on before you bring something into it.':'請先開啟記憶，再匯入內容。',
+ 'This question carries no memory.':'這個問題沒有帶入記憶。',
+ // Release 0.3 #3: a briefing's draft.
+ "No open window in the person's Terminal offers to draft a briefing. Open the page that keeps briefings (find_terminal_pages, then open_terminal_page) and call draft_briefing again.":'您的終端機中沒有開啟可草擬定時摘要的視窗。請先開啟保存定時摘要的頁面，再草擬一次。',
+ 'Nothing was found.':'沒有找到任何結果。',
+ 'The arguments were not JSON.':'參數不是 JSON。','The arguments were not an object.':'參數不是物件。',
+ 'That power is too large.':'這個次方太大。','The answer is too large.':'答案太大。','It has no finite answer.':'沒有有限的答案。',
+ 'Use numbers, + - * / // % **, parentheses and the listed functions only.':'只能使用數字、+ - * / // % **、括號與列出的函數。',
+ 'Give an expression of up to 500 characters.':'請提供最多 500 個字元的算式。',
  'This Terminal offers agents no tools.':'這個終端機不提供工具給代理程式。','Your Terminal did not answer.':'您的終端機沒有回應。',
  'Your Terminal could not run it.':'您的終端機無法執行。','The tool failed.':'工具執行失敗。',
  'This conversation has no documents.':'這個對話沒有文件。','The library has no collections to search yet.':'文件庫還沒有可搜尋的集合。',
@@ -163,12 +242,18 @@ const HELP={en:['Ask in the box at the foot of the conversation; Ctrl+Enter or �
   'Each conversation is yours alone and stays on the computer that runs the models. Choose a model from the menu at the top; New conversation starts afresh.',
   'Edit a question to send it again, or answer it again: each makes another version, and ‹ › moves between them. Settings gives a conversation its own system prompt, a preset and library collections; My instructions apply to all of yours.',
   'Attach a PDF, Word or text file (up to 10 MB): the model reads it whole when it fits, else the passages nearest your question, and cites them by number.',
-  'Picture adds up to four pictures (PNG, JPEG or WebP) to a question, for a model marked “pictures” in the menu. While it answers, a model may search the library, this conversation’s documents and your other conversations, check the time, calculate, and read your Terminal windows; each call shows folded above the answer, and the administrator decides whether you are asked first.'],
+  'Picture adds up to four pictures (PNG, JPEG or WebP) to a question, for a model marked “pictures” in the menu. While it answers, a model may search the library, this conversation’s documents and your other conversations, check the time, calculate, and read your Terminal windows; each call shows folded above the answer, and the administrator decides whether you are asked first.',
+  'A model may also look for news in your data sources and, when the administrator turns it on, search the web with the search key saved in your Terminal (the words go to that search provider). A model the administrator lets act can open pages, set parameters and use controls in your Terminal: you allow each change on a card there. It never deletes, sends, schedules or trades.',
+  'Turn memory on and Local Chat remembers what you tell it about yourself, such as what you hold, the risk you accept and your goals: the model on that computer picks it from your own questions, never from answers or documents, and “Remembered” under an answer shows what it took, with Undo. The Memory tab lists it all to change, delete or add to. It is yours alone, AI apps get it only if you share it, and while a question carries it each web search asks you first.',
+  'At the computer that runs Local LLM, Import from another app on the Memory tab brings in what Hermes, OpenClaw, Claude Code or Codex keep about you: open a file, then choose each part to keep as a memory, a long note or in My instructions.'],
  zh:['在對話下方的輸入框提問；按 Ctrl+Enter 或 ⌘+Enter 送出。回答會邊寫邊顯示；按「停止」可結束。模型伺服器忙碌時，您的問題會排隊，頁面會顯示前面還有幾位。',
   '每個對話只屬於您，並保存在執行模型的那台電腦上。從上方選單選擇模型；「新對話」會重新開始。',
   '可編輯問題後重新送出，或讓模型重新回答：每次都會產生新版本，用 ‹ › 切換。「設定」可為對話指定系統提示、預設提示與文件庫集合；「我的指示」會套用到您所有的對話。',
   '可附加 PDF、Word 或文字檔（10 MB 以內）：放得下時模型會讀取整份文件，否則讀取與問題最相關的段落，並以編號標示出處。',
-  '「圖片」可為問題附加最多四張圖片（PNG、JPEG 或 WebP），給選單中標示「可讀圖片」的模型讀取。回答時，模型可以搜尋文件庫、這個對話的文件與您的其他對話，查看時間、計算，以及讀取您的終端機視窗；每次呼叫都摺疊顯示在回答上方，是否先詢問您由管理員決定。']};
+  '「圖片」可為問題附加最多四張圖片（PNG、JPEG 或 WebP），給選單中標示「可讀圖片」的模型讀取。回答時，模型可以搜尋文件庫、這個對話的文件與您的其他對話，查看時間、計算，以及讀取您的終端機視窗；每次呼叫都摺疊顯示在回答上方，是否先詢問您由管理員決定。',
+  '模型也可在您的資料來源中尋找新聞；管理員開啟後，還可用您保存在終端機的搜尋金鑰搜尋網路（搜尋字詞會傳送給該搜尋服務商）。管理員允許操作的模型可在您的終端機中開啟頁面、設定參數與使用控制項：每次變更都由您在終端機的卡片上同意。它絕不刪除、傳送、排程或交易。',
+  '開啟記憶後，本機對話會記住您提到的自身資訊，例如持有的資產、可接受的風險與目標：由那台電腦上的模型從您自己的問題中整理，絕不取自回答或文件；回答下方的「已記住」會列出它記下的內容，並可復原。「記憶」分頁列出全部內容，可修改、刪除或新增。這些內容只屬於您，只有您分享時 AI 應用程式才會取得；問題帶有記憶時，每次網路搜尋都會先詢問您。',
+  '在執行本機 LLM 的電腦上，「記憶」分頁的「從其他應用程式匯入」可匯入 Hermes、OpenClaw、Claude Code 或 Codex 保存的關於您的內容：開啟檔案後，逐段選擇保存為記憶、長篇備註或「我的指示」。']};
 const context=bridge.context||{};
 let locale=String(context.locale||'en'),disposed=false;
 const zh=()=>/^zh/i.test(locale);
@@ -176,6 +261,11 @@ const t=s=>(zh()&&ZH[s])||s;
 // Local LLM's refusals and notes that carry a number or a name, each with its Chinese (F20).
 const SAID_PATTERNS=[
  [/^A question may be at most (\d+) characters\.$/,'問題最多 {0} 個字元。'],
+ [/^A memory may be at most (\d+) characters\.$/,'每項記憶最多 {0} 個字元。'],
+ [/^Memory keeps at most (\d+) things\. Delete some first\.$/,'記憶最多保存 {0} 項。請先刪除一些。'],
+ [/^A long note may be at most (\d+) characters\.$/,'每篇長篇備註最多 {0} 個字元。'],
+ [/^Memory keeps at most (\d+) long notes\. Delete some first\.$/,'記憶最多保存 {0} 篇長篇備註。請先刪除一些。'],
+ [/^The model did not start answering within (\d+) seconds\. It may be too slow for this computer: choose a smaller model\.$/,'模型在 {0} 秒內沒有開始回答。這台電腦執行它可能太慢，請選擇較小的模型。'],
  [/^Could not reach (.+)\.$/,'無法連線到 {0}。'],
  [/^(.+) answered (\d+): (.*)$/s,'{0} 回應 {1}：{2}'],
  [/^Unknown settings: (.+)$/,'未知的設定：{0}'],
@@ -188,6 +278,11 @@ const SAID_PATTERNS=[
  [/^([a-z0-9_]+): must be 1 to (\d+) characters$/,'{0}：必須是 1 到 {1} 個字元。'],
  [/^([a-z0-9_]+): at most (\d+) entries$/,'{0}：最多 {1} 項。'],
  [/^([a-z0-9_]+): (?:.+ )?is not allowed here$/,'{0}：不接受這個值。'],
+ [/^([a-z0-9_]+): must be a folder$/,'{0}：必須是資料夾。'],
+ [/^([a-z0-9_]+): choose a folder on this computer$/,'{0}：請選擇這台電腦上的資料夾。'],
+ [/^([a-z0-9_]+) (\d+): must be an entry$/,'{0} 第 {1} 項：格式不正確。'],
+ [/^([a-z0-9_]+) (\d+): fill (.+)$/,'{0} 第 {1} 項：請填寫 {2}。'],
+ [/^([a-z0-9_]+) (\d+): (.+)$/s,'{0} 第 {1} 項：{2}',[2]],
  [/^Choose up to (\d+) library collections\.$/,'最多選擇 {0} 個文件庫集合。'],
  [/^A system prompt may be at most (\d+) characters\.$/,'系統提示最多 {0} 個字元。'],
  [/^A name may be at most (\d+) characters\.$/,'名稱最多 {0} 個字元。'],
@@ -214,6 +309,18 @@ const SAID_PATTERNS=[
  [/^(.+) is not allowed to use this Terminal window yet: allow it on the card in the window, then ask again\.$/,'{0} 尚未獲准使用這個終端機視窗：請在視窗中的卡片上允許後，再問一次。'],
  [/^(.+) may not use the Terminal tool (\S+)\.$/,'{0} 不能使用終端機工具 {1}。'],
  [/^There is no tool named (.+)\.$/,'沒有名為 {0} 的工具。'],
+ // Release 0.3 #4. What a call found is kept only as how many there were and where from.
+ [/^(\d+) from (.+)$/,'來自 {1}，{0} 筆'],
+ [/^The person didn't answer in the Terminal window within (\d+) seconds, so nothing was done\..*$/s,'您未在 {0} 秒內於終端機視窗回應，因此沒有執行任何動作。'],
+ [/^The view doesn't have that action\. Its actions: (.+)\.$/s,'這個檢視沒有該動作。它的動作：{0}。'],
+ [/^Local Chat doesn't start “(.+)”, which runs work that may cost points\. Tell the person to start it in the window\.$/,'本機對話不會啟動「{0}」，因為它執行的工作可能花費點數。請您在視窗中自行啟動。'],
+ [/^(.+): its terms keep its data from AI apps\.$/,'{0}：其條款不允許 AI 應用程式使用它的資料。'],
+ [/^(\S+) must be one of: (.+)\.$/,'{0} 必須是下列之一：{1}。'],
+ [/^(\S+) must be (.+)\.$/,'{0} 的格式不正確（{1}）。'],
+ [/^(\S+) is too long\.$/,'{0} 太長。'],
+ [/^Give ((?:\w+, )*\w+)\.$/,'請提供 {0}。'],
+ [/^It cannot be worked out: (.+)\.$/s,'無法計算：{0}。'],
+ [/^No document is named so\. The documents are: (.+)\.$/s,'沒有這個名稱的文件。現有文件：{0}。'],
  [/^Error: (.+)$/s,'錯誤：{0}',[0]],
 ];
 // What Local LLM said, in the page's language: its own words, the reason no model can answer as Local LLM gave it in
@@ -247,6 +354,15 @@ const state={tab:'chat',models:null,model:'',draft:false,help:false,mine:false,m
 const md=globalThis.phemacastLocalChatMarkdown;
 // A link in an answer opens only through the Terminal, which takes http and https alone.
 const openLink=typeof bridge.openLink==='function'?url=>{Promise.resolve(bridge.openLink(url)).catch(error=>note(said(error),true));}:undefined;
+// A name that opens a web address, drawn as a link in an answer is (markdown.js); any other address is only its name.
+function linkTo(name,url){
+ const web=/^https?:\/\/[^\s]+$/i.test(String(url)),link=el('span',web?'lc-md-link':'',name);
+ if(web&&openLink){
+  link.title=url;link.setAttribute('role','link');link.setAttribute('aria-label',f('Opens {0}',name));link.tabIndex=0;link.onclick=()=>openLink(url);
+  link.addEventListener('keydown',event=>{if(event.key==='Enter')openLink(url);});
+ }
+ return link;
+}
 // An answer the Markdown can't draw shows as its plain text: a drawing never stops the answer coming in (F17).
 function drawText(node,text){if(md)try{md.draw(node,text,{openLink});return;}catch{}node.textContent=text;}
 const drafts={};
@@ -288,21 +404,21 @@ function run(fn,raise=false){return Promise.resolve().then(async()=>{note('');tr
 
 // ---- the frame ------------------------------------------------------------------------------------------------------
 const bar=el('header','lc-bar'),title=el('h2','lc-title'),tabs=el('nav','lc-tabs');
-const chatTab=btn('Chat','',()=>setTab('chat')),adminTab=btn('Admin','',()=>setTab('admin'));adminTab.hidden=true;
+const chatTab=btn('Chat','',()=>setTab('chat')),memoryTab=btn('Memory','',()=>setTab('memory')),adminTab=btn('Admin','',()=>setTab('admin'));adminTab.hidden=true;
 const picker=el('div','lc-picker'),pickerButton=btn('','lc-picker-button',()=>toggleMenu()),menu=el('div','lc-menu');
 menu.hidden=true;picker.append(pickerButton,menu);
 const newButton=btn('New conversation','',()=>newConversation()),helpButton=btn('How to Use','lc-ghost',()=>{state.help=!state.help;drawHelp();});
 const mineButton=btn('My instructions','lc-ghost',()=>run(()=>toggleMine()));
 const status=el('p','lc-status'),help=el('section','lc-help'),mineBox=el('section','lc-help');status.setAttribute('role','status');mineBox.hidden=true;
-const chatBox=el('section','lc-pane'),adminBox=el('section','lc-pane');adminBox.hidden=true;
+const chatBox=el('section','lc-pane'),memoryBox=el('section','lc-pane'),adminBox=el('section','lc-pane');memoryBox.hidden=true;adminBox.hidden=true;
 const listBox=el('div','lc-fill');chatBox.append(listBox);
-tabs.append(chatTab,adminTab);bar.append(title,tabs,picker,newButton,el('span','lc-spacer'),mineButton,helpButton);
-root.replaceChildren(bar,status,help,mineBox,chatBox,adminBox);
+tabs.append(chatTab,memoryTab,adminTab);bar.append(title,tabs,picker,newButton,el('span','lc-spacer'),mineButton,helpButton);
+root.replaceChildren(bar,status,help,mineBox,chatBox,memoryBox,adminBox);
 const note=(text,error=false)=>{status.textContent=text?String(text):'';status.className='lc-status'+(error?' lc-error':'');};
 function drawBar(){
- title.textContent=t('Local Chat');chatTab.textContent=t('Chat');adminTab.textContent=t('Admin');
+ title.textContent=t('Local Chat');chatTab.textContent=t('Chat');memoryTab.textContent=t('Memory');adminTab.textContent=t('Admin');
  newButton.textContent=t('New conversation');helpButton.textContent=t('How to Use');mineButton.textContent=t('My instructions');
- chatTab.className=state.tab==='chat'?'lc-on':'';adminTab.className=state.tab==='admin'?'lc-on':'';
+ chatTab.className=state.tab==='chat'?'lc-on':'';memoryTab.className=state.tab==='memory'?'lc-on':'';adminTab.className=state.tab==='admin'?'lc-on':'';
  picker.hidden=state.tab!=='chat';newButton.hidden=state.tab!=='chat';mineButton.hidden=state.tab!=='chat';
  drawPicker();
 }
@@ -312,7 +428,9 @@ function drawHelp(){
 }
 
 // ---- my instructions: for all of the person's conversations ----------------------------------------------------------
-const mineInput=el('textarea','lc-input');mineInput.rows=3;mineInput.maxLength=2000;
+// The box is made as it goes on the page (drawMine) and stays there, hidden with mineBox when closed: one made at load
+// and kept off the page is forgotten on a long-open page (surface.mjs sweep), and touching it then throws.
+let mineInput=null;
 async function toggleMine(){
  state.mine=!state.mine;mineButton.className=state.mine?'lc-on':'lc-ghost';mineBox.hidden=!state.mine;
  if(!state.mine)return;
@@ -321,15 +439,17 @@ async function toggleMine(){
  drawMine(got.text);
 }
 function drawMine(text){
- mineInput.value=text||'';mineInput.placeholder=t('Instructions for all your conversations, such as how to answer. Nothing else is remembered.');
- mineInput.setAttribute('aria-label',t('My instructions'));
+ const input=mineInput=el('textarea','lc-input');input.rows=3;input.maxLength=2000;
+ input.value=text||'';input.placeholder=t('Instructions for all your conversations, such as how to answer. What Local Chat remembers about you is on the Memory tab.');
+ input.setAttribute('aria-label',t('My instructions'));
  const steps=el('div','lc-steps');
- steps.append(btn('Save','lc-primary',()=>run(()=>saveMine(mineInput.value))),btn('Close','lc-ghost',()=>run(()=>toggleMine())));
- mineBox.replaceChildren(el('div','lc-label',t('My instructions')),mineInput,steps);
+ steps.append(btn('Save','lc-primary',()=>run(()=>saveMine(input.value))),btn('Close','lc-ghost',()=>run(()=>toggleMine())));
+ mineBox.replaceChildren(el('div','lc-label',t('My instructions')),input,steps);
 }
 async function saveMine(text){
  const got=await call('llm_chat_instructions',{text:String(text??'')});
- mineInput.value=got.text;note(t('Saved'));
+ // The box shows them once it is drawn; until then (an AI app's set_instructions) it reads them when it opens.
+ if(mineInput)mineInput.value=got.text;note(t('Saved'));
  if(thread?.conversation)await reloadThread();
  return {instructions:got.text};
 }
@@ -448,12 +568,12 @@ function openThread(c,pane){
  // Pictures pasted or dropped: only where the Terminal hands the view picture files from those events (readImage).
  if(typeof bridge.readImage==='function')for(const [node,type] of [[input,'paste'],[input,'drop'],[messages,'drop']])
   try{node.addEventListener(type,event=>takePictures(event));}catch{}
- const logged=el('p','lc-logged');
- box.append(head,panel,messages,files,pics,composer,meter,logged);pane.replaceChildren(box);
+ const logged=el('p','lc-logged'),asking=el('div','lc-confirm lc-memory-ask');asking.hidden=true;
+ box.append(head,panel,messages,files,pics,composer,meter,asking,logged);pane.replaceChildren(box);
  thread={key,conversation:c.draft?null:c.id,title:c.draft?'':c.title,pinned:!!c.pinned,data:null,head,panel,messages,files,input,
-  send:sendButton,stop:stopButton,attach:attachButton,picture:pictureButton,pics,meter,logged,answer:null,sending:false,editing:null,
-  confirming:null,panelKind:null};
- drawHead();drawLogged();drawControls();drawMeter();drawPending(thread);
+  send:sendButton,stop:stopButton,attach:attachButton,picture:pictureButton,pics,meter,logged,asking,answer:null,sending:false,editing:null,
+  confirming:null,panelKind:null,marks:new Map(),learnTimer:null};
+ drawHead();drawLogged();drawAsking();drawControls();drawMeter();drawPending(thread);
  if(c.draft){
   const model=state.model||'';
   messages.replaceChildren(el('p','lc-empty',emptyLine(model)));
@@ -467,7 +587,7 @@ function openThread(c,pane){
   if(thread?.key!==key)return;
   showConversation(got,true);
  }).catch(error=>{line.stop();if(thread?.key===key)messages.replaceChildren(el('p','lc-note lc-error',said(error)));});
- return ()=>{if(thread?.key===key)thread=null;};
+ return ()=>{if(thread?.key===key){clearTimeout(thread.learnTimer);thread=null;}};
 }
 // Local LLM's answer for the open conversation: its messages along the versions shown, its documents and its context.
 function showConversation(got,first=false){
@@ -478,7 +598,16 @@ function showConversation(got,first=false){
  markRow(got.id,{title:got.title,pinned:!!got.pinned});
  if(typeof got.log==='boolean'){state.log=got.log;drawLogged();}
  // list-detail: none, the chosen conversation's messages in the order they were written
- thread.messages.replaceChildren(...got.messages.map(message=>bubble(message)));
+ // What a question taught memory shows under its answer (or under the question, while it has none).
+ thread.marks=new Map();
+ thread.messages.replaceChildren(...got.messages.map((message,i)=>{
+  const node=bubble(message),before=got.messages[i-1],after=got.messages[i+1];
+  const question=message.role==='assistant'&&before?.role==='user'?before:message.role==='user'&&after?.role!=='assistant'?message:null;
+  if(question){const holder=el('div','lc-remembered');node.append(holder);thread.marks.set(question.id,holder);drawMarks(holder,question.remembered||[]);}
+  return node;
+ }));
+ clearTimeout(thread.learnTimer);
+ if(got.learning)watchLearning(thread,0);
  const mine=activeIn(got.id),last=got.messages[got.messages.length-1];
  if(got.running)follow(got.running);
  else if(mine){
@@ -635,7 +764,14 @@ function thought(text,label){const box=el('details','lc-think'),summary=el('summ
 function sourcesOf(value){
  const out=[];
  const sources=value?.sources||[],unread=value?.unread||[];
- if(sources.length)out.push(el('p','lc-sources',f('Sources: {0}',sources.map(s=>'['+s.n+'] '+s.name+(s.page?' '+f('p. {0}',s.page):'')).join(' · '))));
+ if(sources.length){
+  // A story's or a web result's name opens its address, through the Terminal as any link here.
+  const line=el('p','lc-sources'),words=text=>document.createTextNode(text);
+  line.append(words(f('Sources: {0}','')));
+  sources.forEach((s,i)=>line.append(words((i?' · ':'')+'['+s.n+'] '),s.url?linkTo(s.name,s.url):words(s.name),
+   words((s.page?' '+f('p. {0}',s.page):'')+(s.from?' ('+s.from+')':''))));
+  out.push(line);
+ }
  if(unread.length)out.push(el('p','lc-note lc-error',f('Not read: {0}',unread.map(say).join(' · '))));
  return out;
 }
@@ -651,22 +787,25 @@ async function showVersion(id){
 }
 function startEdit(message,node,text){
  if(!thread||activeIn(thread.conversation))return note(say('Wait for the answer in this conversation to finish.'),true);
+ if(text.hidden)return;
  const field=el('textarea','lc-input');field.rows=3;field.maxLength=20000;field.value=message.content||'';field.setAttribute('aria-label',t('Edit'));
  const steps=el('div','lc-steps');
+ // The question's text stays on the page, hidden while the field shows: taken off it, the surface forgets it on a
+ // long-open page (surface.mjs sweep), and Cancel could not put it back.
  steps.append(btn('Save and send','lc-primary',()=>run(()=>editQuestion(message.id,field.value))),
-  btn('Cancel','lc-ghost',()=>{field.replaceWith(text);steps.remove();}));
- text.replaceWith(field);node.append(steps);
+  btn('Cancel','lc-ghost',()=>{field.remove();steps.remove();text.hidden=false;}));
+ text.hidden=true;text.after(field);node.append(steps);
 }
-async function editQuestion(id,text){
+async function editQuestion(id,text,by){
  const own=thread,message=String(text??'').trim();
  if(!own?.conversation)throw Error(say('No such conversation.'));
  if(!message)throw Error(t('Write a question first.'));
- const started=await call('llm_chat_start',{edit:id,message,conversation:own.conversation,...(state.model?{model:state.model}:{})});
+ const started=await startAsking({edit:id,message,conversation:own.conversation,...(state.model?{model:state.model}:{}),...(by?{by}:{})},own);
  return begin(started,own);
 }
 async function regenerate(id){
  const own=thread;if(!own?.conversation)throw Error(say('No such conversation.'));
- const started=await call('llm_chat_start',{regenerate:id,conversation:own.conversation,...(state.model?{model:state.model}:{})});
+ const started=await startAsking({regenerate:id,conversation:own.conversation,...(state.model?{model:state.model}:{})},own);
  return begin(started,own);
 }
 // An edited question or an answer asked again: the conversation shows its new version, and the answer comes in there.
@@ -702,6 +841,45 @@ function drawControls(){
  thread.picture.disabled=!!thread.picturing||pendingOf(thread.key).length>=MAX_PICTURES;
 }
 function drawLogged(){if(thread)thread.logged.textContent=state.log?t('The administrator keeps a log of questions and answers on this computer.'):'';}
+// ---- memory (release 0.3 #5): asked once, and what each question taught, with Undo -----------------------------------
+function drawAsking(){
+ if(!thread)return;
+ const m=state.memory,show=!!m&&m.allowed!==false&&!m.on&&!m.answered;
+ thread.asking.hidden=!show;if(!show)return thread.asking.replaceChildren();
+ const steps=[btn('Turn memory on','lc-primary',()=>run(()=>switchMemory({on:true}))),btn('Not now','lc-ghost',()=>run(()=>switchMemory({answered:true})))];
+ thread.asking.replaceChildren(el('span',null,t('Local Chat can remember what you tell it about yourself, such as what you hold and the risk you accept, on this computer and for you alone.')),...steps);
+}
+async function switchMemory(change){
+ for(const b of thread?.asking?.querySelectorAll('button')||[])b.disabled=true;
+ memory?.took(await call('llm_chat_memory',{action:'switch',...change}));
+}
+const kindOf=id=>{const k=(state.memory?.kinds||[]).find(k=>k.id===id);return k?(zh()?k.names['zh-Hant']:k.names.en)||id:id;};
+function drawMarks(holder,facts){
+ holder.hidden=!facts.length;
+ if(!facts.length)return holder.replaceChildren();
+ holder.replaceChildren(el('span','lc-label',t('Remembered:')),...facts.map(fact=>{
+  const item=el('span','lc-mark');
+  item.append(el('span',null,kindOf(fact.kind)+' · '+fact.text+(fact.replaced?' ('+t('updated')+')':'')),
+   btn('Undo','lc-ghost',()=>run(async()=>{
+    for(const b of holder.querySelectorAll('button'))b.disabled=true;
+    try{memory?.took(await call('llm_chat_memory',{action:'undo',id:fact.id}));}
+    finally{for(const b of holder.querySelectorAll('button'))b.disabled=false;}
+    drawMarks(holder,facts.filter(other=>other!==fact));note(t('Undone'));
+   })));
+  return item;
+ }));
+}
+// While a question of the open conversation still waits to teach memory, what it taught is read again every 2 seconds
+// (for 15 minutes at most: Local LLM drops a question that waited longer).
+function watchLearning(own,tries){
+ clearTimeout(own.learnTimer);
+ if(disposed||thread!==own||tries>450)return;
+ own.learnTimer=setTimeout(()=>call('llm_chat_memory',{action:'learned',conversation:own.conversation}).then(got=>{
+  if(thread!==own)return;
+  for(const [question,holder] of own.marks)drawMarks(holder,got.remembered?.[question]||[]);
+  if(got.learning)watchLearning(own,tries+1);else memory?.load().catch(()=>{});
+ },()=>watchLearning(own,tries+5)),2000);
+}
 // The context meter: what the next question starts with (Local LLM's count) and the question being typed, of the window.
 function drawMeter(){
  if(!thread)return;
@@ -751,7 +929,9 @@ async function attachFile(){
  let line=null,upload=null,got=null;
  try{
   for(let part=0;part<picked.parts;part++){
-   line?.stop();line=kit.waitingLine(own.files.hidden?own.meter:own.files,f('Sending {0} · part {1} of {2}',picked.name,part+1,picked.parts)+' · '+t('{0} s'),locale);
+   // Each part shows while its conversation is open. Another chosen meanwhile, the file goes on, drawn nowhere: the
+   // conversation's boxes are off the page, where the surface forgets them (surface.mjs sweep).
+   line?.stop();line=thread!==own?null:kit.waitingLine(own.files.hidden?own.meter:own.files,f('Sending {0} · part {1} of {2}',picked.name,part+1,picked.parts)+' · '+t('{0} s'),locale);
    let piece=null;
    try{piece=await bridge.readDocument(picked.file,part);}catch(error){throw Error(say(said(error)));}
    got=await call('llm_chat_attach',{...(upload?{upload}:{name:picked.name,size:picked.size,
@@ -783,7 +963,7 @@ async function attached(own,got,name){
 }
 
 // ---- pictures: up to four with a question, held by Local LLM until it is asked ---------------------------------------
-const MAX_PICTURES=4,PICTURE_EDGE=1024,THUMB=72,LARGE=420,TOOL_SECONDS=120;
+const MAX_PICTURES=4,PICTURE_EDGE=1024,THUMB=72,LARGE=420,TOOL_SECONDS=120,ACTING_SECONDS=360;
 // The pictures waiting for each conversation's next question, by the conversation's key: {id, width, height, data, type}.
 const pending={};
 const pendingOf=key=>pending[key]||(pending[key]=[]);
@@ -809,12 +989,18 @@ function sizePicture(canvas,picture,edge){
  canvas.style.width=Math.max(8,Math.round(w*scale))+'px';canvas.style.height=Math.max(8,Math.round(h*scale))+'px';
 }
 // A thumbnail; a click shows it larger, and again smaller.
+let thumbs=0;
 function thumbnail(picture){
- const canvas=el('canvas','lc-pic');canvas.setAttribute('role','img');canvas.setAttribute('aria-label',t('Picture'));
+ const canvas=el('canvas','lc-pic'),n=String(++thumbs);canvas.setAttribute('role','img');canvas.setAttribute('aria-label',t('Picture'));
+ canvas.setAttribute('data-pic',n);
  let large=false;sizePicture(canvas,picture,THUMB);
+ // The picture may come long after it was asked for, its canvas off the page by then (the conversation redrawn or
+ // another chosen), where the surface forgets it (surface.mjs sweep): the canvas is looked up on the page again.
+ const placed=()=>root.querySelector('canvas[data-pic="'+n+'"]');
  const draw=()=>{if(!bridge.images||disposed)return;
-  frameImage(picture).then(image=>{if(!drawPicture(canvas,picture,image))return frameImage(picture,true).then(again=>drawPicture(canvas,picture,again));})
-   .catch(()=>{canvas.classList.add('lc-pic-gone');});};
+  frameImage(picture).then(image=>{const shown=placed();if(!shown||drawPicture(shown,picture,image))return;
+   return frameImage(picture,true).then(again=>{const shown=placed();if(shown)drawPicture(shown,picture,again);});})
+   .catch(()=>{placed()?.classList.add('lc-pic-gone');});};
  canvas.onclick=()=>{large=!large;sizePicture(canvas,picture,large?LARGE:THUMB);canvas.classList.toggle('lc-pic-large',large);draw();};
  setTimeout(draw,0);
  return canvas;
@@ -875,9 +1061,14 @@ async function dropPicture(own,picture){
 
 // ---- tools: each call a model makes, folded above its answer --------------------------------------------------------
 const TOOL_LABELS={search_library:['Library search','文件庫搜尋'],search_documents:['Document search','文件搜尋'],
- read_document:['Document reading','讀取文件'],search_conversations:['Conversation search','對話搜尋'],current_time:['Time','時間'],
+ read_document:['Document reading','讀取文件'],search_conversations:['Conversation search','對話搜尋'],read_memory:['Memory','記憶'],current_time:['Time','時間'],
  calculate:['Calculator','計算機'],list_terminal_windows:['Terminal windows','終端機視窗'],read_terminal_window:['Terminal window','讀取終端機視窗'],
- read_terminal_panel:['Terminal panel','讀取終端機面板']};
+ read_terminal_panel:['Terminal panel','讀取終端機面板'],find_terminal_pages:['Terminal pages','搜尋終端機頁面'],
+ describe_terminal_page:['Terminal page','查看終端機頁面'],open_terminal_page:['Open a page','開啟頁面'],
+ set_terminal_parameters:['Set parameters','設定參數'],terminal_view_actions:['View actions','檢視動作'],terminal_controls:['Controls','控制項'],
+ terminal_sources:['Data sources','資料來源'],arrange_terminal_windows:['Arrange windows','排列視窗'],rename_terminal_window:['Name the window','命名視窗'],
+ draft_briefing:['Draft a briefing','草擬定時摘要'],
+ search_news:['News search','新聞搜尋'],search_web:['Web search','網路搜尋']};
 const toolLabel=tool=>(TOOL_LABELS[tool]||[tool,tool])[zh()?1:0];
 // One call: its tool, what it asked, how it went and a short part of its answer (folded); Allow and Skip while it waits.
 function callItem(step,r){
@@ -917,13 +1108,74 @@ async function decide(r,step,allow){
  showRun(r);note(t(allow?'Allowed':'Skipped'));
  return {allowed:!!allow};
 }
-// A Terminal read for the answer: Local LLM answers this call with a data request, which the person's Terminal runs under
-// its own rules before it calls Local LLM again with its answer.
-function carry(r,step){
- call('llm_chat_tool',{run:r.id,step},TOOL_SECONDS).catch(error=>note(said(error),true));
+// A call for the person's Terminal: Local LLM answers it with data requests, which the Terminal runs under its own rules
+// before it calls Local LLM again with their answers. A change waits there for the person's OK on the Terminal's card.
+const CARRIED={terminal:TOOL_SECONDS,'terminal-ok':ACTING_SECONDS};
+function carry(r,step,seconds){
+ call('llm_chat_tool',{run:r.id,step},seconds).catch(error=>note(said(error),true));
 }
 
-async function send(text){
+// ---- a question whose call failed may have come all the same ---------------------------------------------------------
+// On a busy computer the page's wait can end while Local LLM takes the question (the walk of 2026-12-24): the page put it
+// back in the box while its answer was written, and sending it again could ask twice. Each sending has a mark of its own;
+// after a failed call the page asks Local LLM whether that mark came. If so it follows the answer; if not, Local LLM
+// refuses it should it still come, and the question waits in the box.
+const unsure=new Map(),CHECK_SECONDS=20,CHECKS=40; // by the thread's key
+const whatOf=p=>JSON.stringify([p.edit||0,p.regenerate||0,p.message||'']);
+const cameOf=lost=>call('llm_chat_start',{sent:lost.sent,check:true},CHECK_SECONDS);
+async function startAsking(parameters,own,box='',pictures=[]){
+ const key=own?.key??DRAFT,what=whatOf(parameters),earlier=unsure.get(key);
+ if(earlier){
+  // Sent again before that was known: it is found out first, and the same question isn't asked twice.
+  const got=await cameOf(earlier);
+  if(unsure.get(key)===earlier)unsure.delete(key);
+  if(got.run&&earlier.what===what)return got;
+  if(got.run)followStarted(got);
+ }
+ const sent=requestKey().slice(0,64);
+ try{return await call('llm_chat_start',{...parameters,sent});}
+ catch(error){
+  const lost={sent,key,what,box,pictures};unsure.set(key,lost);findOut(lost);
+  throw error;
+ }
+}
+async function findOut(lost){
+ for(let tries=0,wait=1000;tries<CHECKS;tries++,wait=Math.min(wait*2,15000)){
+  await new Promise(resolve=>setTimeout(resolve,wait));
+  if(disposed||unsure.get(lost.key)!==lost)return;
+  let got;try{got=await cameOf(lost);}catch{continue;}
+  if(disposed||unsure.get(lost.key)!==lost)return;
+  unsure.delete(lost.key);
+  if(got.run)try{await tookIt(lost,got);}catch(error){note(said(error),true);}
+  return;
+ }
+}
+function followStarted(started){
+ const r={id:started.run,conversation:started.conversation,text:'',length:0,thought:'',thoughtLength:0,state:started.state,
+  ahead:started.ahead,seconds:0,model:started.model};noteSeconds(r,started.seconds||0);
+ runs.set(r.id,r);poll(r);return r;
+}
+// It had come: the question leaves the box, unless the person has changed it since, and its answer shows.
+async function tookIt(lost,got){
+ const here=thread?.key===lost.key?thread:null;
+ if(lost.box){
+  if(here&&here.input.value.trim()===lost.box)here.input.value='';
+  if(here)drafts[lost.key]=here.input.value;
+  else if((drafts[lost.key]||'').trim()===lost.box)drafts[lost.key]='';
+  if(lost.pictures.length)pending[lost.key]=pendingOf(lost.key).filter(p=>!lost.pictures.includes(p));
+ }
+ note(t('Local LLM had received your question.'));
+ if(lost.key===DRAFT){
+  keepDraft(got.conversation);state.setup={system:'',preset:'',library:[]};
+  if(here)state.draft=false;
+  await loadConversations(here?got.conversation:null);
+ }else if(here)await reloadThread();
+ followStarted(got);
+ if(ACTIVE.includes(got.state))markRow(got.conversation,{busy:true,answer:got.state,updated:Date.now()/1000});
+ drawControls();
+}
+
+async function send(text,by){
  const message=String(text??thread?.input?.value??'').trim();
  if(!message)throw Error(t('Write a question first.'));
  const own=thread;
@@ -940,15 +1192,20 @@ async function send(text){
   own.sending=true;own.input.value='';drafts[own.key]='';drawControls();drawMeter();scrollDown(true);
  }
  let started;
- try{started=await call('llm_chat_start',{message,...(state.model?{model:state.model}:{}),...(conversation?{conversation}:state.setup),
-  ...(pictures.length?{images:pictures.map(p=>p.id)}:{})});}
+ try{started=await startAsking({message,...(state.model?{model:state.model}:{}),...(conversation?{conversation}:state.setup),
+  ...(pictures.length?{images:pictures.map(p=>p.id)}:{}),...(by?{by}:{})},own,message,pictures);}
+ // Another conversation chosen while Local LLM took it, this one's boxes are off the page, where the surface forgets
+ // them (surface.mjs sweep): they are left alone, the question goes back in its draft, and the answer is still followed.
  catch(error){
-  mine?.remove();
-  if(own){own.sending=false;if(!own.input.value)own.input.value=message;drafts[own.key]=own.input.value;drawControls();drawMeter();}
+  if(own){
+   own.sending=false;
+   if(thread===own){mine?.remove();if(!own.input.value)own.input.value=message;drafts[own.key]=own.input.value;drawControls();drawMeter();}
+   else if(!drafts[own.key])drafts[own.key]=message;
+  }
   throw error;
  }
  finally{line?.stop();}
- if(own&&pictures.length){pending[own.key]=pendingOf(own.key).filter(p=>!pictures.includes(p));drawPending(own);drawControls();}
+ if(own&&pictures.length){pending[own.key]=pendingOf(own.key).filter(p=>!pictures.includes(p));if(thread===own){drawPending(own);drawControls();}}
  if(typeof started.log==='boolean'){state.log=started.log;drawLogged();}
  const r={id:started.run,conversation:started.conversation,text:'',length:0,thought:'',thoughtLength:0,state:started.state,ahead:started.ahead,seconds:0,model:started.model};noteSeconds(r,0);
  runs.set(r.id,r);
@@ -1022,6 +1279,7 @@ function runLine(r){
  const seconds=ACTIVE.includes(r.state)?runSeconds(r):0;
  return r.state==='waiting'?(r.ahead?f('Waiting · {0} ahead · {1} s',r.ahead,seconds):f('Waiting · {0} s',seconds))
   :r.state==='writing'?(r.pending?.kind==='ok'?f('Waiting for your OK… {0} s',seconds):r.pending?.kind==='terminal'?f('Reading your Terminal… {0} s',seconds)
+   :r.pending?.kind==='terminal-ok'?f('Waiting for your OK in the Terminal… {0} s',seconds)
    :r.reading?f('Reading the documents… {0} s',seconds):r.steps?.some(s=>s.state==='running')?f('Using tools… {0} s',seconds)
    :r.thinking&&!r.text?f('Thinking… {0} s',seconds):f('Writing… {0} s',seconds))
   :r.state==='done'?'':say(r.note||'')||t(r.state==='stopped'?'Stopped':r.state);
@@ -1047,8 +1305,9 @@ function poll(r){
    r.reading=!!got.reading;r.thought+=got.thought||'';r.thoughtLength=got.thought_length??r.thoughtLength;
    if(got.stats)r.stats=got.stats;if(got.sources)r.sources=got.sources;
    if(got.steps)r.steps=got.steps;if(got.version!=null)r.version=got.version;r.pending=got.pending||null;
-   // A Terminal read waits for this page: it carries the call to the person's Terminal once.
-   if(r.pending?.kind==='terminal'&&r.carried!==r.pending.step){r.carried=r.pending.step;carry(r,r.pending.step);}
+   // A call for the Terminal waits for this page, which carries it there once.
+   const seconds=CARRIED[r.pending?.kind];
+   if(seconds&&r.carried!==r.pending.step){r.carried=r.pending.step;carry(r,r.pending.step,seconds);}
    // Drawing it can't stop the page following the answer (F17).
    try{
     if(before!==r.state&&ACTIVE.includes(r.state))markRow(r.conversation,{busy:true,answer:r.state});
@@ -1079,14 +1338,18 @@ const admin=globalThis.phemacastLocalChatAdmin?.mount(adminBox,{kit,t,say,count,
  logChanged:on=>{state.log=!!on;drawLogged();},
  // A preset changed on the admin page: the chat page reads them again when it next needs them.
  presetsChanged:()=>{state.presets=null;},libraryChanged:()=>{state.library=null;}});
+// ---- the Memory page: the person's own (memory.js) --------------------------------------------------------------------
+const memory=globalThis.phemacastLocalChatMemory?.mount(memoryBox,{kit,t,say,el,btn,call,run,note,when,bridge,locale:()=>locale,
+ show:()=>setTab('memory'),instructions:text=>{if(mineInput)mineInput.value=text;},changed:info=>{state.memory=info;drawAsking();}});
 async function checkAdmin(){
  try{await admin.load();state.admin=true;}catch{state.admin=false;}
  adminTab.hidden=!state.admin;if(!state.admin&&state.tab==='admin')setTab('chat');
 }
 function setTab(tab){
- state.tab=tab==='admin'&&state.admin?'admin':'chat';
- chatBox.hidden=state.tab!=='chat';adminBox.hidden=state.tab!=='admin';mineBox.hidden=state.tab!=='chat'||!state.mine;
- admin?.shown(state.tab==='admin');
+ const was=state.tab;
+ state.tab=tab==='admin'&&state.admin?'admin':tab==='memory'&&memory?'memory':'chat';
+ chatBox.hidden=state.tab!=='chat';memoryBox.hidden=state.tab!=='memory';adminBox.hidden=state.tab!=='admin';mineBox.hidden=state.tab!=='chat'||!state.mine;
+ admin?.shown(state.tab==='admin');if(state.tab==='memory'&&was!=='memory')memory.shown(true);
  state.menu=false;drawMenu();drawBar();
 }
 
@@ -1110,7 +1373,8 @@ const ACTIONS={
   setTab('chat');
   if(input?.new_conversation===true||!thread)newConversation();
   if(input?.model)choose(String(input.model));
-  return answerOf(await send(String(input?.message||'')));
+  // An AI app's words, not the person's: they teach memory nothing (#5).
+  return answerOf(await send(String(input?.message||''),'app'));
  },true),
  new_conversation:()=>run(async()=>{setTab('chat');return newConversation();},true),
  choose_model:input=>run(async()=>{if(!state.models)await loadModels();return choose(String(input?.model||''));},true),
@@ -1126,7 +1390,7 @@ const ACTIONS={
   setTab('chat');openOnly();
   const asked=questions(),number=Number.isInteger(input?.question)?input.question:asked.length,target=asked[number-1];
   if(!target)throw Error(say('That question is gone.'));
-  return answerOf(await editQuestion(target.id,String(input?.text||'')));
+  return answerOf(await editQuestion(target.id,String(input?.text||''),'app'));
  },true),
  // As ‹ and › on one message: `message` is its place in the conversation as shown (1 is the first).
  choose_version:input=>run(async()=>{
@@ -1201,13 +1465,13 @@ list.handleActions(onChat(bridge.actions),{find:'find_conversations',open:'open_
 // ---- start ----------------------------------------------------------------------------------------------------------
 function applyContext(detail){
  locale=String(detail?.locale||locale);root.dataset.theme=detail?.theme==='light'?'light':'dark';
- drawBar();drawHelp();drawLogged();drawHead();drawMeter();admin?.relabel();
+ drawBar();drawHelp();drawLogged();drawAsking();drawHead();drawMeter();admin?.relabel();memory?.relabel();
 }
 document.addEventListener('phemacast:context',event=>applyContext(event.detail||{}));
 root.dataset.theme=context.theme==='light'?'light':'dark';
 try{Promise.resolve(bridge.kept?.read?.('local-chat.model')).then(answer=>{const value=answer&&typeof answer==='object'&&'value' in answer?answer.value:answer;
  if(typeof value==='string'&&value&&!state.model)state.model=value;drawPicker();}).catch(()=>{});}catch{}
 setTab('chat');drawHelp();
-run(async()=>{await loadModels();await loadConversations();await checkAdmin();});
-globalThis.disposeLocalChat=()=>{disposed=true;for(const r of runs.values()){clearTimeout(r.timer);clearTimeout(r.tick);}if(thread)clearTimeout(thread.filesTimer);list.dispose();admin?.dispose();};
+run(async()=>{await loadModels();await loadConversations();await checkAdmin();await memory?.load();});
+globalThis.disposeLocalChat=()=>{disposed=true;for(const r of runs.values()){clearTimeout(r.timer);clearTimeout(r.tick);}if(thread)clearTimeout(thread.filesTimer);list.dispose();admin?.dispose();memory?.dispose();};
 })();

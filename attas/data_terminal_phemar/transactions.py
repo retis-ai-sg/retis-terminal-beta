@@ -21,6 +21,8 @@ LABELS = {
     'report_escrow_reserve': 'Reservation',
     'report_escrow_capture': 'Reservation settlement',
     'report_escrow_refund': 'Reservation refund',
+    # The part of a reservation the work didn't use, when a price depends on it (Plaza's partial capture).
+    'report_escrow_release': 'Unused points returned',
     'report_quote_charge': 'Provider payment (quote)',
     'scope_payment_charge': 'Provider payment (completed job)',
     'report_quote_earn': 'Provider earnings (quote)',
@@ -54,9 +56,9 @@ def entry_label(action, source):
         return MONTHLY_TOP_UP
     return LABELS.get(action, action.replace('_', ' ').capitalize())
 PAYMENTS = {'report_quote_charge', 'scope_payment_charge'}
-# Plaza names an execution's reservation, settlement and refund after the Terminal that reserved it (the controller),
-# not after the agent that was paid; the agent column never shows that name.
-ESCROW = {'report_escrow_reserve', 'report_escrow_capture', 'report_escrow_refund'}
+# Plaza names an execution's reservation, settlement, refund and returned points after the Terminal that reserved it
+# (the controller), not after the agent that was paid; the agent column never shows that name.
+ESCROW = {'report_escrow_reserve', 'report_escrow_capture', 'report_escrow_refund', 'report_escrow_release'}
 # Entries that no agent took part in: they are not executions, and their agent column stays empty.
 NO_AGENT = {'grant', 'top_up', 'adjust', 'owner_account_transfer_out', 'owner_account_transfer_in'}
 
@@ -157,7 +159,8 @@ def ledger_view(payload, owner, plaza, own_agent='', names=None):
                 if party not in payees:
                     payees.append(party)
         status = ('Refund recorded' if 'report_escrow_refund' in actions_present else
-                  'Settlement recorded' if 'report_escrow_capture' in actions_present else
+                  # Plaza returns unused points only as it settles; work that used nothing leaves no other entry.
+                  'Settlement recorded' if actions_present & {'report_escrow_capture', 'report_escrow_release'} else
                   'No settlement in returned history' if 'report_escrow_reserve' in actions_present else
                   'Ledger entry')
         executions.append({'id': key, 'createdAt': items[0]['created_at'], 'net': sum(r['delta'] for r in items), 'status': status, 'payees': payees, 'entries': items,

@@ -95,11 +95,11 @@ function decide(card,{seconds,signal,label},resolve){
 // "<app> asks to spend up to N more points today": the person's Allow or Deny for more than the AI points budget, in
 // the middle of the window where the person sees it (Alvin, 2026-11-27), as the sign-in and action cards are.
 // It never blocks the page; an unanswered request counts as Deny, and the AI app is told nobody answered.
-export function askToSpend({by,points,what,seconds,signal},{label,esc,html}){
+export function askToSpend({by,points,what,seconds,signal},{label,html}){
  return new Promise(resolve=>{
   const card=document.createElement('div');card.setAttribute('role','alertdialog');card.dataset.aiSpendRequest='';
   card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1001;width:min(24rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35)';
-  card.innerHTML=html`<p><strong>${label('{0} asks to spend up to {1} more points today.',esc(by||'An AI app'),Number(points)||0)}</strong></p><p class="muted">${label('For: {0}',esc(what||''))}</p><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-spend="deny">${label('Deny')}</button><button type="button" class="button primary" data-spend="allow">${label('Allow')}</button></div>`;
+  card.innerHTML=html`<p><strong>${label('{0} asks to spend up to {1} more points today.',by||'An AI app',Number(points)||0)}</strong></p><p class="muted">${label('For: {0}',what||'')}</p><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-spend="deny">${label('Deny')}</button><button type="button" class="button primary" data-spend="allow">${label('Allow')}</button></div>`;
   const finish=decide(card,{seconds,signal,label},resolve);
   card.addEventListener('click',event=>{const button=event.target.closest('[data-spend]');if(button)finish(button.dataset.spend==='allow');});
   document.body.append(card);
@@ -159,7 +159,7 @@ export function askToConfirm({by,what,lines=[],button,seconds,signal},{label,esc
   const card=document.createElement('div');card.setAttribute('role','alertdialog');card.dataset.aiActionRequest='';
   card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1001;width:min(26rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35)';
   const words=(Array.isArray(lines)?lines:[]).slice(0,6).map(line=>`<li>${esc(String(line).slice(0,200))}</li>`).join('');
-  card.innerHTML=html`<p class="muted">${label('{0} asks you to confirm',esc(by||'An agent'))}</p><p><strong>${esc(String(what||'').slice(0,120))}</strong></p>${words?`<ul style="margin:6px 0 0;padding-left:18px">${words}</ul>`:''}<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-allow="deny">${label('Cancel')}</button><button type="button" class="button primary" data-allow="allow">${label(button)}</button></div>`;
+  card.innerHTML=html`<p class="muted">${label('{0} asks you to confirm',by||'An agent')}</p><p><strong>${esc(String(what||'').slice(0,120))}</strong></p>${words?`<ul style="margin:6px 0 0;padding-left:18px">${words}</ul>`:''}<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-allow="deny">${label('Cancel')}</button><button type="button" class="button primary" data-allow="allow">${label(button)}</button></div>`;
   const finish=decide(card,{seconds,signal,label},resolve);
   card.addEventListener('click',event=>{const node=event.target.closest('[data-allow]');if(node)finish(node.dataset.allow==='allow');});
   document.body.append(card);
@@ -167,11 +167,11 @@ export function askToConfirm({by,what,lines=[],button,seconds,signal},{label,esc
 }
 
 // "<app> asks to: <action>" with Allow and Deny, for an action whose owner asks every time (confirm: always).
-export function askToAllow({by,what,seconds,signal},{label,esc,html}){
+export function askToAllow({by,what,seconds,signal},{label,html}){
  return new Promise(resolve=>{
   const card=document.createElement('div');card.setAttribute('role','alertdialog');card.dataset.aiActionRequest='';
   card.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1001;width:min(24rem,calc(100vw - 32px));box-sizing:border-box;padding:16px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35)';
-  card.innerHTML=html`<p><strong>${label('{0} asks to: {1}',esc(by||'An AI app'),esc(what||''))}</strong></p><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-allow="deny">${label('Deny')}</button><button type="button" class="button primary" data-allow="allow">${label('Allow')}</button></div>`;
+  card.innerHTML=html`<p><strong>${label('{0} asks to: {1}',by||'An AI app',what||'')}</strong></p><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><span class="muted" data-ai-left style="margin-right:auto"></span><button type="button" class="button subtle" data-allow="deny">${label('Deny')}</button><button type="button" class="button primary" data-allow="allow">${label('Allow')}</button></div>`;
   const finish=decide(card,{seconds,signal,label},resolve);
   card.addEventListener('click',event=>{const button=event.target.closest('[data-allow]');if(button)finish(button.dataset.allow==='allow');});
   document.body.append(card);

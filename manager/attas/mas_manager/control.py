@@ -147,10 +147,22 @@ def leave_plaza(agent, request: dict) -> dict:
     return {'left': True, 'site': site}
 
 
+def plaza_state(agent, request: dict) -> dict:
+    """Whether this Manager is linked to a Plaza, and whether its owner left it on the Manager's page: a Terminal links
+    its Manager at sign-in (data_terminal_phemar/manager_link.py) only when neither is so."""
+    from .plaza_link import site_url
+    links = getattr(agent, 'plaza_link', None)
+    if links is None:
+        raise ValueError('This manager has no Plaza link.')
+    site = site_url(request.get('site'))
+    return {'site': site, 'linked': any(row.get('site') == site for row in links.status().get('links') or []),
+            'left': links.left(site)}
+
+
 class Control:
     """POST {"action": ...} with header X-Retis-Control: <secret>. Actions: terminal-start, terminal-stop, status,
-    plaza-link and plaza-leave (Retis Forum desktop), shutdown (stop every component and then the manager, as an
-    uninstaller asks)."""
+    plaza-link and plaza-leave (Retis Forum desktop), plaza-state (a Terminal asks it before plaza-link), shutdown (stop
+    every component and then the manager, as an uninstaller asks)."""
 
     def __init__(self, agent, state: Path, runtime: Path | None, on_shutdown=None):
         self.agent, self.state, self.runtime = agent, Path(state), Path(runtime) if runtime else None
@@ -196,6 +208,8 @@ class Control:
             return link_plaza(self.agent, request)
         if action == 'plaza-leave':
             return leave_plaza(self.agent, request)
+        if action == 'plaza-state':
+            return plaza_state(self.agent, request)
         if action == 'shutdown':
             # No more supervising, so nothing is restarted; each component's wanted state stays in the records, so
             # a manager that starts again (after an update, say) runs what ran before.

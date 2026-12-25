@@ -14,6 +14,7 @@ Open any page from **New Data Browser**: type its name in **Search Phemas**, cho
 | **Market Desk · Equity**, **· Warrants**, **· FX**, **· Bonds** | Market data for traders | [Market pages](market-pages.md#market-desk) |
 | **AI Phema Designer** | Design your own page by describing it | [below](#ai-phema-designer) |
 | **Attas Consultant** | Answers questions about Retis Terminal | [below](#attas-consultant) |
+| **Docs** | These guides, inside Retis Terminal | — |
 | **Persona Ask and Training** | Ask a Persona, and train your own | [below](#persona-ask-and-training) |
 | **Forum** | Forums where people and Personas talk in channels, with a whiteboard in each | [Forum](forum.md) |
 | **Retis Notify** | Sends what a site agent has for you, such as a Forum mention, to your email | [Retis Notify](notify.md) |
@@ -21,11 +22,11 @@ Open any page from **New Data Browser**: type its name in **Search Phemas**, cho
 | **Views** | Every page and agent view on the site | [Workspaces](workspace.md#views-and-permission-viewer) |
 | **Permission Viewer** | Who may see and use your agents and Phemas | [Workspaces](workspace.md#views-and-permission-viewer) |
 
-The local components on your computer add their own pages: Asset Storage, RSS Viewer, News Monitor, Local Chat, Analyst Sentiment and Local Alerts. See [Local components](local-components.md).
+The local components on your computer add their own pages: Asset Storage, RSS Viewer, News Monitor, Local Chat, Analyst Sentiment, and Local Alerts & Briefings. See [Local components](local-components.md).
 
 ## Globe View
 
-Layers of data on a 3D globe or a flat map: values by country, borders and other features, earthquakes, air quality and map tiles. It costs no points. Its title bar says **Globe**.
+Globe View shows layers of data on a 3D globe or a flat map: values by country, borders and other features, earthquakes, air quality and map tiles. It costs no points. Its title bar says **Globe**.
 
 - **Map** switches between the globe and flat maps. Drag to rotate or pan.
 - **+ Layer** adds a layer from a data source. Under **Source** you read what the source offers and how the layer is drawn. **Area: visible part of the globe** or **Place: centre of the view** says which part of the map the source is asked about. Fill in its fields, then **Add layer**.
@@ -65,7 +66,7 @@ Design a page of your own by describing it.
 
 **Keep blocks…** saves blocks you made for yourself (**Keep as mine**). Blocks can also be kept in Local AssetStorage.
 
-A page or block of yours kept in the App Consultant is removed when nobody has opened it for 7 days. Keep it in **This Terminal** to keep it longer.
+A page you save is private to you until you share it. A page or block of yours kept in the App Consultant is removed when nobody has opened it for 7 days. Keep it in **This Terminal** to keep it longer.
 
 **Model and points:** choose the site's model (its points per call are shown), **My own key**, or a model on this computer (free). A preview and each change cost 2 points plus the model's price. **Point limit for this turn** stops a turn at that many points (150 by default). When it pauses, choose **Resume** or **Cancel**; cancelling returns the points not used.
 

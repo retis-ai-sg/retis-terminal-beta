@@ -1660,13 +1660,17 @@ class PlazaLinks:
                 if len(self.links) >= MAX_SITES:
                     raise ValueError(f'This computer links to at most {MAX_SITES} Plazas.')
                 link = self.links[site] = self._link(site)
-                self.state.update(sites=list(self.links))
+                self.state.update(sites=list(self.links), left=[item for item in self.state.get('left') or [] if item != site])
         if link.phase in ('off', 'error'):
             link.connect(site, access=access)
         return self.status()
 
-    def disconnect(self, site: Optional[str] = None) -> dict:
-        """Leave `site` and forget its approval there (with one site linked, that one)."""
+    def left(self, site: str) -> bool:
+        """Whether the owner left `site` on the Manager's page: a sign-in in the Terminal doesn't link it again."""
+        return site_url(site) in (self.state.get('left') or [])
+
+    def disconnect(self, site: Optional[str] = None, *, by_owner: bool = False) -> dict:
+        """Leave `site` and forget its approval there (with one site linked, that one). `by_owner`: on the Manager's page."""
         with self.lock:
             if site is None:
                 if len(self.links) != 1:
@@ -1680,7 +1684,8 @@ class PlazaLinks:
             link.disconnect()
         with self.lock:
             self.links.pop(site, None)
-            self.state.update(sites=list(self.links))
+            left = [item for item in self.state.get('left') or [] if item != site]
+            self.state.update(sites=list(self.links), left=[*left, site] if by_owner else left)
         shutil.rmtree(link.folder, ignore_errors=True)
         return self.status()
 

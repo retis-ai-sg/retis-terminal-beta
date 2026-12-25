@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 import httpx
@@ -151,6 +152,7 @@ class LocalModels:
         self.scan = bool(scan)
         self.known = {key: dict(value) for key, value in (known or {}).items() if isinstance(value, Mapping)}
         self.client = client or httpx.Client(follow_redirects=False, trust_env=False)  # tls: third-party (model servers)
+        self._given = client is not None
         self.cache_seconds, self.probe_seconds = cache_seconds, probe_seconds
         self._lock = threading.Lock()
         self._found: Optional[List[Dict[str, Any]]] = None
@@ -233,6 +235,15 @@ class LocalModels:
             return 0
         rows = body.get('models') if isinstance(body, dict) else None
         return sum(1 for row in rows or [] if isinstance(row, dict) and row.get('type') == 'llm')
+
+    @contextmanager
+    def answering(self):
+        """A client for one streamed answer, with a connection of its own: Stop shuts it, and no other call shares it."""
+        if self._given:
+            yield self.client
+            return
+        with httpx.Client(follow_redirects=False, trust_env=False) as client:  # tls: third-party (model servers)
+            yield client
 
     def servers(self, refresh: bool = False) -> List[Dict[str, Any]]:
         """The servers found now, each with a unique id: those with models first, in the order they were asked."""
@@ -429,6 +440,12 @@ MODELS_PULSE = {
 }
 
 
+# The longest one `llm_chat` call runs: a page's question waits 240 s at most, so a model still writing is stopped a
+# little before that and the page can say why.
+CALL_SECONDS = 240
+ANSWER_BEFORE = 10
+
+
 class LocalLLMPulser(LLMProvidersPulser):
     """`llm_chat` on the model servers running on this computer, one provider per server, and `llm_models` listing them."""
 
@@ -443,6 +460,13 @@ class LocalLLMPulser(LLMProvidersPulser):
 
     def http(self) -> httpx.Client:
         return self.local_models.client  # the one client that lists the servers also calls them
+
+    def timeout_seconds(self, provider: Mapping[str, Any]) -> float:
+        """A model on this computer has the owner's `longest_answer`, within what a call may take."""
+        chat = getattr(self, 'local_chat', None)
+        if provider.get('local') is not True or chat is None:
+            return super().timeout_seconds(provider)
+        return float(min(int(chat.setting('longest_answer')), CALL_SECONDS - ANSWER_BEFORE))
 
     def local_providers(self) -> List[Dict[str, Any]]:
         return [p for p in self.providers() if p.get('local') is True]

@@ -13,7 +13,11 @@ the person's own instructions. An AI app reaches each through the actions below,
 `ask`, `rename_conversation`, `edit_question`, `set_system_prompt` and `set_instructions`. Deleting a message, removing a
 document and deleting a conversation are never declared. Phase 4 (Alvin, 2026-12-09, "attach_image (Recommended)"): a
 picture for the next question is reached through `attach_image`; removing a picture and the OK a tool call may wait for
-are never declared. The admin page's only fields are a preset's name, prompt,
+are never declared. Release 0.3 #5 (Alvin, 2026-12-22, "Approve the note"): the Memory page (view/memory.js) draws a
+fact's kind and text, reached through `add_memory`; `find_memory` and `open_memory` read it only while the person shares
+their memory with AI apps. Deleting a fact, Undo, Forget everything and the two switches are never declared, and a
+question an AI app asks teaches memory nothing. The import page (view/import.js, release 0.3 #10) draws no field and
+declares no action: no AI app lists, opens or keeps other apps' files. The admin page's only fields are a preset's name, prompt,
 temperature and answer length, and it declares no AI actions:
 # ai-actions: none, the admin page's choices (which models, presets, stopping answers, deleting a person's history, the library, the log and its export, the settings) are the computer owner's own
 
@@ -53,7 +57,7 @@ MESSAGES = {TITLE: {'zh-Hant': '本機對話'},
 PARAMETERS: dict = {}
 # The longest one call waits: a question's start, a page of conversations, the admin page's export.
 CALL_SECONDS = 120
-SCRIPTS = ('markdown.js', 'admin.js', 'chat.js')
+SCRIPTS = ('markdown.js', 'admin.js', 'import.js', 'memory.js', 'chat.js')
 
 
 def _action(identity, title, description, effect, properties, required=()):
@@ -127,7 +131,7 @@ AI_ACTIONS = (
             {'preset': {'type': 'string', 'maxLength': 40, 'description': "The preset's name."}}, ['preset']),
     _action('set_instructions', 'Set my instructions',
             "Sets the person's own instructions for all their conversations, as My instructions does. Empty: none. "
-            'Nothing else is remembered.', 'edit',
+            'What Local Chat remembers about the person is on the Memory page.', 'edit',
             {'text': {'type': 'string', 'maxLength': 2000, 'description': 'The instructions.'}}, ['text']),
     # Phase 3: documents and the office library. Removing a document is never declared.
     _action('use_library', 'Ask against library collections',
@@ -167,6 +171,17 @@ AI_ACTIONS = (
             {'data': {'type': 'string', 'minLength': 16, 'maxLength': 280000,
                       'description': "The picture's bytes, base64 (PNG, JPEG or WebP)."}}, ['data']),
     *list_detail.ai_actions('conversations', 'conversations', sorts=('title', 'updated')),
+    # Release 0.3 #5: the Memory page. Its list answers only while the person shares their memory with AI apps; deleting,
+    # Undo, Forget everything and the switches are never declared.
+    _action('add_memory', 'Add to memory',
+            'Adds something the person wants Local Chat to remember about them, as New memory then Save do on the Memory '
+            'page: one of the kinds the page lists (note for anything else), in up to 200 characters. Never a password, key, '
+            'or card, account or ID number.', 'edit',
+            {'kind': {'type': 'string', 'minLength': 1, 'maxLength': 40,
+                      'description': 'A kind as the Memory page names it, such as note.'},
+             'text': {'type': 'string', 'minLength': 1, 'maxLength': 200, 'description': 'What to remember.'}},
+            ['kind', 'text']),
+    *list_detail.ai_actions('memory', 'memories', sorts=('text', 'updated')),
 )
 # Each AI action's title in the Terminal's other languages, worded as the page's own buttons (view/chat.js: 對話,
 # 新對話, 選擇模型), so the Allow card and the "changed" note read in the person's language.
@@ -212,11 +227,17 @@ AI_TITLES = {
                            'es': 'Buscar conversaciones', 'fr': 'Rechercher des conversations'},
     'Open one of the conversations': {'zh-Hant': '開啟一個對話', 'zh-Hans': '打开一个对话', 'ja': '会話を1つ開く',
                                       'es': 'Abrir una de las conversaciones', 'fr': 'Ouvrir l’une des conversations'},
+    'Add to memory': {'zh-Hant': '加入記憶', 'zh-Hans': '加入记忆', 'ja': 'メモリーに追加', 'es': 'Añadir a la memoria',
+                      'fr': 'Ajouter à la mémoire'},
+    'Find memories': {'zh-Hant': '尋找記憶', 'zh-Hans': '查找记忆', 'ja': 'メモリーを探す', 'es': 'Buscar recuerdos',
+                      'fr': 'Rechercher des souvenirs'},
+    'Open one of the memories': {'zh-Hant': '開啟一項記憶', 'zh-Hans': '打开一项记忆', 'ja': 'メモリーを1つ開く',
+                                 'es': 'Abrir uno de los recuerdos', 'fr': 'Ouvrir l’un des souvenirs'},
 }
 
 
 class PlainRelease(ViewRelease):
-    """A release of plain script: the kit, then the answers' Markdown, the admin page and the chat page, as they are, so
+    """A release of plain script: the kit, then the answers' Markdown, the admin page, the Memory page and the chat page, as they are, so
     no build tools are needed where it is captured."""
 
     def build(self, dependencies, directory):

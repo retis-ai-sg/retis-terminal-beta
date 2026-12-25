@@ -1,0 +1,13 @@
+{
+  "comment": "Microsoft.Web.WebView2 for the Windows Retis Terminal's own windows (packaging/desktop/windows/RetisWindows.cs). scripts/build_desktop_app.py downloads the NuGet package, checks its SHA-256, and ships the three files below beside RetisTerminal.exe with the package's licence and notice. The WebView2 Runtime itself is Windows' own (built into Windows 11; Edge's on Windows 10).",
+  "version": "1.0.4402.50",
+  "url": "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg",
+  "sha256": "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b",
+  "licence": "BSD-3-Clause",
+  "files": {
+    "lib/net462/Microsoft.Web.WebView2.Core.dll": "Microsoft.Web.WebView2.Core.dll",
+    "lib/net462/Microsoft.Web.WebView2.WinForms.dll": "Microsoft.Web.WebView2.WinForms.dll",
+    "runtimes/win-x64/native/WebView2Loader.dll": "WebView2Loader.dll"
+  },
+  "notices": ["LICENSE.txt", "NOTICE.txt"]
+}

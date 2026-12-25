@@ -2,6 +2,19 @@
 from functools import lru_cache
 from pathlib import Path
 import hashlib
+import re
+
+_given = None
+
+def base_hash():
+    """This Terminal's files as one hash: read once per process, or given to a Browser worker by its Terminal."""
+    return _given or _base_hash()
+
+def use_base_hash(value):
+    """Take the hash the Terminal that started this Browser worker read from the same files, so opening a page doesn't
+    read every one of them again. Anything but a hash is ignored, and the files are read."""
+    global _given
+    if isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value):_given=value
 
 @lru_cache(maxsize=1)
 def _base_hash():
@@ -15,7 +28,7 @@ def _base_hash():
 def implementation_hash():
     from phemacast.core.renderer_plugins import installed_renderers
     import json
-    digest=hashlib.sha256(_base_hash().encode())
+    digest=hashlib.sha256(base_hash().encode())
     for renderer in installed_renderers():
         digest.update(json.dumps({k:renderer[k] for k in ('capability','inputSchema','sha256')},sort_keys=True,separators=(',',':')).encode())
     return digest.hexdigest()

@@ -232,6 +232,12 @@ class AlertEngine:
         chosen = self.feed.resolve((alert.get('source') or {}).get('resource'))
         return self.latest.reason(chosen or self.feed.place_of(alert['symbol']), alert['symbol'])
 
+    def prices_stopped(self, alert):
+        """Whether no price reaches this alert now: its source's stream is stopped and its latest price can't be read
+        either. An alert that only waits on a quiet stream isn't."""
+        chosen = self.feed.resolve((alert.get('source') or {}).get('resource'))
+        return bool(self.quiet_reason(alert)) and (chosen or self.feed.place_of(alert['symbol'])) in self.feed.down
+
     async def observe(self, resource, rows):
         now = self.store.now()
         alerts = [a for a in self.store.list() if a['state'] == 'active' and a['condition']['kind'] not in NOT_PRICED]
@@ -384,7 +390,7 @@ class AlertEngine:
         """Start reading the latest prices of the watched symbols whose stream has brought nothing new for a while, unless
         a read is under way: it waits for the source, so it is a task of its own and holds up no other look."""
         if self.latest is not None and (self.rereading is None or self.rereading.done()):
-            due = self.latest.due(self.feed.watching())
+            due = self.latest.due(self.feed.watching(), self.feed.down)
             if due:
                 self.rereading = self.later(self._quiet(due))
         return self.rereading

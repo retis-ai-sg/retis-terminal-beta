@@ -159,6 +159,7 @@ class LocalAlerts(Pulser):
     def shown_briefing(self, briefing: dict) -> dict:
         row = {key: briefing.get(key) for key in SHOWN_BRIEFING}
         row['next_runs'] = self.briefings.next_runs(briefing)
+        row['next_guessed'] = self.briefings.guessed(briefing, row['next_runs'])
         last = self.briefings.store.runs(briefing['id'], 1)
         row['last'] = last[0] if last else None
         return row
@@ -200,7 +201,8 @@ class LocalAlerts(Pulser):
                                                 ('symbols', what.get('symbols'))) if not present]
         draft = {**checked({'when': dict(when), 'what': dict(what)}), 'language': briefing_words.language(lang), 'said': text[:200]}
         runs = [] if {'times', 'days'} & set(missing) else runner.next_runs({**draft, 'state': 'active'})
-        return {'draft': draft, 'missing': missing, 'next_runs': runs, 'read_by': read_by, 'llm': reason}
+        return {'draft': draft, 'missing': missing, 'next_runs': runs, 'next_guessed': runner.guessed(draft, runs),
+                'read_by': read_by, 'llm': reason}
 
     def destinations(self) -> dict:
         """The owner's linked destinations, for the form's Send to: id, kind, label and state of each, as Retis MAS
@@ -244,6 +246,8 @@ class LocalAlerts(Pulser):
             quiet = engine.quiet_reason(alert) if engine else ''
             if quiet:  # why its latest price could not be read while the stream brings none
                 row['price_reason'] = quiet
+                if engine.prices_stopped(alert):  # and the stream is stopped too: it can't fire now
+                    row['prices_stopped'] = True
             indicators = getattr(engine, 'indicators', None) if engine else None
             if indicators is not None and alert['condition'].get('indicator'):
                 row['indicator'] = indicators.state(alert['symbol'], alert['condition']['indicator'])

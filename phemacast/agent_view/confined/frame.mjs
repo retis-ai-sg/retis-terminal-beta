@@ -4,6 +4,8 @@ import variant from '@jitl/quickjs-wasmfile-release-sync';
 import environment from 'phemacast-runtime:environment';
 import wasmText from 'phemacast-runtime:wasm';
 import {DrawingSurface,safeCSS} from './surface.mjs';
+import {copyText} from './copy_text.mjs';
+import {playSound,dropSound} from './play_sound.mjs';
 import {pickTextFile,pickDocument,readDocument,dropDocument,dropDocuments,newFile,writeFile,finishFile} from './text_file.mjs';
 import {takePicture,dropPictures} from './picture_file.mjs';
 import {paintPreview,previewState} from './preview.mjs';
@@ -122,17 +124,20 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
  const actionReplies=new Map();
  bind('__actionReply',(id,json)=>{const settle=actionReplies.get(id);if(settle){actionReplies.delete(id);settle(json);}return vm.undefined;});
  bind('__operation',(type,json)=>{
-  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','new-file','write-file','save-file','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','notify-destinations','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-place'].includes(type)||json.length>300000||pending.size>=16)throw Error('Operation is unavailable');
+  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','new-file','write-file','play-sound','save-file','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','notify-destinations','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','call-place','copy-text'].includes(type)||json.length>300000||pending.size>=16)throw Error('Operation is unavailable');
   // A page opens only right after the person's own click or key press in the view, as a link's new tab does.
   if((type==='open-phema'||type==='open-place')&&!navigator.userActivation?.isActive)throw Error('Open a page from your own click in the view.');
   // A call starts, and a microphone, camera or screen turns on, only right after the person's own click or key press.
   if((type==='call-join'||(type==='call-set'||type==='call-video')&&/"(?:microphone|camera|screen)":true/.test(json))&&!navigator.userActivation?.isActive)throw Error('Start a call from your own click in the view.');
   // Listening to the person starts only right after their own press in the view.
   if(type==='call-listen'&&/"on":true/.test(json)&&!navigator.userActivation?.isActive)throw Error('Ask by voice from your own press in the view.');
+  // Copy, a sound and captions are the person's own: right after their press in the view, and never while an AI app's action runs.
+  const pressed=!!navigator.userActivation?.isActive&&!actionReplies.size;
+  if(type==='copy-text'&&!pressed)throw Error('Copy from your own press in the view.');
   const promise=vm.newPromise();pending.add(promise);
   // A picture is decoded here, in the frame: nothing leaves it (raster.mjs).
   // A document the person chose stays in the frame; the view reads it in bounded parts (text_file.mjs).
-  const action=type==='call-place'?placeCall(JSON.parse(json)):type==='image-put'?surface.images.put(JSON.parse(json)):type==='pick-image'?pickImage(root,JSON.parse(json)):type==='read-image'?readImage(JSON.parse(json)):type==='pick-text-file'?pickTextFile(root)
+  const action=type==='copy-text'?copyText(JSON.parse(json).text):type==='play-sound'?playSound(JSON.parse(json),pressed):type==='call-caption'?Promise.resolve().then(()=>invoke(type,{...JSON.parse(json),pressed})):type==='call-place'?placeCall(JSON.parse(json)):type==='image-put'?surface.images.put(JSON.parse(json)):type==='pick-image'?pickImage(root,JSON.parse(json)):type==='read-image'?readImage(JSON.parse(json)):type==='pick-text-file'?pickTextFile(root)
    :type==='pick-document'?pickDocument(root,JSON.parse(json)):type==='read-document'?readDocument(JSON.parse(json)):type==='drop-document'?dropDocument(JSON.parse(json))
    // A file the view hands the person is written here in parts, then given whole to the container, which asks the person.
    :type==='new-file'?newFile(JSON.parse(json)):type==='write-file'?writeFile(JSON.parse(json))
@@ -146,7 +151,7 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
   },reason=>{if(closed)return;deadline=Date.now()+15000;const e=vm.newError(String(reason.message||reason));promise.reject(e);e.dispose();}).catch(e=>onError(e)).finally(()=>{if(!closed){pending.delete(promise);drain();promise.dispose();}});
   return promise.handle;
  });
- const dispose=()=>{if(closed)return;closed=true;resized.disconnect();moved.disconnect();cancelAnimationFrame(measuring);placed=null;removeEventListener('scroll',remeasure,{capture:true});removeEventListener('resize',remeasure);dropDocuments();dropPictures();actionReplies.clear();for(const timer of timers)clearTimeout(timer);timers.clear();surface.dispose();for(const promise of pending)promise.dispose();pending.clear();vm.dispose();runtime.dispose();};
+ const dispose=()=>{if(closed)return;closed=true;resized.disconnect();moved.disconnect();cancelAnimationFrame(measuring);placed=null;removeEventListener('scroll',remeasure,{capture:true});removeEventListener('resize',remeasure);dropDocuments();dropPictures();dropSound();actionReplies.clear();for(const timer of timers)clearTimeout(timer);timers.clear();surface.dispose();for(const promise of pending)promise.dispose();pending.clear();vm.dispose();runtime.dispose();};
  try{
   const css=document.createElement('style');css.textContent=safeCSS(style);root.before(css);
   surface.markup(root,html);run(environment);run(script);

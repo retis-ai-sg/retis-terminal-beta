@@ -57,6 +57,36 @@ Phase 4 (Alvin, 2026-12-09, "other phases in parallel"): pictures and tools.
   through the person's own Terminal. The settings' `chat_tools` says whether a call waits for the person's OK
   (`llm_chat_tool_ok`). An answer no page follows (the stream, Local LLM's own start) is offered the local tools only,
   and none while the settings ask for an OK.
+
+Release 0.3 #4 (Alvin, 2026-12-17, docs/plans/release-0.3-4-local-chat-acts.md): acting, news and web search.
+- Acting tools change the person's Terminal windows. They are offered only to the models the administrators let act
+  (`action_models`), while `chat_actions` is on. The Terminal asks the person about each change on its own card, so
+  the page only says it waits there; the time a person takes to decide doesn't count toward the longest answer.
+- News and web search are fetched by the person's Terminal from their own data sources (`tools.carry`). The models'
+  names come from the launcher (`models`). Web results are not kept: only what was searched for, and the title and
+  address of each result the answer cites.
+
+Release 0.3 #5 (Alvin, 2026-12-22, "Approve the note", docs/plans/release-0.3-5-memory.md): memory.
+- What a person tells Local Chat about themselves is kept for that person in this store (`memory`), never in Local
+  AssetStorage, which has one owner for every device it is shared with. The kinds of fact come from the launcher
+  (`kinds`, phemacast/llm_chat/memory.py); this module knows none of their words.
+- Each person turns it on once (`llm_chat_memory`, `switch`), while the administrators' `chat_memory` allows it. Then,
+  after an answer the person's own page asked for, the model that answered is asked for facts in the question, when
+  nobody waits for its server (`_learner`); a new question goes first. An AI app's question (`by: app`), one an agent
+  or the stream asks, and an answer asked again teach nothing.
+- Before a question, the facts are told to the model in a share of its window (`memory.block`), with `read_memory` for
+  the rest; an AI app's or an agent's question gets them only while the person shares their memory with AI apps. While
+  a question carries memory, each web search waits for the person's OK, whatever the settings say (D5-3).
+- The person sees, edits, adds and deletes their facts on the Memory page; a learned one shows under the question it
+  came from, with Undo, and an undone one is not learned again (only a digest of it is kept).
+
+Release 0.3 #10 (Alvin, 2026-12-22, "Approve the note", docs/plans/release-0.3-10-import.md): import from other agents.
+- `llm_chat_import` lists what Hermes, OpenClaw, Claude Code and Codex keep about the person on this computer
+  (phemacast/llm_chat/importer.py: a fixed list of files), opens one the person chose, and keeps the parts they ticked:
+  as memories, as long notes (a title told to the model, a text it reads with `read_memory`) or in their instructions.
+- Only someone at this computer, with no account or with the account that owns its Terminal (`_here`). No model is asked,
+  nothing is sent anywhere, and the other apps' files are never changed.
+- Not on Windows yet: where these apps keep their files there is unchecked (`imports`).
 """
 from __future__ import annotations
 
@@ -83,8 +113,10 @@ import httpx
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
-from phemacast.core.data_requests import REQUEST, SUPPLIED, TERMINAL_MCP, is_request
+from phemacast.core.data_requests import REQUEST, SUPPLIED, is_request
 from phemacast.llm_chat import documents as docs
+from phemacast.llm_chat import importer
+from phemacast.llm_chat import memory as mem
 from phemacast.llm_chat import pictures as pics
 from phemacast.llm_chat import tools as toolkit
 from phemacast.llm_chat.contracts import ADMIN, DIRECT, OPERATIONS, PULSE
@@ -100,10 +132,11 @@ MAX_QUESTION = 20_000
 MAX_ANSWER = 400_000
 TITLE_CHARS = 60
 READ_MOST = 100_000  # the most text one read hands over; the next read takes the rest
+KEEP_SENT = 3600  # seconds the mark a question was sent with is remembered (`_sent`)
 KEEP_FINISHED = 600  # seconds a finished answer stays readable here; then it is in the history only
 SWEEP_SECONDS = 3600
 CONNECT_SECONDS = 10.0
-SILENCE_SECONDS = 120.0  # the longest a model server may say nothing while it answers
+SILENCE_SECONDS = 120.0  # the longest a model server may say nothing while a model learns what to remember
 EXPORT_PART = 200_000  # characters of the export a call hands over (an agent view takes 300,000 at most)
 LIST_MOST = 500
 LOG_PAGE = 200
@@ -154,12 +187,22 @@ PICTURES_MEMORY = 32 * 1024 * 1024
 PICTURES_CONVERSATION = 60
 OK_SECONDS = 120.0  # the longest a call waits for the person's OK
 TERMINAL_SECONDS = 90.0
+# The longest a change in the Terminal takes: its card (under a minute), then the action (up to five).
+ACTING_SECONDS = 330.0
 PICTURES_REFUSED = re.compile(r'image|vision|multimodal|multi-modal|picture|mmproj', re.IGNORECASE)
 TOOLS_REFUSED = re.compile(r'tool|function', re.IGNORECASE)
 SKIPPED = 'The person did not allow this call.'
 UNANSWERED = 'The person did not answer in time, so this call did not run.'
 NO_ROOM = "No room is left in this model's window for that result."
 TERMINAL_SILENT = 'Your Terminal did not answer. Keep the Local Chat page open while the answer is written.'
+# Release 0.3 #5: the administrators' setting that allows memory, how long a question waits to teach (its server busy
+# meanwhile), how many times learning starts over when a question comes first, and the longest it takes.
+MEMORY_SETTING = 'chat_memory'
+LEARN_WAIT = 900.0
+LEARN_TRIES = 4
+LEARN_SECONDS = 120.0
+LEARN_CHARS = 20_000
+REFUSED = object()  # a model server that would not take the learning request as asked
 
 
 def computer_name(state_dir=None) -> str:
@@ -295,6 +338,7 @@ class Run:
         self.finished: Optional[float] = None
         self.cancel = threading.Event()
         self.response: Optional[httpx.Response] = None
+        self.connection: Any = None  # its connection to the model server, open before the server says a word
         self.kept = False  # in its person's history (and the log): only then do readers see how it ended
         self.parent: Optional[int] = None  # the question it answers (the message it follows)
         self.system = ''
@@ -323,9 +367,15 @@ class Run:
         self.past: List[str] = []  # the answer's text from rounds before this one
         self.past_thinking = ''
         self.extra = 0  # tokens the tools' rounds add
-        self.asked: Dict[str, tuple] = {}  # a Terminal tool's call: (its MCP tool, its arguments), by step
+        self.asked: Dict[str, tuple] = {}  # a call the page carries to the Terminal: (its tool, its arguments), by step
+        self.paused = 0.0  # seconds spent waiting for the person, which the longest answer doesn't count
+        self.paused_at: Optional[float] = None
+        self.web = toolkit.OFF  # the `web_search` setting when it was asked
+        self.remembered = False  # whether the model is told the person's memory (#5)
+        self.learn = False  # whether the person's question may teach their memory once the answer is done (#5)
         self.spent = ''  # the model's text from rounds before this one, for estimates
         self.counted = 0  # tokens the server counted in rounds before this one
+        self.unthinking = False  # asked not to think, since its thinking left no room for an answer
         self.told = 0  # tokens of what it reads of the documents, beside the question
 
     @property
@@ -412,6 +462,15 @@ CREATE TABLE IF NOT EXISTS pictures(id TEXT PRIMARY KEY, conversation TEXT NOT N
     kind TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL,
     at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS pictures_conversation ON pictures(conversation);
+CREATE TABLE IF NOT EXISTS memory(id TEXT PRIMARY KEY, person TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+    origin TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', conversation TEXT NOT NULL DEFAULT '', message INTEGER,
+    was TEXT NOT NULL DEFAULT '', at REAL NOT NULL, updated REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS memory_person ON memory(person, updated);
+CREATE INDEX IF NOT EXISTS memory_message ON memory(conversation, message);
+CREATE TABLE IF NOT EXISTS memory_people(person TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 0,
+    share INTEGER NOT NULL DEFAULT 0, answered REAL NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS memory_undone(person TEXT NOT NULL, digest TEXT NOT NULL, at REAL NOT NULL,
+    PRIMARY KEY(person, digest));
 '''
 # Columns added since the first Local Chat (phases 1 to 4); a store from before gets them when it opens.
 ADDED = {
@@ -421,6 +480,8 @@ ADDED = {
     'messages': (('parent', 'INTEGER'), ('stats', "TEXT NOT NULL DEFAULT ''"), ('thinking', "TEXT NOT NULL DEFAULT ''"),
                  ('sources', "TEXT NOT NULL DEFAULT ''"), ('images', "TEXT NOT NULL DEFAULT ''"),
                  ('tools', "TEXT NOT NULL DEFAULT ''")),
+    # Release 0.3 #10: a long note's text, whose title is `text`.
+    'memory': (('body', "TEXT NOT NULL DEFAULT ''"),),
 }
 
 
@@ -488,8 +549,16 @@ class ChatStore:
 class LocalChat:
     """Local Chat's runs, queue, history and log for one Local LLM (`pulser`, a LocalLLMPulser)."""
 
-    def __init__(self, pulser, state_dir, *, clock=time.time, computer: Optional[str] = None):
+    def __init__(self, pulser, state_dir, *, clock=time.time, computer: Optional[str] = None,
+                 models: Optional[Mapping[str, str]] = None, kinds: Optional[mem.Kinds] = None):
         self.pulser = pulser
+        self.models = dict(models or {})  # the canonical models news and web search ask for: {news, feed, web}
+        self.kinds = kinds or mem.Kinds()  # the kinds of fact memory keeps, from the launcher (release 0.3 #5)
+        self.learning: List[Dict[str, Any]] = []  # questions waiting to teach, in memory only
+        self.learner: Optional[threading.Thread] = None
+        self.closed = False
+        # Release 0.3 #10: where the other agents' folders are, and whether this kind of computer's are known.
+        self.home, self.imports, self.importing = Path.home(), os.name != 'nt', threading.Lock()
         self.state_dir = Path(state_dir)
         self.fields = component_settings.parse_fields('local-llm', list(llm_settings()))
         self.store = ChatStore(self.state_dir / 'chat')
@@ -498,6 +567,9 @@ class LocalChat:
         self.lock = threading.Condition()
         self.starting = threading.Lock()  # one start at a time: each person's limits hold
         self.runs: Dict[str, Run] = {}
+        # The marks questions were sent with: (person, mark) → (when, the run and conversation it started, or None when the
+        # page was told it had not come). Changed with `starting` held.
+        self.sent: Dict[tuple, tuple] = {}
         self.sequence = itertools.count(1)
         self.swept = 0.0
         self.values: Dict[str, Any] = {}
@@ -533,6 +605,14 @@ class LocalChat:
                 ('INSERT OR IGNORE INTO instructions(person, text, updated) SELECT ?, text, updated FROM instructions '
                  'WHERE person=?', (who['key'], mine)),
                 ('DELETE FROM instructions WHERE person=?', (mine,)),
+                # Its memory too (release 0.3 #5).
+                ('UPDATE memory SET person=? WHERE person=?', (who['key'], mine)),
+                ('INSERT OR IGNORE INTO memory_people(person, active, share, answered) SELECT ?, active, share, answered '
+                 'FROM memory_people WHERE person=?', (who['key'], mine)),
+                ('DELETE FROM memory_people WHERE person=?', (mine,)),
+                ('INSERT OR IGNORE INTO memory_undone(person, digest, at) SELECT ?, digest, at FROM memory_undone '
+                 'WHERE person=?', (who['key'], mine)),
+                ('DELETE FROM memory_undone WHERE person=?', (mine,)),
                 ("INSERT OR REPLACE INTO meta(key, value) VALUES('adopted', ?)", (who['key'],)))
             self.adopted = True
 
@@ -592,6 +672,11 @@ class LocalChat:
     def allowed(self, model: str) -> bool:
         names = self.setting('allowed_models') or []
         return not names or model in names or model.removesuffix(':latest') in names or model + ':latest' in names
+
+    def may_act(self, model: str) -> bool:
+        """Whether the administrators let this model act in the person's Terminal (none until they choose one)."""
+        names = self.setting(toolkit.MODELS_SETTING) or []
+        return model in names or model.removesuffix(':latest') in names or model + ':latest' in names
 
     def servers(self, refresh: bool = False) -> List[Dict[str, Any]]:
         """The model servers on this computer that have models now, each with its models."""
@@ -759,9 +844,16 @@ class LocalChat:
         its place as another version) or one answered again (`regenerate`: a question's or an answer's id). A new one
         may bring up to four pictures held for it (`images`, from `llm_chat_attach_image`); an edited one or one
         answered again keeps its question's. `page`: the Local Chat page follows the answer, so it may carry the
-        Terminal's tools and the person's OK (phase 4)."""
+        Terminal's tools and the person's OK (phase 4). `sent` is the page's own mark for this one sending: the same mark
+        never asks twice, and with `check` it only says whether the question came (`_sent`)."""
         who = person_of(caller)
+        mark = _text(parameters.get('sent'), 64)
+        if mark and parameters.get('check') is True:
+            with self.starting:
+                return self._sent(who['key'], mark) or self._never_came(who['key'], mark)
         regenerate, edit = _whole(parameters.get('regenerate')), _whole(parameters.get('edit'))
+        # Asked by an AI app through the page's actions, not typed by the person: it teaches memory nothing (#5).
+        by_app = parameters.get('by') == 'app'
         images = parameters.get('images') or []
         if (not isinstance(images, list) or len(images) > pics.PER_QUESTION
                 or not all(isinstance(i, str) and 0 < len(i) <= 64 for i in images)):
@@ -790,6 +882,9 @@ class LocalChat:
         abilities = self.pulser.local_models.abilities(server['url'], model)
         cap = self.pulser.token_cap()
         with self.starting:
+            already = self._sent(who['key'], mark) if mark else None
+            if already:
+                return already
             now = self.clock()
             self.sweep()
             with self.lock:
@@ -836,6 +931,8 @@ class LocalChat:
             # of the documents and the answer: the question must fit with room for an answer; the rest gets what is
             # left after a quarter of the window (at most the answer's cap) is kept for the answer.
             system = self._system(row, who['key'])
+            remembered, _ = self._memory_block(who['key'], window, page and not by_app)
+            system = '\n\n'.join(part for part in (system, remembered) if part)
             preset = self._preset(str(row.get('preset') or ''))
             answer_cap = min(cap, int(preset['length'])) if preset and preset['length'] else cap
             pictured = sum(pics.tokens(entry['width'], entry['height']) for _, entry in held) + \
@@ -844,10 +941,12 @@ class LocalChat:
             if asked + LEAST_ANSWER > window:
                 raise HTTPException(422, TOO_LONG)
             # The tools it is offered take room too; a window too small for them and an answer gets none (phase 4).
-            offered = self._offered(conversation, abilities, page)
-            described = tokens(json.dumps(toolkit.specs(offered), ensure_ascii=False)) if offered else 0
-            if offered and asked + described + 2 * LEAST_ANSWER > window:
-                offered, described = [], 0
+            # One too small for the acting tools too still gets the others.
+            offered, described = self._offered(conversation, abilities, page, model, bool(remembered)), 0
+            for fewer in (offered, [name for name in offered if name not in toolkit.ACTING], []):
+                offered, described = fewer, self._described(fewer)
+                if asked + described + 2 * LEAST_ANSWER <= window:
+                    break
             asked += described
             room = max(0, window - asked - min(answer_cap, max(LEAST_ANSWER, window // 4)))
             plan = self._plan(conversation, row, room)
@@ -896,6 +995,11 @@ class LocalChat:
             run.parent = question_id if question_id is not None else done[1][1]
             run.images, run.page, run.vision, run.tools = pictures, page, abilities.get('vision'), offered
             run.ask = str(self.setting(toolkit.SETTING) or toolkit.ON)
+            run.web = str(self.setting(toolkit.WEB_SETTING) or toolkit.OFF)
+            # Memory (#5): whether this question carries it, and whether the person's words may teach it.
+            run.remembered = bool(remembered)
+            run.learn = (page and not by_app and not regenerate and mem.learnable(question)
+                         and self._memory_on(who['key']))
             run.system, run.history, run.plan = system, history, plan
             run.temperature = _number(preset['temperature']) if preset else None
             run.window, run.answer_cap = window, answer_cap
@@ -904,11 +1008,36 @@ class LocalChat:
             self._messages(run, '')
             with self.lock:
                 self.runs[run.id] = run
+                if mark:
+                    self.sent[(who['key'], mark)] = (now, {'run': run.id, 'conversation': conversation, 'model': model})
                 self.lock.notify_all()
                 answer = self._state(run, 0)
         threading.Thread(target=self._work, args=(run,), name='local-chat-answer', daemon=True).start()
         # Whether this question goes into the administrator's log: the page says so at once (F3).
         return {**answer, 'log': self.setting('log_on') is True}
+
+    def _sent(self, person: str, mark: str) -> Optional[Dict[str, Any]]:
+        """The answer the question sent with this mark started, or None (call with `starting` held). A page whose call
+        failed asks this, since the question may have come all the same: on a busy computer the page waited its 60
+        seconds and put a question back in the box that Local LLM was answering (the walk of 2026-12-24)."""
+        now = self.clock()
+        for key in [key for key, (at, _) in self.sent.items() if now - at > KEEP_SENT]:
+            del self.sent[key]
+        if (person, mark) not in self.sent:
+            return None
+        started = self.sent[(person, mark)][1]
+        if started is None:
+            raise HTTPException(409, 'This question came too late, and the page has put it back. Send it again.')
+        with self.lock:
+            run = self.runs.get(started['run'])
+            # One finished a while ago is in the history: the page reads the conversation.
+            return {**(self._state(run, 0) if run else {**started, 'state': 'gone'}), 'log': self.setting('log_on') is True}
+
+    def _never_came(self, person: str, mark: str) -> Dict[str, Any]:
+        """The question didn't come: the page puts it back, so should it still come it is refused, not asked behind the
+        person's back (call with `starting` held)."""
+        self.sent[(person, mark)] = (self.clock(), None)
+        return {'run': None}
 
     def _system_text(self, value: Any) -> str:
         text = _text(value, SYSTEM_MOST + 1)
@@ -961,22 +1090,40 @@ class LocalChat:
                 parts = [pics.part(found[i]['kind'], found[i]['data']) for i in images if i in found]
                 out.append({'role': message['role'], 'content': [{'type': 'text', 'text': message['content']}, *parts]}
                            if parts else {'role': message['role'], 'content': message['content']})
+        # What a model is told about its tools goes with its system prompt, as long as it has any.
+        told = toolkit.rules(run.tools)
+        if told and out and out[0]['role'] == 'system':
+            out[0] = {**out[0], 'content': f"{out[0]['content']}\n\n{told}"}
+        elif told:
+            out.insert(0, {'role': 'system', 'content': told})
         return out + [dict(message) for message in run.wire]
 
-    def _offered(self, conversation: Optional[str], abilities: Mapping[str, Any], page: bool) -> List[str]:
+    @staticmethod
+    def _described(offered: Sequence[str]) -> int:
+        """The tokens these tools take: their descriptions, and what the model is told about them."""
+        return tokens(json.dumps(toolkit.specs(offered), ensure_ascii=False)) + tokens(toolkit.rules(offered)) if offered else 0
+
+    def _offered(self, conversation: Optional[str], abilities: Mapping[str, Any], page: bool, model: str = '',
+                 remembered: bool = False) -> List[str]:
         """The tools a question is offered: none when the settings turn them off or its model's server says it can't
         call them; only the local ones for an answer no page follows, and none of those while the settings ask for the
-        person's OK."""
+        person's OK. The acting ones only when the settings allow acting and the administrators let this model act."""
         setting = str(self.setting(toolkit.SETTING) or toolkit.ON)
         if setting == toolkit.OFF or abilities.get('tools') is False or (not page and setting != toolkit.ON):
             return []
-        names = ['current_time', 'calculate', 'search_conversations']
+        names = ['current_time', 'calculate', 'search_conversations', *(['read_memory'] if remembered else [])]
         if any(collection['passages'] for collection in self.library.collections()):
             names.insert(0, 'search_library')
         if conversation and self.store.rows('SELECT 1 FROM documents WHERE conversation=? LIMIT 1', (conversation,)):
             names[1:1] = ['search_documents', 'read_document']
         if page:
-            names += list(toolkit.TERMINAL)
+            names += list(toolkit.TERMINAL_READS)
+            if self.models.get('news') and self.models.get('feed'):
+                names.append(toolkit.NEWS)
+            if self.models.get('web') and self.setting(toolkit.WEB_SETTING) in (toolkit.ASK, toolkit.ON):
+                names.append(toolkit.WEB)
+            if self.setting(toolkit.ACTIONS_SETTING) == toolkit.ASK and self.may_act(model):
+                names += list(toolkit.ACTING)
         return names
 
     # ----- phase 4: pictures ------------------------------------------------------------------------------------------
@@ -1108,7 +1255,8 @@ class LocalChat:
         except HTTPException:
             return None
         window = self.pulser.local_models.context_window(server['url'], model)
-        system = self._system(row, who['key'])
+        system = '\n\n'.join(part for part in (self._system(row, who['key']), self._memory_block(who['key'], window, True)[0])
+                               if part)
         preset = self._preset(str(row.get('preset') or ''))
         cap = self.pulser.token_cap()
         answer_cap = min(cap, int(preset['length'])) if preset and preset['length'] else cap
@@ -1145,6 +1293,12 @@ class LocalChat:
                 answer['running'] = self._state(running[0], 0)
         answer['documents'] = self._documents(identity)
         answer['context'] = self._context(row, tree, who, _text(parameters.get('model'), 200))
+        # What each question taught memory (#5), shown under it with Undo, and whether one still waits to teach.
+        marks = self._remembered(identity, who['key'])
+        for message in messages:
+            if message['id'] in marks:
+                message['remembered'] = marks[message['id']]
+        answer['learning'] = self._learning(identity, who['key'])
         return answer
 
     def delete(self, parameters, caller) -> Dict[str, Any]:
@@ -1553,29 +1707,57 @@ class LocalChat:
                 return
             run.note = note
             run.cancel.set()
-            response = run.response
+            response, stream = run.response, run.connection
             if run.state == 'waiting':
                 self._end(run, 'stopped', note)
             self.lock.notify_all()
-        if response is not None:
-            # Wake the answer's own thread, which may be waiting for the model's next word (or its first, while it
-            # reads a long question): shut its connection's socket. Closing the response from this thread would not.
-            stream = (getattr(response, 'extensions', None) or {}).get('network_stream')
-            try:
-                connection = stream.get_extra_info('socket') if stream is not None else None
-                if connection is not None:
-                    connection.shutdown(socket.SHUT_RDWR)
-            except OSError:  # already closed: the answer's thread has ended it
-                pass
+        # Wake the answer's own thread, which may be waiting for the model's next word, or its first: a server such as
+        # Ollama sends nothing at all, not even its headers, while the model reads the question.
+        # Closing the response from this thread would not.
+        self._shut(stream or (getattr(response, 'extensions', None) or {}).get('network_stream'))
+
+    @staticmethod
+    def _shut(stream: Any):
+        try:
+            connection = stream.get_extra_info('socket') if stream is not None else None
+            if connection is not None:
+                connection.shutdown(socket.SHUT_RDWR)
+        except OSError:  # already closed: the answer's thread has ended it
+            pass
+
+    def _watch(self, run: Run):
+        """An httpx trace that keeps the answer's connection as soon as it is open, for Stop."""
+        def trace(event: str, info: Mapping[str, Any]):
+            if event == 'connection.connect_tcp.complete':
+                with self.lock:
+                    run.connection = info.get('return_value')
+                    stopped = run.cancel.is_set()
+                if stopped:  # stopped while it was connecting
+                    self._shut(run.connection)
+        return trace
+
+    def _too_long(self, run: Run) -> str:
+        """Why an answer past the longest answer ended: cut while it wrote, or the model never began."""
+        return 'It reached the longest answer.' if run.first_at is not None else (
+            f'The model did not start answering within {int(self.setting("longest_answer"))} seconds. It may be too slow '
+            'for this computer: choose a smaller model.')
 
     def _prune(self, now: float):
         """Forget answers finished a while ago (they are in the history), and stop any past the longest answer."""
         longest = int(self.setting('longest_answer'))
         for run in list(self.runs.values()):
-            if run.state == 'writing' and run.started and now - run.started > longest and not run.cancel.is_set():
-                threading.Thread(target=self._cancel, args=(run, 'It reached the longest answer.'), daemon=True).start()
+            if run.state == 'writing' and run.started and now - run.started - self._paused(run) > longest \
+                    and not run.cancel.is_set():
+                threading.Thread(target=self._cancel, args=(run, self._too_long(run)), daemon=True).start()
             if run.finished and now - run.finished > KEEP_FINISHED:
                 self.runs.pop(run.id, None)
+
+    def _paused(self, run: Run) -> float:
+        """How long this answer has waited for its person so far (an OK here, or a card in their Terminal)."""
+        return run.paused + (max(0.0, self.clock() - run.paused_at) if run.paused_at is not None else 0.0)
+
+    def _deadline(self, run: Run) -> float:
+        return run.started + int(self.setting('longest_answer')) + self._paused(run)
 
     def _work(self, run: Run):
         try:
@@ -1590,7 +1772,7 @@ class LocalChat:
         finally:
             with self.lock:
                 self._end(run, 'error', 'The answer failed. Try again.')
-                run.response = None
+                run.response = run.connection = None
                 self.lock.notify_all()
             self._keep(run)
 
@@ -1684,24 +1866,37 @@ class LocalChat:
     def _answer(self, run: Run):
         """Ask the model server, `stream: true`, and keep the text as it comes (with its thinking, and the tokens the
         server counted when it says so). A model offered tools may call them: each call runs, and the model is asked
-        again with what they answered, at most `tools.ROUNDS` times; the last time it is offered none (phase 4). A
+        again with what they answered, at most `tools.ROUNDS` times (`tools.ACTING_ROUNDS` for a model that may act:
+        it finds a page, opens it, then sets it); the last time it is offered none (phase 4). A
         round offered tools that gives neither a call nor any text is asked once more without them: some small models
-        offered tools answer nothing at all (O13, walk round 10). It isn't remembered; the next question has them."""
-        deadline = run.started + int(self.setting('longest_answer'))
+        offered tools answer nothing at all (O13, walk round 10). It isn't remembered; the next question has them.
+        Before that, a round that only thought is asked once more without thinking, and so is the rest of this answer:
+        gemma4:12b can spend every token an answer may take on thinking (the walk of 2026-12-24)."""
+        rounds = toolkit.ACTING_ROUNDS if any(name in toolkit.ACTING for name in run.tools) else toolkit.ROUNDS
         try:
-            for number in range(toolkit.ROUNDS + 1):
+            for number in range(rounds + 1):
                 if run.cancel.is_set():
                     break
                 roomy = run.window - run.base_used - run.told - run.extra >= 2 * LEAST_ANSWER
-                offered = run.tools if number < toolkit.ROUNDS and roomy else []
-                calls = self._round(run, offered, deadline)
-                if calls == [] and offered and run.tools and not run.cancel.is_set() and not visible(run.raw).strip():
-                    calls = self._round(run, [], deadline)
+                offered = run.tools if number < rounds and roomy else []
+                calls = self._round(run, offered, self._deadline(run))
+                if self._unanswered(run, calls) and run.thinking and not run.unthinking:
+                    self._next_round(run)
+                    run.unthinking = True
+                    calls = self._round(run, offered and run.tools, self._deadline(run))
+                if self._unanswered(run, calls) and offered and run.tools:
+                    self._next_round(run)
+                    calls = self._round(run, [], self._deadline(run))
                 if calls is None:
                     return None
                 if not calls or run.cancel.is_set():
                     break
                 self._calls(run, calls)
+        except httpx.ReadTimeout:  # it was reached, and said nothing for the time that was left
+            if not run.cancel.is_set():
+                with self.lock:
+                    self._end(run, 'error', self._too_long(run))
+                return None
         except (httpx.HTTPError, ValueError):
             if not run.cancel.is_set():
                 with self.lock:
@@ -1709,17 +1904,38 @@ class LocalChat:
                 return None
         return self._close(run)
 
+    @staticmethod
+    def _unanswered(run: Run, calls: Optional[List[Dict[str, str]]]) -> bool:
+        """Whether the round that just ended gave neither a call nor any text, and nobody stopped it."""
+        return calls == [] and not run.cancel.is_set() and not visible(run.raw).strip()
+
+    def _next_round(self, run: Run) -> str:
+        """Puts the round that just ended behind the answer, its thinking and its count kept; its text."""
+        with self.lock:
+            text, inline = visible(run.raw), thinking_of(run.raw)
+            if text:
+                run.past.append(text)
+            if inline:
+                run.past_thinking = '\n\n'.join(part for part in (run.past_thinking, inline) if part)[:MAX_THINKING]
+            run.spent += run.raw
+            run.counted += _whole((run.usage or {}).get('completion_tokens'))
+            run.usage = {}
+            run.raw = ''
+            run.text = run.round_text()
+        return text
+
     def _round(self, run: Run, tools: Sequence[str], deadline: float) -> Optional[List[Dict[str, str]]]:
         """One request to the model server: the calls the model asks for (none when it answered; None when the answer
         ended). A server that refuses the question's pictures ends it saying the model can't read them, and one that
         refuses pictures from earlier in the conversation is asked again with a note in their place; one that refuses
         tools is asked again without them; one that takes no `stream_options` again without those. What it refused is
-        remembered for the model (local_models.learn)."""
+        remembered for the model (local_models.learn). One that can't be asked not to think gives nothing."""
         options, tools = True, list(tools)
-        timeout = httpx.Timeout(SILENCE_SECONDS, connect=CONNECT_SECONDS)
         for attempt in range(4):
             if run.cancel.is_set():
                 return []
+            # The server may stay silent for the time this answer has left: a model may take minutes to read a question.
+            timeout = httpx.Timeout(max(1.0, deadline - self.clock()), connect=CONNECT_SECONDS)
             body = {'model': run.model, 'messages': self._wire(run), 'stream': True, 'max_tokens': self._answer_room(run)}
             if options:
                 body['stream_options'] = {'include_usage': True}
@@ -1727,9 +1943,12 @@ class LocalChat:
                 body['tools'] = toolkit.specs(tools)
             if run.temperature is not None:
                 body['temperature'] = run.temperature
+            if run.unthinking:
+                body['reasoning_effort'] = 'none'
             pictured = any(isinstance(m.get('content'), list) for m in body['messages'])
-            with self.pulser.http().stream('POST', run.base_url.rstrip('/') + '/chat/completions', json=body,
-                                           timeout=timeout) as response:
+            with self.pulser.local_models.answering() as client, client.stream(
+                    'POST', run.base_url.rstrip('/') + '/chat/completions', json=body, timeout=timeout,
+                    extensions={'trace': self._watch(run)}) as response:
                 if attempt < 3 and response.status_code in (400, 422, 500):
                     said = self._said(response)
                     if pictured and PICTURES_REFUSED.search(said):
@@ -1747,6 +1966,9 @@ class LocalChat:
                     if options and response.status_code in (400, 422):
                         options = False  # a server that takes no options: asked again without
                         continue
+                    if run.unthinking and response.status_code in (400, 422):
+                        run.unthinking = False
+                        return []
                 return self._stream(run, response, deadline)
         return None
 
@@ -1815,7 +2037,7 @@ class LocalChat:
             if run.cancel.is_set():
                 break
             if self.clock() > deadline:
-                run.note = 'It reached the longest answer.'
+                run.note = self._too_long(run)
                 run.cancel.set()
                 break
             line = line.strip()
@@ -1858,16 +2080,7 @@ class LocalChat:
     def _calls(self, run: Run, calls: List[Dict[str, str]]):
         """The model asked for tools: this round's text stays in the answer, each call runs (after the person's OK when
         the settings ask for it), and the model reads what each answered in the next round, cut to the room left."""
-        with self.lock:
-            text, inline = visible(run.raw), thinking_of(run.raw)
-            if text:
-                run.past.append(text)
-            if inline:
-                run.past_thinking = '\n\n'.join(part for part in (run.past_thinking, inline) if part)[:MAX_THINKING]
-            run.spent += run.raw
-            run.counted += _whole((run.usage or {}).get('completion_tokens'))
-            run.raw = ''
-            run.text = run.round_text()
+        text = self._next_round(run)
         asked = {'role': 'assistant', 'content': text, 'tool_calls': [
             {'id': call['id'], 'type': 'function', 'function': {'name': call['name'], 'arguments': call['arguments'] or '{}'}}
             for call in calls]}
@@ -1894,7 +2107,7 @@ class LocalChat:
                     'at': self.clock()}
             run.steps.append(step)
             run.version += 1
-        state = 'done'
+        state, kept = 'done', ''
         try:
             if name not in run.tools:
                 raise toolkit.ToolError(f'There is no tool named {name[:64]}.')
@@ -1904,11 +2117,14 @@ class LocalChat:
                 with self.lock:
                     step['input'] = shown
                     run.version += 1
-            allowed = self._wait_ok(run, step) if self._needs_ok(run) else True
+            allowed = self._wait_ok(run, step, name) if self._needs_ok(run, name, arguments) else True
             if allowed is not True:
                 state, result = 'skipped', SKIPPED if allowed is False else UNANSWERED
+            elif name in toolkit.SOURCED:
+                outcome = self._terminal(run, step, name, arguments)
+                result, kept = self._found(run, outcome)
             elif name in toolkit.TERMINAL:
-                result = self._terminal(run, step, name, arguments)
+                result = self._terminal(run, step, name, arguments)['text']
             else:
                 result = self._local(run, name, arguments)
         except toolkit.ToolError as error:
@@ -1918,56 +2134,85 @@ class LocalChat:
             state, result = 'error', 'Error: the tool failed.'
         result = str(result)[:toolkit.RESULT_CHARS]
         with self.lock:
-            step.update(state=state, result=toolkit.preview(result), seconds=round(max(0.0, self.clock() - step['at']), 1))
+            step.update(state=state, result=kept or toolkit.preview(result), seconds=round(max(0.0, self.clock() - step['at']), 1))
             run.version += 1
             self.lock.notify_all()
         return result
 
-    def _needs_ok(self, run: Run) -> bool:
-        if run.ask == toolkit.ASK:
+    def _needs_ok(self, run: Run, name: str, arguments: Mapping[str, Any]) -> bool:
+        """Whether this call waits for the person's OK here. A change in their Terminal never does: the Terminal asks
+        about it on its own card, and one question is enough."""
+        if toolkit.acts(name, arguments):
+            return False
+        if run.ask == toolkit.ASK or (name == toolkit.WEB and (run.web == toolkit.ASK or run.remembered)):
             return True
         if run.ask == toolkit.ASK_ONCE:
             return not self.store.rows('SELECT 1 FROM conversations WHERE id=? AND tools_ok=1', (run.conversation,))
         return False
 
-    def _wait_ok(self, run: Run, step: Dict[str, Any]) -> Optional[bool]:
+    def _wait_ok(self, run: Run, step: Dict[str, Any], name: str) -> Optional[bool]:
         """The person's OK for one call, on the page: True, False, or None when nobody answered in time."""
         with self.lock:
             step['state'] = 'asking'
             run.pending = {'step': step['id'], 'kind': 'ok'}
+            run.paused_at = self.clock()
             run.version += 1
             self.lock.notify_all()
             end = time.monotonic() + OK_SECONDS
             while step['id'] not in run.decided and not run.cancel.is_set() and time.monotonic() < end:
                 self.lock.wait(min(0.5, max(0.0, end - time.monotonic())))
             run.pending = None
+            self._resume(run)
             allowed = run.decided.get(step['id'])
             step['state'] = 'running'
             run.version += 1
-        if allowed is True and run.ask == toolkit.ASK_ONCE:
+        # An OK for one web search, when each asks, is no OK for the conversation's other tools.
+        if allowed is True and run.ask == toolkit.ASK_ONCE and not (name == toolkit.WEB and run.web == toolkit.ASK):
             self.store.change(('UPDATE conversations SET tools_ok=1 WHERE id=?', (run.conversation,)))
         return allowed
 
-    def _terminal(self, run: Run, step: Dict[str, Any], name: str, arguments: Dict[str, Any]) -> str:
-        """A Terminal tool: the page carries the call to the person's Terminal as a data request (`llm_chat_tool`), and
-        the Terminal's answer comes back with the page's next call. Local LLM never reads the Terminal itself."""
+    def _resume(self, run: Run):
+        """The person decided (or the wait ended): the longest answer counts again (call with the lock held)."""
+        run.paused, run.paused_at = self._paused(run), None
+
+    def _terminal(self, run: Run, step: Dict[str, Any], name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """A call for the person's Terminal: the page carries it there as data requests (`llm_chat_tool`), and its
+        outcome (`tools.carry`) comes back with the page's next call. Local LLM never reads the Terminal itself."""
         if not run.page:
-            raise toolkit.ToolError('Only an answer the Local Chat page follows may read your Terminal.')
+            raise toolkit.ToolError('Only an answer the Local Chat page follows may use your Terminal.')
+        acting = toolkit.acts(name, arguments)
         with self.lock:
-            run.asked[step['id']] = (toolkit.TERMINAL[name], dict(arguments))
-            run.pending = {'step': step['id'], 'kind': 'terminal'}
+            run.asked[step['id']] = (name, dict(arguments))
+            # A change waits for the person on the Terminal's card, so the page says to look there.
+            run.pending = {'step': step['id'], 'kind': 'terminal-ok' if acting else 'terminal'}
+            run.paused_at = self.clock() if acting else None
             run.version += 1
             self.lock.notify_all()
-            end = time.monotonic() + TERMINAL_SECONDS
+            end = time.monotonic() + (ACTING_SECONDS if acting else TERMINAL_SECONDS)
             while step['id'] not in run.supplied and not run.cancel.is_set() and time.monotonic() < end:
                 self.lock.wait(min(0.5, max(0.0, end - time.monotonic())))
             run.pending = None
+            self._resume(run)
             run.asked.pop(step['id'], None)
             entry = run.supplied.pop(step['id'], None)
             run.version += 1
         if entry is None:
             raise toolkit.ToolError(TERMINAL_SILENT)
-        return toolkit.terminal_result(entry)
+        if 'error' in entry:
+            raise toolkit.ToolError(entry['error'])
+        return entry
+
+    def _found(self, run: Run, outcome: Mapping[str, Any]) -> tuple:
+        """Stories or web results for the model, numbered for it to cite, and what is kept of them with the call: only
+        how many there were and where from."""
+        hits = outcome['hits']
+        if not hits:
+            return 'Nothing was found.', ''
+        with self.lock:
+            sources = list(run.sources)
+            text = toolkit.numbered_links(hits, sources)
+            run.sources = sources
+        return text, f"{len(hits)} from {outcome['from']}"
 
     def _local(self, run: Run, name: str, arguments: Dict[str, Any]) -> str:
         if name == 'current_time':
@@ -1976,6 +2221,11 @@ class LocalChat:
             return toolkit.calculate(arguments['expression'])
         if name == 'search_conversations':
             return self._search_conversations(run, arguments['query'])
+        if name == 'read_memory':
+            if not run.remembered:
+                raise toolkit.ToolError('This question carries no memory.')
+            return mem.listed(self.kinds, self._facts(run.person), str(arguments.get('kind') or ''),
+                              str(arguments.get('query') or ''))
         if name == 'read_document':
             rows = self.store.rows('SELECT name, text FROM documents WHERE conversation=? ORDER BY at', (run.conversation,))
             if not rows:
@@ -2051,13 +2301,12 @@ class LocalChat:
                              f"{toolkit.snippet(row['content'], words[0])}" for row in rows)
 
     def tool(self, parameters, caller) -> Dict[str, Any]:
-        """A Terminal tool's call carried by the page (`step`, as the answer's `pending` names it): Local LLM answers
-        with a data request for the person's Terminal, which runs its own read tool under its own rules and calls again
-        with `supplied_data`; the answer then reads what it supplied."""
+        """A call the page carries to the person's Terminal (`step`, as the answer's `pending` names it): Local LLM
+        answers with a data request, which the Terminal runs under its own rules and calls again with `supplied_data`,
+        until the call has its outcome (`tools.carry`); the answer then reads that."""
         who = person_of(caller)
         identity, step = _text(parameters.get('run'), 64), _text(parameters.get('step'), 16)
         supplied = parameters.get(SUPPLIED)
-        item = 'tool-' + step
         with self.lock:
             run = self.runs.get(identity)
             if run is None or run.person != who['key'] or run.state not in ACTIVE:
@@ -2065,11 +2314,20 @@ class LocalChat:
             asked = run.asked.get(step)
             if asked is None or (run.pending or {}).get('step') != step:
                 raise HTTPException(409, 'That call is not waiting for your Terminal.')
-            if isinstance(supplied, dict) and item in supplied:
-                run.supplied[step] = supplied[item]
+        try:
+            items, outcome = toolkit.carry(step, asked[0], asked[1], supplied if isinstance(supplied, dict) else {}, self.models)
+        except toolkit.ToolError as error:
+            items, outcome = [], {'error': str(error)}
+        except (ValueError, KeyError, TypeError, AttributeError):  # an answer not in its published shape
+            LOG.exception('A Terminal answer could not be read.')
+            items, outcome = [], {'error': 'Your Terminal answered in a way Local Chat could not read.'}
+        if items:
+            return {'schema': REQUEST, 'requests': items}
+        with self.lock:
+            if step in run.asked:
+                run.supplied[step] = outcome
                 self.lock.notify_all()
-                return {'run': run.id, 'step': step, 'supplied': True}
-        return {'schema': REQUEST, 'requests': [{'id': item, 'kind': TERMINAL_MCP, 'tool': asked[0], 'arguments': asked[1]}]}
+        return {'run': run.id, 'step': step, 'supplied': True}
 
     def tool_ok(self, parameters, caller) -> Dict[str, Any]:
         """The person's answer to a call waiting for their OK (`allow`: true runs it, false skips it). Only the person
@@ -2112,6 +2370,8 @@ class LocalChat:
         now = self.clock()
         # Not into a conversation deleted meanwhile (its person's, or the administrator's delete of a history).
         stats = json.dumps(self._stats(run)) if run.text else ''
+        with self.lock:
+            run.sources = toolkit.cited(run.text, run.sources)  # a web result stays only when the answer cites it
         sources = json.dumps({'sources': run.sources, 'unread': run.unread}, ensure_ascii=False) if run.sources or run.unread else ''
         steps = json.dumps([{k: v for k, v in step.items() if k != 'at'} for step in run.steps], ensure_ascii=False) if run.steps else ''
         # It becomes what the conversation shows unless the person moved to another version meanwhile.
@@ -2137,6 +2397,8 @@ class LocalChat:
         with self.lock:
             run.kept = True
             self.lock.notify_all()
+        if run.learn and run.state == 'done':
+            self._learn_later(run)
 
     def sweep(self, force: bool = False):
         """Conversations past `history_days` and log entries past `log_days` go; so do people with nothing left."""
@@ -2158,6 +2420,412 @@ class LocalChat:
             ('DELETE FROM log WHERE at < ?', (now - int(self.setting('log_days')) * 86400,)))
         self._drop_later(assets)
 
+    # ----- release 0.3 #5: memory -------------------------------------------------------------------------------------
+    def _memory_allowed(self) -> bool:
+        """Whether the administrators let people use memory (`chat_memory`)."""
+        return str(self.setting(MEMORY_SETTING) or 'on') != 'off'
+
+    def _memory_person(self, person: str) -> Dict[str, bool]:
+        """The person's own switches: memory on, shared with AI apps, and whether they answered the page's question."""
+        found = self.store.rows('SELECT active, share, answered FROM memory_people WHERE person=?', (person,))
+        row = found[0] if found else {'active': 0, 'share': 0, 'answered': 0}
+        return {'on': bool(row['active']), 'share': bool(row['share']), 'answered': bool(row['answered'])}
+
+    def _memory_on(self, person: str) -> bool:
+        return self._memory_allowed() and self._memory_person(person)['on']
+
+    def _facts(self, person: str) -> List[Dict[str, Any]]:
+        return self.store.rows('SELECT id, kind, text, body, origin, source, conversation, message, was, at, updated FROM memory '
+                               'WHERE person=? ORDER BY updated DESC', (person,))
+
+    def _memory_block(self, person: str, window: int, own: bool) -> tuple:
+        """What the model is told of the person's memory, in at most a sixteenth of its window: nothing while memory
+        is off for them, and for a question an AI app or an agent asked only while they share it with AI apps."""
+        if not self._memory_on(person) or (not own and not self._memory_person(person)['share']):
+            return '', 0
+        return mem.block(self.kinds, self._facts(person), min(mem.BLOCK_TOKENS, max(0, int(window)) // 16), tokens)
+
+    def _remembered(self, conversation: str, person: str) -> Dict[int, List[Dict[str, Any]]]:
+        """What each of the conversation's questions taught memory: {question id: [{id, kind, text, replaced}]}."""
+        marks: Dict[int, List[Dict[str, Any]]] = {}
+        for row in self.store.rows("SELECT id, kind, text, message, was FROM memory WHERE conversation=? AND person=? AND "
+                                   "origin=? AND message IS NOT NULL ORDER BY at", (conversation, person, mem.LEARNED)):
+            marks.setdefault(row['message'], []).append({'id': row['id'], 'kind': row['kind'], 'text': row['text'],
+                                                         'replaced': bool(row['was'])})
+        return marks
+
+    def _learning(self, conversation: str, person: str) -> bool:
+        with self.lock:
+            return any(job['conversation'] == conversation and job['person'] == person for job in self.learning)
+
+    def _server_busy(self, url: str) -> bool:
+        """Whether a question is written or waits on this model server now (call with the lock held)."""
+        return any(run.base_url == url and run.state in ACTIVE for run in self.runs.values())
+
+    def _learn_later(self, run: Run):
+        """The person's question teaches memory once nobody waits for its model server (`_learner`)."""
+        job = {'person': run.person, 'conversation': run.conversation, 'message': run.parent, 'question': run.question,
+               'model': run.model, 'url': run.base_url, 'window': run.window, 'at': self.clock(), 'tries': 0}
+        with self.lock:
+            self.learning.append(job)
+            if self.learner is None or not self.learner.is_alive():
+                self.learner = threading.Thread(target=self._learner, name='local-chat-memory', daemon=True)
+                self.learner.start()
+            self.lock.notify_all()
+
+    def _learner(self):
+        """One question at a time, oldest first, each when its model server is free. One that waits too long, or that
+        new questions keep stopping, teaches nothing."""
+        while True:
+            with self.lock:
+                job = None
+                while job is None:
+                    now = self.clock()
+                    self.learning = [j for j in self.learning if now - j['at'] <= LEARN_WAIT and j['tries'] < LEARN_TRIES]
+                    if self.closed or not self.learning:
+                        self.learner = None
+                        return
+                    job = next((j for j in self.learning if not self._server_busy(j['url'])), None)
+                    if job is None:
+                        self.lock.wait(0.5)
+            try:
+                finished = self._learn(job)
+            except Exception:  # noqa: BLE001  memory is a help: an answer never fails for it
+                LOG.exception('Local Chat could not learn from a question.')
+                finished = True
+            with self.lock:
+                if finished:
+                    self.learning = [j for j in self.learning if j is not job]
+                else:
+                    job['tries'] += 1
+                self.lock.notify_all()
+
+    def _learn(self, job: Mapping[str, Any]) -> bool:
+        """Ask the model that answered for the facts in the person's question, and keep those memory.checked passes.
+        False: a question came first, so it starts over later."""
+        person = job['person']
+        if not self._memory_on(person):
+            return True
+        kept = self._facts(person)
+        if sum(1 for row in kept if not row['body']) >= mem.FACTS_MOST:
+            return True
+        undone = {row['digest'] for row in self.store.rows('SELECT digest FROM memory_undone WHERE person=?', (person,))}
+        messages = mem.prompt(self.kinds, job['question'], kept)
+        if tokens(json.dumps(messages, ensure_ascii=False)) + mem.LEARN_TOKENS > int(job['window'] or 0):
+            return True
+        said = self._ask_quietly(job, messages)
+        if said is None:
+            return False
+        found = mem.checked(self.kinds, job['question'], mem.proposals(said), kept, undone)
+        now, room, steps = self.clock(), mem.FACTS_MOST - sum(1 for row in kept if not row['body']), []
+        for fact in found:
+            if fact['replaces']:
+                steps.append(("UPDATE memory SET was=text, text=?, conversation=?, message=?, updated=? WHERE id=? AND "
+                              "person=? AND origin=?", (fact['text'], job['conversation'], job['message'], now,
+                                                        fact['replaces'], person, mem.LEARNED)))
+            elif room > 0:
+                room -= 1
+                steps.append(('INSERT INTO memory(id, person, kind, text, origin, conversation, message, at, updated) '
+                              'VALUES(?,?,?,?,?,?,?,?,?)', (secrets.token_urlsafe(9), person, fact['kind'], fact['text'],
+                                                            mem.LEARNED, job['conversation'], job['message'], now, now)))
+        # Not into memory the person switched off or forgot meanwhile.
+        if steps and self._memory_on(person):
+            self.store.change(*steps)
+        return True
+
+    def _ask_quietly(self, job: Mapping[str, Any], messages: List[Dict[str, str]]) -> Optional[str]:
+        """The learning model's answer, streamed so it can step aside: None when a question came for the same model
+        server meanwhile (or Local LLM is stopping), '' when the server refused or took too long.
+        A model that thinks first is asked not to: gemma4:12b spent every token thinking and named no fact (the walk of
+        2026-12-23). A server that refuses to be asked that is asked again without it."""
+        said = self._ask_once(job, messages, {'reasoning_effort': 'none'})
+        if said is REFUSED:
+            said = self._ask_once(job, messages, {})
+        if said == '' or said is REFUSED:
+            LOG.warning('Local Chat: %s gave no answer to learn from.', job['model'])  # never the person's words
+        return '' if said is REFUSED else said
+
+    def _ask_once(self, job: Mapping[str, Any], messages: List[Dict[str, str]], extra: Mapping[str, Any]) -> Any:
+        body = {'model': job['model'], 'messages': messages, 'stream': True, 'max_tokens': mem.LEARN_TOKENS,
+                'temperature': 0, **extra}
+        started, text = self.clock(), ''
+        try:
+            with self.pulser.http().stream('POST', str(job['url']).rstrip('/') + '/chat/completions', json=body,
+                                           timeout=httpx.Timeout(SILENCE_SECONDS, connect=CONNECT_SECONDS)) as response:
+                if response.status_code in (400, 422):
+                    return REFUSED
+                if response.status_code >= 400:
+                    return ''
+                for line in response.iter_lines():
+                    with self.lock:
+                        if self.closed or self._server_busy(job['url']):
+                            return None
+                    if self.clock() - started > LEARN_SECONDS:
+                        return ''
+                    if not line.startswith('data:'):
+                        continue
+                    data = line[5:].strip()
+                    if data == '[DONE]':
+                        break
+                    try:
+                        chunk = json.loads(data)
+                    except ValueError:
+                        continue
+                    for choice in chunk.get('choices') or [] if isinstance(chunk, dict) else []:
+                        delta = choice.get('delta') or choice.get('message') or {} if isinstance(choice, dict) else {}
+                        if isinstance(delta, dict) and isinstance(delta.get('content'), str):
+                            text += delta['content']
+                    if len(text) > LEARN_CHARS:
+                        break
+        except httpx.HTTPError:
+            return ''
+        return text
+
+    def _fact(self, person: str, identity: Any) -> Dict[str, Any]:
+        found = self.store.rows('SELECT id, kind, text, body, origin, was FROM memory WHERE id=? AND person=?',
+                                (_text(identity, 64), person))
+        if not found:
+            raise HTTPException(404, 'That memory is gone.')
+        return found[0]
+
+    def _fact_text(self, kind: Any, text: Any) -> tuple:
+        try:
+            return mem.checked_text(self.kinds, kind, text)
+        except mem.NotKept as error:
+            raise HTTPException(422, str(error)) from None
+
+    def _note_text(self, text: Any) -> str:
+        try:
+            return mem.checked_body(text)
+        except mem.NotKept as error:
+            raise HTTPException(422, str(error)) from None
+
+    def _kind(self, kind: Any) -> str:
+        if not isinstance(kind, str) or self.kinds.get(kind) is None:
+            raise HTTPException(422, 'Choose one of the kinds.')
+        return kind
+
+    def _memory_room(self, person: str) -> tuple:
+        """How many more facts, and long notes, the person's memory takes."""
+        rows = self._facts(person)
+        notes = sum(1 for row in rows if row['body'])
+        return mem.FACTS_MOST - (len(rows) - notes), mem.NOTES_MOST - notes
+
+    def _memory_list(self, person: str) -> Dict[str, Any]:
+        titles = {row['id']: row['title'] for row in self.store.rows(
+            'SELECT id, title FROM conversations WHERE person=? AND id IN (SELECT conversation FROM memory WHERE person=?)',
+            (person, person))}
+        facts = [{'id': row['id'], 'kind': row['kind'], 'text': row['text'], 'origin': row['origin'],
+                  **({'source': row['source']} if row['source'] else {}),
+                  **({'conversation': row['conversation'], 'title': titles[row['conversation']]}
+                     if row['conversation'] in titles else {}),
+                  # A long note's own text comes when it is opened (`read`): forty of them would not fit one answer.
+                  **({'long': len(row['body'])} if row['body'] else {}),
+                  'replaced': bool(row['was']), 'at': row['at'], 'updated': row['updated']}
+                 for row in self._facts(person)]
+        return {'allowed': self._memory_allowed(), **self._memory_person(person), 'kinds': self.kinds.shown(),
+                'facts': facts, 'most': mem.FACTS_MOST, 'notes_most': mem.NOTES_MOST}
+
+    def memory(self, parameters, caller) -> Dict[str, Any]:
+        """`llm_chat_memory`: the person's own memory, never anyone else's. `action`: list (the default); switch (`on`,
+        `share`, either, or `answered` alone for Not now); add (`kind`, `text`); edit (`id`, `text`, `kind`: a learned
+        one becomes the person's own, which learning never changes); delete (`id`); undo (`id`: a learned one goes, or
+        gets back the text it replaced, and is not learned again); read (`id`: a long note's text); forget (`confirm`: all of it); learned
+        (`conversation`: what its questions taught, and whether one still waits to teach)."""
+        who = person_of(caller)
+        person, action, now = who['key'], _text(parameters.get('action'), 20) or 'list', self.clock()
+        if action == 'switch':
+            changes = {key: parameters[key] for key in ('on', 'share') if key in parameters}
+            if any(not isinstance(value, bool) for value in changes.values()) or (
+                    not changes and parameters.get('answered') is not True):
+                raise HTTPException(422, 'Say whether memory is on, or shared with AI apps.')
+            if changes.get('on') and not self._memory_allowed():
+                raise HTTPException(403, 'The administrator has turned memory off here.')
+            state = {**self._memory_person(person), **changes}
+            self.store.change(('INSERT INTO memory_people(person, active, share, answered) VALUES(?,?,?,?) ON CONFLICT(person) '
+                               'DO UPDATE SET active=excluded.active, share=excluded.share, answered=excluded.answered',
+                               (person, int(state['on']), int(state['share']), now)))
+        elif action == 'add':
+            kind, text = self._fact_text(parameters.get('kind'), parameters.get('text'))
+            if self._memory_room(person)[0] <= 0:
+                raise HTTPException(422, f'Memory keeps at most {mem.FACTS_MOST} things. Delete some first.')
+            identity = secrets.token_urlsafe(9)
+            self.store.change(('INSERT INTO memory(id, person, kind, text, origin, at, updated) VALUES(?,?,?,?,?,?,?)',
+                               (identity, person, kind, text, mem.TYPED, now, now)))
+            return {**self._memory_list(person), 'added': identity}
+        elif action == 'edit':
+            row = self._fact(person, parameters.get('id'))
+            if row['body']:  # a long note: `text` is its own text, and its title stays
+                kind = self._kind(parameters.get('kind', row['kind']))
+                body = self._note_text(parameters.get('text', row['body']))
+                self.store.change(('UPDATE memory SET kind=?, body=?, updated=? WHERE id=? AND person=?',
+                                   (kind, body, now, row['id'], person)))
+                return self._memory_list(person)
+            kind, text = self._fact_text(parameters.get('kind', row['kind']), parameters.get('text', row['text']))
+            self.store.change(("UPDATE memory SET kind=?, text=?, was='', origin=CASE WHEN origin=? THEN ? ELSE origin END, "
+                               'updated=? WHERE id=? AND person=?', (kind, text, mem.LEARNED, mem.TYPED, now, row['id'], person)))
+        elif action == 'delete':
+            row = self._fact(person, parameters.get('id'))
+            self.store.change(('DELETE FROM memory WHERE id=? AND person=?', (row['id'], person)))
+        elif action == 'undo':
+            row = self._fact(person, parameters.get('id'))
+            if row['origin'] != mem.LEARNED:
+                raise HTTPException(422, 'Only something Local Chat learned is undone. Delete this one instead.')
+            undone = ('INSERT OR IGNORE INTO memory_undone(person, digest, at) VALUES(?,?,?)',
+                      (person, mem.digest(row['kind'], row['text']), now))
+            if row['was']:
+                self.store.change(undone, ("UPDATE memory SET text=was, was='', conversation='', message=NULL, updated=? "
+                                           'WHERE id=? AND person=?', (now, row['id'], person)))
+            else:
+                self.store.change(undone, ('DELETE FROM memory WHERE id=? AND person=?', (row['id'], person)))
+        elif action == 'read':
+            row = self._fact(person, parameters.get('id'))
+            return {'id': row['id'], 'kind': row['kind'], 'title': row['text'], 'text': row['body'] or row['text']}
+        elif action == 'forget':
+            if parameters.get('confirm') is not True:
+                raise HTTPException(422, 'Confirm before forgetting everything.')
+            self.store.change(('DELETE FROM memory WHERE person=?', (person,)),
+                              ('DELETE FROM memory_undone WHERE person=?', (person,)))
+        elif action == 'learned':
+            conversation = _text(parameters.get('conversation'), 64)
+            self._owned(conversation, who)
+            return {'remembered': {str(key): value for key, value in self._remembered(conversation, person).items()},
+                    'learning': self._learning(conversation, person)}
+        elif action != 'list':
+            raise HTTPException(422, 'No such memory action.')
+        return {**self._memory_list(person), 'imports': self.can_import(caller)}
+
+    # ----- release 0.3 #10: import from the other agents on this computer ----------------------------------------------
+    def _here(self, caller) -> Dict[str, str]:
+        """Who asked, when they are at this computer: no account signed in, or the account that owns its Terminal. The
+        other agents' files are this computer's user's own, so a paired device, another account and a call through
+        Pipeline are refused."""
+        who = person_of(caller)
+        if who['via'] != 'this-computer' or (who['kind'] == 'account' and caller.get('owner') is not True):
+            raise HTTPException(403, 'Bringing in from another app works only at this computer, for its owner.')
+        if not self.imports:
+            raise HTTPException(403, 'Bringing in from another app does not work on this kind of computer yet.')
+        return who
+
+    def can_import(self, caller) -> bool:
+        try:
+            return bool(self._here(caller))
+        except HTTPException:
+            return False
+
+    def _import_kept(self, person: str) -> tuple:
+        """What the person keeps already, to say so: (their facts and long notes' texts, folded; their instructions,
+        between blank lines, so only a whole part counts and never words inside a sentence)."""
+        return ({mem.folded(row['body'] or row['text']) for row in self._facts(person)},
+                f'\n\n{self._instructions(person)}\n\n')
+
+    def _import_file(self, parameters) -> tuple:
+        try:
+            file, text, seen = importer.read(self.home, _text(parameters.get('file'), 64), _text(parameters.get('project'), 64))
+        except importer.NotRead as error:
+            raise HTTPException(422, str(error)) from None
+        return file, importer.parts(file, text), seen
+
+    def bring(self, parameters, caller) -> Dict[str, Any]:
+        """`llm_chat_import`: what other agents on this computer keep, brought in part by part. `action`: list (the
+        default: the files there, by name, size and date, none read; `project` lists one Claude Code project's memories);
+        open (`file`, an id the list gave, and `from`: its parts, a page at a time); keep (`file`, `seen` as open gave
+        it, `parts`: [{part, to, kind}], all of them or none). Nothing in the other apps' folders is ever changed."""
+        who = self._here(caller)
+        person, action = who['key'], _text(parameters.get('action'), 20) or 'list'
+        if action == 'list':
+            project = _text(parameters.get('project'), 64)
+            try:
+                rows = importer.project_files(self.home, project) if project else importer.files(self.home)
+            except importer.NotRead as error:
+                raise HTTPException(422, str(error)) from None
+            return {'files': [file.row() for file in rows], 'projects': [] if project else importer.projects(self.home)}
+        if action not in ('open', 'keep'):
+            raise HTTPException(422, 'No such import action.')
+        file, parts, seen = self._import_file(parameters)
+        if action == 'open':
+            start = parameters.get('from', 0)
+            if isinstance(start, bool) or not isinstance(start, int) or start < 0:
+                raise HTTPException(422, 'Say which part to start from.')
+            texts, instructions = self._import_kept(person)
+            shown, chars = [], 0
+            for number, part in enumerate(parts[start:], start):
+                chars += len(part['text'])
+                if shown and (len(shown) >= importer.PAGE_PARTS or chars > importer.PAGE_CHARS):
+                    break
+                folded = mem.folded(part['text'])
+                shown.append({**part, 'part': number, 'kept': folded in texts or f'\n\n{part["text"]}\n\n' in instructions})
+            following = start + len(shown)
+            facts, notes = self._memory_room(person)
+            return {'file': file.row(), 'seen': seen, 'parts': shown, 'count': len(parts),
+                    'next': following if following < len(parts) else None,
+                    'room': {'memory': facts, 'note': notes,
+                             'instructions': self._instructions_room(person)}, 'memory': self._memory_on(person)}
+        return self._import_keep(person, file, parts, seen, parameters)
+
+    def _instructions_room(self, person: str) -> int:
+        have = len(self._instructions(person))
+        return max(0, INSTRUCTIONS_MOST - have - (2 if have else 0))
+
+    def _import_keep(self, person: str, file, parts, seen: str, parameters) -> Dict[str, Any]:
+        if parameters.get('seen') != seen:
+            raise HTTPException(409, 'This file changed since you opened it. Open it again.')
+        chosen = parameters.get('parts')
+        if not isinstance(chosen, list) or not 0 < len(chosen) <= importer.PARTS_MOST \
+                or not all(isinstance(entry, Mapping) for entry in chosen):
+            raise HTTPException(422, 'Choose the parts to keep.')
+        now, source = self.clock(), f'{importer.APPS[file.app]} · {file.name}'[:120]
+        rows, instructions, taken = [], [], set()
+        texts, written = self._import_kept(person)
+        already = 0
+        for entry in chosen:
+            number, to = entry.get('part'), entry.get('to')
+            if isinstance(number, bool) or not isinstance(number, int) or not 0 <= number < len(parts) or number in taken:
+                raise HTTPException(422, 'Choose the parts to keep.')
+            taken.add(number)
+            part = parts[number]
+            if part['unsafe']:
+                raise HTTPException(422, 'Memory never keeps passwords, keys, or card, account or ID numbers.')
+            folded = mem.folded(part['text'])
+            if to == importer.INSTRUCTIONS:
+                if f'\n\n{part["text"]}\n\n' in written:
+                    already += 1
+                else:
+                    instructions.append(part['text'])
+                continue
+            if to not in (importer.MEMORY, importer.NOTE):
+                raise HTTPException(422, 'Say where each part goes.')
+            if folded in texts:
+                already += 1
+                continue
+            texts.add(folded)
+            if to == importer.MEMORY:
+                kind, text = self._fact_text(entry.get('kind', mem.NOTE), part['text'])
+                rows.append((kind, text, ''))
+            else:
+                rows.append((self._kind(entry.get('kind', mem.NOTE)), part['title'], self._note_text(part['text'])))
+        if rows and not self._memory_on(person):
+            raise HTTPException(422, 'Turn memory on before you bring something into it.')
+        steps = [('INSERT INTO memory(id, person, kind, text, body, origin, source, at, updated) VALUES(?,?,?,?,?,?,?,?,?)',
+                  (secrets.token_urlsafe(9), person, kind, text, body, mem.IMPORTED, source, now, now))
+                 for kind, text, body in rows]
+        with self.importing:
+            facts, notes = self._memory_room(person)
+            if sum(1 for row in rows if not row[2]) > facts:
+                raise HTTPException(422, f'Memory keeps at most {mem.FACTS_MOST} things. Delete some first.')
+            if sum(1 for row in rows if row[2]) > notes:
+                raise HTTPException(422, f'Memory keeps at most {mem.NOTES_MOST} long notes. Delete some first.')
+            if instructions:
+                text = '\n\n'.join(filter(None, (self._instructions(person), *instructions)))
+                if len(text) > INSTRUCTIONS_MOST:
+                    raise HTTPException(422, f'Instructions may be at most {INSTRUCTIONS_MOST} characters.')
+                steps.append(('INSERT INTO instructions(person, text, updated) VALUES(?,?,?) ON CONFLICT(person) '
+                              'DO UPDATE SET text=excluded.text, updated=excluded.updated', (person, text, now)))
+            if steps:
+                self.store.change(*steps)
+        return {'kept': len(rows) + len(instructions), 'already': already, 'instructions': self._instructions(person),
+                'memory': self._memory_list(person)}
+
     # ----- the admin page ---------------------------------------------------------------------------------------------
     def admin_overview(self, parameters, caller) -> Dict[str, Any]:
         person_of(caller)
@@ -2171,15 +2839,24 @@ class LocalChat:
                     'state': run.state, 'seconds': self._state(run, len(run.text))['seconds'],
                     **({'ahead': self._ahead(run)} if run.state == 'waiting' else {})}
                    for run in sorted(self.runs.values(), key=lambda run: run.seq) if run.state in ACTIVE]
-        chat = [field for field in self.fields if field['id'] in ADMIN_SETTINGS and field['id'] not in ('allowed_models', 'model')]
+        chat = [field for field in self.fields if field['id'] in ADMIN_SETTINGS and field['id'] not in ('allowed_models', toolkit.MODELS_SETTING, 'model')]
         counted = self.store.rows('SELECT COUNT(*) AS n FROM log')[0]['n']
         return {'computer': self.computer,
-                'servers': [{'id': s['id'], 'name': s['name'], 'models': [{'model': m, 'allowed': self.allowed(m)}
-                                                                          for m in s['models']]} for s in servers],
+                'servers': [{'id': s['id'], 'name': s['name'], 'models': [self._admin_model(s, m) for m in s['models']]}
+                            for s in servers],
                 'allowed': list(self.setting('allowed_models') or []), 'default': self.default(servers),
+                'acting': list(self.setting(toolkit.MODELS_SETTING) or []),
+                'actions': str(self.setting(toolkit.ACTIONS_SETTING)),
                 'preferred': str(self.setting('model') or ''), 'now': now,
                 'log': {'on': self.setting('log_on') is True, 'days': int(self.setting('log_days')), 'count': counted},
                 'settings': component_settings.shown(chat, self.values, language)}
+
+    def _admin_model(self, server: Mapping[str, Any], model: str) -> Dict[str, Any]:
+        """A model's row: whether people may use it, whether it may act in their Terminal, and whether its server says
+        it calls tools (left out when the server doesn't say)."""
+        tools = self.pulser.local_models.abilities(server['url'], model).get('tools')
+        return {'model': model, 'allowed': self.allowed(model), 'acts': self.may_act(model),
+                **({'tools': tools} if isinstance(tools, bool) else {})}
 
     def admin_set_models(self, parameters, caller) -> Dict[str, Any]:
         person_of(caller)
@@ -2188,6 +2865,10 @@ class LocalChat:
             if not isinstance(parameters['allowed'], list):
                 raise HTTPException(422, 'Give the models people may use as a list.')
             changes['allowed_models'] = [str(model).strip() for model in parameters['allowed'] if str(model).strip()]
+        if 'acting' in parameters:
+            if not isinstance(parameters['acting'], list):
+                raise HTTPException(422, 'Give the models that may act as a list.')
+            changes[toolkit.MODELS_SETTING] = [str(model).strip() for model in parameters['acting'] if str(model).strip()]
         if 'default' in parameters:
             changes['model'] = str(parameters['default'] or '').strip()
         self.write_settings(changes)
@@ -2227,6 +2908,9 @@ class LocalChat:
             ('DELETE FROM documents WHERE person=?', (key,)),
             ('DELETE FROM pictures WHERE person=?', (key,)),
             ('DELETE FROM instructions WHERE person=?', (key,)),
+            ('DELETE FROM memory WHERE person=?', (key,)),
+            ('DELETE FROM memory_people WHERE person=?', (key,)),
+            ('DELETE FROM memory_undone WHERE person=?', (key,)),
             ('DELETE FROM messages WHERE conversation IN (SELECT id FROM conversations WHERE person=?)', (key,)),
             ('DELETE FROM conversations WHERE person=?', (key,)),
             ('DELETE FROM asked WHERE person=?', (key,)),
@@ -2357,7 +3041,8 @@ class LocalChat:
                 'llm_chat_presets': 'presets', 'llm_chat_instructions': 'instructions', 'llm_chat_attach': 'attach',
                 'llm_chat_detach': 'detach', 'llm_chat_library': 'library_list',
                 'llm_chat_attach_image': 'attach_image', 'llm_chat_drop_image': 'drop_image', 'llm_chat_image': 'image',
-                'llm_chat_tool': 'tool', 'llm_chat_tool_ok': 'tool_ok',
+                'llm_chat_tool': 'tool', 'llm_chat_tool_ok': 'tool_ok', 'llm_chat_memory': 'memory',
+                'llm_chat_import': 'bring',
                 **{name: name.removeprefix('llm_') for name in ADMIN}}
 
     async def envelope(self, parameters, caller) -> Dict[str, Any]:
@@ -2435,6 +3120,8 @@ class LocalChat:
 
     def close(self):
         with self.lock:
+            self.closed = True
+            self.lock.notify_all()
             runs = [run for run in self.runs.values() if run.state in ACTIVE]
         for run in runs:
             self._cancel(run, '')

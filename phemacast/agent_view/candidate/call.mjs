@@ -9,6 +9,8 @@
  * The connection goes only to a media server the view's reviewed manifest declares (`phemacast:calls`), with the
  * short-lived room ticket the view's agent gave it. One call at a time in a container page. The call ends when the view
  * closes, reloads or leaves, and when the person presses Leave on the container's own bar, which the view can't hide.
+ * A view that joins another room of the same media server while its call is on moves the call there (`moves` in the
+ * state): the card asks only for what the person hasn't allowed in this call yet. Leaving ends what they allowed.
  * The media client (LiveKit's browser SDK, Apache-2.0) is loaded only when a call starts (`client()`).
  *
  * The call's pictures may have a media room of their own, beside the voices (`video({server, ticket, camera, screen,
@@ -24,7 +26,11 @@
  *   its own adapter names (`speech.transcribe`, Local Voice through the Terminal), then drops it; the view gets only text.
  * - `say({text, lang})`: the container reads one text at a time aloud with this device's own voices (`localService`),
  *   never a network voice, and shows Stop on its bar. Deafen silences it. The view hears when it starts and, through the
- *   call's state (`me.reading`), when it ends. */
+ *   call's state (`me.reading`), when it ends.
+ * - `caption({on, ...})`: after the person's own press, the container keeps turning what they say into text until they
+ *   turn it off or leave (captions.mjs, which says what is recorded, where it goes and what is never turned into text).
+ *   The view reads the lines in the call's state (`captions`). */
+import {CAPTION_LIMITS,captionRequest,loudness,Sentences} from './captions.mjs';
 const UNSAFE=/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g;
 const MEDIA=['microphone','camera','screen'];
 // consentMs: the card says no by itself before the frame's own 35-second wait for an answer runs out.
@@ -73,6 +79,10 @@ const WORDS={
  notListening:{en:"You're not being listened to.",'zh-Hant':'目前沒有在聆聽。','zh-Hans':'目前没有在聆听。',ja:'聞き取りは行っていません。',es:'No se te está escuchando.',fr:'Vous n’êtes pas écouté.'},
  clipLarge:{en:'That was too long to ask in one go: at most 30 seconds.','zh-Hant':'太長了，一次最多 30 秒。','zh-Hans':'太长了，一次最多 30 秒。',ja:'長すぎます。一度に 30 秒までです。',es:'Fue demasiado largo: como máximo 30 segundos.',fr:'C’était trop long : 30 secondes au plus.'},
  slow:{en:"Local Voice didn't answer in time. Try again.",'zh-Hant':'Local Voice 未及時回應，請再試一次。','zh-Hans':'Local Voice 未及时响应，请再试一次。',ja:'Local Voice が時間内に応答しませんでした。もう一度お試しください。',es:'Local Voice no respondió a tiempo. Inténtalo de nuevo.',fr:'Local Voice n’a pas répondu à temps. Réessayez.'},
+ captions:{en:'Captions on','zh-Hant':'字幕開啟','zh-Hans':'字幕开启',ja:'字幕オン',es:'Subtítulos activados',fr:'Sous-titres activés'},
+ captionsOff:{en:'This container can\'t make captions here.','zh-Hant':'此處無法製作字幕。','zh-Hans':'此处无法制作字幕。',ja:'ここでは字幕を作成できません。',es:'Aquí no se pueden crear subtítulos.',fr:'Impossible de créer des sous-titres ici.'},
+ captionsMic:{en:'Turn on your microphone to share captions.','zh-Hant':'請開啟麥克風再分享字幕。','zh-Hans':'请打开麦克风再分享字幕。',ja:'字幕を共有するにはマイクをオンにしてください。',es:'Activa tu micrófono para compartir subtítulos.',fr:'Activez votre micro pour partager des sous-titres.'},
+ captionsAsk:{en:'{view} asks to turn your speech into captions with {company}. While captions are on and your microphone is on, what you say in this call is sent to {company}. This computer and the site keep none of the sound.','zh-Hant':'{view} 要求以 {company} 將您的語音轉成字幕。字幕開啟且麥克風開啟時，您在此通話中說的話會傳送給 {company}。此電腦與網站都不保留聲音。','zh-Hans':'{view} 请求使用 {company} 将您的语音转成字幕。字幕开启且麦克风开启时，您在此通话中说的话会发送给 {company}。此电脑与网站都不保留声音。',ja:'{view} が {company} であなたの音声を字幕にすることを求めています。字幕とマイクがオンの間、この通話での発言は {company} に送信されます。このコンピューターとサイトは音声を保存しません。',es:'{view} pide convertir tu voz en subtítulos con {company}. Mientras los subtítulos y tu micrófono estén activados, lo que digas en esta llamada se envía a {company}. Ni este equipo ni el sitio guardan el sonido.',fr:'Avec {company}, {view} demande à transformer votre voix en sous-titres. Tant que les sous-titres et votre micro sont activés, ce que vous dites dans cet appel est envoyé à {company}. Ni cet ordinateur ni le site ne gardent le son.'},
  noVoice:{en:'This device has no voice of its own for that language.','zh-Hant':'此裝置沒有該語言的內建語音。','zh-Hans':'此设备没有该语言的内置语音。',ja:'このデバイスにはその言語の内蔵音声がありません。',es:'Este dispositivo no tiene voz propia para ese idioma.',fr:'Cet appareil n’a pas de voix intégrée pour cette langue.'},
  saying:{en:'Already reading aloud.','zh-Hant':'正在朗讀中。','zh-Hans':'正在朗读中。',ja:'すでに読み上げ中です。',es:'Ya se está leyendo en voz alta.',fr:'Lecture déjà en cours.'},
  sayText:{en:'Give the text to read aloud: at most 1,000 characters.','zh-Hant':'請提供要朗讀的文字，最多 1,000 字。','zh-Hans':'请提供要朗读的文字，最多 1,000 字。',ja:'読み上げる文字を 1,000 文字以内で渡してください。',es:'Da el texto que leer en voz alta: como máximo 1.000 caracteres.',fr:'Donnez le texte à lire : 1 000 caractères au plus.'}};
@@ -194,12 +204,14 @@ export function pictureBoxes(values,frame){
   return [{key,what,x:rect.x,y:rect.y,width:rect.width,height:rect.height,cut:[top-rect.y,rect.x+rect.width-right,rect.y+rect.height-bottom,left-rect.x]}];
  });
 }
+// The room a ticket is for, as the media server reads it; the server checks the ticket itself.
+const roomOf=ticket=>{try{return String(JSON.parse(atob(ticket.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).video?.room||'');}catch{return '';}};
 /** The container's own card: the person allows or refuses before any media turns on. Answers true or false. */
-export function consentCard({view,host,media,locale}){
+export function consentCard({view,host,media,locale,company=''}){
  return new Promise(resolve=>{
   const dialog=document.createElement('dialog');dialog.className='pc-call-consent';
   const kinds=media.length?media.map(kind=>callWord(kind,locale)).join(callWord('and',locale)):callWord('listen',locale);
-  const text=document.createElement('p');text.textContent=callWord('ask',locale,{view:plain(view,120)||'—',media:kinds,host});
+  const text=document.createElement('p');text.textContent=company?callWord('captionsAsk',locale,{view:plain(view,120)||'—',company}):callWord('ask',locale,{view:plain(view,120)||'—',media:kinds,host});
   const yes=document.createElement('button'),no=document.createElement('button');yes.type=no.type='button';
   yes.textContent=callWord('allow',locale);no.textContent=callWord('deny',locale);
   // Its own compact look, in the page's light or dark scheme (system colours): no host stylesheet is assumed.
@@ -221,21 +233,27 @@ let active=null;
 export class CallSession {
  // `speech`: the container's speech-to-text adapter ({transcribe({audio, mediaType, language}) -> {text}}), or none;
  // `synth`, `Recorder` and `Utterance`: the page's own speech and recording (replaced in tests).
- constructor({root,frame,client,consent=consentCard,locale=()=>'en',title=()=>'',onState=()=>{},speech=null,
+ // `through`: hands one sentence of captions to the view's own agent ({reference, input}) and answers its result, or none.
+ constructor({root,frame,client,consent=consentCard,locale=()=>'en',title=()=>'',onState=()=>{},speech=null,through=null,meter=loudness,
   synth=globalThis.speechSynthesis,Recorder=globalThis.MediaRecorder,Utterance=globalThis.SpeechSynthesisUtterance}){
   this.root=root;this.frame=frame;this.client=client;this.consent=consent;this.locale=locale;this.title=title;this.onState=onState;
-  this.speech=speech;this.synth=synth;this.Recorder=Recorder;this.Utterance=Utterance;this.listening=null;this.reading=null;
-  this.room=null;this.status='idle';this.reason=null;this.allowed=new Set();this.deafened=false;this.volumes=new Map();this.box=null;this.boxes=null;this.pictures=null;this.picturing=Promise.resolve();this.tiles=new Map();this.sounds=new Map();this.timer=null;
+  this.speech=speech;this.through=through;this.meter=meter;this.captions=null;this.agreed=new Set();this.synth=synth;this.Recorder=Recorder;this.Utterance=Utterance;this.listening=null;this.reading=null;
+  this.room=null;this.at='';this.status='idle';this.reason=null;this.allowed=new Set();this.deafened=false;this.volumes=new Map();this.box=null;this.boxes=null;this.pictures=null;this.picturing=Promise.resolve();this.tiles=new Map();this.sounds=new Map();this.timer=null;
  }
  static get active(){return active;}
- /** Join a room: ask the person, connect, then turn on what they allowed. Answers the call's state. */
+ /** Join a room: ask the person, connect, then turn on what they allowed. Answers the call's state. In a call already,
+  * another room is a move: the person stays where they are until the card, if one is needed, is answered. */
  async join(value,declaration){
   const locale=this.locale(),{server,ticket,wanted}=callJoin(value,declaration,locale);
   if(active&&active!==this)throw Error(callWord('busy',locale));
-  if(this.room)return this.state();
-  const host=new URL(server.replace(/^ws/,'http')).host;
-  if(!await this.consent({view:this.title(),host,media:wanted,locale}))throw Error(callWord('declined',locale));
-  wanted.forEach(kind=>this.allowed.add(kind));this.host=host;
+  const host=new URL(server.replace(/^ws/,'http')).host,at=roomOf(ticket),from=this.status==='joined'&&at!==this.at?this.room:null;
+  if(this.room&&!from)return this.state();
+  const known=!!from&&host===this.host,asking=known?wanted.filter(kind=>!this.allowed.has(kind)):wanted;
+  if((!known||asking.length)&&!await this.consent({view:this.title(),host,media:asking,locale}))throw Error(callWord('declined',locale));
+  // While the card was open the call may have ended, or another press may have joined: that one stands.
+  if(this.room!==from){if(this.room)return this.state();throw Error(callWord('failed',locale));}
+  if(from){this.status='joining';this.clear();this.agreed.clear();if(!known)this.allowed.clear();}
+  wanted.forEach(kind=>this.allowed.add(kind));this.host=host;this.at=at;
   active=this;this.status='joining';this.emit();
   try{
    const client=await this.client();
@@ -244,8 +262,8 @@ export class CallSession {
    for(const name of Object.values(client.RoomEvent))room.on(name,()=>this.changed());
    room.on(client.RoomEvent.TrackSubscribed,(track,publication,participant)=>this.attach(track,participant));
    room.on(client.RoomEvent.TrackUnsubscribed,track=>this.detach(track));
-   // A drop after joining ends the call; a failure while joining is the join's own error.
-   room.on(client.RoomEvent.Disconnected,()=>{if(this.status==='joined')this.ended('left');});
+   // A drop after joining ends the call; a failure while joining is the join's own error; a room moved from is over.
+   room.on(client.RoomEvent.Disconnected,()=>{if(this.room===room&&this.status==='joined')this.ended('left');});
    const started=performance.now();
    await room.connect(server,ticket,{autoSubscribe:true});
    // Joined once what the person allowed is on, so the view never hears a half-made call.
@@ -284,12 +302,13 @@ export class CallSession {
   const wanted=['camera','screen'].filter(kind=>change[kind]&&!this.sent(kind)),asking=wanted.filter(kind=>kind==='screen'||!this.allowed.has(kind));
   if(asking.length&&!await this.consent({view:this.title(),host:new URL(server.replace(/^ws/,'http')).host,media:asking,locale}))throw Error(callWord('declined',locale));
   if(asking.includes('camera'))this.allowed.add('camera');
-  const taken=[];
+  const taken=[],room=this.room;
   try{
    // Taken right after the person's own click, before anything else is waited for: a browser asks for that.
    for(const kind of wanted)taken.push({kind,track:await this.take(kind)});
    // One change at a time: each starts from what the last one left.
-   const work=this.picturing.then(()=>this.picture(change,server,ticket,taken));this.picturing=work.catch(()=>{});await work;
+   // A picture asked for in one room never opens after the call has moved to another.
+   const work=this.picturing.then(()=>{if(this.room!==room)throw Error(callWord('none',locale));return this.picture(change,server,ticket,taken);});this.picturing=work.catch(()=>{});await work;
   }catch(error){
    for(const {kind,track} of taken)if(this.sent(kind)?.track!==track)track.stop();
    if(this.pictures&&!this.wants())this.closePictures();
@@ -392,6 +411,73 @@ export class CallSession {
    return {text:plain(typeof answer?.text==='string'?answer.text:'',CALL_LIMITS.text)};
   }finally{clearTimeout(timer);}
  }
+ /** Captions that keep listening (captions.mjs). Turning them on follows the person's own press; while they are on the
+  * view may change who agreed, the language or `wait` without one, never where a sentence goes. A company is asked about once in each room. */
+ async caption(value,pressed){
+  const locale=this.locale(),request=captionRequest(value);
+  if(!request.on){this.dropCaptions();return this.captionState();}
+  if(!this.room||this.status!=='joined')throw Error(callWord('none',locale));
+  const same=this.captions&&this.captions.company===request.company&&JSON.stringify(this.captions.through)===JSON.stringify(request.through);
+  if(same){Object.assign(this.captions,{wait:request.wait,language:request.language,with:request.with});this.bar();this.emit();return this.captionState();}
+  if(!pressed)throw Error('Turn on captions from your own press in the view.');
+  if(!this.canCaption(!!request.through))throw Error(callWord('captionsOff',locale));
+  if(!this.microphone())throw Error(callWord('captionsMic',locale));
+  const room=this.room;
+  if(request.through&&!this.agreed.has(request.company)){
+   if(!await this.consent({view:this.title(),host:this.host,media:[],locale,company:request.company}))throw Error(callWord('declined',locale));
+   if(this.room!==room)throw Error(callWord('none',locale));
+   this.agreed.add(request.company);
+  }
+  this.dropCaptions();
+  this.captions={...request,said:0,lines:[],waiting:[],busy:false,failures:0,error:'',cutter:null,copy:null,meter:null,source:null};
+  this.bar();this.emit();this.followMicrophone();return this.captionState();
+ }
+ canCaption(through){return typeof this.Recorder==='function'&&typeof (through?this.through:this.speech?.transcribe)==='function';}
+ // The person's own microphone track in the call, only while it is on.
+ microphone(){
+  const me=this.room?.localParticipant;if(!me||!this.allowed.has('microphone')||!me.isMicrophoneEnabled)return null;
+  const track=[...me.trackPublications.values()].find(p=>p.kind==='audio'&&p.source===this.Track?.Source?.Microphone)?.track?.mediaStreamTrack;
+  return track?.readyState==='live'?track:null;
+ }
+ // Captions follow the microphone the call uses: none while it is muted, and the new one after it changes.
+ followMicrophone(){
+  const captions=this.captions;if(!captions)return;
+  const source=this.microphone();if(source===captions.source)return;
+  this.dropCutter(captions);captions.source=source;if(!source)return;
+  const copy=source.clone(),meter=this.meter(copy);captions.copy=copy;captions.meter=meter;
+  const speaking=()=>(this.room?.activeSpeakers||[]).map(p=>p.identity).filter(key=>key!==this.room.localParticipant.identity);
+  captions.cutter=new Sentences({track:copy,Recorder:this.Recorder,level:()=>meter.level(),speaking,
+   off:()=>captions.wait||!!this.listening||!!this.reading,others:()=>speaking().some(key=>!captions.with.has(key)),
+   piece:clip=>{captions.waiting.push(clip);while(captions.waiting.length>CAPTION_LIMITS.queue)captions.waiting.shift();this.nextCaption(captions);}});
+ }
+ dropCutter(captions){captions.cutter?.stop();captions.copy?.stop();captions.meter?.close();captions.cutter=captions.copy=captions.meter=null;}
+ dropCaptions(){const captions=this.captions;if(!captions)return;this.captions=null;captions.waiting.length=0;this.dropCutter(captions);this.bar();this.emit();}
+ // One sentence at a time, in the order said. Three failures in a row turn captions off, and the state says why.
+ async nextCaption(captions){
+  if(captions.busy||this.captions!==captions)return;const clip=captions.waiting.shift();if(!clip)return;
+  captions.busy=true;let timer=null;
+  try{
+   const audio=base64(new Uint8Array(await clip.blob.arrayBuffer())),mediaType=(clip.blob.type||'audio/webm').split(';')[0],language=captions.language;
+   if(this.captions!==captions)return;
+   const late=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(callWord('slow',this.locale()))),CAPTION_LIMITS.answerMs);});
+   const asked=captions.through?this.through({reference:captions.through.reference,input:{...captions.through.input,
+     parameters:{...captions.through.input.parameters,audio,media_type:mediaType,language,speaking:clip.speaking}}}):this.speech.transcribe({audio,mediaType,language});
+   const answer=await Promise.race([asked,late]);
+   if(this.captions!==captions)return;
+   captions.failures=0;captions.error='';
+   const text=plain(typeof answer?.text==='string'?answer.text:'',CALL_LIMITS.text),why=plain(answer?.why,40);
+   if(text||why){captions.lines.push({n:++captions.said,text,...(why?{why}:{})});captions.lines.splice(0,captions.lines.length-CAPTION_LIMITS.lines);}
+  }catch(error){
+   if(this.captions!==captions)return;
+   captions.error=plain(String(error?.message||''),300)||callWord('failed',this.locale());
+   if(++captions.failures>=CAPTION_LIMITS.failures){const {error:reason}=captions;this.dropCaptions();this.captionsEnded=reason;}
+  }finally{clearTimeout(timer);captions.busy=false;if(this.captions===captions||this.captionsEnded){this.emit();this.captionsEnded='';}if(this.captions===captions)this.nextCaption(captions);}
+ }
+ captionState(){
+  const captions=this.captions;
+  return {device:this.canCaption(false),service:this.canCaption(true),on:!!captions,wait:!!captions?.wait,hears:!!captions?.cutter&&!captions.wait,company:captions?.company||'',
+   lines:captions?captions.lines.map(line=>({...line})):[],...(captions?.error||this.captionsEnded?{error:captions?.error||this.captionsEnded}:{})};
+ }
  /** Read one text aloud with this device's own voice, or stop reading. Answers when it starts; `me.reading` says when it ends. */
  async say(value){
   const locale=this.locale(),request=sayRequest(value,locale);
@@ -418,11 +504,16 @@ export class CallSession {
  leave(reason='left'){if(this.room){const room=this.room;this.room=null;room.disconnect().catch(()=>{});}this.ended(reason);}
  ended(reason){
   if(this.status==='left'||this.status==='failed')return;
-  if(this.room){const room=this.room;this.room=null;room.disconnect().catch(()=>{});}
-  this.closePictures();this.dropListening();this.hush();
+  this.clear();
   this.status=reason==='failed'?'failed':'left';this.reason=reason;if(active===this)active=null;
+  this.allowed.clear();this.agreed.clear();this.emit();
+ }
+ // The room, and what was drawn, heard and read in it: at the end of the call, and when it moves to another room.
+ clear(){
+  if(this.room){const room=this.room;this.room=null;room.disconnect().catch(()=>{});}
+  this.closePictures();this.dropListening();this.dropCaptions();this.hush();
   clearTimeout(this.timer);for(const sound of this.sounds.values())sound.remove();this.sounds.clear();
-  for(const id of [...this.tiles.keys()])this.drop(id);this.layer?.remove();this.layer=null;this.strip?.remove();this.strip=null;this.allowed.clear();this.emit();
+  for(const id of [...this.tiles.keys()])this.drop(id);this.layer?.remove();this.layer=null;this.strip?.remove();this.strip=null;
  }
  attach(track,participant){
   if(track.kind!=='audio')return this.changed();
@@ -434,7 +525,7 @@ export class CallSession {
    participant.setVolume?.(this.deafened?0:this.volumes.get(participant.identity)??1);
  }
  // Many events come at once (a join brings several); the state and tiles are rebuilt once, a frame later.
- changed(){clearTimeout(this.timer);this.timer=setTimeout(()=>{this.levels();this.draw();this.bar();this.emit();},16);}
+ changed(){clearTimeout(this.timer);this.timer=setTimeout(()=>{this.levels();this.draw();this.followMicrophone();this.bar();this.emit();},16);}
  people(){
   const room=this.room;if(!room)return [];
   const speaking=new Set((room.activeSpeakers||[]).map(p=>p.identity)),pictures=this.pictures?.room;
@@ -451,9 +542,12 @@ export class CallSession {
    people:people.map(({me,...p})=>p),placed:!!this.box||!!this.boxes?.length,
    // The pictures' own room: open, whether the person watches there, whether a picture's place is in view now, and whether
    // the room ended by itself. `shares`: this browser can share a screen. `listens`: this container can turn speech to text.
+   // `moves`: a join while in the call moves it to that room.
    video:{open:!!this.pictures,watching:!!this.pictures?.watch&&this.pictures.room.localParticipant?.permissions?.canSubscribe!==false,
     seen:!!this.boxes?.length&&document.visibilityState!=='hidden',dropped:!!this.dropped,shares:typeof globalThis.navigator?.mediaDevices?.getDisplayMedia==='function'},
-   listens:typeof this.speech?.transcribe==='function'};
+   listens:typeof this.speech?.transcribe==='function',moves:true,
+   // `device`, `service`: where this container can turn speech into captions; the last lines heard, each with its number.
+   captions:this.captionState()};
  }
  emit(){try{this.onState(this.state());}catch{}}
  // Every picture there is now, in the call's room and in the pictures' own: shared screens first, then cameras.
@@ -522,7 +616,7 @@ export class CallSession {
   }
   const [what,sound,stop,mute,leave]=this.strip.children;
   sound.textContent=callWord('sound',locale);sound.hidden=this.room.canPlaybackAudio!==false;
-  what.textContent='● '+[callWord('inCall',locale),this.listening?callWord('listening',locale):'',this.reading?callWord('reading',locale):'',
+  what.textContent='● '+[callWord('inCall',locale),this.listening?callWord('listening',locale):'',this.captions?callWord('captions',locale)+(this.captions.company?' ('+this.captions.company+')':''):'',this.reading?callWord('reading',locale):'',
    me.camera?callWord('cameraOn',locale):'',me.screen?callWord('sharing',locale):''].filter(Boolean).join(' · ');
   stop.textContent=callWord('stop',locale);stop.hidden=!this.reading;
   mute.textContent=me.microphone?callWord('mute',locale):callWord('unmute',locale);mute.disabled=!this.allowed.has('microphone');

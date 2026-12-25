@@ -39,7 +39,7 @@ NETWORK_RETRIES = 2
 def configure_logging():
     """The component log (Retis MAS Manager → Logs): when it started and what each request did, with a time on every
     line. Libraries keep to warnings and errors."""
-    component_logs.configure_logging('local_yfinance', 'attas.local_source')
+    component_logs.configure_logging('local_yfinance', 'phemacast.local_source')
 
 
 def load_yfinance(retries=NETWORK_RETRIES):
@@ -89,7 +89,7 @@ def refresh_catalog(shipped, copy):
 
 def build(config):
     from attas.data_agent_network.scaffold.yfinance_source import YFinanceDataSource
-    from attas.data_agent_network.local_resources import source_local
+    from phemacast.data_source.local_resources import source_local
     catalog = Path(config['stateDir'])/'catalogs'
     refresh_catalog(SHIPPED_CATALOG, catalog/'yfinance')
     profile = {'cost': {'amount':0, 'model':'free', 'provider_cost':'Public Yahoo Finance endpoint; provider limits apply'}}

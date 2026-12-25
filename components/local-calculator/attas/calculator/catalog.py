@@ -136,6 +136,32 @@ CALCULATIONS['formula']=calculation('formula','Formula',('value',),{
     warmup='longest step window plus any lag',units='as the expression gives')
 CALCULATIONS['formula']['optional_inputs']=FORMULA_ROLES[1:]
 
+# What a calculation's parameters must satisfy together, as data. They are published with its description, so whoever
+# builds a plan can say so before it is installed. `below`: the first parameter is smaller than the second; `at_most`:
+# it is not larger; `matches`: the parameters, defaults included, follow this JSON schema.
+RULES={
+    **{name:[{'below':['ddof','period'],'message':'ddof must be smaller than period.'}]
+       for name,spec in CALCULATIONS.items() if 'ddof' in spec['parameters']},
+    'macd':[{'below':['fast_period','slow_period'],'message':'MACD fast_period must be smaller than slow_period.'}],
+    'parabolic_sar':[{'at_most':[key,'maximum'],'message':'Parabolic SAR start and step cannot exceed maximum.'} for key in ('start','step')],
+    'hedge_ratio':[{'matches':{'anyOf':[{'properties':{'expanding':{'const':False}}},{'properties':{'method':{'enum':['ols','tls']}}}]},
+                    'message':'A full-period fit applies to OLS or orthogonal regression.'}],
+    'linear_combination':[{'matches':{'properties':{'weights':{'not':{'additionalProperties':{'const':0}}}}},
+                           'message':'Linear combination requires finite weights and at least one nonzero weight.'}],
+}
+for _name,_rules in RULES.items():CALCULATIONS[_name]['rules']=_rules
+
+
+def broken_rule(rules, values):
+    """What the first of these rules that `values` breaks says; None when they keep them all."""
+    for rule in rules:
+        if 'matches' in rule:kept=Draft202012Validator(rule['matches']).is_valid(values)
+        else:
+            low,high=(values.get(key) for key in rule.get('below') or rule['at_most'])
+            kept=low is None or high is None or (low<high if 'below' in rule else low<=high)
+        if not kept:return rule['message']
+    return None
+
 
 def parameter_schema(name, *, component=True):
     spec=CALCULATIONS[name];properties=copy.deepcopy(spec['parameters'])
@@ -152,10 +178,8 @@ def resolve_parameters(name, parameters):
     for key,spec in schema['properties'].items():
         if 'default' in spec:result.setdefault(key,spec['default'])
     if any(isinstance(v,(int,float)) and not math.isfinite(v) for v in result.values()):raise ValueError('Parameters must be finite.')
-    if result.get('ddof',0)>=result.get('period',1000):raise ValueError('ddof must be smaller than period.')
-    if name=='macd' and result['fast_period']>=result['slow_period']:raise ValueError('MACD fast_period must be smaller than slow_period.')
-    if name=='hedge_ratio' and result['expanding'] and result['method'] not in ('ols','tls'):raise ValueError('A full-period fit applies to OLS or orthogonal regression.')
-    if name=='parabolic_sar' and (result['start']>result['maximum'] or result['step']>result['maximum']):raise ValueError('Parabolic SAR start and step cannot exceed maximum.')
+    broken=broken_rule(CALCULATIONS[name].get('rules',()),result)
+    if broken:raise ValueError(broken)
     if name=='vwap':
         from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
         try:ZoneInfo(result['timezone'])
@@ -163,7 +187,7 @@ def resolve_parameters(name, parameters):
     if name=='wma' and 'weights' in result:
         if len(result['weights'])!=result['period'] or not all(math.isfinite(v) for v in result['weights']) or sum(result['weights'])<=0:
             raise ValueError('WMA requires period finite weights with a positive sum.')
-    if name=='linear_combination' and (not all(math.isfinite(v) for v in result['weights'].values()) or not any(result['weights'].values())):
+    if name=='linear_combination' and not all(math.isfinite(v) for v in result['weights'].values()):
         raise ValueError('Linear combination requires finite weights and at least one nonzero weight.')
     if name=='formula':
         from .formula import check

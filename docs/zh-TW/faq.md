@@ -2,7 +2,7 @@
 
 ## Mac 無法打開
 
-如果 macOS 說「無法打開，因為無法驗證開發者」，請到 **系統設定 → 隱私權與安全性**，在下方找到 Retis Terminal，按 **強制打開**（或 **仍要打開**）。只有第一次需要。
+Mac 版 Retis Terminal 由 Retis AI Pte Ltd 簽章，並通過 Apple 檢查，所以 macOS 不應該說「無法驗證開發者」。下載的檔案可能不完整或被改過。請把它丟到垃圾桶，從 [Releases](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) 重新下載，並在安裝前[確認檔案](install-mac.md#確認安裝檔沒有被改過選用)。如果 macOS 還是這樣說，請[回報](report-a-problem.md)。
 
 ## Windows 已保護您的電腦
 

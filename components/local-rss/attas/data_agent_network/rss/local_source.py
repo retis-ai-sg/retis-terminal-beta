@@ -26,10 +26,9 @@ from pathlib import Path
 from typing import Any, Dict, Mapping
 
 from fastapi import HTTPException
+from phemacast.data_source.endpoint_specs import EndpointExecutionResult
 
-from ..canonical.sources import rss as _canonical  # noqa: F401  its rows; the package carries no other vendor's
-from ..scaffold.models import EndpointExecutionResult
-from ..scaffold.source_base import AbstractDataSource
+from ..scaffold.planned_source import PlannedDataSource
 from .contracts import (ARTICLE_INPUT, FEEDS_INPUT, GROUPS_ENDPOINT_ID, GROUPS_INPUT, NEWS_LIST_INPUT, PULSE,
                         STOCK_NEWS_INPUT, VIEW_ID, MONITOR_VIEW_ID, check, checked, definition)
 from .feeds import fetch, read_feeds
@@ -44,7 +43,7 @@ SYMBOLOGY = {'contract_version': 'source-symbology/1', 'status': 'not_applicable
              'notes': 'Reads feeds by their public address; no instrument symbology.', 'evidence': []}
 
 
-class RSSDataSource(AbstractDataSource):
+class RSSDataSource(PlannedDataSource):
     # What a paired device may do with Local RSS (phemacast/network/paired.py): reading stories, or changing what this
     # computer keeps (subscriptions, notes, translations, refreshed stories). Only in the local descriptor.
     LOCAL_PERMISSION_GROUPS = [

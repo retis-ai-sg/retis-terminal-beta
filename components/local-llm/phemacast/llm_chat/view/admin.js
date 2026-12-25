@@ -37,18 +37,23 @@ function mount(box,ctx){
  // Who asked: this computer by the page's word for it, the others by their names, an account signed in to this
  // computer's Terminal too (it came from This computer, which Came says).
  const nameOf=r=>r.kind==='computer'||r.person==='this-computer'?t('This computer'):r.name;
- // A choice's call: its buttons wait, and its seconds show beside them until Local LLM has answered.
+ // A choice's call: its buttons wait, and its seconds show beside them until Local LLM has answered. Buttons a draw
+ // took off the page meanwhile stay as they are: the surface forgets nodes off the page (surface.mjs sweep), and the new
+ // draw's are enabled. A detail's buttons are marked gone by its cleanup (`drawn`), which the list calls before it
+ // clears or redraws the pane; the log's day buttons when they are drawn again.
+ const gone=new WeakSet();
+ const drawn=buttons=>()=>{for(const b of buttons)gone.add(b);};
  async function pending(buttons,place,fn){
   const line=kit.waitingLine(place,t('Waiting for Local LLM… {0} s'),ctx.locale());
   for(const b of buttons)b.disabled=true;
-  try{return await fn();}finally{line.stop();for(const b of buttons)b.disabled=false;}
+  try{return await fn();}finally{line.stop();for(const b of buttons)if(!gone.has(b))b.disabled=false;}
  }
  const stepsOf=node=>[...node.querySelectorAll('button')];
 
  // ---- models: each model of each server here; allowed or not, and the default -------------------------------------
  const models=kit.mountListDetail(holders.models,option({name:'admin-models',label:t('Models'),filter:t('Search models'),
   columns:[{key:'model',label:t('Model'),text:m=>m.model+(m.isDefault?' · '+t('default'):'')},
-   {key:'server',label:t('Server'),below:true,text:m=>m.server+' · '+(m.allowed?t('offered'):t('not offered'))}],
+   {key:'server',label:t('Server'),below:true,text:m=>[m.server,m.allowed?t('offered'):t('not offered'),...(m.acts&&m.tools!==false?[t('may act')]:[])].join(' · ')}],
   key:m=>m.server_id+'/'+m.model,itemName:m=>m.model,state:m=>m.allowed?'':'stopped',redraw:'always',
   empty:t('No model server with models is running on this computer.'),detail:(m,pane)=>drawModel(m,pane)}));
  const everyModel=btn('Offer every model','',()=>run(()=>pending([everyModel],models.panes.extra,async()=>{
@@ -59,13 +64,13 @@ function mount(box,ctx){
  models.panes.extra.append(everyModel,offeredNote);
  function modelRows(){
   const o=overview||{servers:[]};
-  return o.servers.flatMap(s=>s.models.map(m=>({model:m.model,server:s.name,server_id:s.id,allowed:m.allowed,
+  return o.servers.flatMap(s=>s.models.map(m=>({model:m.model,server:s.name,server_id:s.id,allowed:m.allowed,acts:!!m.acts,tools:m.tools,
    isDefault:o.default?.model===m.model&&o.default?.provider===s.id})));
  }
  function drawModel(m,pane){
   pane.innerHTML=`<div class="lc-detail"><h3>${kit.escapeHTML(m.model)}</h3>${kit.fieldsMarkup([{label:t('About'),fields:[
    {label:t('Server'),value:m.server},{label:t('Offered in Local Chat'),value:m.allowed?t('Yes'):t('No')},
-   {label:t('Default model'),value:m.isDefault?t('Yes'):t('No')}]}],{locale:ctx.locale()})}</div>`;
+   {label:t('Default model'),value:m.isDefault?t('Yes'):t('No')},{label:t('Acts in the Terminal'),value:actsText(m)}]}],{locale:ctx.locale()})}</div>`;
   const steps=el('div','lc-steps'),detail=pane.querySelector('.lc-detail');
   // What the button says is what the press means; it acts on what Local LLM holds when pressed (F19).
   const on=!m.allowed;
@@ -78,8 +83,19 @@ function mount(box,ctx){
    if(now.isDefault)return note(t('It was already the default.'));
    overview=await call('llm_admin_set_models',{default:now.model,...(now.allowed?{}:{allowed:[...allowedNow(),now.model]}),language:ctx.locale()});
    draw();note(t('Saved'));}))));
-  detail.append(steps);
+  // Whether it may act in the person's Terminal (release 0.3 #4): none may until chosen here.
+  const acts=!m.acts;
+  if(m.tools!==false||m.acts)steps.append(btn(m.acts?'Stop letting it act':'Let it act in the Terminal','',()=>run(()=>pending(stepsOf(steps),detail,async()=>{
+   const now=await freshModel(m);
+   if(now.acts===acts)return note(t(acts?'It was already allowed to act.':'It was already not allowed to act.'));
+   // Its name may be kept with or without Ollama's :latest.
+   const plain=name=>name.replace(/:latest$/,'');
+   const list=(overview.acting||[]).filter(name=>plain(name)!==plain(now.model));if(acts)list.push(now.model);
+   overview=await call('llm_admin_set_models',{acting:list,language:ctx.locale()});draw();note(t('Saved'));}))));
+  detail.append(steps,el('p','lc-status',t('A model that may act can open pages, set parameters and use controls in the person’s Terminal; they allow each change on a card there.')));
+  return drawn(stepsOf(steps));
  }
+ const actsText=m=>m.tools===false?t("No: its server says it can't use tools"):!m.acts?t('No'):overview?.actions==='off'?t('Yes, but acting is off in Settings'):t('Yes');
  // The model as Local LLM holds it now: read again before a switch acts (F19).
  async function freshModel(m){
   await fresh();
@@ -108,6 +124,7 @@ function mount(box,ctx){
    const detail=pane.querySelector('.lc-detail'),stop=btn('Stop it','lc-danger',()=>run(()=>pending([stop],detail,async()=>{
     await call('llm_admin_stop',{run:r.run});note(t('Stopped'));await load();})));
    detail.append(stop);
+   return drawn([stop]);
   }}));
  const runText=r=>r.state==='waiting'?f('Waiting · {0} ahead · {1} s',r.ahead??0,r.seconds??0):f('Writing · {0} s',r.seconds??0);
  const via=v=>({network:t('This network'),pipeline:t('Through Plaza'),'this-computer':t('This computer')}[v]||v||'');
@@ -133,6 +150,7 @@ function mount(box,ctx){
     btn('Cancel','',()=>{confirm=null;peopleList.redraw();}));
    detail.append(row);
   }else detail.append(btn('Delete history','lc-danger',()=>{confirm=p.person;peopleList.redraw();}));
+  return drawn(stepsOf(detail));
  }
 
  // ---- presets: the prompts people choose for a conversation, with their own temperature and answer length -----------
@@ -179,6 +197,7 @@ function mount(box,ctx){
   }else steps.append(btn('Delete preset','lc-danger',()=>{confirm='preset:'+p.id;presetList.redraw();}));
   detail.append(nameBox,promptBox,pair,steps);
   pane.replaceChildren(detail);
+  return drawn(stepsOf(steps));
  }
  async function savePreset(p,values){
   const got=await call('llm_admin_preset_save',{...(p.draft?{}:{id:p.id}),...values});
@@ -252,6 +271,7 @@ function mount(box,ctx){
   if(overview?.log?.on===want)return note(t(want?'The log was already on.':'The log was already off.'));
   await setting({log_on:want});}));}),
   logDays=el('div','lc-steps'),logNote=el('p','lc-status');
+ let dayButtons=[];
  const exportButton=btn('Export','',()=>run(()=>exportLog(0))),olderButton=btn('Older entries','lc-ghost',()=>run(()=>loadLog(true)));
  const logTools=el('div','lc-steps');logTools.append(logSwitch,exportButton,olderButton);
  logList.panes.extra.append(logTools,logDays,logNote);
@@ -299,6 +319,7 @@ function mount(box,ctx){
    steps.append(button);
   }
   detail.append(steps,el('p','lc-status',t('In effect at once. Model server addresses are set in Retis MAS Manager.')));
+  return drawn(stepsOf(steps));
  }
  async function setting(values){overview=await call('llm_admin_settings',{values,language:ctx.locale()});draw();note(t('Saved'));told();}
  // The chat page's log notice follows what Local LLM says (F3).
@@ -337,9 +358,10 @@ function mount(box,ctx){
  function drawLogTools(got){
   const log=overview?.log||{on:got?.on,days:got?.days};
   logSwitch.textContent=log.on?t('Turn the log off'):t('Turn the log on');logSwitch.className=log.on?'lc-danger':'lc-primary';
+  drawn(dayButtons)();dayButtons=[];
   logDays.replaceChildren(el('span','lc-label',t('Keep')));
   for(const days of STEPS.log_days){const b=btn('',days===log.days?'lc-on':'',()=>run(()=>pending([logSwitch,...stepsOf(logDays)],logList.panes.extra,()=>setting({log_days:days}))));
-   b.textContent=f('{0} days',days);logDays.append(b);}
+   b.textContent=f('{0} days',days);logDays.append(b);dayButtons.push(b);}
   olderButton.hidden=!more;
   logNote.textContent=log.on?f('On: every question and answer is kept {0} days on this computer.',log.days)
    :t('Off: questions and answers are not kept, beyond each person’s own history.');

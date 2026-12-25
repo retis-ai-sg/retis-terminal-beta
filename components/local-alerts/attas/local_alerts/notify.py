@@ -8,7 +8,7 @@ same call lets the Manager send a content-free push to the owner's paired iPhone
 
 Release 0.3 #2 (docs/plans/release-0.3-2-delivery.md): an alert also names where it goes (`deliver`) and the style off
 the computer. The Manager shows the full text here and hands only what the alert's source allows (`cap`, from the
-source's card terms) to the owner's linked Telegram, LINE and email through its Plaza link; it answers each
+source's card terms) to the owner's linked LINE and email through its Plaza link; it answers each
 destination's state, which the firing keeps.
 """
 from __future__ import annotations

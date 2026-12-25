@@ -1,6 +1,6 @@
 # Trading workflow
 
-The trading workflow runs a trading team as agents. Traders follow their strategies. A Portfolio agent keeps the book,
+**The trading team isn't part of this version yet.** The trading workflow runs a trading team as agents. Traders follow their strategies. A Portfolio agent keeps the book,
 Risk and Compliance agents keep each order within the team's limits and rules, and an Order Processor sends orders to a
 venue.
 

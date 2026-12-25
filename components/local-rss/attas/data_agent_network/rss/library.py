@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-from .feeds import MAX_RESULT_BYTES
+from .feeds import MAX_RESULT_BYTES, first_words
 
 FILE = 'articles.sqlite'
 MAX_PER_FEED = 50
@@ -42,6 +42,11 @@ class Library:
               CREATE INDEX IF NOT EXISTS items_by_time ON items(feed_url, published_at);
               CREATE TABLE IF NOT EXISTS translations(feed_url TEXT, id TEXT, language TEXT, part INTEGER, title TEXT,
                 text TEXT, model TEXT, at REAL, PRIMARY KEY(feed_url, id, language, part));''')
+            # Articles kept before a missing headline was filled with the first words were all named "Untitled".
+            for feed_url, item_id, words in self.db.execute("""SELECT feed_url, id, COALESCE(NULLIF(summary,''), content, '')
+                    FROM items WHERE title='Untitled'""").fetchall():
+                if first_words(words):
+                    self.db.execute('UPDATE items SET title=? WHERE feed_url=? AND id=?', (first_words(words), feed_url, item_id))
 
     # --- what to read --------------------------------------------------------------------------------------------
     def due(self, feeds, now=None):

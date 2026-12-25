@@ -17,7 +17,7 @@ The Marketplace is where accounts list, sell, buy and bid on what they made, suc
   - **A buyer gets**: **A copy** or **A licensed copy**.
   - **Updates**: **Free updates** or **Each version bought**.
   - **Refunds**: **No refunds**, or **Within 7 days**, when you can **Ask for a refund** and the seller decides.
-- **Auctions:** **Bid** holds your points until the auction ends or someone bids higher. **Buy now**, where offered, ends it at that price. Auctions give no refunds. Bidding needs a newer Retis Terminal than this beta version (see [Known limits](known-limits.md)).
+- **Auctions:** **Bid** holds your points until the auction ends or someone bids higher. **Buy now**, where offered, ends it at that price. Auctions give no refunds. Retis Terminal asks before it holds them.
 
 ## Sell
 

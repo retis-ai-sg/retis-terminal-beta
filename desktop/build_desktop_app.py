@@ -66,6 +66,7 @@ ROOT = HERE.parent
 PUBLIC_LAYOUT = {
     'desktop/build_desktop_app.py': 'scripts/build_desktop_app.py',
     'desktop/python.json': 'config/releases/desktop-python.json',
+    'desktop/webview2.json': 'config/releases/desktop-webview2.json',
     'desktop/mac-overrides.lock': 'config/releases/desktop-mac-overrides.lock',
     'desktop/icon.png': 'packaging/desktop/icon.png',
     'desktop/agent-view-tools/package.json': 'packaging/data-terminal/agent-view-tools/package.json',
@@ -80,6 +81,8 @@ DESKTOP = ROOT / 'desktop' if PUBLIC else ROOT / 'packaging' / 'desktop'
 # never copied into an app. A build from the public repository has none.
 PROVENANCE = 'build-provenance.json'
 PYTHON_SPEC = here('desktop/python.json', 'config/releases/desktop-python.json')
+# Microsoft.Web.WebView2: the Windows app's own windows (RetisWindows.cs), its three files from the pinned NuGet package.
+WEBVIEW2_SPEC = here('desktop/webview2.json', 'config/releases/desktop-webview2.json')
 # The public repository's requirements.lock already holds only DESKTOP_PACKAGES.
 LOCK = here('requirements.lock', 'config/releases/user-terminal-requirements.lock')
 MAC_OVERRIDES = here('desktop/mac-overrides.lock', 'config/releases/desktop-mac-overrides.lock')
@@ -303,30 +306,29 @@ def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None, held
 # Local Alerts is prepared to join them (LSEG Workspace gaps doc rank 3, 2026-12-08); it ships with the next release
 # Alvin approves.
 # Local Trader stays out until a site the app reaches offers Trader View (Alvin, 2026-12-04).
-# Local Virtual Data joins them in release 0.3 (T12, D36-D40: "app and kit, open edition"); it ships with the release
-# Alvin approves.
-# This release (0.2.3) ships the same components as the other kit's latest update, each at main's version: Local
-# QuantLib, Local Virtual Data and Local Virtual Venue wait for release 0.3. Local Fugle was retired before it shipped
-# (Alvin, 2026-12-16: "Build P4"). Local Voice (docs/plans/forum-agent.md, P6) waits for faster-whisper's libraries in
-# its lock (build_components.VOICE_OPTIONAL) and for Alvin's yes to ship it.
+# Local QuantLib joins them in release 0.3, as in the other kit. Local Virtual Venue and Local Virtual Data stay out of
+# 0.3 (Alvin, 2026-12-25: "Neither"): they wait for the release that brings the paper trading team to the site. Local
+# Fugle was retired before it shipped (Alvin, 2026-12-16: "Build P4").
 INCLUDED_COMPONENTS = ('local-yfinance', 'local-openstreetmap', 'local-asset-storage', 'local-rss', 'local-llm',
                        'local-analyst', 'local-calculator', 'local-alerts',
                        'local-graph',  # Graph View, as in the kit (Alvin, 2026-12-14: "Ship Local Graph")
-                       'local-voice')  # asking a Persona by voice in a Forum room (Alvin, 2026-12-18: "Ship Local Voice")
+                       'local-voice',  # asking a Persona by voice in a Forum room (Alvin, 2026-12-18: "Ship Local Voice")
+                       'local-quantlib')  # release 0.3 (Alvin, 2026-12-08: "Yes, ship it", which waited for it)
 # The other kit ships the same components (Alvin, 2026-11-27), and the coding consultant, which this app and the
 # public package never carry (Alvin, 2026-12-13: "prepare release Claude and Codex consultant to kit"). Local Coding
 # Consultant replaces Local Claude Consultant and Local Codex Consultant there (plan coding-consultant-environments.md,
 # D3; Alvin, 2026-12-13: "add coding consultant phema to the kit"). This file is published with the app, so it names
 # no audience.
 # The kit ships its own components, each at main's version, and no more (Alvin, 2026-12-14: "make sure all component
-# in kit is the latest version from main", then "Whole kit from main"), with Local Graph ("Ship Local Graph"); release
-# 0.3's components wait for their own releases, and no Local Fugle ("No, I mean no Local Fugle should exist"). The kit
+# in kit is the latest version from main", then "Whole kit from main"), with Local Graph ("Ship Local Graph"); a
+# release's new components join with it, and no Local Fugle ("No, I mean no Local Fugle should exist"). The kit
 # took this list on 2026-12-14; main takes it back on 2026-12-15 (Alvin: "Restore kit list"), so a kit built from main
 # ships no more than the last one did.
 TESTER_COMPONENTS = ('local-yfinance', 'local-openstreetmap', 'local-asset-storage', 'local-rss', 'local-llm',
                      'local-analyst', 'local-calculator', 'local-alerts',
                      'local-graph',  # Graph View (Alvin, 2026-12-14: "Ship Local Graph")
                      'local-voice',  # Alvin, 2026-12-18: "Ship Local Voice"
+                     'local-quantlib',  # release 0.3 (Alvin, 2026-12-08: "Yes, ship it")
                      'local-coding-consultant')
 
 
@@ -1150,6 +1152,19 @@ def launcher_version(version):
             f'[assembly: AssemblyInformationalVersion("{version}")]\n')
 
 
+def webview2(stage, cache):
+    """The pinned Microsoft.Web.WebView2 package's three files beside RetisTerminal.exe; answers its notice section."""
+    import zipfile
+    spec = json.loads(WEBVIEW2_SPEC.read_text(encoding='utf-8'))
+    package = download(spec['url'], spec['sha256'], cache)
+    with zipfile.ZipFile(package) as archive:
+        for inside, name in spec['files'].items():
+            (stage / name).write_bytes(archive.read(inside))
+        texts = [archive.read(name).decode('utf-8', errors='replace').strip() for name in spec['notices']]
+    return ('=' * 78 + f"\nMicrosoft.Web.WebView2 {spec['version']} — {spec['licence']}\nhttps://aka.ms/webview2\n" +
+            '\n\n'.join(texts) + '\n')
+
+
 def build_windows(kit, out, *, version, cache, sign_command=None):
     stage = out / 'windows' / PRODUCT
     remove(stage.parent)
@@ -1164,11 +1179,13 @@ def build_windows(kit, out, *, version, cache, sign_command=None):
     if compiler:
         compile_bytecode(compiler, stage / 'kit', python / 'Lib')
     notices(python, 'windows', stage / 'THIRD_PARTY_NOTICES.txt', extra=(pip,), kit=stage / 'kit')
+    with open(stage / 'THIRD_PARTY_NOTICES.txt', 'a', encoding='utf-8', newline='\n') as text:
+        text.write('\n' + webview2(stage, cache))
     shutil.copyfile(LICENSE, stage / 'LICENSE.txt')
     windows_icon(stage / 'RetisTerminal.ico')
     source = out / 'windows' / 'shell'
     source.mkdir()
-    for name in ('RetisTerminal.cs', 'RetisTerminal.manifest', 'RetisTerminal.iss', 'RetisMASManager.cs'):
+    for name in ('RetisTerminal.cs', 'RetisWindows.cs', 'RetisTerminal.manifest', 'RetisTerminal.iss', 'RetisMASManager.cs'):
         shutil.copyfile(DESKTOP / 'windows' / name, source / name)
     (source / 'RetisMASManager.version.cs').write_text(launcher_version(version), encoding='utf-8', newline='\n')
     result = {'staging': str(stage), 'installer': None, 'installerMessages': installer_messages(source, cache)}
@@ -1179,13 +1196,17 @@ def build_windows(kit, out, *, version, cache, sign_command=None):
                           '(.github/workflows/retis-terminal-desktop.yml does all three).')
         return result
     stamp_runtime(python, version, stage / 'RetisTerminal.ico')
-    run(csc, '/nologo', '/optimize+', '/target:winexe', f'/win32icon:{stage / "RetisTerminal.ico"}',
+    # x64, as the bundled Python and WebView2Loader.dll are: the app shows the Terminal in its own windows (RetisWindows.cs).
+    run(csc, '/nologo', '/optimize+', '/target:winexe', '/platform:x64', f'/win32icon:{stage / "RetisTerminal.ico"}',
         f'/win32manifest:{source / "RetisTerminal.manifest"}', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
-        '/r:System.Security.dll', '/r:System.Web.Extensions.dll', f'/out:{stage / "RetisTerminal.exe"}', source / 'RetisTerminal.cs')
+        '/r:System.Security.dll', '/r:System.Web.Extensions.dll', '/r:System.Core.dll',
+        f'/r:{stage / "Microsoft.Web.WebView2.Core.dll"}', f'/r:{stage / "Microsoft.Web.WebView2.WinForms.dll"}',
+        f'/out:{stage / "RetisTerminal.exe"}', source / 'RetisTerminal.cs', source / 'RetisWindows.cs')
     # The MAS Manager's start at login: Windows' startup list names it and its publisher (RetisMASManager.cs).
     run(csc, '/nologo', '/optimize+', '/target:winexe', f'/win32icon:{stage / "RetisTerminal.ico"}',
         f'/out:{stage / "RetisMASManager.exe"}', source / 'RetisMASManager.cs', source / 'RetisMASManager.version.cs')
     sign_windows(sign_command, stage / 'RetisTerminal.exe', stage / 'RetisMASManager.exe', *sorted((stage / 'python').glob('*.exe')))
+    # Microsoft's three WebView2 files keep Microsoft's own signatures.
     defines = [f'/DAppVersion={version}', f'/DSourceDir={stage}', f'/DOutputDir={out}']
     signing = [f'/Sretis={sign_command.replace("{file}", "$f")}', '/DSignTool=retis'] if sign_command else []
     run(iscc, '/Q', *defines, *signing, source / 'RetisTerminal.iss')

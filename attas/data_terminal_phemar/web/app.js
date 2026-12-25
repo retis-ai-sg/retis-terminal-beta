@@ -44,6 +44,8 @@ import {createRecentlyClosed} from './recently-closed.js';
 import {captureForAI} from './ai-capture.js';
 // The notification centre, views' first-open intros, and a window's Save and copy picture (gaps 10-12, 2026-12-08).
 import {noticeBellHTML,installNotices,recordNotice} from './notices.js';
+// What the notice of an AI app's action says: the action, the page and the changed fields.
+import {aiNotice,fieldsNotice,pageName,changeLine,changedFields,changedSettings,changedSource,controlItem,controlLabel,controlValue,fieldLabel,secretName} from './ai-notices.js';
 import {introButtonHTML,installViewIntros} from './view-intro.js';
 import {saveButtonHTML,installWindowSave,saveWindow} from './window-save.js';
 import {installLinkGroups,joinGroup,nextGroup,linkChipHTML,thisWindow,reload as reloadLinks,GROUPS as LINK_GROUPS} from './link-groups.js';
@@ -238,7 +240,11 @@ const HOST=(()=>{try{const h=globalThis.retisHost;return h&&typeof h.place==='fu
 // Unsaved work in this page and, on the Terminal page, in its Retis Windows (unsaved-work.js); set up once the bus and
 // the workspace are ready. workspaceSave: the workspace save on its way, if any.
 let unsavedWork=null,workspaceSave=null,saveInWindow=null;
-const markTitlebar=()=>{document.documentElement.dataset.titlebar=HOST?'host':overlay?.visible?'overlay':'';};
+// The Windows app (retisHost kind 'windows', packaging/desktop/windows/RetisWindows.cs) draws no caption on a Retis Window or
+// on the toolbar: the page's bar is the caption there (CSS app-region), with the window's own buttons at its right.
+const WINDOWS_HOST=HOST?.kind==='windows';
+const hostFrameless=()=>WINDOWS_HOST&&(RETIS&&!PANEL||document.documentElement.hasAttribute('data-host-toolbar'));
+const markTitlebar=()=>{document.documentElement.dataset.titlebar=HOST?(WINDOWS_HOST?(hostFrameless()?'host-windows':''):'host'):overlay?.visible?'overlay':'';};
 if(overlay){markTitlebar();overlay.addEventListener('geometrychange',markTitlebar);}
 if(HOST){
   markTitlebar();
@@ -256,9 +262,52 @@ if(HOST){
     const soft=drag.length?rects('.retis-body .browser-chrome .browser-title'):[];
     const text=JSON.stringify([drag,noDrag,soft]);if(text===sent)return;sent=text;HOST.regions({drag,noDrag,soft,names});
   };
-  const later=()=>{if(!timer)timer=setTimeout(regions,120);};
+  const later=()=>{if(!timer)timer=setTimeout(()=>{regions();if(WINDOWS_HOST)hostCaption();},120);};
   new MutationObserver(later).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','open']});
   addEventListener('resize',later);
+}
+// The Windows app's window buttons (minimize, maximize or restore, close) at the right of the bar that is the window's
+// caption, as Windows draws them: the Mac's three are the system's own. The toolbar strip has no maximize. They sit
+// outside #app, so drawing the page again never takes them away.
+let captionNode=null;
+function hostCaption(){
+  const bar=hostFrameless()?document.querySelector(':is(.retis-body .browser-chrome,.retis-toolbar)'):null;
+  if(!bar){captionNode?.remove();captionNode=null;document.documentElement.style.removeProperty('--host-caption-width');return;}
+  const strip=document.documentElement.hasAttribute('data-host-toolbar');
+  if(!captionNode||captionNode.dataset.strip!==String(strip)){
+    captionNode?.remove();
+    captionNode=document.createElement('div');captionNode.className='host-caption';captionNode.dataset.strip=String(strip);
+    const button=(action,glyph,name)=>{const b=document.createElement('button');b.type='button';b.dataset.caption=action;b.textContent=glyph;b.title=label(name);b.setAttribute('aria-label',label(name));return b;};
+    captionNode.append(button('minimize','\uE921','Minimize'));
+    if(!strip)captionNode.append(button('zoom',HOST.maximized?'\uE923':'\uE922',HOST.maximized?'Restore':'Maximize'));
+    captionNode.append(button('close','\uE8BB','Close'));
+    captionNode.addEventListener('click',event=>{const action=event.target.closest('[data-caption]')?.dataset.caption;if(action)HOST[action]();});
+    document.body.append(captionNode);
+  }
+  const box=bar.getBoundingClientRect();
+  captionNode.style.top=Math.round(box.top)+'px';captionNode.style.height=Math.round(Math.min(box.height,strip?60:40))+'px';
+  document.documentElement.style.setProperty('--host-caption-width',captionNode.childElementCount*46+'px');
+}
+if(WINDOWS_HOST){
+  HOST.on(event=>{
+    if(typeof event?.maximized!=='boolean'||!captionNode)return;
+    const zoom=captionNode.querySelector('[data-caption=zoom]');
+    if(zoom){zoom.textContent=event.maximized?'\uE923':'\uE922';zoom.title=label(event.maximized?'Restore':'Maximize');zoom.setAttribute('aria-label',zoom.title);}
+  });
+  // The Phema's name on the bar is a button, and where people grab a window: a press that moves drags the window, a
+  // press that doesn't is the button's click (as the Mac app's soft regions do).
+  let press=null;
+  document.addEventListener('pointerdown',event=>{
+    const title=hostFrameless()&&event.button===0?event.target.closest?.('.retis-body .browser-chrome .browser-title'):null;
+    press=title?{x:event.clientX,y:event.clientY,title}:null;
+  },true);
+  document.addEventListener('pointermove',event=>{
+    if(!press||Math.hypot(event.clientX-press.x,event.clientY-press.y)<4)return;
+    const title=press.title;press=null;
+    title.addEventListener('click',stop=>{stop.preventDefault();stop.stopImmediatePropagation();},{capture:true,once:true});
+    HOST.drag();
+  },true);
+  document.addEventListener('pointerup',()=>{press=null;},true);
 }
 // Installed as an app (Chrome's Install, Safari's Add to Dock), the Terminal page's own window is the toolbar in
 // Separate windows: a strip at the top of its screen, as the small toolbar window is in a browser (Alvin, 2026-12-01:
@@ -275,6 +324,7 @@ function syncHostToolbar(){
   const strip=!RETIS&&(STRIP||HOST)&&SEPARATE();
   document.documentElement.toggleAttribute('data-toolbar-strip',strip);
   document.documentElement.toggleAttribute('data-host-toolbar',strip&&!!HOST);
+  if(WINDOWS_HOST){markTitlebar();hostCaption();hostShape();}
   syncStripFloor();
   if(!HOST||RETIS)return;const on=SEPARATE();if(on===hostToolbar)return;hostToolbar=on;HOST.toolbar(on?'on':'off');
 }
@@ -559,7 +609,8 @@ const active = () => ui.browsers.find(b => b.id === ui.activeId);
 // Every pop-up is also kept in the notification centre, except passing ones such as waiting seconds ({keep:false}).
 // It goes where it will be read first (inside an open dialog) and takes its words there, a frame later when it had to
 // move, so a screen reader announces them (above-dialogs.js writeAboveDialogs); its words and its showing come together.
-function toast(message,{keep=true}={}) { writeAboveDialogs(toastNode,()=>{ toastNode.textContent = message; toastNode.classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => toastNode.classList.remove('visible'), 3500); }); if(keep)recordNotice(message); }
+// `body` is the kept notice's detail, read in the notification centre only.
+function toast(message,{keep=true,body=''}={}) { writeAboveDialogs(toastNode,()=>{ toastNode.textContent = message; toastNode.classList.add('visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => toastNode.classList.remove('visible'), 3500); }); if(keep)recordNotice(message,'info',body); }
 
 function canvasBounds() {
   const canvas = $('.window-canvas');
@@ -1186,10 +1237,22 @@ if(STRIP||HOST&&!RETIS){
     const want=document.querySelector('dialog[open]')?Math.min(760,(screen.availHeight||800)-20)
       :card?Math.min((screen.availHeight||800)-20,Math.ceil(row+12+card.getBoundingClientRect().height+12))
       :menus.length?Math.min((screen.availHeight||800)-20,Math.ceil(Math.max(...menus.map(m=>m.getBoundingClientRect().bottom)))+12):0;
+    if(WINDOWS_HOST)hostShape();
     if(want===stripGrown)return;stripGrown=want;
     if(HOST){HOST.toolbar(want?'grown':'on',want);return;}
     try{resizeTo(outerWidth,(want||TOOLBAR_HEIGHT)+Math.max(0,outerHeight-innerHeight));}catch{}
   }).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden']});
+}
+// The Windows app's toolbar window shows only what its page draws there, as the Mac app's see-through one does: the
+// strip, and the menu, dialog or AI app's card open below it (CSS pixels from the page's top left).
+let sentShape='';
+function hostShape(){
+  if(!WINDOWS_HOST||typeof HOST.shape!=='function')return;
+  const parts=document.documentElement.hasAttribute('data-host-toolbar')
+    ?[...document.querySelectorAll('.retis-toolbar,.retis-toolbar :is(.arrange-panel,[data-window-menu-list]:not([hidden]),details[open]>:not(summary),.terminal-command-panel),.universal-search,dialog[open],[data-ai-app-request],[data-ai-spend-request],[data-ai-action-request]')]:[];
+  const rects=parts.map(node=>node.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0)
+    .map(r=>[Math.floor(r.left),Math.floor(r.top),Math.ceil(r.width),Math.ceil(r.height)]);
+  const text=JSON.stringify(rects);if(text===sentShape)return;sentShape=text;HOST.shape(rects);
 }
 // ── Separate windows: places and screens (P3, P4) ──────────────────────────────────────────────────────────────
 // The screens the browser lets this page list (Chrome's "Manage windows on all your displays"). Asked when the
@@ -1861,8 +1924,10 @@ document.addEventListener('change',async event=>{
  if(!event.target.matches('[data-workspace-import]'))return;
  // Why a file can't be imported is a catalog sentence, in the viewer's language; never the browser's own error text (a
  // file that can't be read, one that isn't JSON, JSON with no workspace in it, or any other shape that isn't one).
+ // A file can come from anyone, and says itself who owns each page in it: those owner stamps are left out, nested pages'
+ // included, so each page asks for approval here instead of opening on an owner this person trusts.
  let imported;
- try{const f=event.target.files[0];if(!f||f.size>500000)throw new Error(t('Workspace must be smaller than 500 KB.'));let text;try{text=await f.text();}catch{throw new Error(t("This file couldn't be read."));}let doc;try{doc=JSON.parse(text);}catch{throw new Error(t("This file isn't a workspace. Choose a file saved with “Export workspace”."));}if(ui.workspaces.length>=32)throw new Error(t('Workspace limit reached.'));if(doc?.contract!=='attas.workspace/1')throw new Error(t('Unsupported workspace format.'));const w=doc.workspace;if(!w||typeof w!=='object'||Array.isArray(w))throw new Error(t("This file isn't a workspace. Choose a file saved with “Export workspace”."));if(!Array.isArray(w.browsers)||w.browsers.length>12)throw new Error(t('Invalid browser list.'));const browsers=w.browsers.map(b=>{const unsupported=b.unsupportedLayout||(b.customLayout&&!normalizeLayoutEntry(b.customLayout)?b.customLayout:null);return {...createBrowser(typeof b.command==='string'?b.command:'AAPL',unsupported?null:b.customLayout),uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null,frame:b.frame&&['x','y','width','height'].every(k=>Number.isFinite(b.frame[k])&&b.frame[k]>=0)?b.frame:null,range:['1D','1W','1M','3M','1Y'].includes(b.range)?b.range:'1M',messages:normalizeMessages(b.messages),discussionDrafts:normalizeDiscussionDrafts(b.discussionDrafts),interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs,layoutPublication:b.layoutPublication,consultantId:b.consultantId,unsupportedLayout:unsupported};});imported={id:crypto.randomUUID(),name:String(w.name||'Imported workspace').slice(0,60),browsers,activeId:browsers[0]?.id,focus:false,arrange:false,updatedAt:Date.now()};}
+ try{const f=event.target.files[0];if(!f||f.size>500000)throw new Error(t('Workspace must be smaller than 500 KB.'));let text;try{text=await f.text();}catch{throw new Error(t("This file couldn't be read."));}let doc;try{doc=JSON.parse(text,(key,value)=>key==='phemacast:owner'?undefined:value);}catch{throw new Error(t("This file isn't a workspace. Choose a file saved with “Export workspace”."));}if(ui.workspaces.length>=32)throw new Error(t('Workspace limit reached.'));if(doc?.contract!=='attas.workspace/1')throw new Error(t('Unsupported workspace format.'));const w=doc.workspace;if(!w||typeof w!=='object'||Array.isArray(w))throw new Error(t("This file isn't a workspace. Choose a file saved with “Export workspace”."));if(!Array.isArray(w.browsers)||w.browsers.length>12)throw new Error(t('Invalid browser list.'));const browsers=w.browsers.map(b=>{const unsupported=b.unsupportedLayout||(b.customLayout&&!normalizeLayoutEntry(b.customLayout)?b.customLayout:null);return {...createBrowser(typeof b.command==='string'?b.command:'AAPL',unsupported?null:b.customLayout),uiLanguage:validLocale(b.uiLanguage)?b.uiLanguage:null,frame:b.frame&&['x','y','width','height'].every(k=>Number.isFinite(b.frame[k])&&b.frame[k]>=0)?b.frame:null,range:['1D','1W','1M','3M','1Y'].includes(b.range)?b.range:'1M',messages:normalizeMessages(b.messages),discussionDrafts:normalizeDiscussionDrafts(b.discussionDrafts),interactionDrafts:normalizeInteractionDrafts(b.interactionDrafts),fieldBindings:normalizeFieldBindings(b.fieldBindings),contentOverrides:normalizeContentOverrides(b.contentOverrides),refreshOverrides:normalizeRefreshOverrides(b.refreshOverrides),instrumentOverrides:normalizeInstrumentOverrides(b.instrumentOverrides),parameterValues:normalizeResearchState(b.parameterValues),researchView:normalizeResearchState(b.researchView),commandDraft:b.commandDraft??b.command,commandOpen:b.commandOpen===true,layoutTabs:b.layoutTabs,layoutPublication:b.layoutPublication,consultantId:b.consultantId,unsupportedLayout:unsupported};});imported={id:crypto.randomUUID(),name:String(w.name||'Imported workspace').slice(0,60),browsers,activeId:browsers[0]?.id,focus:false,arrange:false,updatedAt:Date.now()};}
  catch(error){toast(error?.constructor===Error?error.message:t("This file isn't a workspace. Choose a file saved with “Export workspace”."));return;}  // the sentences above are plain Errors; what the browser throws isn't shown
  while(ui.workspaces.some(x=>x.name===imported.name))imported.name+=' copy';captureWorkspace();ui.workspaces.push(imported);selectWorkspace(imported);render();renderModal();
 });
@@ -1922,12 +1987,32 @@ function aiScreen(name){
   return found;
 }
 function aiWorkspace(key){const w=key?ui.workspaces.find(x=>x.id===key||x.name===key):currentWorkspace();if(!w)throw new Error('No workspace has that id or name.');return w;}
-async function aiSave(by,draw=render){draw();if(by)toast(t('{0} changed this window.',by));if(!await persist())throw new Error(ui.storageError||'This window could not save its workspace.');}
+// The notice of an AI app's action (ai-notices.js): its title shows as a short pop-up, and the centre keeps it with its
+// detail. A page is named by its title in the interface's language and the symbol it shows, a field by its own label.
+const aiSay=b=>text=>resolveUIMessage([uiBundle(b?.customLayout)],currentLocale(),String(text),(_locale,key)=>t(key));
+const aiPage=b=>pageName(b?.design?.title||b?.customLayout?.name||b?.command,browserSymbol(b),aiSay(b));
+const aiFields=(b,before,after,options={})=>changedFields(before,after,{params:b?.design?.params,say:aiSay(b),...options});
+const aiSaid=(by,notice)=>{if(by&&notice)toast(notice.title,{body:notice.body});};
+async function aiSave(by,notice,draw=render){draw();aiSaid(by,notice);if(!await persist())throw new Error(ui.storageError||'This window could not save its workspace.');}
+// The notice for one declarative control used: which field, from what to what, or which button or row.
+function controlNotice(by,{b,page,say,name,item,op,before,value,row,column}){
+ if(op==='click')return aiNotice(by,'press',[page,name]);
+ if(op==='select_row')return aiNotice(by,'row',[page],[changeLine({label:t('Table row'),after:row+1})]);
+ if(op==='set_cell'){
+  const header=(item?.columns||[]).find(c=>c.name===column)?.header;
+  return aiNotice(by,'cell',[page],[changeLine({label:t('{0}, row {1}',fieldLabel(header,column,say),row+1),after:value,hidden:secretName(column,header)})]);
+ }
+ // A control tied to a page value may have held it to its limits: that value is what it shows now.
+ const now=b.parameterValues||{},keys=[...new Set([...Object.keys(before),...Object.keys(now)])].filter(key=>JSON.stringify(before[key])!==JSON.stringify(now[key]));
+ const after=controlValue(item,keys.length===1&&Object.hasOwn(now,keys[0])?now[keys[0]]:value,say),was=controlValue(item,item?.value,say);
+ const same=JSON.stringify(was??'')===JSON.stringify(after??'');
+ return fieldsNotice(by,page,same?[]:[changeLine({label:name,before:item&&Object.hasOwn(item,'value')?was??null:undefined,after,hidden:secretName(name,item?.control,...keys)})]);
+}
 const aiDecision=answer=>({allowed:answer===true,answered:answer!==null});
 const aiCommands={
  describe:async()=>aiDescribe(),
  // Allow, Deny or no answer (null) within the seconds the server gives (ANSWER_SECONDS in mcp_access.py).
- confirm_spend:async({points,what,titles,seconds},by,{signal}={})=>aiDecision(await askToSpend({by,points,what:titleIn(what,titles,currentLocale()),seconds,signal},{label,esc,html:uiHTML})),
+ confirm_spend:async({points,what,titles,seconds},by,{signal}={})=>aiDecision(await askToSpend({by,points,what:titleIn(what,titles,currentLocale()),seconds,signal},{label,html:uiHTML})),
  // An AI app's open never rearranges the person's windows (Alvin, 2026-11-27: "never rearrange automatically unless
  // user ask for it"): the new window takes a free spot or cascades, and a workspace it makes starts with Arrange
  // windows off. Tiling is the person's choice, or `arrange` tile at their request.
@@ -1947,8 +2032,9 @@ const aiCommands={
    if(!opened)throw new Error('No Phema in this account\'s library or its agents\' catalogs is named that; search_phemas lists them.');
    const shown=active();
    aiWindowOpened(shown);
+   const was=shown?.parameterValues;
    if(shown&&parameters&&Object.keys(parameters).length)shown.parameterValues={...(shown.parameterValues||{}),...parameters};
-   await aiSave(by);
+   await aiSave(by,aiNotice(by,'open',[aiPage(shown)],aiFields(shown,was,shown?.parameterValues,{opening:true})));
    return {...aiDescribe(),opened:shown?.id||null,from:opened.library};
   }
   const kept=await api('/api/kept-phemas/'+encodeURIComponent(row.id));
@@ -1959,18 +2045,24 @@ const aiCommands={
    const w={id:crypto.randomUUID(),name,updatedAt:Date.now(),browsers:[],activeId:null,focus:false,arrange:false,terminalDraft:''};
    ui.workspaces.push(w);selectWorkspace(w);
   }
-  await openSelectedPhema({phema:kept.phema,sourceMode:'parameters',target:'new',selectionKey:row.source?.key||null,arrange:false});
+  await openSelectedPhema({phema:kept.phema,settings:kept.settings||null,sourceMode:'parameters',target:'new',selectionKey:row.source?.key||null,arrange:false});
   const opened=active();
   aiWindowOpened(opened);
+  const was=opened?.parameterValues;
   if(opened&&parameters&&Object.keys(parameters).length)opened.parameterValues={...(opened.parameterValues||{}),...parameters};
-  await aiSave(by);
+  await aiSave(by,aiNotice(by,where==='newWorkspace'?'openInNewWorkspace':'open',[aiPage(opened)],aiFields(opened,was,opened?.parameterValues,{opening:true})));
   return {...aiDescribe(),opened:opened?.id||null};
  },
- set_parameters:async({window,values},by)=>{const b=aiBrowser(window);b.parameterValues={...(b.parameterValues||{}),...values};await aiSave(by);return {window:b.id,parameters:b.parameterValues};},
+ set_parameters:async({window,values},by)=>{const b=aiBrowser(window),page=aiPage(b),was=b.parameterValues;b.parameterValues={...(b.parameterValues||{}),...values};
+  await aiSave(by,fieldsNotice(by,page,aiFields(b,was,b.parameterValues)));return {window:b.id,parameters:b.parameterValues};},
  arrange:async({action,window,workspace,x,y,width,height,screen:screenName},by)=>{
   // A Browser in a Retis Window of its own moves with the system's windows: on a screen, at x, y inside its usable
   // area; maximize fills that screen; tile and gather share the screens out (P5). The canvas keeps its own arranging.
   const own=window?aiBrowser(window):null;
+  // One notice for the whole arrangement; tiled or gathered pages are listed in its detail.
+  const said=()=>action==='switch'?aiNotice(by,'switchWorkspace',[workspaceName(currentWorkspace())])
+   :['tile','gather'].includes(action)?aiNotice(by,action,[],[changeLine({label:t('Pages'),after:ui.browsers.length})].concat(ui.browsers.map(aiPage)))
+   :aiNotice(by,action,own?[aiPage(own)]:[]);
   if(SEPARATE()||(own&&ownWindow(own))){
     // Which windows are open now: in One window the toolbar's list isn't kept, for a Phema popped out of the canvas.
     if(!SEPARATE())retisOpen=await openRetisWindows(terminalWindow())||retisOpen;
@@ -2005,7 +2097,7 @@ const aiCommands={
         :'The browser moved that window but didn\'t let it resize. '+ask+'resize it by hand.';
     }
     else if(missed.length)note=missed.length+' of these windows didn\'t move or resize as asked, or didn\'t say where they are (notMoved lists them); the browser may not let the Terminal move them. '+ask+'move them by hand.';
-    await aiSave(by);
+    await aiSave(by,said());
     return {...aiDescribe(),...(note?{note}:{}),...(missed.length&&!(action==='place'||action==='maximize')?{notMoved:missed.map(row=>row.b.id)}:{})};
   }
   if(action==='switch'){const w=aiWorkspace(workspace);captureWorkspace();selectWorkspace(w);}
@@ -2017,7 +2109,7 @@ const aiCommands={
   else if(action==='front'){const b=aiBrowser(window);if(ownWindow(b))bus.send('raise',{key:b.previewId});else bringToFront(b.id);}
   else if(action==='gather')throw new Error('Gather moves windows of their own; this Terminal window shows one window.');
   else throw new Error('Arrange front, maximize, restore, tile, switch or place.');
-  await aiSave(by);return aiDescribe();
+  await aiSave(by,said());return aiDescribe();
  },
  // Saved content instead of live content, or live content again, as Phema content's Apply does; the window keeps the choice.
  show_snapshot:async({window,snapshot=null},by)=>{
@@ -2026,7 +2118,7 @@ const aiCommands={
   const body=snapshot?{sourceMode:'snapshot',snapshotId:snapshot}:{sourceMode:'parameters'};
   await api('/api/instances/'+remote+'/content',{method:'POST',body});
   b.sourceMode=body.sourceMode;b.contentSnapshotId=snapshot||null;
-  await aiSave(by);
+  await aiSave(by,aiNotice(by,snapshot?'showSnapshot':'showLive',[aiPage(b)]));
   return {window:b.id,showing:snapshot?'snapshot':'live',...(snapshot?{snapshot}:{})};
  },
  // A kept version of this window's workspaces, as Workspace history's Restore does: the version it replaces stays in
@@ -2037,7 +2129,8 @@ const aiCommands={
   if(!current)throw new Error('This window has no saved workspace yet.');
   if(!records.some(r=>r.revision===revision))throw new Error('This window keeps no version with that revision; workspace_history lists them.');
   await api('/api/workspace-state/rollback',{method:'POST',body:{previousRevision:revision,revision:current.revision}});
-  if(by)toast(t('{0} changed this window.',by));
+  const saved=records.find(r=>r.revision===revision).updatedAt;
+  aiSaid(by,aiNotice(by,'restoreVersion',[],saved?[changeLine({label:t('Saved at'),after:displayDateTime(new Date(saved*1000).toISOString())})]:[]));
   setTimeout(()=>location.reload(),1500);
   return {restored:revision,replaced:current.revision};
  },
@@ -2045,15 +2138,15 @@ const aiCommands={
  // A settings change an AI app or an agent asks for (mcp_access.py settings), saved as Settings saves it; the theme shows
  // at once, the language and formats once the window reloads.
  change_settings:async({values},by)=>{
-  const saved=await api('/api/settings',{method:'PUT',body:values||{}});
+  const saved=await api('/api/settings',{method:'PUT',body:values||{}}),was=runtime.settings.preferences;
   runtime.settings.preferences={...runtime.settings.preferences,...saved};
-  applyAccountTheme();applySessionName();render();if(by)toast(t('{0} changed this window.',by));
+  applyAccountTheme();applySessionName();render();aiSaid(by,aiNotice(by,'settings',[],changedSettings(was,runtime.settings.preferences,values)));
   return {settings:saved,reload:['uiLanguage','displayFormat','displayTimezone','specifiedTimezone','marketAppearance'].some(key=>key in (values||{}))};
  },
  rename_window:async({name},by)=>{
   const saved=await api('/api/settings',{method:'PUT',body:{sessionName:String(name??'')}});
   runtime.settings.preferences={...runtime.settings.preferences,sessionName:saved.sessionName||''};
-  applySessionName();render();if(by)toast(t('{0} changed this window.',by));
+  applySessionName();render();aiSaid(by,saved.sessionName?aiNotice(by,'renameWindow',[saved.sessionName]):aiNotice(by,'clearWindowName'));
   return {name:saved.sessionName||''};
  },
  // Closing asks the window's views first, as the × does (unsaved-work.js): with unsaved work it closes nothing and says
@@ -2071,7 +2164,7 @@ const aiCommands={
    if(unsaved.length)return {closed:false,window:b.id,unsaved:said(unsaved),notSaved:results.filter(r=>!r.saved).map(r=>String(r.reason||'').slice(0,200))};
   }
   else if(unsaved.length)return {closed:false,window:b.id,unsaved:said(unsaved)};
-  closeToRecent(b);await aiSave(by);return {...aiDescribe(),closed:true};},
+  const page=aiPage(b);closeToRecent(b);await aiSave(by,aiNotice(by,'close',[page]));return {...aiDescribe(),closed:true};},
  // A data panel's source, as the menu in its heading picks it; one source per schema: the Phema's default for a schema
  // (the Phema content dialog), a block's own choice for one of its schemas (its menu in Phema Edit), and whether blocks
  // show their sources (the Phema Edit toolbar). The Browser keeps each with its saved settings, as those menus do.
@@ -2082,14 +2175,15 @@ const aiCommands={
    :operation==='source-default'?{operation,schema,source}
    :operation==='source-block'?{operation,reference:panel,schema,source}
    :{operation:'source',source,...(panel?{reference:panel}:{})};
-  const answer=await api('/api/instances/'+remote+'/content',{method:'POST',body});
+  const was=b.panelSources,answer=await api('/api/instances/'+remote+'/content',{method:'POST',body});
   b.contentOverrides=normalizeContentOverrides(answer.contentOverrides);
   if(answer.dataSources?.byPanel)b.panelSources=answer.dataSources.byPanel;
   document.dispatchEvent(new CustomEvent('browser:interaction'));
   // Drawn as the ▣ dialog's choice is (connected.js): only the data panels, so each block whose sources changed mounts
   // its view anew with them. A full render() puts the open views back as they were mounted (keepMounted), and each then
   // lost its Phema connection at its next read, the page's content overrides having changed.
-  await aiSave(by,renderData);
+  await aiSave(by,operation==='source-display'?aiNotice(by,show===true?'showSources':'hideSources',[aiPage(b)])
+   :aiNotice(by,'source',[aiPage(b)],[changedSource(was,answer.dataSources?.byPanel,{operation,panel,schema,chosen:answer.dataSources?.chosen??null},aiSay(b))]),renderData);
   return {window:b.id,changed:answer.changed||[],chosen:answer.dataSources?.chosen??null,
    panels:Object.fromEntries(Object.entries(answer.dataSources?.byPanel||{}).map(([path,row])=>[path,row?.chosen??null]))};
  },
@@ -2104,7 +2198,7 @@ const aiCommands={
  view_actions:async({window,panel})=>{const b=aiBrowser(window);
   return {window:b.id,remoteId:remoteIdOf(b.id),views:aiViews(b,panel).map(v=>({panel:v.panel,title:v.title,ready:typeof v.handle?.action==='function',
    mountId:typeof v.handle?.mountId==='function'?v.handle.mountId()||null:null}))};},
- confirm_action:async({what,titles,seconds},by,{signal}={})=>aiDecision(await askToAllow({by,what:titleIn(what,titles,currentLocale()),seconds,signal},{label,esc,html:uiHTML})),
+ confirm_action:async({what,titles,seconds},by,{signal}={})=>aiDecision(await askToAllow({by,what:titleIn(what,titles,currentLocale()),seconds,signal},{label,html:uiHTML})),
  // An agent's confirm card (a data request item's `confirm`): its own words, and one of the Terminal's own buttons.
  confirm_call:async({what,lines,button,seconds},by,{signal}={})=>aiDecision(await askToConfirm({by,what,lines,button,seconds,signal},{label,esc,html:uiHTML})),
  // The view runs the action with its own code, as a click would. An edit can be undone for 60 s when the view says how
@@ -2119,14 +2213,17 @@ const aiCommands={
   let value=await view.handle.action(action,input,{by,timeoutMs:effect==='run'?280000:120000});
   const undo=effect==='edit'?viewUndo(view.handle,value):null;
   if(value&&typeof value==='object'&&!Array.isArray(value)&&Object.hasOwn(value,'undo')){value={...value};delete value.undo;}
-  if(undo&&by)undoToast({text:t('{0} changed {1}.',by,title),onUndo:undo.parameters?async()=>{
+  // Only fields the page names: the others are what the view keeps for itself. The centre keeps this notice too, as the
+  // Undo card is gone after a minute.
+  const notice=effect!=='read'&&by?aiNotice(by,'viewAction',[aiPage(b),title],before?aiFields(b,before,b.parameterValues,{titled:true}):[]):null;
+  if(undo&&by){recordNotice(notice.title,'info',notice.body);undoToast({text:notice.title,onUndo:undo.parameters?async()=>{
    const now=b.parameterValues||{},patch={...before};for(const key of Object.keys(now))if(!Object.hasOwn(before,key))patch[key]=null;
    try{await setCompositionViewParameters(view.root,patch);}catch(error){toast(error.message);return;}
    document.querySelector('[data-action="reload-phema"][data-id="'+CSS.escape(b.id)+'"]')?.click();
   }:async()=>{
    try{await view.handle.action(undo.action,undo.input,{timeoutMs:120000});}catch(error){toast(error.message);}
-  }},{label,html:uiHTML});
-  else if(effect!=='read'&&by)toast(t('{0} changed {1}.',by,title));
+  }},{label,html:uiHTML});}
+  else aiSaid(by,notice);
   return {value,undo:!!undo};
  },
  controls:async({window,panel})=>{const b=aiBrowser(window),panels=new Map();
@@ -2139,15 +2236,18 @@ const aiCommands={
   if(!hosts.length)throw new Error('No control by that name in that Browser window; controls lists them.');
   if(hosts.length>1)throw new Error('Several panels have a control by that name; name the panel.');
   const before=structuredClone(b.parameterValues||{}),arg=op==='select_row'||op==='set_cell'?{row,column,value}:value;
-  const result=hosts[0].host._aiControls.use(control,op,arg),title=String(b.design?.title||'Browser').slice(0,120);
-  if(by&&(op==='set'||op==='set_cell'))undoToast({text:t('{0} changed {1}.',by,title),onUndo:async()=>{
+  // Its label and value as drawn now: using it may draw the page again.
+  const say=aiSay(b),page=aiPage(b),host=hosts[0].host,item=controlItem(host,host._aiControls.list().find(c=>c.control===control));
+  const name=controlLabel(host,item,{say}),result=host._aiControls.use(control,op,arg);
+  const notice=controlNotice(by,{b,page,say,name,item,op,before,value,row,column});
+  if(by&&(op==='set'||op==='set_cell')){recordNotice(notice.title,'info',notice.body);undoToast({text:notice.title,onUndo:async()=>{
    const now=b.parameterValues||{},patch={...before};for(const key of Object.keys(now))if(!Object.hasOwn(before,key))patch[key]=null;
    // In a tab's own window the Terminal page writes them (setBrowserParameters).
    if(b.soloTab){try{await setBrowserParameters(b.id,patch);}catch(error){toast(error.message);return;}}
    else{b.parameterValues=Object.fromEntries(Object.entries({...now,...patch}).filter(([,v])=>v!==null));await persist();}
    document.querySelector('[data-action="reload-phema"][data-id="'+CSS.escape(b.id)+'"]')?.click();
-  }},{label,html:uiHTML});
-  else if(by)toast(t('{0} changed {1}.',by,title));
+  }},{label,html:uiHTML});}
+  else aiSaid(by,notice);
   return {panel:hosts[0].panel,control,result};
  },
  // Universal search as the command bar runs it (universal-search.js): pages, instruments, agents, workspaces, Recent and
@@ -2157,7 +2257,9 @@ const aiCommands={
  search_open_in:async({kind})=>({kind,pages:await universalSearch.openIn(kind)}),
  search_open:async({id,page=null},by)=>{
   const opened=await universalSearch.openResult(id,page,row=>row.kind==='action'&&AI_REFUSED_ACTIONS.has(row.open?.action)?'That action stays the person\'s.':'');
-  if(by)toast(t('{0} changed this window.',by));
+  const kind=opened.kind,name=opened.opened,shown=active();
+  aiSaid(by,kind==='workspace'?aiNotice(by,'switchWorkspace',[name]):kind==='agent'?aiNotice(by,'openAgent',[name]):kind==='action'?aiNotice(by,'searchAction',[t(name)])
+   :kind==='page'||!shown?aiNotice(by,'open',[shown?aiPage(shown):name]):aiNotice(by,'openFor',[aiSay(shown)(shown.design?.title||t('Page')),name]));
   return {...opened,...aiDescribe()};
  },
  // The side rail (side-rail.js): Favourites, Recent and My Files, a star, opening an item, saving open pages as a group
@@ -2170,7 +2272,10 @@ const aiCommands={
   else if(action==='save_group')done=await sideRail.sideRailForAI.saveGroup({name,pages:Array.isArray(pages)?pages.map(String):[],linkGroup:linkGroup??null});
   else if(action==='rename_group')done=await sideRail.sideRailForAI.renameGroup(key,name);
   else throw new Error('List a section, star an item, open one, save a group or rename one.');
-  if(by)toast(t('{0} changed this window.',by));
+  aiSaid(by,action==='star'?aiNotice(by,done.starred?'star':'unstar',[done.name])
+   :action==='save_group'?aiNotice(by,'saveGroup',[done.saved],[changeLine({label:t('Pages'),after:done.pages})])
+   :action==='rename_group'?aiNotice(by,'renameGroup',[done.was,done.renamed])
+   :aiNotice(by,{group:'openGroup',workspace:'switchWorkspace'}[done.kind]||'open',[done.kind==='workspace'?workspaceName({name:done.opened}):done.opened]));
   return action==='open'?{...done,...aiDescribe()}:done;
  },
  // Save a snapshot of a window, as its Save button does (window-save.js): its content under a label, with its picture
@@ -2179,20 +2284,21 @@ const aiCommands={
   const b=aiBrowser(window),node=document.querySelector('[data-browser="'+b.id+'"]');
   if(!node)throw new Error('That window is not on screen in this workspace.');
   const saved=await saveWindow(b.id,node,b,label);
-  if(by)toast(t('{0} changed this window.',by));
+  aiSaid(by,aiNotice(by,'saveSnapshot',[aiPage(b)],label?[changeLine({label:t('Snapshot'),after:label})]:[]));
   return {saved:true,window:b.id,snapshot:saved.snapshotId};
  },
  save_workspace:async({action,workspace,name},by)=>{
   captureWorkspace();
-  const w=aiWorkspace(workspace),clean=String(name||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,56);
+  const w=aiWorkspace(workspace),was=workspaceName(w);let copied='';
+  const clean=String(name||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,56);
   if(action==='rename'){if(!clean)throw new Error('Give the workspace a name.');if(ui.workspaces.some(x=>x!==w&&x.name===clean))throw new Error('Another workspace already has that name.');w.name=clean;}
   else if(action==='duplicate'){
    if(ui.workspaces.length>=32)throw new Error('This Terminal supports up to 32 workspaces.');
    const copy=structuredClone(w);copy.id=crypto.randomUUID();copy.name=clean||w.name+' copy';while(ui.workspaces.some(x=>x.name===copy.name))copy.name+=' copy';
-   copy.browsers=copy.browsers.map(b=>({...b,id:'browser-'+nextId++}));copy.activeId=copy.browsers[0]?.id;ui.workspaces.push(copy);selectWorkspace(copy);
+   copy.browsers=copy.browsers.map(b=>({...b,id:'browser-'+nextId++}));copy.activeId=copy.browsers[0]?.id;ui.workspaces.push(copy);selectWorkspace(copy);copied=copy.name;
   }
   else if(action!=='save')throw new Error('Save, rename or duplicate a workspace.');
-  await aiSave(by);return aiDescribe();
+  await aiSave(by,action==='rename'?aiNotice(by,'renameWorkspace',[was,w.name]):action==='duplicate'?aiNotice(by,'duplicateWorkspace',[was,copied]):aiNotice(by,'saveWorkspace',[was]));return aiDescribe();
  },
  // A workspace by name or id: this window's own, or else the copy mcp_access.py found in another of the account's
  // Terminal windows, added as the workspace menu's Duplicate adds one. The other window keeps its own.
@@ -2210,7 +2316,7 @@ const aiCommands={
    w.updatedAt=Date.now();delete w.lastSnapshot;
    ui.workspaces.push(w);selectWorkspace(w);
   }
-  await aiSave(by);return aiDescribe();
+  await aiSave(by,aiNotice(by,own?'switchWorkspace':'copyWorkspace',[workspaceName(own||{name:copy.name||workspace})]));return aiDescribe();
  },
 };
 const pageCommands=RETIS?null:installAICommands({api,signedIn:()=>!!runtime.user&&!!terminalWindow(),socket:pageSocket,run:(kind,args,by,options)=>{
@@ -2824,7 +2930,8 @@ async function openTemplateWorkspace({template,bundles=[]}){
   if(opened.skipped.length)toast(t('{0} of its pages are not available to this account.',String(opened.skipped.length)));
 }
 // The generic selector returns only an explicitly chosen, owner-resolved Phema.
-async function openSelectedPhema({phema,sourceMode,target,snapshotId=null,selectionKey=null,arrange,frame=null}){
+// `settings`: what a page saved from Phema Edit keeps beside its Phema (its sources, field maps, refresh and values).
+async function openSelectedPhema({phema,sourceMode,target,snapshotId=null,selectionKey=null,arrange,frame=null,values=null,settings=null}){
  // In the viewer's language for the toasts, and with their keys, so the chooser's status line redraws them in another language.
  if(!phema||!['parameters','snapshot'].includes(sourceMode))throw Object.assign(new Error(t('Resolved owner Phema required.')),{uiKey:'Resolved owner Phema required.',uiArgs:[]});
  // Snapshot mode opens this account's own saved Browser snapshot, chosen in New Data Browser.
@@ -2839,6 +2946,9 @@ async function openSelectedPhema({phema,sourceMode,target,snapshotId=null,select
  browser.sourceMode=sourceMode;browser.contentSnapshotId=sourceMode==='snapshot'?snapshotId:null;browser.loadOnOpen=sourceMode==='parameters';
  // The list entry it came from, so Change layout starts on it and not on a copy with the same id.
  browser.selectionKey=typeof selectionKey==='string'?selectionKey:null;
+ if(settings)Object.assign(browser,{range:settings.range||browser.range,layoutTabs:settings.layoutTabs||{},fieldBindings:normalizeFieldBindings(settings.fieldBindings),refreshOverrides:normalizeRefreshOverrides(settings.refreshOverrides),contentOverrides:normalizeContentOverrides(settings.contentOverrides),instrumentOverrides:normalizeInstrumentOverrides(settings.instrumentOverrides),parameterValues:normalizeResearchState(settings.parameterValues)});
+ // Page values it starts with, set before it is first drawn: a second drawing with other values cuts off its views' first calls.
+ if(values)browser.parameterValues={...(browser.parameterValues||{}),...carriedValues(values,browser.design?.params)};
  let kept=null;
  if(RETIS)browser.previewId=retisKey;
  if(previous){browser.id=previous.id;browser.frame=previous.frame;browser.z=previous.z;browser.uiLanguage=previous.uiLanguage;if(ownWindow(previous))browser.placement=previous.placement;browser.previewId=RETIS?retisKey:previous.previewId;ui.browsers[ui.browsers.indexOf(previous)]=browser;}
@@ -2885,11 +2995,9 @@ document.addEventListener('phemacast:update-component-page',event=>{
 async function updateComponentPage(b,key){
  const phema=await currentComponentPage(api,key);
  if(!phema){toast(t('Open the current version from New Data Browser.'));return;}
- const values=b.parameterValues;ui.activeId=b.id;
- await openSelectedPhema({phema,sourceMode:'parameters',target:'current',selectionKey:key});
- const opened=ui.browsers.find(x=>x.id===b.id);if(!opened)return;
- opened.parameterValues={...(opened.parameterValues||{}),...carriedValues(values,opened.design?.params)};
- render();await persist();toast(t('Updated to the current version.'));
+ ui.activeId=b.id;
+ await openSelectedPhema({phema,sourceMode:'parameters',target:'current',selectionKey:key,values:b.parameterValues||{}});
+ if(ui.browsers.some(x=>x.id===b.id))toast(t('Updated to the current version.'));
 }
 // 開啟 Retis MAS 管理員 in the settings: the Manager this computer announces opens its own page in a
 // new window, as New Data Browser opens it; the settings close first.
@@ -2922,7 +3030,7 @@ async function openPhemaFrom(origin,{phema,parameters={},where='newPanel',link='
   ui.workspaces.push(w);selectWorkspace(w);
  }
  if(where==='replaceThis')ui.activeId=origin.id;
- await openSelectedPhema({phema:kept.phema,sourceMode:'parameters',target:where==='replaceThis'?'current':'new',selectionKey:row.source?.key||null});
+ await openSelectedPhema({phema:kept.phema,settings:kept.settings||null,sourceMode:'parameters',target:where==='replaceThis'?'current':'new',selectionKey:row.source?.key||null});
  const opened=ui.browsers.find(b=>b.id===ui.activeId);if(!opened)return;
  opened.parameterValues={...(opened.parameterValues||{}),...values};
  if(link==='sameGroup'&&origin.linkGroup)opened.linkGroup=origin.linkGroup;
@@ -2935,7 +3043,7 @@ function installSideRail(){
   activeId:()=>ui.activeId,maximized:()=>!SEPARATE()&&ui.focus===true,separate:SEPARATE,loadWorkspace,chooser:()=>phemaSelector.open({target:'new'}),
   snapshot:list=>workspaceSnapshot({id:'',name:'',browsers:list,activeId:null}).browsers,
   hydrate:pages=>workspaceFromSaved({id:'group',name:'',updatedAt:Date.now(),browsers:pages,activeIndex:0,focus:false}).browsers,
-  openPhema:(phema,selectionKey)=>openSelectedPhema({phema,sourceMode:'parameters',target:'new',selectionKey}),
+  openPhema:(phema,selectionKey,settings=null)=>openSelectedPhema({phema,settings,sourceMode:'parameters',target:'new',selectionKey}),
   // A library page Recent remembers by its catalog key opens from that library again, as search opens it.
   openKey:async key=>{const at=key.indexOf(':');
    if(at<1||!await phemaSelector.openByKey({key:key.slice(at+1),prefixes:[key.slice(0,at+1)],parameters:{},options:{arrange:false}}))

@@ -1,5 +1,7 @@
 # First run
 
+How to sign in the first time, and what to do next.
+
 1. **Choose your language.**
 2. **Sign in to tw-001.** The sign-in screen says **Sign in to use tw-001-olive-canyon.retis.ai**. Signing in and creating an account both happen inside Retis Terminal; no web page opens.
    - New here: choose **Create an account**, enter your email and a password (the name is optional), then **Create account**. Open the link in the confirmation email (check spam), then sign in back in Retis Terminal.

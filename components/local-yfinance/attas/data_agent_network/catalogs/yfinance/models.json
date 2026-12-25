@@ -1,0 +1,563 @@
+{
+  "sourceId": "yfinance",
+  "note": "The models this source answers from the Data Consultant's plans, by exact reference. Written by scripts/pin_source_models.py; do not edit by hand.",
+  "models": [
+    {
+      "schema": "company.consensus.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.company.consensus.v1",
+        "version": "1.0.0",
+        "digest": "fc33cf29451101666a94b23e8309bac69c51346cc609dbb46372d3a563a24676"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.company.consensus.v1",
+        "version": "31.0.0",
+        "digest": "7f70362ad6638d050e370ba91768f148c3f6ce01454acb8048df7f2e22676a72"
+      },
+      "implementationDigest": "9bdc04ed2bcb6c12d002dd0bfe3576cabfbc5addada33549ee066a8b4fa07ddb",
+      "fields": [
+        "currency",
+        "epsAnalysts",
+        "epsGrowthPercent",
+        "epsHigh",
+        "epsLow",
+        "epsMean",
+        "epsYearAgo",
+        "period",
+        "periodType",
+        "revenueAnalysts",
+        "revenueGrowthPercent",
+        "revenueHigh",
+        "revenueLow",
+        "revenueMean",
+        "revenueYearAgo",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.get_earnings_estimate": [
+          "currency",
+          "epsAnalysts",
+          "epsGrowthPercent",
+          "epsHigh",
+          "epsLow",
+          "epsMean",
+          "epsYearAgo",
+          "period",
+          "periodType",
+          "ticker"
+        ],
+        "yfinance.ticker.get_revenue_estimate": [
+          "currency",
+          "period",
+          "periodType",
+          "revenueAnalysts",
+          "revenueGrowthPercent",
+          "revenueHigh",
+          "revenueLow",
+          "revenueMean",
+          "revenueYearAgo",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "company.earnings.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.company.earnings.v1",
+        "version": "1.0.0",
+        "digest": "4f9b2a5fe6842e76466fe700e228cf986c7887887d0b37e646f892278a8e26f2"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.company.earnings.v1",
+        "version": "31.0.0",
+        "digest": "0a86471af65eb0e40a11578a0611e8d1ffdc64c2258eccb8b0281c01ee3007fc"
+      },
+      "implementationDigest": "de48fbcf16ebd62c2ac0b97a16caf11110ad3ed2cdabd7dfab84ffefe28935fe",
+      "fields": [
+        "eventAt",
+        "reportedEps",
+        "surprisePercent",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.earnings_dates": [
+          "eventAt",
+          "reportedEps",
+          "surprisePercent",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "company.estimates.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.company.estimates.v1",
+        "version": "1.0.0",
+        "digest": "a195f8bb5fd57c4289fd706e4af0f56efc3306e8393bfa9ac720cc53fc91dfab"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.company.estimates.v1",
+        "version": "31.0.0",
+        "digest": "3f73a4c818f3167b77a15cf77b489fe4b7742a8d9cde720f4971cef94b176cfe"
+      },
+      "implementationDigest": "b43f84c797d5dd6ec62e41e12722d779845a95bd29db42dbb5f85803e54b3f40",
+      "fields": [
+        "asOf",
+        "estimatedEps",
+        "estimatedRevenue",
+        "period",
+        "periodType",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.earnings_estimate": [
+          "asOf",
+          "estimatedEps",
+          "period",
+          "periodType",
+          "ticker"
+        ],
+        "yfinance.ticker.revenue_estimate": [
+          "asOf",
+          "estimatedRevenue",
+          "period",
+          "periodType",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "company.financials.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.company.financials.v1",
+        "version": "1.0.0",
+        "digest": "1d47482f00487071e70973daf0c926bf1c77bb1ecd7c35fc722948e27618c3b4"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.company.financials.v1",
+        "version": "31.0.0",
+        "digest": "93af30daac1757ffa03ed5173f6c2d27c3de50b82ffc6af30d8588157bfcb907"
+      },
+      "implementationDigest": "c916fd33050905ef9e281b44d023ef486c27840e72dac1457fa005c430e052ff",
+      "fields": [
+        "currency",
+        "freeCashFlow",
+        "netIncome",
+        "period",
+        "periodType",
+        "revenue",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.income_stmt": [
+          "netIncome",
+          "period",
+          "periodType",
+          "revenue",
+          "ticker"
+        ],
+        "yfinance.ticker.cashflow": [
+          "freeCashFlow",
+          "period",
+          "periodType",
+          "ticker"
+        ],
+        "yfinance.ticker.info": [
+          "currency",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "company.peers.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.company.peers.v1",
+        "version": "1.0.0",
+        "digest": "b58f10b65757a9bb08df01ce2a18d5049c746c0db32d31ff82ac02533c2fd13b"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.company.peers.v1",
+        "version": "31.0.0",
+        "digest": "548d05118f25b679025f09aa238dd40655ea9712c1690fabcf0eb6a2a2f87f34"
+      },
+      "implementationDigest": "7d596e0c5ea0208cfdcd2a37c60f58dcfa36fc38914de1c70bf65f94bcc00482",
+      "fields": [
+        "currency",
+        "marketCap",
+        "operatingMargin",
+        "period",
+        "priceEarnings",
+        "revenueGrowth",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.info": [
+          "currency",
+          "marketCap",
+          "operatingMargin",
+          "period",
+          "priceEarnings",
+          "revenueGrowth",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "company.price-targets.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.company.price-targets.v1",
+        "version": "1.0.0",
+        "digest": "003fb8680de6f9cb2b4fec1b7a0bb16f850e8bf385f1f7870b44a393eb34c0db"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.company.price-targets.v1",
+        "version": "31.0.0",
+        "digest": "91ad41cb1c271766274ec4bc497ba1586f50ad624ab609b8b3f0d86dfaea2892"
+      },
+      "implementationDigest": "8e42ba366fc4b1cd36ae2228c4c405dd353178fffb93123c0cc0c32892844cb1",
+      "fields": [
+        "currency",
+        "last",
+        "targetHigh",
+        "targetLow",
+        "targetMean",
+        "targetMedian",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.get_analyst_price_targets": [
+          "currency",
+          "last",
+          "targetHigh",
+          "targetLow",
+          "targetMean",
+          "targetMedian",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "company.profile.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.company.profile.v1",
+        "version": "1.0.0",
+        "digest": "0f94456b785069052c94fdf7d0005383203f8642c69f8d3cb81897a155266756"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.company.profile.v1",
+        "version": "31.0.0",
+        "digest": "b8e6ca75c8655ac9589ce012a8ea338e0068b3428123c9795f2830fbc621aa83"
+      },
+      "implementationDigest": "8e40eac0c355c055320c2dd493f386f588deece3734adccd5395dc14f6016f5c",
+      "fields": [
+        "country",
+        "currency",
+        "description",
+        "dividendYieldPercent",
+        "epsBasis",
+        "epsTtm",
+        "fiftyTwoWeekHigh",
+        "fiftyTwoWeekLow",
+        "industry",
+        "marketCap",
+        "name",
+        "nameEn",
+        "priceBook",
+        "priceEarnings",
+        "sector",
+        "ticker",
+        "website"
+      ],
+      "endpoints": {
+        "yfinance.ticker.info": [
+          "country",
+          "currency",
+          "description",
+          "dividendYieldPercent",
+          "epsBasis",
+          "epsTtm",
+          "fiftyTwoWeekHigh",
+          "fiftyTwoWeekLow",
+          "industry",
+          "marketCap",
+          "name",
+          "nameEn",
+          "priceBook",
+          "priceEarnings",
+          "sector",
+          "ticker",
+          "website"
+        ]
+      }
+    },
+    {
+      "schema": "company.recommendations.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.company.recommendations.v1",
+        "version": "1.0.0",
+        "digest": "d741bab152ce6f4ed0044b83cfcf897f15c13415a4739af53c11e2738672a7d5"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.company.recommendations.v1",
+        "version": "31.0.0",
+        "digest": "c466b677f3498aef7bdaf23fff611ba5ef2b041ed5243115b3a994e46f20dcf5"
+      },
+      "implementationDigest": "37e48117408648a12b12fc3764f0dc5cfd5495a75a053e97b873f4f2adb5b18f",
+      "fields": [
+        "buy",
+        "hold",
+        "monthsAgo",
+        "sell",
+        "strongBuy",
+        "strongSell",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.get_recommendations_summary": [
+          "buy",
+          "hold",
+          "monthsAgo",
+          "sell",
+          "strongBuy",
+          "strongSell",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "fund.holdings.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.fund.holdings.v1",
+        "version": "1.0.0",
+        "digest": "caa9553dd3d58b69415fbc1a92e5c7aacb0461810585d7b479253f8c1ff6d186"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.fund.holdings.v1",
+        "version": "31.0.0",
+        "digest": "487389ea8376e8388478fd682a84c808041d3a0174824ed8a056c66f83141dde"
+      },
+      "implementationDigest": "45f4997a6f03968f27e74d2b9a6a00bcb1920168d9b4fdede74040692b5846f6",
+      "fields": [
+        "holdingId",
+        "holdingName",
+        "ticker",
+        "weightPercent"
+      ],
+      "endpoints": {
+        "yfinance.ticker.funds_data": [
+          "holdingId",
+          "holdingName",
+          "ticker",
+          "weightPercent"
+        ]
+      }
+    },
+    {
+      "schema": "instrument.profile.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.instrument.profile.v1",
+        "version": "1.0.0",
+        "digest": "bf5ae09437d3f2306797e616749dd6c1672fd16e85e347dc9f11995574014504"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.instrument.profile.v1",
+        "version": "31.0.0",
+        "digest": "d776d2b85969e345eb6c14c51c06e58547be129c3d81cb6a95261fde9b999202"
+      },
+      "implementationDigest": "ec7f8b8d1408dea838d02507d4975d9d7cc1438ab95c3d4bc0db70ff4e68cb6c",
+      "fields": [
+        "assetClass",
+        "assetClassSource",
+        "country",
+        "currency",
+        "exchange",
+        "industry",
+        "issuer",
+        "market",
+        "name",
+        "region",
+        "sector",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.info": [
+          "assetClass",
+          "assetClassSource",
+          "country",
+          "currency",
+          "exchange",
+          "industry",
+          "issuer",
+          "market",
+          "name",
+          "region",
+          "sector",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "market.calendar.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.market.calendar.v1",
+        "version": "1.0.0",
+        "digest": "e08016fe3fd8d78fffafde6f4041b8a5c396623a64b6d36a2c81262b8c9888ea"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.market.calendar.v1",
+        "version": "31.0.0",
+        "digest": "61a1d91d9f02263a43624e56da2acc01ca776804a323deb7473581da138a4a8c"
+      },
+      "implementationDigest": "32cdfc26ee89dfe9ead1a646060d619b60f95f767ed88a4f410d8950e0fb6337",
+      "fields": [
+        "eventAt",
+        "eventType",
+        "ticker"
+      ],
+      "endpoints": {
+        "yfinance.ticker.get_calendar": [
+          "eventAt",
+          "eventType",
+          "ticker"
+        ]
+      }
+    },
+    {
+      "schema": "market.history.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.market.history.v1",
+        "version": "1.0.0",
+        "digest": "41b99987ecd8caddecbe0ce33b45a705c0f1cb759e7a8e8d0f68c0cfe24d5585"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.market.history.v1",
+        "version": "31.0.0",
+        "digest": "4d75d72be35f5570c697ca6092fd6312d6c30b53d26b9b82dd9e4358b1d75c04"
+      },
+      "implementationDigest": "874855fb0e4a69fc4b79dffa5be64738f609c415d679318e6fc5c0ddb6ed148d",
+      "fields": [
+        "adjustedClose",
+        "adjustmentBasis",
+        "close",
+        "currency",
+        "high",
+        "low",
+        "open",
+        "ticker",
+        "timestamp",
+        "volume",
+        "volumeScope",
+        "volumeUnit"
+      ],
+      "history": {
+        "fields": [
+          "adjustedClose",
+          "close",
+          "high",
+          "low",
+          "open",
+          "volume"
+        ]
+      },
+      "endpoints": {
+        "yfinance.ticker.history": [
+          "adjustedClose",
+          "adjustmentBasis",
+          "close",
+          "high",
+          "low",
+          "open",
+          "ticker",
+          "timestamp",
+          "volume",
+          "volumeScope"
+        ],
+        "yfinance.ticker.info": [
+          "currency",
+          "ticker",
+          "volumeUnit"
+        ]
+      }
+    },
+    {
+      "schema": "market.quotes.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.market.quotes.v1",
+        "version": "1.0.0",
+        "digest": "227bdbbc44e88d72564c061e8afec8715e0e676c87457ba37e1fa1a32f515c4f"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.market.quotes.v1",
+        "version": "31.0.0",
+        "digest": "4600b9e30855734e6f7daffcf0c34046fb8c359e17f77d8143c5be01d4b9d154"
+      },
+      "implementationDigest": "f68efbfcc7d2ddcec5f3bc4b6848a25757b776e74ac5b74689417ef2c0ae2c47",
+      "fields": [
+        "ask",
+        "bid",
+        "change",
+        "changePercent",
+        "currency",
+        "exchange",
+        "last",
+        "market",
+        "observedAt",
+        "priceKind",
+        "ticker",
+        "volume",
+        "volumeScope",
+        "volumeUnit"
+      ],
+      "endpoints": {
+        "yfinance.ticker.info": [
+          "ask",
+          "bid",
+          "change",
+          "changePercent",
+          "currency",
+          "exchange",
+          "last",
+          "market",
+          "observedAt",
+          "priceKind",
+          "ticker",
+          "volume",
+          "volumeScope",
+          "volumeUnit"
+        ]
+      }
+    },
+    {
+      "schema": "research.news.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.research.news.v1",
+        "version": "1.0.0",
+        "digest": "5571e0b923c829c70bf75948d1fe47ab182acc808075b82bb3aa79ac825d2a12"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.yfinance.research.news.v1",
+        "version": "31.0.0",
+        "digest": "64cdf0e985094f304d3ab6386bec69d71fd02fe302098c7be43d5efd42237064"
+      },
+      "implementationDigest": "583c8775cf488644c61441005b8573a34923209825b32dbc8e56a3252741fffb",
+      "fields": [
+        "headline",
+        "instrumentReferences",
+        "publishedAt",
+        "publisher",
+        "ticker",
+        "url"
+      ],
+      "endpoints": {
+        "yfinance.search.all": [
+          "headline",
+          "instrumentReferences",
+          "publishedAt",
+          "publisher",
+          "ticker",
+          "url"
+        ]
+      }
+    }
+  ]
+}

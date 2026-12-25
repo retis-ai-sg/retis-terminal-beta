@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException
 from .discovery import Discovery, PROTOCOL
-from .service import LOCAL_CALLER_HEADER
+from .service import CALLER_SECONDS, LOCAL_CALLER_HEADER, UNCHECKED
 from .binding import BoundDiscovery
 from .terminal_key import TerminalKeys, own
 
@@ -39,6 +39,20 @@ RETRY_LATER = 30
 # A resource's description is read again at most this often.
 DESCRIBE_EVERY = 60
 VIEW_PREFIX = '/local/v2/views/'
+# How long a call waits for a word of its answer, and the most a program on this computer may ask for one of its
+# operations (`operation_seconds` in its description), such as a model there that takes minutes to answer.
+CALL_SECONDS, LONGEST_CALL_SECONDS = 120, 240
+
+
+def call_seconds(described, operation) -> float:
+    """How long to wait for this operation: what the program says it may take, within LONGEST_CALL_SECONDS and a little
+    more, so the program's own refusal arrives first; CALL_SECONDS when it says nothing."""
+    meta = (described.get('resource') or {}).get('meta')
+    declared = meta.get('operation_seconds') if isinstance(meta, dict) else None
+    asked = declared.get(operation) if isinstance(declared, dict) else None
+    if type(asked) not in (int, float) or not asked > CALL_SECONDS:
+        return CALL_SECONDS
+    return min(asked, LONGEST_CALL_SECONDS) + 5
 
 
 class Unreachable(HTTPException):
@@ -47,6 +61,14 @@ class Unreachable(HTTPException):
     def __init__(self, sent: bool):
         super().__init__(503, UNREACHABLE)
         self.sent = sent
+
+
+class ReadTooLate(HTTPException):
+    """The program's 403 for a note it read more than CALLER_SECONDS after it was signed, as on a busy computer. It says
+    nothing about who asked, and the program did nothing with the call, so it can be sent again with a new note."""
+
+    def __init__(self):
+        super().__init__(403, UNCHECKED)
 
 
 class LocalClients:
@@ -98,7 +120,7 @@ class LocalClients:
 
     @staticmethod
     @asynccontextmanager
-    async def _client(row, timeout=120):
+    async def _client(row, timeout=CALL_SECONDS):
         """An independent client: never inherits Plaza sessions, vendor credentials, ambient proxies or redirects. For a
         paired computer's resource, pinned to that computer's certificate."""
         session = (row or {}).get('session')
@@ -116,15 +138,17 @@ class LocalClients:
             headers.update(session.sign(method, parts.path, content or b'', parts.query))
         return headers
 
-    async def request(self, url, path, *, body=None, method='POST', limit=16_000_000, raw=False, row=None, note=None):
+    async def request(self, url, path, *, body=None, method='POST', limit=16_000_000, raw=False, row=None, note=None, seconds=CALL_SECONDS):
         """`note` signs the exact body for the account that asked (TerminalKeys.signer); only a route to the program
         on this computer carries it."""
         content = json.dumps(body, separators=(',', ':')).encode() if body is not None else None
         headers = self._headers(row, method, url + path, content)
+        signed = None
         if note and own(row):
+            signed = int(time.time())  # the note's own time is in whole seconds
             headers[LOCAL_CALLER_HEADER] = note(content or b'')
         try:
-            async with self._client(row) as client:
+            async with self._client(row, seconds) as client:
                 async with client.stream(method, url + path, content=content, headers=headers) as response:
                     content = bytearray()
                     async for chunk in response.aiter_bytes():
@@ -134,6 +158,8 @@ class LocalClients:
                         detail = 'Local resource refused this request.'
                         try:detail = json.loads(content).get('detail') or detail
                         except (ValueError, AttributeError):pass
+                        if (signed is not None and response.status_code == 403 and detail == UNCHECKED
+                                and time.time() - signed > CALLER_SECONDS):raise ReadTooLate()
                         raise HTTPException(response.status_code, detail)
                     return bytes(content) if raw else json.loads(content)
         except httpx.TransportError as exc:
@@ -256,5 +282,7 @@ class LocalClients:
         if operation not in described['operations']:raise HTTPException(403, 'This resource has no such operation.')
         body = {'operation': operation, 'parameters': parameters}
         note = await self.terminal_keys.signer(described, caller)
-        return await self._each(id, lambda row: self.request(row['url'], '/local/v2/call', body=body, row=row, note=note),
+        longer = call_seconds(described, operation)
+        return await self._each(id, lambda row: self.request(row['url'], '/local/v2/call', body=body, row=row, note=note,
+                                                             seconds=longer if own(row) else CALL_SECONDS),
                                 repeatable=False)

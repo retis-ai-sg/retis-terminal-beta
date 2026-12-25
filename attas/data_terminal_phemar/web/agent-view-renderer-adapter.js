@@ -5,6 +5,17 @@ import {agentViewPresentation} from './agent-view-presentation.js';
 const mounted=new Map();
 /** The agent views mounted inside `container`: their root, reference and host handle. */
 export function mountedAgentViews(container){return [...mounted].filter(([root])=>root.isConnected&&container.contains(root)).map(([root,entry])=>({root,...entry}));}
+/** Opens each of these views again (`reload()`, as its Reload view button does), so it calls once more: the container asks
+ * it after a page's approval changes. A view with unsaved work is left as it is; a view that can't reload is skipped. */
+export function reloadAgentViews(views){
+ let reloaded=0;
+ for(const {handle} of views||[]){
+  let unsaved=null;try{unsaved=typeof handle?.unsaved==='function'?handle.unsaved():null;}catch{unsaved=null;}
+  if(unsaved||typeof handle?.reload!=='function')continue;
+  reloaded++;Promise.resolve().then(()=>handle.reload()).catch(()=>{});
+ }
+ return reloaded;
+}
 // The views this page shows, told to the view host once a minute: a full window drops only views no page shows any more
 // (left by a reload or a closed tab), never one on screen.
 export const SHOWN_MS=60000;

@@ -161,7 +161,7 @@ NEEDS_SYMBOL = {'if': {'properties': {'condition': {'properties': {'kind': {'enu
 # The language its notification is written in: the Terminal's, when the alert was made (English unless Chinese).
 LANGUAGE = {'type': 'string', 'maxLength': 16, 'pattern': '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$'}
 # Where a firing goes (release 0.3 #2, docs/plans/release-0.3-2-delivery.md): this computer's desktop, the owner's
-# phones, and the Telegram chats, LINE users and email addresses the owner linked at the site's delivery agent (a kind,
+# phones, and the LINE users and email addresses the owner linked at the site's delivery agent (a kind,
 # or its id for one of them; never an address), with the style off the computer. The person sets them; an AI app never
 # does, so an alert it adds uses the defaults.
 DELIVER = {'type': 'array', 'minItems': 1, 'maxItems': 12, 'uniqueItems': True,
@@ -185,7 +185,7 @@ SHOWN_QUOTE = record({'symbol': SYMBOL, 'price': PRICE, 'change_percent': NUMBER
 _OPERATIONS = {
     # Everything the view shows: the alerts, the sources streaming quotes, what fired lately and how many are unread.
     'alerts_list': record({'language': LANGUAGE}),
-    # The Telegram chats, LINE accounts and email addresses the owner linked in Retis Notify, for the form's Send to
+    # The LINE accounts and email addresses the owner linked in Retis Notify, for the form's Send to
     # (kind, label and state; never an address), read through Retis MAS Manager's link.
     'alerts_destinations': record({}),
     'alerts_add': {**record({**FIELDS, 'origin': ORIGIN, 'shown_quote': SHOWN_QUOTE}, ['condition']), **NEEDS_SYMBOL},

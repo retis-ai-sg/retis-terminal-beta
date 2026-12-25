@@ -89,11 +89,29 @@ export function holdDocuments(list,room){
  * writes here in parts of DOCUMENT_PART bytes (each part base64, so it fits a view value) and then offers. The frame
  * makes it one file and gives it to the container, which asks the person on its own card whether to save it; the view
  * learns only that it was offered. At most OFFERS_HELD are being written at once. */
-export const OFFER_TYPES={...MEDIA,'.ics':'text/calendar','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'},OFFERS_HELD=2;
+const OFFERS={'application/pdf':['.pdf'],'application/vnd.openxmlformats-officedocument.wordprocessingml.document':['.docx'],'text/plain':['.txt'],
+ 'text/markdown':['.md','.markdown'],'text/csv':['.csv'],'text/calendar':['.ics'],'image/png':['.png'],'image/jpeg':['.jpg','.jpeg'],'image/webp':['.webp'],
+ // What people attach to a message besides (AssetStorage's kinds): kept as they are, shown or saved by the container only.
+ 'image/gif':['.gif'],
+ 'application/vnd.openxmlformats-officedocument.presentationml.presentation':['.pptx'],
+ 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx'],
+ 'application/json':['.json'],
+ 'application/geo+json':['.geojson'],
+ 'application/vnd.apache.parquet':['.parquet'],
+ 'application/zip':['.zip'],
+ 'application/gzip':['.gz','.tgz'],
+ 'audio/mpeg':['.mp3'],
+ 'audio/wav':['.wav'],
+ 'audio/ogg':['.ogg','.oga'],
+ 'audio/webm':['.weba','.webm'],
+ 'audio/mp4':['.m4a','.mp4'],
+ 'video/mp4':['.mp4'],
+ 'video/webm':['.webm']};
+export const OFFERS_HELD=2;
 const outgoing=new Map();
 export function newFile(value){
- const type=String(value?.type||''),ends=Object.keys(OFFER_TYPES).filter(end=>OFFER_TYPES[end]===type);
- if(!ends.length)throw Error('Offer a PDF, Word (.docx), text, Markdown, CSV, calendar (.ics), PNG, JPEG or WebP file.');
+ const type=String(value?.type||''),ends=Object.hasOwn(OFFERS,type)?OFFERS[type]:null;
+ if(!ends)throw Error('Offer a document, picture, sound, video, data or archive file of a known type.');
  let name=String(value?.name||'').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\/\\:]/g,' ').replace(/^[\s.]+/,'').trim().slice(0,150);
  if(!ends.some(end=>name.toLowerCase().endsWith(end)))name=(name||'file')+ends[0];
  const size=Number(value?.size);
@@ -120,5 +138,5 @@ export function finishFile(value){
  if(!offer)throw Error('Start the file again.');
  if(offer.parts.some(part=>!part))throw Error('Write every part of the file first.');
  outgoing.delete(id);
- return {name:offer.name,type:offer.type,size:offer.size,blob:new Blob(offer.parts,{type:offer.type})};
+ return {name:offer.name,type:offer.type,size:offer.size,...(value?.open===true?{open:true}:{}),blob:new Blob(offer.parts,{type:offer.type})};
 }

@@ -8,6 +8,8 @@ alerts are checked with that price as with a streamed one.
 
 - **When.** FIRST seconds for a symbol with no price yet, QUIET once it has one. A read that brings nothing newer (its
   market is closed, or nobody traded) doubles the wait, up to LONGEST; a new quote, streamed or read, starts it over.
+  While the source's stream itself is stopped (no room for it, or it failed), reading is the only way a price comes, so
+  the wait starts at DOWN instead of QUIET.
 - **How.** The Data Consultant's mappings, read through this computer's Plaza link (keyed.py ManagerPlaza), say whether
   the source answers the quote model itself or the Consultant plans its calls (phemacast.core.model_plans). Nothing here
   knows a vendor, and only descriptions come from Plaza: the prices come from the source on this computer.
@@ -30,8 +32,9 @@ from .contracts import QUOTES
 LOG = logging.getLogger('local_alerts')
 FIRST = 20               # seconds a symbol with no price yet waits for the stream before its latest price is read
 QUIET = 120              # seconds without a new quote before it is read again
+DOWN = 30                # the same while the source's stream is stopped, not only quiet
 LONGEST = 600            # the longest wait between two reads of a symbol that bring nothing new
-AT_ONCE = 12             # symbols one model request takes (data_agent_network/canonical/service.py)
+AT_ONCE = 12             # symbols one model request takes (the Data Consultant's plans, model_plans.py)
 REQUESTS = 4             # requests in one look; the symbols left over come first in the next
 FIELDS = ['ticker', 'last', 'changePercent', 'currency', 'observedAt']
 PREFIX = 'latest'
@@ -58,12 +61,14 @@ class LatestPrices:
 
     def __init__(self, clients, plaza, *, clock=time.monotonic):
         self.clients, self.plaza, self.clock = clients, plaza, clock
-        self.waits = {}      # (resource, symbol) -> {since, wait}: since its last new quote or read
+        self.waits = {}      # (resource, symbol) -> {since, idle}: since its last new quote or read, and how many reads
+        #                      in a row brought nothing new (None: no price yet, and none read)
         self.reasons = {}    # (resource, symbol) -> why its last read failed
+        self.down = frozenset()  # the resources whose stream is stopped now (due)
 
     def heard(self, resource, symbol):
         """A new quote came: the wait starts over."""
-        self.waits[resource, symbol] = {'since': self.clock(), 'wait': QUIET}
+        self.waits[resource, symbol] = {'since': self.clock(), 'idle': 0}
         self.reasons.pop((resource, symbol), None)
 
     def reason(self, resource, symbol):
@@ -76,13 +81,20 @@ class LatestPrices:
             for pair in set(kept) - pairs:
                 del kept[pair]
         for pair in pairs:
-            self.waits.setdefault(pair, {'since': self.clock(), 'wait': FIRST})
+            self.waits.setdefault(pair, {'since': self.clock(), 'idle': None})
         return pairs
 
-    def due(self, watching):
-        """{resource: symbols} to read now, of those watched, the longest waiting first."""
+    def _wait(self, pair):
+        """How long this symbol waits now, from its last new quote or read."""
+        idle = self.waits[pair]['idle']
+        return FIRST if idle is None else min(LONGEST, (DOWN if pair[0] in self.down else QUIET) * 2 ** min(idle, 8))
+
+    def due(self, watching, down=()):
+        """{resource: symbols} to read now, of those watched, the longest waiting first. `down`: the resources whose
+        stream is stopped now."""
+        self.down = frozenset(down)
         pairs, now = self.watch(watching), self.clock()
-        ready = sorted((pair for pair in pairs if now - self.waits[pair]['since'] >= self.waits[pair]['wait']),
+        ready = sorted((pair for pair in pairs if now - self.waits[pair]['since'] >= self._wait(pair)),
                        key=lambda pair: (self.waits[pair]['since'], pair))
         found, requests = {}, 0
         for resource, symbol in ready:
@@ -101,7 +113,7 @@ class LatestPrices:
         for symbol in symbols:
             entry = self.waits.get((resource, symbol))
             if entry is not None:
-                entry.update(since=self.clock(), wait=min(LONGEST, max(QUIET, entry['wait'] * 2)))
+                entry.update(since=self.clock(), idle=0 if entry['idle'] is None else entry['idle'] + 1)
             if reason:
                 self.reasons[resource, symbol] = reason
             else:

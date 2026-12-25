@@ -2,7 +2,7 @@
 
 ## Mac says it can't verify the developer
 
-Open **System Settings → Privacy & Security**, find Retis Terminal near the bottom and choose **Open Anyway**. Only the first time.
+Retis Terminal for Mac is signed by Retis AI Pte Ltd and checked by Apple, so macOS shouldn't say this. The download may be incomplete or changed. Move it to the Trash, download it again from [Releases](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest), and [check it](install-mac.md#check-the-download-optional) before you install. If macOS still says so, [report it](report-a-problem.md).
 
 ## Windows protected your PC
 

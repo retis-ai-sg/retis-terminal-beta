@@ -28,7 +28,7 @@ LOG = logging.getLogger('local_openstreetmap')
 def configure_logging():
     """The component log: when it started and what each request did, with a time on every line. Libraries keep to
     warnings and errors."""
-    component_logs.configure_logging('local_openstreetmap', 'attas.local_source')
+    component_logs.configure_logging('local_openstreetmap', 'phemacast.local_source')
 
 
 def prepare(state, port):

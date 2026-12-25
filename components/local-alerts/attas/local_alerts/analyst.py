@@ -11,13 +11,16 @@ on this computer, as its data source serves it (attas/data_agent_network/analyst
 - a tag alert asks for the stories tagged with its tag since it last looked (`analyst.news_tags`), about its stock when
   it has one. It fires for stories tagged after it was set, or after its condition last changed.
 
-Local Alerts finds Local Analyst on this computer (not a paired one) and asks it every CHECK_EVERY seconds through its
+Local Alerts finds Local Analyst on this computer (its own MAS Manager's, else one no MAS Manager started; never another
+MAS Manager's or a paired computer's, as for prices and briefings) and asks it every CHECK_EVERY seconds through its
 `data_fetch` pulse, which is free and local. Nothing here knows how a story is scored or tagged.
 """
 from __future__ import annotations
 
 import logging
 import time
+
+from phemacast.network.own_programs import own_programs
 
 from .conditions import ready_again
 from .contracts import ANALYST_KINDS, CHECK_EVERY, DEFAULT_HOURS, SENTIMENT_KINDS, TAG_KINDS
@@ -114,12 +117,13 @@ class AnalystWatcher:
         return [a for a in self.store.list() if a['state'] == 'active' and a['condition']['kind'] in ANALYST_KINDS]
 
     async def places(self):
-        """Local Analyst on this computer (not on a paired one)."""
+        """Local Analyst on this computer (never a paired one): this MAS Manager's own, then one no MAS Manager
+        started (own_programs), never another MAS Manager's."""
         try:
             described = await self.clients.all_described()
         except Exception:
             return []
-        return [row for row in described if {ANALYST_PULSE, FETCH} <= set(row.get('operations') or [])
+        return [row for row in own_programs(described) if {ANALYST_PULSE, FETCH} <= set(row.get('operations') or [])
                 and not row.get('paired') and not row.get('relay')]
 
     async def check(self, *, force=False):

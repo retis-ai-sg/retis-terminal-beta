@@ -32,6 +32,14 @@ def version(value):
     return tuple(map(int, value.split('.')))
 
 
+def may_break(new, old):
+    """Whether a contract may change incompatibly from version `old` to version `new`: with a higher major version, or,
+    while both are below 1.0.0, with any higher version (semver: 0.y.z is for initial development and may change at any
+    time). A version below a 1.0.0 or later that is already published never may."""
+    after, before = version(new), version(old)
+    return after[0] > before[0] or (after[0] == 0 == before[0] and after > before)
+
+
 def validate_definition(value):
     if not isinstance(value, dict) or not CAPABILITY.fullmatch(str(value.get('id', ''))):
         raise ValueError('A namespaced capability ID is required.')

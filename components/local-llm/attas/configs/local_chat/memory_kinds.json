@@ -1,0 +1,14 @@
+{
+  "schema": "phemacast:memory-kinds/1",
+  "about": "What Local Chat remembers about an investor (release 0.3 #5, approved by Alvin on 2026-12-22). Read by scripts/run_local_llm.py; phemacast/llm_chat/memory.py adds note, learned only when the person asks to be remembered.",
+  "kinds": [
+    {"id": "holding", "names": {"en": "Holding", "zh-Hant": "持股"}, "learn": true,
+     "hint": "Something the person owns or no longer owns: a stock, fund, bond, currency or other asset, with the amount or price when they said it."},
+    {"id": "risk", "names": {"en": "Risk preference", "zh-Hant": "風險偏好"}, "learn": true,
+     "hint": "How much risk or loss the person accepts, or how they like to invest (long or short term, income or growth, leverage)."},
+    {"id": "interest", "names": {"en": "Markets and sectors", "zh-Hant": "市場與產業"}, "learn": true,
+     "hint": "Markets, sectors or themes the person follows, prefers or avoids."},
+    {"id": "goal", "names": {"en": "Goal", "zh-Hant": "目標"}, "learn": true,
+     "hint": "What the person invests for, by when, or a target they set themselves."}
+  ]
+}

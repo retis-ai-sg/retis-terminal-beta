@@ -316,7 +316,7 @@ function drawDetail(row,pane){
 function detailGroups(row){
  if(row.kind==='page'){
   if(row.reference)return [{label:t('Page'),fields:[{label:t('Where it opens'),value:row.opens?t('From the library it came from.'):t('This Terminal does not keep this page. It opens from New Data Browser.'),wide:true},{label:t('Opened'),value:when(row.at)}]}];
-  const from={bundled:t('Comes with the Terminal'),local:t('A program on this computer'),'app-consultant':t('App Consultant'),block:t('A block an agent kept for you')}[row.source?.kind]||'';
+  const from={bundled:t('Comes with the Terminal'),local:t('A program on this computer'),'app-consultant':t('App Consultant'),block:t('A block an agent kept for you'),edited:t('Saved from Phema Edit')}[row.source?.kind]||'';
   return [{label:t('Page'),fields:[{label:t('Description'),value:row.description,wide:true},{label:t('From'),value:from},{label:t('Kept since'),value:when(row.when)},{label:t('Opened'),value:when(row.at)}]}];
  }
  if(row.kind==='group')return [
@@ -341,7 +341,7 @@ async function openPage(row,say){
  if(row.reference){host.chooser();host.toast(t('Open {0} from New Data Browser.',row.name));return;}
  say(t('Opening {0}…',row.name));
  const kept=await host.api('/api/kept-phemas/'+encodeURIComponent(row.key));
- await host.openPhema(kept.phema,kept.source?.key||null);
+ await host.openPhema(kept.phema,kept.source?.key||null,kept.settings||null);
  say('');
 }
 
@@ -413,7 +413,7 @@ export const sideRailForAI={
   const row=await findForAI(kind,key);
   if(row.reference&&!row.opens)throw new Error('That page opens from New Data Browser; it cannot be starred here.');
   if(!!row.starred!==!!starred)await toggleStar(row);
-  return {kind,key,starred:!!starred};
+  return {kind,key,name:row.name,starred:!!starred};
  },
  async open(kind,key,{newWorkspace=false}={}){
   const row=await findForAI(kind,key),say=()=>{};

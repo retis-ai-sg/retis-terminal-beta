@@ -8,7 +8,7 @@ Strategy Builder is a Phema you can open in Retis Terminal. Its blocks describe 
 2. In the sidebar, choose **New Data Browser**, search for **Strategy Builder**, select it, and choose **Open**. If you see **Approval required**, open the Phema’s permissions and review them before approving.
 3. Find **Blocks** on the left, the **Canvas** in the middle, and the **Inspector** on the right. Select a block on the canvas to see and edit its settings in the Inspector.
 
-If Strategy Builder is missing, check that your Terminal is signed in to the beta Plaza and that you have the [latest beta](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest). Plaza and the App Consultant determine which Phemas appear in the catalog, so availability can vary by site.
+If Strategy Builder is missing, check that your Terminal is signed in and that you have the [latest beta](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest). Plaza and the App Consultant determine which Phemas appear in the catalog, so availability can vary by site.
 
 ## 2. Start with a template and check it
 
@@ -51,6 +51,22 @@ To practice editing, select the fast EMA block, change its period to 10 in the *
 A sent draft stays connected (**⇄**): each change in the Builder goes to Strategy Monitor, and a change made in Strategy Monitor's settings is drawn in the Builder. A running strategy takes the change when it stops. **Disconnect** ends the link. **Open from Monitor** brings a Strategy Monitor strategy back as blocks, connected the same way.
 
 The Builder’s **Walk** is for inspecting how the rules behave on individual bars. Strategy Monitor is where you run backtests and paper trading.
+
+## Exits
+
+An **Exits** block closes a position by itself. Wire it into **Position**:
+
+| Exit | What it does |
+| --- | --- |
+| **Take profit** | Sells at a gain you set. |
+| **Stop loss** | Sells at a loss you set. |
+| **Trailing stop** | Follows the best price and sells when it falls back by the amount you set. |
+| **Break-even move** | Moves the stop loss to the entry price once the gain is large enough. |
+| **Time exit** | Sells after a number of bars, or at the session's end (13:25). |
+
+Set each distance as **% of entry**, **Points** or **× ATR**, or leave it **Off**.
+
+![An Exits block wired into Position, with its take profit, stop loss and trailing stop in the Inspector](../images/strategy-builder-exits.webp)
 
 ## More tools
 

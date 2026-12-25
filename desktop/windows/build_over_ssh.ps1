@@ -3,6 +3,7 @@
 # kit with build_desktop_app.py, as CI's windows job does, then runs that job's checks that install nothing: no
 # python.exe left, the renamed Python's version information and library, the tray app's languages. The installing
 # checks stay with CI's hosted windows-2022 job. Everything it makes stays in this folder; out\ is what the Mac fetches.
+# Retis Forum (build.json's app: forum) is built the same way with build_forum_desktop_app.py, and has checks of its own.
 #
 #   powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build_over_ssh.ps1
 $ErrorActionPreference = 'Stop'
@@ -10,6 +11,9 @@ $ProgressPreference = 'SilentlyContinue'
 $work = $PSScriptRoot
 $settings = Get-Content -Raw -Encoding UTF8 (Join-Path $work 'build.json') | ConvertFrom-Json
 $version = [string]$settings.version
+$forum = $settings.app -eq 'forum'
+$named = if ($forum) { @{ product = 'Retis Forum'; program = 'RetisForum.exe'; words = 'RetisForum.Words'; setup = 'Retis-Forum-Setup'; builder = 'build_forum_desktop_app.py'; cache = 'retis-forum-build' } }
+  else { @{ product = 'Retis Terminal'; program = 'RetisTerminal.exe'; words = 'Retis.Words'; setup = 'Retis-Terminal-Setup'; builder = 'build_desktop_app.py'; cache = 'retis-terminal-build' } }
 $out = Join-Path $work 'out'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $checks = New-Object System.Collections.Generic.List[string]
@@ -87,28 +91,28 @@ $py = Join-Path $venv 'Scripts\python.exe'
 Native $py -m pip install --quiet --disable-pip-version-check pillow
 if ($LASTEXITCODE) { Fail 'pip could not install Pillow' }
 
-# The build itself: build_desktop_app.py's JSON report is its last lines on stdout.
+# The build itself: the builder's JSON report is its last lines on stdout.
 $env:PYTHONDONTWRITEBYTECODE = '1'; $env:PROMPITS_ENV_FILE = 'none'; $env:PYTHON_DOTENV_DISABLED = '1'
 $dist = Join-Path $work 'dist'
-$cache = Join-Path $env:USERPROFILE '.cache\retis-terminal-build'
+$cache = Join-Path $env:USERPROFILE ".cache\$($named.cache)"
 $started = Get-Date
-Native $py -X utf8 (Join-Path $work 'src\scripts\build_desktop_app.py') --platform windows --payload (Join-Path $work 'kit') `
+Native $py -X utf8 (Join-Path $work "src\scripts\$($named.builder)") --platform windows --payload (Join-Path $work 'kit') `
   --version $version --output $dist --cache $cache | Tee-Object -Variable report
 $code = $LASTEXITCODE
 [IO.File]::WriteAllText((Join-Path $out 'build-report.txt'), ($report -join "`n"), (New-Object Text.UTF8Encoding $false))
-if ($code) { Fail "build_desktop_app.py stopped ($code)" }
+if ($code) { Fail "$($named.builder) stopped ($code)" }
 Say ("Built in {0:n0} s" -f ((Get-Date) - $started).TotalSeconds)
 
-$app = Join-Path $dist 'windows\Retis Terminal'
-$setup = Get-Item (Join-Path $dist "Retis-Terminal-Setup-$version.exe") -ErrorAction SilentlyContinue
-if (-not $setup) { Fail "no Retis-Terminal-Setup-$version.exe" }
+$app = Join-Path $dist "windows\$($named.product)"
+$setup = Get-Item (Join-Path $dist "$($named.setup)-$version.exe") -ErrorAction SilentlyContinue
+if (-not $setup) { Fail "no $($named.setup)-$version.exe" }
 
 # CI's check: the bundled Python carries Retis names, icon and version information.
 if ((Test-Path "$app\python\python.exe") -or (Test-Path "$app\python\pythonw.exe")) { Fail 'the app still carries python.exe or pythonw.exe' }
 foreach ($name in 'RetisRuntime', 'RetisRuntimeW') {
   $info = (Get-Item "$app\python\$name.exe").VersionInfo
   Say "${name}: $($info.FileDescription) / $($info.ProductName) / $($info.CompanyName) $($info.ProductVersion)"
-  if ($info.FileDescription -ne 'Retis Terminal' -or $info.ProductName -ne 'Retis Terminal' -or
+  if ($info.FileDescription -ne $named.product -or $info.ProductName -ne $named.product -or
       $info.CompanyName -ne 'Retis AI Pte Ltd' -or $info.OriginalFilename -ne "$name.exe" -or
       $info.ProductVersion -ne $version -or $info.LegalCopyright -notmatch 'Python Software Foundation') {
     Fail "$name.exe does not carry its Retis version information" }
@@ -116,21 +120,57 @@ foreach ($name in 'RetisRuntime', 'RetisRuntimeW') {
 $where = Native "$app\python\RetisRuntime.exe" -I -c "import sys; print(sys.executable); print(sys.prefix)"
 if ($LASTEXITCODE -or $where[0] -notlike '*\RetisRuntime.exe' -or $where[1] -notlike '*\python') { Fail 'the renamed Python does not find its own library' }
 Say 'The renamed Python finds its own library'
-$launcher = (Get-Item "$app\RetisMASManager.exe").VersionInfo
-if ($launcher.FileDescription -ne 'Retis MAS Manager' -or $launcher.ProductName -ne 'Retis MAS Manager' -or
-    $launcher.CompanyName -ne 'Retis AI Pte Ltd') { Fail 'RetisMASManager.exe does not carry its name and publisher' }
-Say "RetisMASManager.exe: $($launcher.FileDescription) / $($launcher.CompanyName) $($launcher.ProductVersion)"
+# The Terminal's own program for its MAS Manager's start at login; Retis Forum's Run entry starts RetisRuntimeW.exe.
+$launchers = if ($forum) { @{ 'RetisForum.exe' = 'Retis Forum' } } else { @{ 'RetisMASManager.exe' = 'Retis MAS Manager' } }
+foreach ($name in $launchers.Keys) {
+  $launcher = (Get-Item "$app\$name").VersionInfo
+  if ($launcher.FileDescription -ne $launchers[$name] -or $launcher.ProductName -ne $launchers[$name] -or
+      $launcher.CompanyName -ne 'Retis AI Pte Ltd' -or $launcher.ProductVersion -ne $version) { Fail "$name does not carry its name, publisher and version" }
+  Say "${name}: $($launcher.FileDescription) / $($launcher.CompanyName) $($launcher.ProductVersion)"
+}
 
 # CI's check: the tray app's language for each Windows display language (Windows PowerShell runs on .NET Framework, as
 # the tray app does; loading it runs none of its code but the method asked).
-$tray = [Reflection.Assembly]::LoadFrom((Resolve-Path "$app\RetisTerminal.exe").Path)
-$languageOf = $tray.GetType('Retis.Words', $true).GetMethod('LanguageOf')
+$tray = [Reflection.Assembly]::LoadFrom((Resolve-Path "$app\$($named.program)").Path)
+$languageOf = $tray.GetType($named.words, $true).GetMethod('LanguageOf')
 $expected = [ordered]@{ 'zh-TW' = 'zh-Hant'; 'zh-HK' = 'zh-Hant'; 'zh-MO' = 'zh-Hant'; 'zh-CN' = 'zh-Hans'; 'zh-SG' = 'zh-Hans'; 'ja-JP' = 'en'; 'es-ES' = 'en'; 'fr-FR' = 'en'; 'en-US' = 'en' }
 foreach ($name in $expected.Keys) {
   $language = $languageOf.Invoke($null, [object[]]@([Globalization.CultureInfo]::GetCultureInfo($name)))
   if ($language -ne $expected[$name]) { Fail "the tray app shows $language for $name, not $($expected[$name])" }
 }
 Say 'The tray app picks its language for all 9 display languages'
+
+# Retis Forum's own checks, asked of the built program in the same way: what its windows may load and use, and the page
+# it gives them; then its controller on this Windows, with a state folder of its own and nothing sent anywhere.
+if ($forum) {
+  $rules = $tray.GetType('RetisForum.Rules', $true); $site = 'https://forum.example.test'; $here = 'http://127.0.0.1:50123'
+  $asked = @(
+    @('Opens', @($site, "$site/a", $false), 'here'), @('Opens', @($site, "$site.example.org/", $false), 'browser'),
+    @('Opens', @($site, 'https://forum.example.test@example.org/', $false), 'browser'), @('Opens', @($site, 'https://example.org/', $true), 'nowhere'),
+    @('Opens', @($site, 'http://forum.example.test/', $true), 'nowhere'), @('Opens', @($site, 'file:///C:/Windows/', $false), 'nowhere'),
+    @('Opens', @($site, 'ms-settings:privacy', $false), 'nowhere'), @('Opens', @($here, 'http://127.0.0.1:50124/', $true), 'nowhere'),
+    @('Media', @($true, $site, "$site/page"), $true), @('Media', @($true, $site, 'https://example.org/'), $false), @('Media', @($false, $here, "$here/"), $false),
+    @('Origin', @('http://forum.example.test/'), ''), @('Origin', @("$here/page/"), $here),
+    @('Page', @('/manager'), $true), @('Page', @('//example.org'), $false), @('Page', @('/a/../b'), $false))
+  foreach ($ask in $asked) {
+    $said = $rules.GetMethod($ask[0]).Invoke($null, [object[]]$ask[1])
+    if ($said -ne $ask[2]) { Fail "$($ask[0]) of $($ask[1] -join ' ') answers $said, not $($ask[2])" }
+  }
+  Say "Its windows' rules answer all $($asked.Count) questions as they should"
+  $page = $tray.GetType('RetisForum.ContainerPage', $true)
+  $html = $page.GetMethod('Page').Invoke($null, [object[]]@($true, '</script><b>', 'dark', 'NONCE'))
+  if ($html.Contains('{{') -or $html.Contains('</script><b>') -or -not $html.Contains("nonce=`"NONCE`"")) { Fail 'the container page is not filled in' }
+  if ($page.GetMethod('Headers').Invoke($null, [object[]]@($false, 'NONCE')) -notmatch 'camera=\(\), microphone=\(\), display-capture=\(\)') {
+    Fail "a local page's window lets it use the camera, the microphone or the screen" }
+  Say 'The container page is in the program, filled in, and only the Forum window may use a call''s devices'
+  $env:RETIS_FORUM_STATE = Join-Path $work 'state'
+  $answer = '{"identifier": "", "password": ""}' | & "$app\python\RetisRuntime.exe" -I "$app\kit\retis_forum.py" sign-in | Select-Object -Last 1 | ConvertFrom-Json
+  if (-not $answer.code) { Fail 'the controller did not refuse an empty sign-in' }
+  $answer = Native "$app\python\RetisRuntime.exe" -I "$app\kit\retis_forum.py" status | Select-Object -Last 1 | ConvertFrom-Json
+  if ($answer.error -or -not $answer.forum) { Fail "the controller's status says: $($answer.error)" }
+  Remove-Item Env:RETIS_FORUM_STATE
+  Say "Its controller answers: the Forum is $($answer.forum)"
+}
 
 # What the Mac compares with CI: the installer and every file the installer carries, with size and SHA-256.
 $files = [ordered]@{}

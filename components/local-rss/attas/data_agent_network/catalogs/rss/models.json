@@ -1,0 +1,72 @@
+{
+  "sourceId": "rss",
+  "note": "The models this source answers from the Data Consultant's plans, by exact reference. Written by scripts/pin_source_models.py; do not edit by hand.",
+  "models": [
+    {
+      "schema": "research.news.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.research.news.v1",
+        "version": "1.0.0",
+        "digest": "5571e0b923c829c70bf75948d1fe47ab182acc808075b82bb3aa79ac825d2a12"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.rss.research.news.v1",
+        "version": "29.0.0",
+        "digest": "b15e19cf4104abf6672e3209ed89a49eadadecbb9d84e41ebb3440f2e8c334ef"
+      },
+      "implementationDigest": "d749d8686568a5b9f54743a6f08a7bfa1982b078d244d6640afaf6e4afaa98ee",
+      "fields": [
+        "headline",
+        "publishedAt",
+        "publisher",
+        "summary",
+        "ticker",
+        "url"
+      ],
+      "endpoints": {
+        "rss.stock_news": [
+          "headline",
+          "publishedAt",
+          "publisher",
+          "summary",
+          "ticker",
+          "url"
+        ]
+      }
+    },
+    {
+      "schema": "research.news_feed.v1",
+      "modelRef": {
+        "id": "ai.attas.finance.profile.research.news_feed.v1",
+        "version": "1.0.0",
+        "digest": "bad3d379c3412787ef7b65a988ad3bd381368d721090345da1659493b3ad1fa9"
+      },
+      "mappingRef": {
+        "id": "ai.attas.mapping.rss.research.news_feed.v1",
+        "version": "29.0.0",
+        "digest": "94374cbc7a2fc3c8a3c48c81c3b531ea90b1eb7beabb4872f7bbbc4c44908828"
+      },
+      "implementationDigest": "09bcfe93ce5cb14201901aa73f22905fe9e5812da4d67151ea11ff8d41852877",
+      "fields": [
+        "feed",
+        "feedTags",
+        "headline",
+        "publishedAt",
+        "publisher",
+        "summary",
+        "url"
+      ],
+      "endpoints": {
+        "rss.news_list": [
+          "feed",
+          "feedTags",
+          "headline",
+          "publishedAt",
+          "publisher",
+          "summary",
+          "url"
+        ]
+      }
+    }
+  ]
+}

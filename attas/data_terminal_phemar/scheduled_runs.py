@@ -17,6 +17,12 @@ agents just now waits instead, and the run resumes by itself once the same
 trust check passes again (Alvin, 2026-12-11: "Yes, make it"). Closing the view or its
 Browser does not stop a run; the view or the Terminal's runs list stops it.
 
+A run whose answers say it may be kept trying (KEEP_TRYING, `response.keep_trying`) needs nobody to start it again after
+a passing fault (Alvin, 2026-12-24: "Do all three", for Download Commander's downloads): after three failures in a row it
+waits 5 minutes and tries again by itself, then 10 and 20, and at most 30; and a program on this computer that went away
+just as the run called it is waited for, the third time in a row as long as after failures: the data fetched for such a
+call is lost, and each new try asks its vendor again. Every other run, a trading strategy's among them, stops and waits for the person.
+
 A run may name notices in its results (`notices`: where they are, where they go and the style off the computer;
 release 0.3 #2 and T5-4). After each good call the Terminal keeps the new ones in its inbox and hands each to this
 computer's Retis MAS Manager, outside the run's lock; the run's log keeps each destination's answer, never the words.
@@ -36,6 +42,9 @@ from phemacast.core.composition import content_hash, reference_paths, validate_r
 from phemacast.core import notices as notice_contract
 from phemacast.core.schema_security import validate_async
 from . import notices as inbox
+from .local_resources import not_answering
+from .native_trust import stopped_local
+from .network import NotRunning
 from .window_sessions import window_scope
 
 LOG = logging.getLogger(__name__)
@@ -48,6 +57,8 @@ MAX_INPUT = 200_000    # bytes of a run's inputs, and of its carry-over value
 MAX_RESULT = 450_000   # bytes of the latest result kept for the view
 LOG_ENTRIES = 50
 FAILURES = 3
+KEEP_TRYING = ['response', 'keep_trying']   # where a good answer says its run may be kept trying
+RETRY_FIRST, RETRY_MOST = 300, 1800         # seconds such a run waits after failures in a row, doubling up to the most
 SIGN_IN_CHECK, PROGRAM_CHECK = 60, 15   # seconds between checks of a paused run that waits
 KEY = re.compile(r'^[A-Za-z0-9_.:-]{1,100}$')
 FIELD = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,63}$')
@@ -307,7 +318,7 @@ class ScheduledRuns:
             draft['carryValue'] = existing.get('carryValue')
         run.update(draft, label=label, phemaId=root.get('id'), phemaTitle=str(root.get('name') or root.get('title') or '')[:120],
                    phemaDigest=digest, reference=body['reference'], everySeconds=every, status='running', reason=None,
-                   nextAt=now, startedAt=now, failures=0, generation=run.get('generation', 0) + 1)
+                   nextAt=now, startedAt=now, failures=0, retryAt=None, generation=run.get('generation', 0) + 1)
         self.note(run, 'started')
         saved = self.save(user['id'], run)
         return public(saved, self.result(user['id'], saved['id']))
@@ -382,9 +393,25 @@ class ScheduledRuns:
                                        code=401, waiting='sign-in')
                 if exc.status_code == 403:
                     # The broker works on its own copy of the user, so the trust check's marks come with its refusal.
-                    wait = waiting_for(getattr(exc, 'trust', None) or {})
+                    marks = getattr(exc, 'trust', None) or {}
+                    if isinstance(exc, NotRunning):
+                        # It passed that check and went away before the call: the same wait, in the same words.
+                        marks = {'_nativeTrustNotAnswering': {
+                            exc.program: not_answering(self.engine.broker.network, exc.program, root)}}
+                    wait = waiting_for(marks)
                     return self.finish(owner, id, generation, pause=wait or detail, code=403,
-                                       waiting='program' if wait else None)
+                                       waiting='program' if wait else None,
+                                       programs=list(marks.get('_nativeTrustNotAnswering') or {}))
+                gone = getattr(exc, 'program', None)
+                if run.get('keepTrying') and gone:
+                    # local_sources.call: the program went away before the call reached it.
+                    lost = run.get('lost', 0) + 1
+                    if lost >= FAILURES:
+                        return self.finish(owner, id, generation, failure=detail, code=exc.status_code, lost=lost)
+                    wait = waiting_for({'_nativeTrustNotAnswering': {
+                        gone: not_answering(self.engine.broker.network, gone, root)}})
+                    return self.finish(owner, id, generation, pause=wait, code=exc.status_code, waiting='program', programs=[gone],
+                                       lost=lost)
                 return self.finish(owner, id, generation, failure=detail, code=exc.status_code)
             except asyncio.TimeoutError:
                 return self.finish(owner, id, generation, failure='The agent did not answer in time.')
@@ -438,26 +465,35 @@ class ScheduledRuns:
                               + run.get('log', []))[:LOG_ENTRIES]
             self.save(owner, run)
 
-    def finish(self, owner, id, generation, *, value=None, failure=None, pause=None, code=None, waiting=None):
+    def finish(self, owner, id, generation, *, value=None, failure=None, pause=None, code=None, waiting=None, programs=(), lost=None):
         run = self.read(owner, id)
         if not run or run.get('generation') != generation:
             # Stopped or restarted while the call was out: the call's outcome no longer belongs to the run.
             return {'error': 'The run changed while this call was out.', 'code': 409}
         now = time.time()
-        run['lastAt'] = now
+        run.update(lastAt=now, retryAt=None)
+        if lost is not None:
+            run['lost'] = lost  # calls in a row that their program, gone just then, never got
         if pause:
             run.update(status='paused', reason=pause, waitingForSignIn=waiting == 'sign-in',
-                       waitingForProgram=waiting == 'program', generation=generation + 1)
+                       waitingForProgram=waiting == 'program', waitingPrograms=list(programs), generation=generation + 1)
             self.note(run, 'paused', pause)
         elif failure:
-            run['failures'] = run.get('failures', 0) + 1
+            run['failures'] = max(run.get('failures', 0) + 1, lost or 0)
             self.note(run, 'failed', failure)
             if run['failures'] >= FAILURES:
-                run.update(status='paused', reason='Three calls in a row failed: ' + failure, generation=generation + 1)
+                reason = 'Three calls in a row failed: ' + failure
+                if run.get('keepTrying'):
+                    wait = min(RETRY_MOST, RETRY_FIRST * 2 ** min(run['failures'] - FAILURES, 8))
+                    reason = (f'{reason if run["failures"] == FAILURES else str(run["failures"]) + " calls in a row failed: " + failure}'
+                              f' This run tries again by itself in {wait // 60} minutes.')
+                    run['retryAt'] = now + wait
+                run.update(status='paused', reason=reason, generation=generation + 1)
             else:
                 run['nextAt'] = now + run['everySeconds']
         else:
-            run.update(failures=0, ticks=run.get('ticks', 0) + 1, nextAt=now + run['everySeconds'])
+            run.update(failures=0, ticks=run.get('ticks', 0) + 1, nextAt=now + run['everySeconds'],
+                       keepTrying=read_path(value, KEEP_TRYING) is True, lost=0)
             carried = read_path(value, run['carry']['from']) if run.get('carry') else None
             if carried is not None:
                 if size(carried) > MAX_INPUT:
@@ -475,7 +511,8 @@ class ScheduledRuns:
 
     async def resume_waiting(self, owner, run):
         """A run paused only for the window's sign-in resumes once that window signs in again; one waiting for a
-        program on this computer, or for Plaza to confirm, once the trust check every call takes passes again."""
+        program on this computer, or for Plaza to confirm, once that program is listed and the trust check every call
+        takes passes again."""
         user = await self.user_for(owner, run.get('window', ''))
         if not user:
             return
@@ -491,9 +528,24 @@ class ScheduledRuns:
 
     resume_signed_in = resume_waiting
 
+    async def try_again(self, owner, run):
+        """A run kept trying (KEEP_TRYING) goes on after its wait. Its failures stay counted, so the next wait is longer
+        until a call succeeds."""
+        current = self.read(owner, run['id'])
+        if (current and current.get('status') == 'paused' and current.get('generation') == run.get('generation')
+                and current.get('retryAt')):
+            current.update(status='running', reason=None, retryAt=None, nextAt=time.time(),
+                           generation=current.get('generation', 0) + 1)
+            self.note(current, 'resumed')
+            self.save(owner, current)
+
     async def answering(self, owner, user, run):
         """Whether the run still only waits: the trust check runs again, as the next call's would, and calls nothing.
-        A real refusal no longer waits either: the run resumes and its next call pauses with that refusal's reason."""
+        A real refusal no longer waits either: the run resumes and its next call pauses with that refusal's reason.
+        The programs the refusal named are looked for first: the check reads only the agents the Phema itself names, and
+        the call may have gone to one the person chose."""
+        if stopped_local(getattr(self.engine.broker, 'network', None), run.get('waitingPrograms') or []):
+            return False
         trust = getattr(self.engine.broker, 'native_trust', None)
         if not trust:
             return True
@@ -525,6 +577,8 @@ class ScheduledRuns:
                           and now - checked.get(run['id'], 0) >= (SIGN_IN_CHECK if run.get('waitingForSignIn') else PROGRAM_CHECK)):
                         checked[run['id']] = now
                         job = self.resume_waiting(owner, run)
+                    elif run.get('status') == 'paused' and run.get('retryAt') and run['retryAt'] <= now:
+                        job = self.try_again(owner, run)
                     else:
                         continue
                     self.inflight.add(run['id'])

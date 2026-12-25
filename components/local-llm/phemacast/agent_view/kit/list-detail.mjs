@@ -130,9 +130,10 @@ export function clampWidth(width,{total=0,minimum=180,others=0}={}){
 
 /** A waiting line that counts its seconds (AGENTS.md: every query shows its waiting seconds where its answer goes).
  * Returns {node, stop()}; stop() takes the line away. */
-export function waitingLine(node,label,locale=''){
+// `since` (a time in ms) counts from an earlier start: a wait drawn again, on a page drawn again, keeps its seconds.
+export function waitingLine(node,label,locale='',since=Date.now()){
  const line=document.createElement('p');line.className='ld-wait';line.setAttribute('role','status');node.append(line);
- const started=Date.now(),text=label||words(locale).waiting;let timer=null,stopped=false;
+ const started=since,text=label||words(locale).waiting;let timer=null,stopped=false;
  // Each tick lands just after a whole second, so a timer that fires a little early never shows the same second twice.
  const tick=()=>{if(stopped)return;const elapsed=Date.now()-started;line.textContent=format(text,Math.floor(elapsed/1000));timer=setTimeout(tick,1000-elapsed%1000+25);};
  tick();

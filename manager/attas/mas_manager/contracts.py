@@ -192,7 +192,7 @@ _OPERATIONS = {
     # this computer ask, never a paired device or Plaza.
     'mas_terminal_key': record({}),
     # Release 0.3 #2 (docs/plans/release-0.3-2-delivery.md): it may also go to the owner's phone and, through this
-    # computer's Plaza link and the site's delivery agent, to the Telegram chats, LINE users and email addresses the
+    # computer's Plaza link and the site's delivery agent, to the LINE users and email addresses the
     # owner linked there. The caller names kinds or the delivery agent's ids for them, never an address. Off the
     # computer it carries the lower of `style` and `cap` (the most the notice's sources let leave), using `brief` for
     # a short message; a caller that doesn't say what its sources allow sends nothing of the notice. `account` and

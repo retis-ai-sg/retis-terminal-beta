@@ -51,6 +51,7 @@ symbol limit of its own: the source's published allowance is the limit.
 from __future__ import annotations
 
 import copy
+import hmac
 import json
 import re
 
@@ -82,8 +83,13 @@ IDENTIFIER = re.compile(r'[A-Za-z0-9_.:-]{1,128}')
 # A model-data item may ask the person first (`confirm`): the Terminal shows its own card with the agent's words and
 # one of these buttons, and on the person's click makes the call with CONFIRMED in its parameters: the time and the
 # digest of what the card showed. An item that already carries CONFIRMED is refused, so no page or agent fakes it.
+# The agent whose pulse needs the click writes the card itself (`confirm_card`) and, when the call comes, takes the mark
+# off its parameters (`take_mark`) and compares it with that card (`check_click`). Its published input schema doesn't name
+# the mark (tests/test_published_pulses_confirm.py): it is the Terminal's to add, not a field of the call.
 CONFIRM_LABELS = ('Approve', 'Decline', 'Stop all', 'Resume')
 CONFIRMED = 'phemacast_confirmed'
+CONFIRM_SECONDS = 300  # how old the person's click may be when its call arrives
+DIGEST = re.compile(r'[a-f0-9]{64}')
 NAME = re.compile(r'[A-Za-z0-9_.-]{1,120}')
 
 
@@ -207,6 +213,49 @@ def confirm_digest(item):
     import hashlib
     shown = {'confirm': item['confirm'], 'agentId': item['agentId'], 'pulse': item['pulse'], 'parameters': item['parameters']}
     return hashlib.sha256(json.dumps(shown, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
+
+
+def confirm_card(title, lines, label):
+    """A confirm card of these words, as plain text within `checked_confirm`'s limits: no hidden characters, single
+    spaces, and an ellipsis where a line is cut."""
+    card = {'title': _plain(title, 120), 'lines': [_plain(line, 200) for line in lines][:6], 'label': label}
+    checked_confirm(card)
+    return card
+
+
+def _plain(words, most):
+    import unicodedata
+    shown = ''.join(' ' if c.isspace() else c for c in str(words) if c.isspace() or unicodedata.category(c)[0] != 'C')
+    shown = ' '.join(shown.split())
+    return shown if len(shown) <= most else shown[:most - 1].rstrip() + '…'
+
+
+def take_mark(parameters):
+    """A call's own parameters, and the mark the Terminal put beside them after the person's click (None without one)."""
+    own = dict(parameters)
+    return own, own.pop(CONFIRMED, None)
+
+
+class NotConfirmed(PermissionError):
+    """The call needs the person's click on the Terminal's card, and carries none that fits it."""
+
+
+def check_click(mark, cards, *, agent_id, pulse, parameters, now):
+    """`mark`, once it is a fresh click (`now` in seconds) on one of `cards`: the cards the agent called writes for
+    exactly this request, one for each language it may have. Raises NotConfirmed otherwise.
+
+    The digest is no secret, so a match says what the person was shown, not who calls. The agent still checks that the
+    call is the person's own (prompits/core/signed_in.py) and that they may do this."""
+    if (not isinstance(mark, dict) or set(mark) != {'at', 'digest'} or type(mark['at']) is not int
+            or not isinstance(mark['digest'], str) or not DIGEST.fullmatch(mark['digest'])):
+        raise NotConfirmed("Confirm this on your Terminal's card first.")
+    if abs(now * 1000 - mark['at']) > CONFIRM_SECONDS * 1000:
+        raise NotConfirmed('That confirmation is too old; press the button again.')
+    for card in cards:
+        shown = confirm_digest({'confirm': card, 'agentId': agent_id, 'pulse': pulse, 'parameters': parameters})
+        if hmac.compare_digest(shown, mark['digest']):
+            return mark
+    raise NotConfirmed('The card has changed since you saw it; press the button again.')
 
 
 def answer(item, **fields):

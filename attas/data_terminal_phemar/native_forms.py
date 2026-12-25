@@ -59,7 +59,7 @@ class NativeForms:
         self.read_limit=asyncio.Semaphore(3)
         self.marker=object()
         from .native_trust import NativeTrust
-        self.trust=NativeTrust(network)
+        self.trust=NativeTrust(network,store)
         engine.native_trust=self.trust
         engine.broker.native_trust=self.trust
         async def identity(request):

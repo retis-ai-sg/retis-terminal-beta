@@ -6,20 +6,48 @@ import copy
 import time
 from fastapi import HTTPException
 from phemacast.core.composition import composition, content_hash, reference_paths
-from phemacast.core.composition_resolution import ResolutionStore, CompositionResolver
+from phemacast.core.composition_resolution import AuthorizationPending, ResolutionStore, CompositionResolver
 from ..content_policy import effective, POLICY_FIELDS
+
+
+def waiting_result(marks, phema, ref):
+    """What a panel shows when the trust check only waits (broker.WAIT_MARKS): the program on this computer that isn't
+    answering, or Plaza not confirming the page's agents just now. The window reloads the page by itself for either."""
+    from .engine import TRUST_UNCONFIRMED, not_answering
+    panels, waits = not_answering(marks, phema)
+    if not waits: return {'status': 'blocked', 'reason': TRUST_UNCONFIRMED}
+    agent = (ref.get('target') or {}).get('agentId')
+    return next((said for said in panels.values() if isinstance(agent, str) and said['program'] == agent.removeprefix('local-')), waits)
+
+
+def settled(content):
+    """Page content as a snapshot keeps it: a panel that waited for the trust check is unavailable there, since the window
+    reloads a page that waits and a snapshot would wait for good."""
+    return {**content, 'results': {id: {'status': 'unavailable', 'reason': 'source-unavailable'}
+                                   if isinstance(result, dict) and result.get('waiting') is True else result
+                                   for id, result in (content.get('results') or {}).items()},
+            **({'components': {name: settled(child) for name, child in content['components'].items()}} if content.get('components') else {})}
 
 
 def setup_content(engine, instance, user):
     async def resolve(ref, inputs, context):
         return await engine.network.resolve_reference(ref, inputs, user, engine.store)
-    from ..phema_security import check
+    from ..phema_security import approval, check
     from ..source_choice import choosable
     async def authorize(current,ref,context):
+        waiting=None
         # Plaza's current decision for this viewer approves pulse links to agents it trusts.
         if hasattr(engine.network,'native_authority') and ref.get('kind')=='pulse':
-            user['_nativeTrust']=await engine.network.native_authority()
-        rule=check(engine.store,user,instance['phema'],current,ref,context)
+            proof=await engine.network.native_authority()
+            waiting=(proof or {}).get('waiting')
+            user['_nativeTrust']=None if waiting else proof
+        try:rule=check(engine.store,user,instance['phema'],current,ref,context)
+        except PermissionError:
+            # A program restarting, or Plaza not answering just now, is not a 'no'. Kept as one, the page asked for
+            # approval after trust was back, until something read it again.
+            if waiting and not approval(engine.store,user,instance['phema']):
+                raise AuthorizationPending(waiting_result(waiting,instance['phema'],ref)) from None
+            raise
         # The host classifies every pulse as an action, a canonical data read included. Its last result may still
         # be shown again after a reload: showing it runs and spends nothing, and the approval above still applies.
         # The resolver uses this rule only to decide that.
@@ -214,7 +242,7 @@ async def content_route(engine, instance, request, user):
         if instance.get('sourceMode')!='snapshot':instance['_contentTask']=asyncio.create_task(run_content(engine,instance,user,changed=[]))
         return {'reference':path,'values':values,'contentOverrides':instance['contentOverrides']}
     if body.get('operation') == 'capture':
-        content=copy.deepcopy(instance.get('content',{}))
+        content=settled(copy.deepcopy(instance.get('content',{})))
         paths,label=body.get('references'),body.get('label')
         if label is not None and (not isinstance(label,str) or not label.strip() or len(label)>120):raise HTTPException(422,'Use a short plain label.')
         if paths is not None:

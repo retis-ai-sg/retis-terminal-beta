@@ -30,11 +30,12 @@ function setUnread(count){
  }
 }
 
-/** Keep one of the Terminal's own notices (what a short pop-up just said). It was on screen, so it is kept as read. */
-export function recordNotice(text,level='info'){
+/** Keep one of the Terminal's own notices (what a short pop-up just said), with its detail when it has one. It was on
+ * screen, so it is kept as read. */
+export function recordNotice(text,level='info',body=''){
  const title=String(text??'').trim();
  if(!api||!title||!signedIn())return;
- api('/api/notices',{method:'POST',body:{title:title.slice(0,200),level}}).then(()=>open?.reload(false)).catch(()=>{});
+ api('/api/notices',{method:'POST',body:{title:title.slice(0,200),level,...(body?{body:String(body).slice(0,2000)}:{})}}).then(()=>open?.reload(false)).catch(()=>{});
 }
 
 /** Ask the programs on this computer for new notices; say once when some arrived. */

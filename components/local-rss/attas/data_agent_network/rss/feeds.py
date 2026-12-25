@@ -156,6 +156,17 @@ def plain(value, limit=5000):
     return '\n'.join(' '.join(line.split()) for line in ''.join(parser.parts).splitlines() if line.strip())[:limit]
 
 
+def first_words(value, limit=100):
+    """The start of `value` on one line, as a headline for an entry that has none: cut at a space where there is one
+    near the end (Chinese and Japanese have none), with an ellipsis."""
+    words = ' '.join(value.split())
+    if len(words) <= limit:
+        return words
+    cut = words[:limit]
+    space = cut.rfind(' ')
+    return (cut[:space] if space > limit // 2 and words[limit] != ' ' else cut).rstrip(' ,;:-') + '…'
+
+
 def local(tag):
     return tag.rsplit('}', 1)[-1].lower()
 
@@ -234,10 +245,12 @@ def parse(body, url, limit=20):
         # XHTML content keeps its block boundaries before conversion to safe plain text.
         raw = (ElementTree.tostring(content, encoding='unicode') if content is not None and len(content)
                else ''.join(content.itertext()) if content is not None else '')
-        item = {'id': key, 'title': headline or 'Untitled', 'url': entry_url,
+        summary, body_text = plain(text(entry, 'summary', 'description'), 500), plain(raw)
+        # A post without a headline (Mastodon has none) is named by its first words, a picture alone by its feed.
+        item = {'id': key, 'title': headline or first_words(summary or body_text) or title, 'url': entry_url,
                 'published_at': timestamp(text(entry, 'published', 'pubdate', 'date', 'updated')),
                 'author': plain(text(author, 'name') if author is not None and len(author) else text(entry, 'author', 'creator'), 200),
-                'content': plain(raw), 'summary': plain(text(entry, 'summary', 'description'), 500)}
+                'content': body_text, 'summary': summary}
         # An aggregator (Google News) names each article's outlet in RSS 2.0's <source>; Atom's <source> is the
         # original feed's metadata, whose <title> names it.
         origin = child(entry, 'source')

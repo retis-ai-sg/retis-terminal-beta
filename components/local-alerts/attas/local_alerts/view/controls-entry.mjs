@@ -37,6 +37,8 @@ function typingIn(...parts){
  const inside=node=>connected(node)&&parts.some(part=>{if(!part)return false;try{return part.contains(node);}catch{return false;}});
  return inside(typed)||waiting.size>0&&inside(focused);
 }
+// Whether the cursor is in a field of a form, typed in or not.
+const inForm=()=>connected(focused);
 // Draw `part` again with `fn` once the person leaves the form; one waiting drawing for each part.
 const afterTyping=(part,fn)=>{waiting.set(part,fn);};
-globalThis.localAlertsControls=Object.freeze({renderControls:draw,typingIn,afterTyping});
+globalThis.localAlertsControls=Object.freeze({renderControls:draw,typingIn,inForm,afterTyping});

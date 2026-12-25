@@ -40,10 +40,16 @@ def reported_operations(agent,path,body):
     return [str(name)[:200] for name in named][:8] if named else ([practice] if practice else [])
 
 
+# A message to an agent's mailbox is the operation its permission groups call 'mailbox' (BaseAgent.MAILBOX_PRACTICE_ID).
+MAILBOX_PATH,MAILBOX_OPERATION='/mailbox','mailbox'
+
+
 def request_operation(path,body):
+    """The operation a request is, as its sender names it for a grant and its receiver when it redeems the grant."""
     if path.startswith('/use_practice/') and isinstance(body,dict):
         content=body.get('content')
         return (content.get('pulse_name') if isinstance(content,dict) else None) or path.rsplit('/',1)[-1]
+    if (path.rstrip('/') or '/')==MAILBOX_PATH:return MAILBOX_OPERATION
     return path
 
 

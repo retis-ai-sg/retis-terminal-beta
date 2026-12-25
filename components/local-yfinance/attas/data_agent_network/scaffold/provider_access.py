@@ -11,8 +11,8 @@ import base64
 import re
 from typing import Any, Dict, Mapping
 from urllib.parse import quote, urlparse
+from phemacast.data_source.endpoint_specs import EndpointExecutionResult
 
-from .models import EndpointExecutionResult
 
 
 PROVIDER_EXECUTION_POLICIES: Dict[str, Dict[str, Any]] = {}

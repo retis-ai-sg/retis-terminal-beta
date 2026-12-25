@@ -2,8 +2,9 @@
 
 A view saves its last results under short names and reads them back when it opens again, so it asks its agent
 only when something changes. An entry no longer applies once the Phema's definition or the view's release
-differs from the one it was kept under. Writing one re-runs nothing and adds no snapshot; the Terminal keeps the
-values only, with no business logic.
+differs from the one it was kept under; the view is then handed it apart, as `earlier`, so what a person saved
+in it (lists, screens) can be taken over by an updated page. Writing one re-runs nothing and adds no snapshot;
+the Terminal keeps the values only, with no business logic.
 """
 import hashlib
 import json
@@ -15,7 +16,7 @@ from fastapi import HTTPException
 KIND = 'view-kept'
 KEY = re.compile(r'[A-Za-z0-9_.:-]{1,128}')
 RELEASE = re.compile(r'[a-f0-9]{64}')
-MAX_VALUE, MAX_ENTRIES, MAX_TOTAL = 300_000, 64, 2_000_000
+MAX_VALUE, MAX_ENTRIES, MAX_TOTAL, MAX_EARLIER = 300_000, 64, 2_000_000, 300_000
 SECRET = re.compile(r'(?:__proto__|prototype|constructor|password|secret|token|access_token|refresh_token|authorization|cookie|api_key|caller_.*token)', re.I)
 
 
@@ -64,13 +65,17 @@ async def instance_route(engine, store, instance_id, request, user):
             saved = store.get(owner, KIND, entry)
         except HTTPException as exc:
             if exc.status_code == 404:
-                return {'key': key, 'value': None}
+                return {'key': key, 'value': None, 'earlier': None}
             raise
-        # Kept under another Phema definition or view release: it no longer applies.
+        # Kept under another Phema definition or view release: it no longer applies, and is handed over apart until the
+        # view writes or drops it, whatever its size: a long chat reaches the most a view may keep. Only one over that
+        # is erased.
         if saved.get('phemaDigest') != digest or release and saved.get('release') not in (None, release):
-            store.delete(owner, KIND, entry)
-            return {'key': key, 'value': None}
-        return {'key': key, 'value': saved.get('value'), 'keptAt': saved.get('keptAt')}
+            if len(canonical(saved.get('value'))) > MAX_EARLIER:
+                store.delete(owner, KIND, entry)
+                return {'key': key, 'value': None, 'earlier': None}
+            return {'key': key, 'value': None, 'earlier': {'value': saved.get('value'), 'keptAt': saved.get('keptAt')}}
+        return {'key': key, 'value': saved.get('value'), 'keptAt': saved.get('keptAt'), 'earlier': None}
     value = body.get('value')
     if len(canonical(value)) > MAX_VALUE:
         raise HTTPException(413, 'A kept view result is limited to 300 KB.')

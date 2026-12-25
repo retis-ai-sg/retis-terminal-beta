@@ -13,6 +13,8 @@ const REASONS={'waiting for handover':'Starts when you open Retis Terminal','nee
  'health check answered in an unknown format':'Its health check answered in an unknown format'};
 // Components the viewer depends on while this page is open: an update asks before restarting them.
 const ASK_BEFORE_RESTART=new Set(['terminal']);
+// An answer without a result: thrown in English, as every error is, and worded where it shows.
+const NO_RESULT='The manager returned no result.';
 const HELP=['Choose a Retis component on the left to see it on the right: install it, update it, start or stop it, or read its log.',
  'Local devices: approve each device that asks to pair if its code matches, or revoke it later. A paired device uses all of each component you share; starting, stopping, logs and settings stay on this computer.',
  'Share through Plaza: choose the components your paired devices may use.',
@@ -80,7 +82,7 @@ const MESSAGES={
  'Starting…':'啟動中…','Stopping…':'停止中…','Restarting…':'重新啟動中…','Removing…':'移除中…','Rolling back…':'復原中…',
  'Loading':'載入中','Not answering':'沒有回應','Keeps crashing':'一再當機','Not ready':'尚未就緒','Attempt {0}':'第 {0} 次嘗試',
  'Health check failed':'健康檢查失敗','Its health check answered in an unknown format':'健康檢查的回應格式無法辨識',
- 'Component updates come with new Retis Terminal versions.':'元件更新隨 Retis Terminal 新版本提供。',
+ 'Component updates come with new versions of this app.':'元件更新隨本 App 的新版本提供。',
  'Install':'安裝','Update':'更新','Start':'啟動','Stop':'停止','Restart':'重新啟動','Roll back':'復原','Logs':'記錄','Remove':'移除',
  'Update to {0}':'更新至 {0}','Not offered for this computer':'此電腦無可用版本',
  'Accept and install':'同意並安裝','Accept and update':'同意並更新','Accept these terms first:':'請先同意以下條款：','Cancel':'取消',
@@ -141,7 +143,7 @@ Object.assign(MESSAGES,{'Plaza: name this computer, check the sites it links to,
  'Open':'開啟',
  'Connect to share the components you switch on with your other devices and the people you let use them.':
   '連線後，你開啟的元件可供你的其他裝置及你允許使用的人使用。',
- 'Share on Plaza':'在 Plaza 分享','Not on Plaza.':'未在 Plaza 分享。','Its own agents: {0}':'它自己的代理：{0}','Agents on Plaza':'Plaza 上的代理','Read':'讀取','Write':'寫入','No agent uses it through Plaza.':'沒有代理透過 Plaza 使用它。','Agent name':'代理名稱','Find':'尋找','Let it use {0}':'讓它使用 {0}','Plaza agent':'Plaza 代理','Finding… {0} s':'尋找中… {0} 秒','Loading… {0} s':'載入中… {0} 秒','No agent on Plaza matches.':'Plaza 上沒有相符的代理。','Type at least two letters of its name.':'請輸入名稱至少兩個字。','Found agents':'找到的代理','An agent you let in also asks under Devices on Plaza at its first call: allow it there.':'你讓它使用的代理第一次呼叫時，也會出現在「Plaza 上的裝置」等你允許。',
+ 'Share on Plaza':'在 Plaza 分享','On Plaza':'在 Plaza 上','Not on Plaza.':'未在 Plaza 分享。','Its own agents: {0}':'它自己的代理：{0}','Agents on Plaza':'Plaza 上的代理','Read':'讀取','Write':'寫入','No agent uses it through Plaza.':'沒有代理透過 Plaza 使用它。','Agent name':'代理名稱','Find':'尋找','Let it use {0}':'讓它使用 {0}','Plaza agent':'Plaza 代理','Finding… {0} s':'尋找中… {0} 秒','Loading… {0} s':'載入中… {0} 秒','No agent on Plaza matches.':'Plaza 上沒有相符的代理。','Type at least two letters of its name.':'請輸入名稱至少兩個字。','Found agents':'找到的代理','An agent you let in also asks under Devices on Plaza at its first call: allow it there.':'你讓它使用的代理第一次呼叫時，也會出現在「Plaza 上的裝置」等你允許。',
  'Your own Terminals can use it through Plaza; other accounts once you let them there.':
   '你自己的終端可透過 Plaza 使用；其他帳號需你在 Plaza 上允許。','On Plaza':'Plaza'});
 // Devices on Plaza (Share through Plaza): the devices that use this computer through Plaza, which Plaza allows
@@ -438,7 +440,10 @@ function idleDays(row,now=Date.now()){
 }
 
 function mount(root,bridge){
- const context=bridge.context||{},lang=language(context.locale),t=(key,...values)=>translate(lang,key,...values);
+ /* The Terminal's language may change while the page is open. `now` is the Terminal's latest context and `context` the one
+  * the page is told in: once nothing is under way (follow, at the end) it is told again with what it already holds. */
+ let now={...bridge.context},context=now,lang=language(context.locale),settle=null;
+ const t=(key,...values)=>translate(lang,key,...values);
  const el=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!=null)node.textContent=text;return node;};
  const button=(label,onclick,className='')=>{const node=el('button',className,t(label));node.type='button';node.onclick=onclick;return node;};
  const SVG='http://www.w3.org/2000/svg';
@@ -449,23 +454,28 @@ function mount(root,bridge){
   return svg;
  };
  // An icon button: its name is its text (read aloud, hidden from sight) and its hover text.
+ const nameIcon=(node,kind,name)=>{node.title=name;node.replaceChildren(icon(kind),el('span','mm-sr',name));};
  const iconButton=(kind,label,onclick,className='')=>{
-  const node=el('button','mm-icon'+(className?' '+className:''));node.type='button';node.title=t(label);
-  node.append(icon(kind),el('span','mm-sr',t(label)));node.onclick=onclick;return node;
+  const node=el('button','mm-icon'+(className?' '+className:''));node.type='button';nameIcon(node,kind,t(label));node.onclick=onclick;return node;
  };
  const when=seconds=>seconds?new Intl.DateTimeFormat(context.locale||'en',{dateStyle:'short',timeStyle:'short',timeZone:context.timezone}).format(seconds*1000):'—';
  // Recent events to the second: an install's start, its end and the starts it made fall in the same minute (#392).
  const whenExact=seconds=>seconds?new Intl.DateTimeFormat(context.locale||'en',{dateStyle:'short',timeStyle:'medium',timeZone:context.timezone}).format(seconds*1000):'—';
  const day=seconds=>new Intl.DateTimeFormat(context.locale||'en',{dateStyle:'short',timeZone:context.timezone}).format(seconds*1000);
  root.className='mm';root.dataset.theme=context.theme||'light';
+ const snapshot=!!(context.sourceMode&&context.sourceMode!=='parameters');
  // The Terminal also tells this view the Plazas it is on and authorized on (Sharing's Plaza checkboxes follow).
- const onContext=event=>{root.dataset.theme=event.detail.theme||'light';
-  if(Array.isArray(event.detail.plazas)&&JSON.stringify(event.detail.plazas)!==JSON.stringify(terminalPlazas)){
-   terminalPlazas=event.detail.plazas;if(devicesView)drawSharingTop(devicesView);}};
+ const onContext=event=>{root.dataset.theme=event.detail.theme||'light';now={...now,...event.detail};
+  if(!snapshot&&Array.isArray(event.detail.plazas)&&JSON.stringify(event.detail.plazas)!==JSON.stringify(terminalPlazas)){
+   terminalPlazas=event.detail.plazas;if(devicesView)drawSharingTop(devicesView);}
+  if(settle)settle();};
  document.addEventListener('phemacast:context',onContext);
- if(context.sourceMode&&context.sourceMode!=='parameters'){root.replaceChildren(el('p','mm-status',t('Open this Phema with parameters.')));return ()=>{};}
+ if(snapshot){
+  const line=el('p','mm-status');settle=()=>{lang=language(now.locale);line.textContent=t('Open this Phema with parameters.');};
+  settle();root.replaceChildren(line);return ()=>document.removeEventListener('phemacast:context',onContext);
+ }
  /* The view's own name in the viewer's language: the frame's hover text, which is otherwise the view's id ("mas-manager").
-  * Sent once; a Terminal that is busy gets it again shortly, and one that refuses it keeps the name it had. */
+  * Sent once for each language; a Terminal that is busy gets it again shortly, and one that refuses it keeps the name it had. */
  const presentTitle=(attempt=0)=>{
   if(typeof bridge.setPresentation!=='function')return;
   Promise.resolve().then(()=>bridge.setPresentation({title:t('Retis MAS Manager')})).catch(error=>{
@@ -481,18 +491,20 @@ function mount(root,bridge){
  const bar=el('div','mm-bar'),host=el('strong','mm-host',t('This computer')),note=el('p','mm-status'),parts=el('span','mm-parts');
  note.setAttribute('role','status');
  // A failed status read says so until a later one answers; what an action or a button reports stays until the next one.
- let statusNote=false;
- const say=(text,fromStatus=false)=>{note.textContent=text;statusNote=fromStatus&&!!text;};
+ // What is said is a text as it came, or a function that words it, so the line can be said again in another language.
+ let statusNote=false,saidNow='';
+ const errorText=message=>message===NO_RESULT?t(NO_RESULT):message;
+ const say=(text,fromStatus=false)=>{saidNow=text;note.textContent=typeof text==='function'?text():errorText(text);statusNote=fromStatus&&!!text;};
  // This MAS Manager's own name (Alvin, 2026-12-13): with several MAS Managers on one computer, this computer's Terminals
  // show each by its name, with its own components. Only the owner names it, here; an empty name gives back the one its
  // launcher gives, if any. The field shows only while the owner names it, so a status read never wipes what is typed.
  const managerName=el('span','mm-manager-name'),nameForm=el('span','mm-name-form'),nameField=el('input');
- nameField.type='text';nameField.maxLength=40;nameField.setAttribute('aria-label',t('MAS Manager name'));
+ nameField.type='text';nameField.maxLength=40;
  // Each value after its label: the label in the viewer's language, the value as it is, in bold.
  const withLabel=(node,key,value)=>{const [before,after='']=t(key,'\u0001').split('\u0001');node.replaceChildren(before,el('strong',null,value),after);};
  // This MAS Manager's version (its status `version`, from the build it came with): "Version" after its name, else
  // named in full. None run from a checkout.
- const managerVersion=el('span','mm-manager-version');managerVersion.title=t('The version of this MAS Manager');
+ const managerVersion=el('span','mm-manager-version');
  let shownVersion='';
  const showVersion=()=>{
   if(!shownVersion){managerVersion.replaceChildren();return;}
@@ -514,19 +526,20 @@ function mount(root,bridge){
   nameField.value=named.owner?named.name||'':'';nameField.placeholder=named.default||t('MAS Manager name');
   nameForm.hidden=false;nameButton.hidden=true;managerName.hidden=true;managerVersion.hidden=true;nameField.focus();
  });
- nameButton.title=t('Name this MAS Manager, so this computer\'s Terminals tell it from another MAS Manager here.');
  // A message from the manager, in the viewer's language when the page knows it (a site's name stays as it is).
  const spoken=text=>{for(const [pattern,key] of PLAZA_WORDS){const found=pattern.exec(String(text||''));if(found)return t(key,...found.slice(1));}return t(String(text||''));};
  // How to use: the page's lines of help, in the popup, from the ⋯ menu.
- const help=button('How to use',()=>{closeMenu();
+ const showHelp=()=>{
   // list-detail: none, the help's lines of text, not items to choose
   const lines=el('ul','mm-guide');lines.replaceChildren(...HELP.map(line=>el('li',null,t(line))));
-  openModal(t('How to use'),[lines],[button('Close',closeModal)]);},'mm-menu-item');
+  openModal(t('How to use'),[lines],[button('Close',closeModal)],{again:showHelp});};
+ const help=button('How to use',()=>{closeMenu();showHelp();},'mm-menu-item');
  // Where the report was saved: on its own line under the bar, since a long path would wrap into the bar.
  const savedLine=el('p','mm-saved');savedLine.hidden=true;savedLine.setAttribute('role','status');
+ let savedAt='';const tellSaved=()=>{savedLine.textContent=t('Report saved on this computer: {0}',savedAt);};
  const report=button('Problem report',async()=>{
   closeMenu();say('');savedLine.hidden=true;
-  try{const saved=await call('mas_report',{});savedLine.textContent=t('Report saved on this computer: {0}',saved.path);savedLine.hidden=false;}
+  try{const saved=await call('mas_report',{});savedAt=saved.path;tellSaved();savedLine.hidden=false;}
   catch(error){say(error.message);}
  });
  const space=el('span','mm-parts');
@@ -534,7 +547,7 @@ function mount(root,bridge){
  // downloads or installs), then the page reads the status. Answers why it failed, if it did.
  async function checkUpdates(){
   say('');let failure=null;
-  try{const result=await call('mas_check_updates',{});if(result&&result.configured===false)say(t('Component updates come with new Retis Terminal versions.'));}
+  try{const result=await call('mas_check_updates',{});if(result&&result.configured===false)say(()=>t('Component updates come with new versions of this app.'));}
   catch(error){failure=error;say(error.message);}
   await load();
   return failure;
@@ -554,23 +567,22 @@ function mount(root,bridge){
  // page until opened is forgotten by the confined surface on a long-open page (surface.mjs sweep), and every status
  // read then failed on it.
  let consulting=false,guideSteps=[];
- const guideOf=id=>{
-  const name=t('How to connect: {0}',t(TAB_GUIDES[id].title));
-  const info=iconButton('info',name,()=>{
-   // list-detail: none, a tab's steps of text, not items to choose
-   const steps=el('ol','mm-guide'),computers=[];
-   steps.append(...TAB_GUIDES[id].lines.map(line=>{const step=el('li',null,t(line));
-    if(line.startsWith('Computers:')){step.hidden=!consulting;computers.push(step);}return step;}));
-   openModal(name,[steps],[button('Close',closeModal)]);guideSteps=computers;
-  },'mm-tab-info');return info;
+ const guides=[],guideName=id=>t('How to connect: {0}',t(TAB_GUIDES[id].title));
+ const showGuide=id=>{
+  // list-detail: none, a tab's steps of text, not items to choose
+  const steps=el('ol','mm-guide'),computers=[];
+  steps.append(...TAB_GUIDES[id].lines.map(line=>{const step=el('li',null,t(line));
+   if(line.startsWith('Computers:')){step.hidden=!consulting;computers.push(step);}return step;}));
+  openModal(guideName(id),[steps],[button('Close',closeModal)],{again:()=>showGuide(id)});guideSteps=computers;
  };
+ const guideOf=id=>{const info=iconButton('info',guideName(id),()=>showGuide(id),'mm-tab-info');guides.push([info,id]);return info;};
  componentsTab.setAttribute('aria-pressed','true');
  tabs.append(componentsTab,guideOf('components'),devicesTab,guideOf('devices'),sharingTab,guideOf('sharing'));tabs.hidden=true;
  // The bar (Codex's design, 2026-12-22): the Manager's name, this MAS Manager's own name and version, this computer, and
  // the buttons used most; the others in the ⋯ menu; the tabs under it. What a read or an action reports has its own
  // line under the bar, and the parts list and free disk go to the footer.
  const top=el('div','mm-top'),title=el('span','mm-title'),nav=el('nav','mm-nav'),grow=el('span','mm-grow');
- title.append(icon('logo'),el('strong',null,t('Retis MAS Manager')));
+ const titleName=el('strong');title.append(icon('logo'),titleName);
  const menu=el('div','mm-menu');menu.hidden=true;menu.setAttribute('role','menu');
  const menuBack=el('div','mm-menu-back');menuBack.hidden=true;
  const closeMenu=()=>{menu.hidden=true;menuBack.hidden=true;more.setAttribute('aria-expanded','false');};
@@ -617,7 +629,7 @@ function mount(root,bridge){
  // Pairing with the owner's other computers is only for coding consultants to talk, so the switch shows only while one
  // is installed here (Alvin, 2026-12-13: "Only with a consultant"); the desktop app carries none.
  devicesSwitch.hidden=true;
- computersTop.append(el('p','mm-note',t('Your other computers\' Managers, on this network or through Plaza. Paired, their coding consultants and this computer\'s can talk.')));
+ const computersNote=el('p','mm-note');computersTop.append(computersNote);
  computersTop.hidden=true;computersList.hidden=true;
  const sharingBox=el('section','mm-sharing'),sharingTop=el('div','mm-share-top'),sharingList=el('div','mm-list-box');
  // Share through Plaza shows its components or the devices that use this computer through Plaza, by one switch.
@@ -630,6 +642,14 @@ function mount(root,bridge){
 
  // Operations this page asked for and is waiting on, shown at once: the manager answers when they are done.
  let disposed=false,timer=null,rows=[],noticesShown=0;const asked=new Map();
+ // The answers the page is waiting for, other than its regular reads: it is not told in another language meanwhile.
+ let asking=0;
+ const counted=promise=>{asking++;const done=()=>{asking--;};promise.then(done,done);return promise;};
+ // While the page is told in another language (retelling), and whether the components' own names came in a language after
+ // the page was told in it (renamed: they come with the regular status); the language of the last status and devices.
+ let retelling=false,renamed=false,rowsIn='',devicesIn='';
+ // What the Agents on Plaza part shows for the component chosen in Sharing (plazaAgents).
+ let agentsHeld=null;
  // The last status the manager gave and why the last read failed ('' when it answered); the component whose settings
  // are open in the popup ('' when none is).
  let latest=null,statusError='',settingsOpen='';
@@ -655,7 +675,7 @@ function mount(root,bridge){
  // disabled until the manager's status shows the row changed (its job running, done or failed), so a second press never
  // asks again. A refused request frees it at once.
  const pressed=new Map();
- const waitingWords=t('Waiting for the manager… {0} s');
+ let waitingWords='';const wordWaiting=()=>{waitingWords=t('Waiting for the manager… {0} s');};wordWaiting();
  /** What a component's state says: an operation this page waits on, a job pending, or its state (with an install's
   * progress). */
  function stateText(row){
@@ -667,21 +687,28 @@ function mount(root,bridge){
  }
  // An operation this page is waiting on shows before the manager's next status says so.
  const withAsked=shown=>shown.operation||!asked.has(shown.id)?shown:{...shown,operation:asked.get(shown.id)};
+ // Each list is mounted by its function, again when the page is told in another language: with what the list held (its
+ // filter, sort, choice, folds and widths), which then also answers its kept read.
+ const keptOf=was=>({read:key=>was?Promise.resolve(was):counted(Promise.resolve(bridge.kept?.read?.(key))),write:(key,value)=>bridge.kept?.write?.(key,value)});
+ const carried=(was,sort)=>({locale:context.locale,kept:keptOf(was),start:was,sort:was?was.sort:sort});
  // Components: each one's name and its state (Alvin, 2026-11-28: a row shows the one or two fields that matter most);
  // the chosen one's fields in groups, buttons and log beside it, and the recent events in a third pane that folds away.
- const components=kit.mountListDetail(componentsBox,{name:'components',label:t('Components'),locale:context.locale,kept:bridge.kept,
+ const mountComponents=was=>kit.mountListDetail(componentsBox,{name:'components',label:t('Components'),...carried(was),
   filter:t('Filter components'),
   columns:[{key:'name',label:t('Component')},{key:'state',label:t('Status'),align:'end',text:stateText},{key:'version',label:t('Version'),hidden:true}],
   key:row=>row.id,search:row=>[row.name,row.description,stateText(row),row.version].filter(Boolean).join(' '),
   state:row=>row.operation?'changing':row.state,redraw:'choice',waiting:waitingWords,
   empty:t('No components.'),none:t('No components match.'),detail:(row,pane)=>drawComponent(row,pane),
   secondary:{label:t('Recent events'),minWidth:180,draw:(row,pane)=>drawEvents(pane)}});
+ let components=mountComponents();
  components.wait(waitingWords);
- async function call(operation,parameters){
-  const reply=await bridge.invoke({compositionReference:REFERENCE,sourceMode:'parameters',
-   input:{operation,parameters,request_key:crypto.randomUUID()}});
+ /** One operation of MAS Manager's. `regular`: a read the page repeats by itself, which the page's language doesn't wait for. */
+ async function call(operation,parameters,regular=false){
+  const request=Promise.resolve(bridge.invoke({compositionReference:REFERENCE,sourceMode:'parameters',
+   input:{operation,parameters,request_key:crypto.randomUUID()}}));
+  const reply=await (regular?request:counted(request));
   if(reply&&reply.error)throw Error(reply.error);
-  if(!reply||!reply.response)throw Error(t('The manager returned no result.'));
+  if(!reply||!reply.response)throw Error(NO_RESULT);
   if(reply.response.error)throw Error(reply.response.error);
   if(reply.response.response===undefined)return reply.response;
   return reply.response.response;
@@ -702,7 +729,7 @@ function mount(root,bridge){
   }
   catch(error){
    if(job&&pressed.delete(component))render(rows);
-   say(label?t('{0} failed: {1}',t(label),error.message):error.message);
+   say(label?()=>t('{0} failed: {1}',t(label),errorText(error.message)):error.message);
   }
   finally{if(component&&asked.delete(component))render(rows);}
   await load();
@@ -710,51 +737,67 @@ function mount(root,bridge){
  function schedule(){clearTimeout(timer);if(!disposed)timer=setTimeout(load,nextRefresh(rows));}
  async function load(){
   try{
-   const status=await call('mas_status',{language:lang});if(disposed)return;
-   latest=status;statusError='';
+   const words=lang,status=await call('mas_status',{language:words},!!latest);if(disposed)return;
+   latest=status;statusError='';if(rowsIn&&rowsIn!==words)renamed=true;rowsIn=words;
    rows=status.components||[];
    consulting=rows.some(row=>CONSULTANTS.has(row.id)&&row.state!=='not_installed');
    devicesSwitch.hidden=!consulting;guideSteps.forEach(step=>{step.hidden=!consulting;});
    if(!consulting&&deviceMode==='computers')showDevices('devices');
-   const device=status.device||null;
-   host.textContent=(device?t('Paired computer'):t('This computer'))+' · '+(status.host&&status.host.name||'');
-   // Only the owner names this MAS Manager, on this computer; a paired device sees its name only.
-   shownVersion=typeof status.version==='string'?status.version:'';
-   showName(status.manager);if(device){nameButton.hidden=true;nameForm.hidden=true;}else if(nameForm.hidden)nameButton.hidden=false;
-   // The owner's tabs and problem report are for this computer only; a device may check updates only where it installs.
-   tabs.hidden=!!device;report.hidden=!!device;
    const list=status.parts_list||{};
-   // Without a parts list (the desktop app), components come with the app: there is nothing to check.
-   check.hidden=list.configured===false||!!(device&&!device.install);
-   parts.textContent=list.configured===false?t('Component updates come with new Retis Terminal versions.')
-    :list.sequence!=null?t('Parts list {0} · checked {1}',list.sequence,when(list.checked_at)):t('Updates not checked yet.');
    if(list.error)say(list.error,true);else if(statusNote)say('');
-   space.textContent=status.disk?t('Free disk: {0}',bytes(status.disk.free_bytes)):'';
-   const installed=rows.filter(row=>row.state!=='not_installed');
-   withLabel(counts,'Running {0}',installed.filter(row=>row.state==='running').length+' / '+installed.length);counts.hidden=!installed.length;
-   renderAlerts(status.alerts||[]);renderNotice(device?null:status.notice);render(rows);renderEvents();
-  }catch(error){if(!disposed){statusError=error.message;say(error.message,true);if(!latest)components.note(error.message,true);}}
+   tellStatus(status);renderNotice(status.device?null:status.notice);render(rows);renderEvents();
+  }catch(error){if(!disposed){statusError=error.message;say(error.message,true);if(!latest)components.note(errorText(error.message),true);}}
   schedule();
+  // The components' names came in the page's new language: what shows them is told again.
+  if(renamed)follow();
  }
- function confirmBox(message,choices){
-  dialog.replaceChildren(el('p',null,message),...choices);dialog.hidden=false;
+ /** What the status says in the bar, the footer and the alerts. */
+ function tellStatus(status){
+  const device=status.device||null;
+  host.textContent=(device?t('Paired computer'):t('This computer'))+' · '+(status.host&&status.host.name||'');
+  // Only the owner names this MAS Manager, on this computer; a paired device sees its name only.
+  shownVersion=typeof status.version==='string'?status.version:'';
+  showName(status.manager);if(device){nameButton.hidden=true;nameForm.hidden=true;}else if(nameForm.hidden)nameButton.hidden=false;
+  // The owner's tabs and problem report are for this computer only; a device may check updates only where it installs.
+  tabs.hidden=!!device;report.hidden=!!device;
+  const list=status.parts_list||{};
+  // Without a parts list (the desktop app), components come with the app: there is nothing to check.
+  check.hidden=list.configured===false||!!(device&&!device.install);
+  parts.textContent=list.configured===false?t('Component updates come with new versions of this app.')
+   :list.sequence!=null?t('Parts list {0} · checked {1}',list.sequence,when(list.checked_at)):t('Updates not checked yet.');
+  space.textContent=status.disk?t('Free disk: {0}',bytes(status.disk.free_bytes)):'';
+  const installed=rows.filter(row=>row.state!=='not_installed');
+  withLabel(counts,'Running {0}',installed.filter(row=>row.state==='running').length+' / '+installed.length);counts.hidden=!installed.length;
+  renderAlerts(status.alerts||[]);
  }
- function closeDialog(){dialog.hidden=true;dialog.replaceChildren();}
+ /** Asks before an action. `ask` makes the message, its buttons and, when one of them takes the focus, that one; it is
+  * kept while the question is open, which is then asked again when the page is told in another language. */
+ let asks=null;
+ function confirmBox(ask){
+  asks=ask;const [message,choices,first]=ask();
+  dialog.replaceChildren(el('p',null,message),...choices);dialog.hidden=false;if(first)first.focus();
+ }
+ function closeDialog(){asks=null;dialog.hidden=true;dialog.replaceChildren();}
+ // A component as its row is now: its name comes with the status, in the page's language.
+ const current=row=>rows.find(item=>item.id===row.id)||row;
  /* Which popup the modal shows: each open and each close counts one. A popup that waits on a call compares the count it
   * opened with before it touches its own nodes, which are off the page (and may be forgotten) once it has closed. */
  let modalShown=0;
+ // The popup shown: `again` opens it again as it is when the page is told in another language, and `holds` says that the
+ // person has begun something in it, which the page waits for.
+ let modalNow=null;
  function openModal(title,content,footer,how={}){
   const head=el('header','mm-modal-head');head.append(el('h3',null,title),iconButton('close','Close',closeModal));
   const main=el('div','mm-modal-body');main.append(...content);
   const foot=el('footer','mm-modal-foot');foot.append(...footer);
-  modalShown++;guideSteps=[];
+  modalShown++;guideSteps=[];modalNow={again:how.again,holds:how.holds};
   // A coding consultant's settings take the whole page (Alvin, 2026-12-22: "it should be opened in coding consultant
   // settings in MAS Manager"); every other popup stays over the page.
   modal.setAttribute('data-page',how.page?'full':'popup');
   modalBox.setAttribute('aria-label',title);modalBox.replaceChildren(head,main,foot);modal.hidden=false;modalBox.focus?.();
   return foot;
  }
- function closeModal(){modalShown++;guideSteps=[];modal.hidden=true;modal.setAttribute('data-page','popup');modalBox.replaceChildren();settingsOpen='';hiddenArrived=null;}
+ function closeModal(){modalShown++;guideSteps=[];modalNow=null;modal.hidden=true;modal.setAttribute('data-page','popup');modalBox.replaceChildren();settingsOpen='';hiddenArrived=null;}
  /** Each term in full (a note's text in the viewer's language); for an install, also what it downloads and the licences. */
  function termParts(row,terms,installing){
   const parts=[],notices=row.notices||[];
@@ -777,10 +820,10 @@ function mount(root,bridge){
  function update(row,terms){
   const component=row.id;
   if(ASK_BEFORE_RESTART.has(component)&&row.process&&row.process.running){
-   confirmBox(t('Restart {0} now to finish the update?',row.name),[
+   confirmBox(()=>[t('Restart {0} now to finish the update?',current(row).name),[
     button('Restart now',()=>{closeDialog();run('mas_update',{component,restart:true,accept_terms:terms},'Update');}),
     button('At next start',()=>{closeDialog();run('mas_update',{component,restart:false,accept_terms:terms},'Update');}),
-    button('Cancel',closeDialog)]);
+    button('Cancel',closeDialog)]]);
    return;
   }
   return run('mas_update',{component,restart:true,accept_terms:terms},'Update');
@@ -793,7 +836,7 @@ function mount(root,bridge){
    // Once it is installed, a component that can't start without its settings opens them (render, setUpAfter).
    const install=parameters=>{setUpAfter.add(component);return run('mas_install',parameters,'Install');};
    if(!terms.length)return install({component});
-   confirmBox(t('Accept these terms first:'),[...termParts(row,needed,true),button('Accept and install',()=>{closeDialog();install({component,accept_terms:terms});}),button('Cancel',closeDialog)]);
+   confirmBox(()=>[t('Accept these terms first:'),[...termParts(row,needed,true),button('Accept and install',()=>{closeDialog();install({component,accept_terms:terms});}),button('Cancel',closeDialog)]]);
    return;
   }
   // Never started without what it requires: its settings open first, and saving them starts it.
@@ -802,22 +845,24 @@ function mount(root,bridge){
    // A new version may come with new terms: they are shown and accepted before it installs, as for an install.
    const needed=unaccepted(row),terms=needed.map(term=>term.id+'@'+term.version);
    if(terms.length){
-    confirmBox(t('Accept these terms first:'),[...termParts(row,needed,false),button('Accept and update',()=>{closeDialog();update(row,terms);}),button('Cancel',closeDialog)]);
+    confirmBox(()=>[t('Accept these terms first:'),[...termParts(row,needed,false),button('Accept and update',()=>{closeDialog();update(row,terms);}),button('Cancel',closeDialog)]]);
     return;
    }
    return update(row,terms);
   }
   if(kind==='remove'){
-   const keep=el('input');keep.type='checkbox';keep.checked=true;const label=el('label');label.append(keep,' '+t('Keep data'));
-   confirmBox(t('Remove {0}?',row.name),[label,button('Remove',()=>{closeDialog();run('mas_remove',{component,keep_data:keep.checked},'Remove');},'mm-danger'),button('Cancel',closeDialog)]);
+   let keep=null;
+   confirmBox(()=>{
+    const kept=keep?keep.checked:true,label=el('label');keep=el('input');keep.type='checkbox';keep.checked=kept;label.append(keep,' '+t('Keep data'));
+    return [t('Remove {0}?',current(row).name),[label,button('Remove',()=>{const data=keep.checked;closeDialog();run('mas_remove',{component,keep_data:data},'Remove');},'mm-danger'),button('Cancel',closeDialog)]];
+   });
    return;
   }
   if(kind==='rollback'){
    // ↶ sits beside ▶ on a stopped component: it asks first, naming the version it returns to, with Cancel the
    // default (focused, so Enter cancels) (#199).
-   const cancel=button('Cancel',closeDialog);
-   confirmBox(t('Roll {0} back to {1}?',row.name,row.previous),[button('Roll back',()=>{closeDialog();run('mas_rollback',{component},'Roll back');}),cancel]);
-   cancel.focus();
+   confirmBox(()=>{const cancel=button('Cancel',closeDialog);
+    return [t('Roll {0} back to {1}?',current(row).name,row.previous),[button('Roll back',()=>{closeDialog();run('mas_rollback',{component},'Roll back');}),cancel],cancel];});
    return;
   }
   if(kind==='logs')return showLogs(row);
@@ -836,27 +881,39 @@ function mount(root,bridge){
   const panel=logsFor(row);if(!panel)return;
   const shown=++noticesShown;
   try{
-   let result=await call('mas_notices',{component:row.id});if(disposed||shown!==noticesShown)return;
-   const text=el('pre',null,result.text||t('No notices.'));
-   // The licence texts stay as their authors published them; a line in the viewer's language says what they are.
-   const about=el('p','mm-note',t('These are the licences of the open-source libraries {0} uses, as their authors published them (in English).',row.name));
-   panel.replaceChildren(el('h3',null,t('Third-party notices')+' · '+row.name),about,text,button('Close',()=>{panel.hidden=true;}));panel.hidden=false;
+   let result=await call('mas_notices',{component:row.id}),text=null;if(disposed||shown!==noticesShown)return;
+   const read=[result.text];
+   showPanel(()=>{
+    const name=current(row).name;
+    text=el('pre',null,read[0]||t('No notices.'));for(const more of read.slice(1))text.append(more);
+    // The licence texts stay as their authors published them; a line in the viewer's language says what they are.
+    const about=el('p','mm-note',t('These are the licences of the open-source libraries {0} uses, as their authors published them (in English).',name));
+    return [el('h3',null,t('Third-party notices')+' · '+name),about,text];
+   });
    for(let part=1;result.next!=null&&part<200;part++){
     result=await call('mas_notices',{component:row.id,offset:result.next});
     if(disposed||shown!==noticesShown||panel.hidden)return;
-    text.append(result.text);
+    read.push(result.text);text.append(result.text);
    }
   }catch(error){say(error.message);}
+ }
+ /** Shows a log or the licences in the chosen component's panel. What makes its content is kept with the panel while it is
+  * open, so it is told again in another language without reading it again. */
+ function showPanel(make){
+  const panel=chosen.logs;chosen.shown=make;
+  panel.replaceChildren(...make(),button('Close',()=>{panel.hidden=true;if(chosen)chosen.shown=null;}));panel.hidden=false;
  }
  async function showLogs(row){
   const panel=logsFor(row);if(!panel)return;
   const shown=++noticesShown;  // the panel shows the logs now: notices still loading stop
   try{
    const result=await call('mas_logs',{component:row.id,lines:200});if(disposed||shown!==noticesShown)return;
-   const parts=[el('h3',null,t('Logs')+' · '+row.name)];
-   if((result.lines||[]).length||!(result.data_lines||[]).length)parts.push(el('pre',null,(result.lines||[]).join('\n')||'—'));
-   if((result.data_lines||[]).length)parts.push(el('h4',null,t('Data download')),el('pre',null,result.data_lines.join('\n')));
-   panel.replaceChildren(...parts,button('Close',()=>{panel.hidden=true;}));panel.hidden=false;
+   showPanel(()=>{
+    const parts=[el('h3',null,t('Logs')+' · '+current(row).name)];
+    if((result.lines||[]).length||!(result.data_lines||[]).length)parts.push(el('pre',null,(result.lines||[]).join('\n')||'—'));
+    if((result.data_lines||[]).length)parts.push(el('h4',null,t('Data download')),el('pre',null,result.data_lines.join('\n')));
+    return parts;
+   });
   }catch(error){say(error.message);}
  }
  /** The component's settings as a form in a popup over the page: each field's own control, never JSON. Fields of
@@ -872,6 +929,17 @@ function mount(root,bridge){
   // Whether this form is still the one in the popup. An answer that comes after it was closed touches none of its nodes:
   // they are off the page, and on a long-open page the confined surface has forgotten them (surface.mjs sweep).
   let shownAs=-1;const here=()=>modalShown===shownAs;
+  /* Opened again for the page's new language (`how.was`), the form shows the tab, the agent, the entries and the filters
+   * it showed, and its menus come from the answers they had: nothing is asked again. It is opened again only while the
+   * person has changed nothing in it: the page waits until a form being filled in is closed. */
+  const was=how.was||null,answers=was?was.answers:new Map(),fixAsked=new Set(was?was.fixAsked:[]),rowsShown=new Map(was?was.rowsShown:[]);
+  let again=!!was,asOpened='',sectionAt=was?was.section:0,toolAt=was?was.tool:'',fixing=null,begun=false;
+  if(again)setTimeout(()=>{again=false;},0);
+  const optionsOf=asked=>{
+   const key=JSON.stringify({...asked,language:'',refresh:false});
+   if(!again||!answers.has(key))answers.set(key,call('mas_setting_options',asked));
+   return answers.get(key);
+  };
   const details=row.health&&row.health.details||{},found=details.groups||{},entries=details.items||{},suggested=details.suggestions||{};
   const form=el('div','mm-settings'),controls=[],browser=el('div','mm-browser');browser.hidden=true;
   const fieldName=field=>field.name+(field.required?' *':'');
@@ -992,7 +1060,7 @@ function mount(root,bridge){
     const node=el('button','mm-tab',section.name);node.type='button';node.setAttribute('role','tab');
     node.onclick=()=>showSection(index);return node;
    });
-   function showSection(index){tabs.forEach((node,at)=>node.setAttribute('aria-selected',String(at===index)));tabbed.forEach((section,at)=>{panelOf(section).hidden=at!==index;});
+   function showSection(index){sectionAt=index;tabs.forEach((node,at)=>node.setAttribute('aria-selected',String(at===index)));tabbed.forEach((section,at)=>{panelOf(section).hidden=at!==index;});
     // A tab whose rows need fixing asks once it shows (after the form opens).
     Promise.resolve().then(()=>{for(const item of controls)if(item.askFix&&item.field.section&&item.field.section.id===tabbed[index].id)item.askFix();});}
    if(tools.length&&tabbed.length){
@@ -1003,7 +1071,7 @@ function mount(root,bridge){
     picks.append(...chips.map(chip=>chip.node));
     block.append(el('h4',null,t('Coding agents')),picks,...tools.map(panelOf));
     panelOf(tabbed[0]).append(block);
-    const pickTool=id=>{chips.forEach(chip=>chip.node.setAttribute('aria-selected',String(chip.section.id===id)));tools.forEach(section=>{panelOf(section).hidden=section.id!==id;});};
+    const pickTool=id=>{toolAt=id;chips.forEach(chip=>chip.node.setAttribute('aria-selected',String(chip.section.id===id)));tools.forEach(section=>{panelOf(section).hidden=section.id!==id;});};
     // Each agent says whether it's on, the default, or not installed, as its switches and the default menu say now.
     const sayTools=()=>{
      const chosen=controls.find(item=>item.field.id==='default_environment');
@@ -1015,13 +1083,16 @@ function mount(root,bridge){
      });
     };
     if(typeof form.addEventListener==='function')form.addEventListener('change',sayTools);
-    pickTool(tools[0].id);sayTools();
+    pickTool((tools.find(section=>section.id===toolAt)||tools[0]).id);sayTools();
    }
-   bar.append(...tabs);form.append(bar,...tabbed.map(panelOf));form.classList.add('mm-sectioned');showSection(0);
+   bar.append(...tabs);form.append(bar,...tabbed.map(panelOf));form.classList.add('mm-sectioned');showSection(tabbed[sectionAt]?sectionAt:0);
   }else layout(row.settings||[],form);
   const valueOf=({field,control,read})=>read?read():field.type==='boolean'?control.checked
    :field.type==='list'?String(control.value||'').split('\n').map(line=>line.trim()).filter(Boolean)
    :field.type==='number'?(String(control.value).trim()===''?field.default:Number(control.value)):control.value;
+  // What the form holds now, to tell whether the person changed something; an empty value and one never set are alike.
+  const valuesNow=()=>JSON.stringify(controls.map(item=>item.entries?item.entries.map(entry=>entry.values):item.field.type==='secret'?item.control.value:valueOf(item)),
+   (key,value)=>value===''||Array.isArray(value)&&!value.length?undefined:value);
   const running=RUNNING_STATES.includes(row.state);
   // Wanted and waiting for them (the manager starts it once they are saved), or Start or Install asked for it.
   const starting=!running&&(how.start||row.state==='needs_settings'&&!!(row.process&&row.process.waiting));
@@ -1029,16 +1100,17 @@ function mount(root,bridge){
   const needed=el('p','mm-note mm-needed');needed.hidden=true;
   const save=button(running?'Save and restart':starting?'Save and start':'Save',async()=>{
    const values={};for(const item of controls)if(item.field.type!=='secret'||item.control.value)values[item.field.id]=valueOf(item);
-   save.disabled=true;problem.hidden=true;say('');
+   save.disabled=true;problem.hidden=true;begun=true;say('');
    if(running||starting){asked.set(row.id,{kind:running?'restart':'start'});render(rows);}
    try{
     const answer=await call('mas_settings',{component:row.id,values});
     // A stopped one Start asked for: the manager starts it only when it was already wanted.
     if(starting&&answer&&answer.state==='stopped')await call('mas_start',{component:row.id});
-    if(here())closeModal();say(running?t('{0} restarts with the new settings.',row.name):t('Settings saved'));
+    if(here())closeModal();say(()=>running?t('{0} restarts with the new settings.',current(row).name):t('Settings saved'));
    }catch(error){
     // Closed while it waited: the form is gone, so the refusal shows on the status line.
-    if(here()){problem.textContent=refusal(error.message,row,t);problem.hidden=false;}else say(refusal(error.message,row,t),true);
+    const refused=()=>refusal(errorText(error.message),row,t);
+    if(here()){problem.textContent=refused();problem.hidden=false;}else say(refused,true);
    }
    finally{if(asked.delete(row.id))render(rows);if(here())checkRequired();}
    await load();
@@ -1101,12 +1173,14 @@ function mount(root,bridge){
    // is listed, and the one it holds says which it follows.
    const follows=field.options_from&&field.options_from.by,unfollowed=!!(item.rows&&follows&&!values[follows]&&keep);
    if(unfollowed)delete values[follows];
+   let untouched=false;
    try{
     const asked=item.entry?{component:row.id,field:item.records.id,item:item.path||field.id,values,language:lang}:{component:row.id,field:field.id,values,language:lang};
     if(refresh)asked.refresh=true;  // Refresh: the component reads again now what it lists
-    const answer=await call('mas_setting_options',asked);let options=answer.options||[];
+    const answer=await optionsOf(asked);let options=answer.options||[];
     // Closed while it waited: the form is gone (off the page, and forgotten on a long-open page), so nothing of it is touched.
     if(!here()){clearTimeout(timer);return;}
+    untouched=valuesNow()===asOpened;
     if(item.seen)item.seen(options);  // a rows table filtered by this column learns its options' groups
     const held=unfollowed&&options.find(option=>option.value===keep);
     if(held&&held.when&&held.when[follows]){
@@ -1130,8 +1204,9 @@ function mount(root,bridge){
     // The branch saved for another project isn't one this project has: its first branch instead.
     if(keep&&field.options_from.source==='git_branches'&&!(answer.options||[]).some(option=>option.value===keep)&&(answer.options||[]).length)
      fillChoice(control,field,answer.options,answer.options[0].value);
-   }catch(error){clearTimeout(timer);if(!here())return;fillChoice(control,field,field.options||[],keep);problem.textContent=error.message;problem.hidden=false;}
+   }catch(error){clearTimeout(timer);if(!here())return;untouched=untouched||valuesNow()===asOpened;fillChoice(control,field,field.options||[],keep);problem.textContent=errorText(error.message);problem.hidden=false;}
    if(item.entry)item.entry.values[field.id]=control.value;
+   if(untouched)asOpened=valuesNow();  // what the listing filled in by itself is no change of the person's
    checkRequired();
   }
   function showFolder(item){
@@ -1184,7 +1259,9 @@ function mount(root,bridge){
    const group=grouping?entry=>{const value=String(entry.values[grouping.id]??''),options=grouping.options||[],
      at=options.findIndex(option=>option.value===value);
     return {key:value,label:at<0?(value||t('Other')):options[at].name,rank:at<0?options.length:at};}:undefined;
+   const before=was&&was.records[field.id];
    const ld=kit.mountListDetail(control,{name:'settings-'+field.id,label:field.name,locale:context.locale,filter:t('Filter'),
+    ...(before?{start:before.list,sort:before.list.sort}:{}),
     columns:[{key:'title',label:field.name,text:item.title}],key:entry=>entry.key,search:entry=>Object.values(entry.values).join(' '),group,
     empty:t(listing===null?'They are listed while it runs.':field.listed?'None yet.':'None yet: Add one.'),none:t('Nothing matches.'),
     detail:(entry,pane)=>drawEntry(item,entry,pane)});
@@ -1195,11 +1272,12 @@ function mount(root,bridge){
    function refresh(){add.disabled=item.entries.length>=field.max_items;add.title=add.disabled?t('At most {0}',field.max_items):'';checkRequired();}
    item.ld=ld;item.refresh=refresh;if(!field.listed)ld.panes.extra.append(add);ld.update(item.entries);
    // Rows it can fix that were never asked: the owner is asked once, when the tab that holds them shows.
-   if(listing&&item.entries.some(entry=>entry.fix&&!entry.fix.asked))
-    item.askFix=()=>{item.askFix=null;askFix(item,item.entries.filter(entry=>entry.fix&&!entry.fix.asked));};
-   if(item.entries.length)ld.select(item.entries[0].key);
+   if(listing&&!fixAsked.has(field.id)&&item.entries.some(entry=>entry.fix&&!entry.fix.asked))
+    item.askFix=()=>{item.askFix=null;fixAsked.add(field.id);askFix(item,item.entries.filter(entry=>entry.fix&&!entry.fix.asked));};
+   const first=before&&item.entries.find(entry=>String(entry.values[field.title]??'')===before.title)||item.entries[0];
+   if(first)ld.select(first.key);
    if(titled&&titled.options_from&&!titled.options_from.folder&&!field.listed)  // the names of the choices the entries are listed by
-    call('mas_setting_options',{component:row.id,field:field.id,item:titled.id,values:{},language:lang})
+    optionsOf({component:row.id,field:field.id,item:titled.id,values:{},language:lang})
      .then(answer=>{for(const option of answer.options||[])item.names[option.value]=option.name;},()=>{})
      .finally(()=>{item.named=true;ld.update(item.entries,{detail:false});});
    controls.push(item);Promise.resolve().then(refresh);return control;
@@ -1283,6 +1361,7 @@ function mount(root,bridge){
    * if want to solve now, not just display it". */
   function askFix(item,pending){
    if(!pending.length||modalBox.querySelector('.mm-ask'))return;
+   fixing={field:item.field.id,keys:pending.map(entry=>entry.fix.key)};
    const cover=el('div','mm-ask'),box=el('section','mm-ask-box');box.setAttribute('role','alertdialog');
    box.setAttribute('aria-label',t('Solve now?'));
    const title=el('h4',null,t('Solve now?')),body=el('div','mm-ask-body');
@@ -1295,9 +1374,9 @@ function mount(root,bridge){
     body.append(el('p',null,entries[0].fix.text),list,el('p','mm-note',t('Solve now: {0}.',entries[0].fix.action)));
    }
    const note=el('p','mm-note');note.hidden=true;
-   const close=()=>{cover.remove();};
+   const close=()=>{fixing=null;cover.remove();};
    const later=button('Later',close),solve=button('Solve now',async()=>{
-    solve.disabled=true;later.disabled=true;note.hidden=false;note.classList.remove('mm-error');
+    begun=true;solve.disabled=true;later.disabled=true;note.hidden=false;note.classList.remove('mm-error');
     const started=Date.now();let ticking=0;
     const tick=()=>{note.textContent=t('Solving… {0} s',Math.floor((Date.now()-started)/1000));ticking=setTimeout(tick,1000);};tick();
     const said=[];
@@ -1319,7 +1398,7 @@ function mount(root,bridge){
      const done=el('ul','mm-ask-list');for(const line of said)done.append(el('li',null,line));
      body.replaceChildren(done);buttons.replaceChildren(button('Close',close,'mm-primary'));
      item.ld.update(item.entries);
-    }catch(error){clearTimeout(ticking);note.textContent=error.message;note.classList.add('mm-error');solve.disabled=false;later.disabled=false;}
+    }catch(error){clearTimeout(ticking);note.textContent=errorText(error.message);note.classList.add('mm-error');solve.disabled=false;later.disabled=false;}
    },'mm-primary');
    const buttons=el('div','mm-ask-buttons');buttons.append(solve,later);
    box.append(title,body,note,buttons);
@@ -1341,17 +1420,18 @@ function mount(root,bridge){
     const mine=siblings.filter(one=>one.rows===rows&&one.field.options_from&&one.field.options_from.source==='component');
     try{
      if(mine.length){await listChoice(mine[0],true);await Promise.all(mine.slice(1).map(one=>listChoice(one)));}
-     else await call('mas_setting_options',{component:row.id,field:item.field.id,
+     else await optionsOf({component:row.id,field:item.field.id,
       item:sub.id+'.'+listedHere[0].id,values:{},language:lang,refresh:true});
      await readGroups();
-    }catch(error){problem.textContent=error.message;problem.hidden=false;}
+    }catch(error){problem.textContent=errorText(error.message);problem.hidden=false;}
     refresh.disabled=false;
    });
    // A filter above the rows by the heading (`group`) of one column's options, the place each comes from, when the
    // records name that column (`filter_by`). It is the form's own, never saved. With `filter_connect`, its last item,
    // Other site…, connects this computer to one more site, as Sharing's Plaza section does.
    const by=sub.filter_by?sub.fields.find(part=>part.id===sub.filter_by&&part.type==='choice'):null;
-   const OTHER='\u0000other',groupOf=new Map();let showing='',shownRows=[],polls=0,polling=0,typed='';
+   const shownKey=item.field.id+'.'+sub.id+'.'+String(entry.values[item.field.title]??'');
+   const OTHER='\u0000other',groupOf=new Map();let showing=again&&rowsShown.get(shownKey)||'',shownRows=[],polls=0,polling=0,typed='';
    const filter=by?el('select','mm-rows-filter'):null,filterBar=el('div','mm-rows-bar mm-rows-filterbar');
    const filtered=el('p','mm-note mm-rows-empty'),connect=el('div','mm-rows-connect');filtered.hidden=true;connect.hidden=true;
    function drawFilter(){
@@ -1377,12 +1457,12 @@ function mount(root,bridge){
     if(changed){drawFilter();applyFilter();}};
    async function readGroups(){
     if(!by||!by.options_from||by.options_from.source!=='component')return;
-    try{learn((await call('mas_setting_options',{component:row.id,field:item.field.id,item:sub.id+'.'+by.id,values:{},language:lang})).options);}
+    try{learn((await optionsOf({component:row.id,field:item.field.id,item:sub.id+'.'+by.id,values:{},language:lang})).options);}
     catch(error){/* the menus say why */}
    }
    if(filter){
     filter.setAttribute('aria-label',t('Filter by site'));
-    filter.onchange=()=>{showing=filter.value;connect.hidden=showing!==OTHER;if(connect.hidden)clearTimeout(polling);else address.focus();applyFilter();};
+    filter.onchange=()=>{showing=filter.value;rowsShown.set(shownKey,showing);connect.hidden=showing!==OTHER;if(connect.hidden)clearTimeout(polling);else address.focus();applyFilter();};
     drawFilter();filterBar.append(filter);
    }
    const address=el('input');address.type='text';address.maxLength=200;address.placeholder='https://';
@@ -1528,15 +1608,25 @@ function mount(root,bridge){
      where.textContent=answer.path+(answer.project?' · '+t('Project'):'');where.title=answer.path;
      places.replaceChildren(...[{name:t('Places'),path:''},...(answer.places||[])].map(place=>{const node=el('option',null,place.name);node.value=place.path;return node;}));
      places.value='';up.disabled=!answer.parent;use.disabled=false;draw();
-    }catch(error){if(mine!==reads)return;clearTimeout(ticking);if(!here())return;where.textContent=shown?shown.path:'';up.disabled=!(shown&&shown.parent);use.disabled=!shown;note.textContent=error.message;}
+    }catch(error){if(mine!==reads)return;clearTimeout(ticking);if(!here())return;where.textContent=shown?shown.path:'';up.disabled=!(shown&&shown.parent);use.disabled=!shown;note.textContent=errorText(error.message);}
    }
    open(item.value||'');
   }
-  const footer=openModal(t('Settings')+' · '+row.name,[needed,form,browser,problem],[save,cancel],{page:CONSULTANTS.has(row.id)});
+  /** The form as it is, for the page's new language: what it shows now, and the answers its menus had. */
+  const reopen=()=>showSettings(current(row),{...how,was:{answers,fixAsked:[...fixAsked],rowsShown:[...rowsShown],section:sectionAt,tool:toolAt,fixing,
+   records:Object.fromEntries(controls.filter(item=>item.ld).map(item=>{
+    const list=item.ld.state(),entry=item.entries.find(one=>one.key===list.selected);
+    return [item.field.id,{list,title:entry&&String(entry.values[item.field.title]??'')}];}))}});
+  // Begun: something changed, saved or solved, a folder being chosen, or another site being connected.
+  const holds=()=>begun||!browser.hidden||[...form.querySelectorAll('.mm-rows-connect')].some(node=>!node.hidden)||valuesNow()!==asOpened;
+  const footer=openModal(t('Settings')+' · '+row.name,[needed,form,browser,problem],[save,cancel],{page:CONSULTANTS.has(row.id),again:reopen,holds});
   settingsOpen=row.id;shownAs=modalShown;
   if(!sections.length)Promise.resolve().then(()=>{for(const item of controls)if(item.askFix)item.askFix();});
-  checkRequired();
+  checkRequired();asOpened=valuesNow();
   for(const item of controls)if(item.field.type==='choice'&&item.field.options_from)listChoice(item);
+  // The question that stood over the form, for the same rows.
+  const stood=was&&was.fixing&&controls.find(item=>item.field.id===was.fixing.field);
+  if(stood)askFix(stood,stood.entries.filter(entry=>entry.fix&&was.fixing.keys.includes(entry.fix.key)));
  }
  const LABELS={install:'Install',update:'Update',start:'Start',stop:'Stop',restart:'Restart',rollback:'Roll back',logs:'Logs',remove:'Remove',licences:'Licences',settings:'Settings'};
  function render(list){
@@ -1616,39 +1706,42 @@ function mount(root,bridge){
  }
  // Devices (pairing requests first, then the paired devices) and Sharing (each component, and what this computer's
  // installs allow), both from one read of the manager's devices view.
- const devices=kit.mountListDetail(devicesList,{name:'devices',label:t('Local devices'),locale:context.locale,kept:bridge.kept,filter:t('Filter devices'),
+ const WAITING_FIRST={key:'order',descending:false};
+ const mountDevices=was=>kit.mountListDetail(devicesList,{name:'devices',label:t('Local devices'),...carried(was,WAITING_FIRST),filter:t('Filter devices'),
   columns:[{key:'name',label:t('Device')},{key:'role',label:t('Role'),align:'end',value:row=>row.request?t('Waiting for approval')
     :idleDays(row)>=STALE_DAYS?t('Not seen for {0} days',idleDays(row)):roleWords(row)},
    {key:'order',label:t('Waiting first'),hidden:true,sort:'number',value:row=>row.request?0:1},
    {key:'seen',label:t('Last seen'),hidden:true,sort:'time',value:row=>row.last_seen?row.last_seen*1000:null},
    {key:'paired',label:t('Paired first'),hidden:true,sort:'time',value:row=>row.approved?row.approved*1000:null}],
-  sort:{key:'order',descending:false},key:row=>(row.request?'request:':'device:')+row.device,
+  key:row=>(row.request?'request:':'device:')+row.device,
   state:row=>row.request?'waiting':idleDays(row)>=STALE_DAYS?'stale':'paired',
   empty:t('No devices yet. On the device, open Retis Terminal and choose this computer to pair.'),none:t('No devices match.'),
   detail:(row,pane)=>drawDevice(row,pane)});
- const sharing=kit.mountListDetail(sharingList,{name:'sharing',label:t('Share through Plaza'),locale:context.locale,kept:bridge.kept,filter:t('Filter components'),
+ const mountSharing=was=>kit.mountListDetail(sharingList,{name:'sharing',label:t('Share through Plaza'),...carried(was),filter:t('Filter components'),
   columns:[{key:'name',label:t('Component')},{key:'sharing',label:t('Share'),align:'end',
     value:row=>[row.shared&&t('Devices'),row.on_plaza&&t('On Plaza')].filter(Boolean).join(' · ')||t('Not shared')},
    {key:'shared',label:t('Shared first'),hidden:true,sort:'number',value:row=>row.shared||row.on_plaza?0:1}],
   key:row=>row.component,state:row=>row.shared||row.on_plaza?'shared':'off',
   empty:t('No components.'),none:t('No components match.'),detail:(row,pane)=>drawShared(row,pane)});
+ let devices=mountDevices(),sharing=mountSharing();
  /* Devices on Plaza: each device that has used this computer through Plaza, by its name and whether it is allowed, the chosen
   * one decided beside the list. Plaza keeps and decides them (docs/spec/pipeline-access.md); the Manager reads them
   * through this computer's link on a site, as the owner. */
  const RELAY_ORDER={waiting:0,allowed:1,blocked:2},RELAY_REFRESH=20000;
  const access=row=>row.state==='waiting'?t('Waiting for you'):row.state==='blocked'?t('Blocked'):t('Allowed');
  const deviceName=row=>row.name||t('Unnamed device');
- const relay=kit.mountListDetail(relayList,{name:'relay',label:t('Devices on Plaza'),locale:context.locale,kept:bridge.kept,filter:t('Filter devices'),
+ const mountRelay=was=>kit.mountListDetail(relayList,{name:'relay',label:t('Devices on Plaza'),...carried(was,WAITING_FIRST),filter:t('Filter devices'),
   columns:[{key:'name',label:t('Device'),value:deviceName},{key:'access',label:t('Access'),align:'end',value:access},
    {key:'order',label:t('Waiting first'),hidden:true,sort:'number',value:row=>RELAY_ORDER[row.state]??3},
    {key:'used',label:t('Last used'),hidden:true,sort:'time',value:row=>row.used?row.used*1000:null},
    {key:'asked',label:t('Asked'),hidden:true,sort:'time',value:row=>row.asked?row.asked*1000:null}],
   shows:[{id:'',label:t('All'),test:()=>true},{id:'waiting',label:t('Waiting'),test:row=>row.state==='waiting'},
    {id:'allowed',label:t('Allowed'),test:row=>row.state==='allowed'},{id:'blocked',label:t('Blocked'),test:row=>row.state==='blocked'}],
-  sort:{key:'order',descending:false},key:row=>row.device,state:row=>({waiting:'waiting',allowed:'paired',blocked:'blocked'})[row.state]||'',
+  key:row=>row.device,state:row=>({waiting:'waiting',allowed:'paired',blocked:'blocked'})[row.state]||'',
   search:row=>[deviceName(row),row.computer,row.account&&row.account.display_name,row.account&&row.account.username,access(row)].filter(Boolean).join(' '),
   waiting:waitingWords,empty:t('No device has used this computer through Plaza yet.'),none:t('No devices match.'),
   detail:(row,pane)=>drawRelay(row,pane)});
+ let relay=mountRelay();
  /* Computers: the owner's other computers' Retis MAS Managers on this network or through a Plaza this one is linked to
   * (docs/plans/agents-across-computers.md, P3), and those this one asked or is paired with (computers.py). Pair asks
   * that computer, on this network or through Pipeline, whose page shows the same code for the owner to approve there;
@@ -1663,14 +1756,23 @@ function mount(root,bridge){
   denied:t('Denied there'),revoked:t('Removed there')})[row.state]||t('Unknown');
  const pinWords=pin=>String(pin||'').slice(0,16).toUpperCase().replace(/(.{4})(?!$)/g,'$1 ');
  const codeWords=code=>String(code||'').slice(0,3)+' '+String(code||'').slice(3);
- const computers=kit.mountListDetail(computersList,{name:'computers',label:t('Computers'),locale:context.locale,kept:bridge.kept,filter:t('Filter computers'),
+ const mountComputers=was=>kit.mountListDetail(computersList,{name:'computers',label:t('Computers'),...carried(was,WAITING_FIRST),filter:t('Filter computers'),
   columns:[{key:'name',label:t('Computer')},{key:'state',label:t('State'),align:'end',value:computerState},
    {key:'order',label:t('Waiting first'),hidden:true,sort:'number',value:row=>toConfirm(row)?0:COMPUTER_ORDER[row.state]??3}],
-  sort:{key:'order',descending:false},key:row=>row.id,
+  key:row=>row.id,
   state:row=>toConfirm(row)?'waiting':({pending:'waiting',approved:'paired',denied:'blocked',revoked:'blocked'})[row.state]||'',
   search:row=>[row.name,computerState(row)].join(' '),waiting:waitingWords,
   empty:t('No other Retis MAS Manager on this network or through Plaza. Open Retis MAS Manager on your other computer, on the same network or linked to the same Plaza under your account.'),
   none:t('No computers match.'),detail:(row,pane)=>drawComputer(row,pane)});
+ let computers=mountComputers();
+ // What each list showed last beside its rows' own read: why a read failed, the computers and the devices on Plaza as
+ // listed, how many wait, and the line over Devices on Plaza (`words` makes it).
+ let devicesError='',computersRows=null,computersError='',computersWaiting=0,relayRows=null,relayNote=null,relayWaiting=0;
+ const noteRelay=(words,bad=false)=>{relayNote={words,bad};relay.note(words(),bad);};
+ const tellModes=()=>{
+  computersMode.textContent=t('Computers')+(computersWaiting?' · '+t('{0} waiting',computersWaiting):'');
+  relayMode.textContent=t('Devices on Plaza')+(relayWaiting?' · '+t('{0} waiting',relayWaiting):'');
+ };
  let tab='components',devicesTimer=null,devicesShown='',devicesView=null,deviceMode='devices',computersTimer=null,computersShown='';
  // The owner's choices on a waiting request from another computer's Manager (both ways, files), kept while the list redraws.
  const approveChoices=new Map();
@@ -1694,9 +1796,9 @@ function mount(root,bridge){
   * still waiting is asked whether its owner decided). The first read shows its waiting seconds in the list. */
  async function loadComputers(){
   clearTimeout(computersTimer);
-  const stop=computersShown?()=>{}:computers.wait(waitingWords);
-  try{const view=await call('mas_computers',{});if(!disposed)showComputers(view);}
-  catch(error){if(!disposed){computersShown='';computers.note(spoken(error.message),true);}}
+  const regular=!!computersShown,stop=regular?()=>{}:computers.wait(waitingWords);
+  try{const view=await call('mas_computers',{},regular);if(!disposed)showComputers(view);}
+  catch(error){if(!disposed){computersShown='';computersError=error.message;computers.note(spoken(error.message),true);}}
   finally{stop();}
   if(!disposed&&tab==='devices'&&deviceMode==='computers')computersTimer=setTimeout(loadComputers,COMPUTERS_REFRESH);
  }
@@ -1705,8 +1807,8 @@ function mount(root,bridge){
   const known=new Map((view.computers||[]).map(row=>[row.id,{...row,here:false,plaza:false}]));
   for(const row of view.found||[]){const kept=known.get(row.id),where={here:row.network!==false,plaza:!!row.plaza};
    known.set(row.id,kept?{...kept,...where}:{id:row.id,name:row.name,state:'new',...where});}
-  const list=[...known.values()],waiting=list.filter(row=>row.state==='pending'||toConfirm(row)).length;
-  computersMode.textContent=t('Computers')+(waiting?' · '+t('{0} waiting',waiting):'');
+  const list=[...known.values()];computersRows=list;computersError='';
+  computersWaiting=list.filter(row=>row.state==='pending'||toConfirm(row)).length;tellModes();
   const mark=JSON.stringify(list);
   if(mark!==computersShown){computersShown=mark;computers.update(list);}
  }
@@ -1716,7 +1818,7 @@ function mount(root,bridge){
   for(const node of computers.panes.detail.querySelectorAll?.('button')||[])node.disabled=true;
   const stop=computers.wait(waitingWords);
   try{await call(operation,parameters);}
-  catch(error){say(spoken(error.message));}
+  catch(error){say(()=>spoken(error.message));}
   finally{stop();computersShown='';}
   await loadComputers();
  }
@@ -1762,17 +1864,17 @@ function mount(root,bridge){
    const send=button('Send a file',()=>pickFile(row),'mm-primary');
    send.disabled=!!(sending&&sending.state==='sending');line.append(send);
   }
-  if(row.state!=='new')line.append(button('Forget',()=>confirmBox(t('Forget {0}? Its coding consultants can\'t talk with this computer\'s until you pair again.',row.name),
-   [button('Forget',()=>{closeDialog();computerDecide('mas_computer_forget',{manager:row.id});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger'));
+  if(row.state!=='new')line.append(button('Forget',()=>confirmBox(()=>[t('Forget {0}? Its coding consultants can\'t talk with this computer\'s until you pair again.',row.name),
+   [button('Forget',()=>{closeDialog();computerDecide('mas_computer_forget',{manager:row.id});},'mm-danger'),button('Cancel',closeDialog)]]),'mm-danger'));
   if(line.children.length)pane.append(line);
   if(paired)pane.append(el('small','mm-note',row.files?t('Files of up to 50 MB go into the AssetStorage {0}\'s owner chose there.',row.name)
    :t('{0} does not take files from this computer. Its owner can allow it there.',row.name)));
  }
  /** Choose a file of this computer to send to that computer: a folder's folders (opened by a click) and files (chosen by
   * a click), Up and the places to start from; Send starts it, and the computer's row shows how far it got. Opening a
-  * folder counts its seconds while it waits. */
- function pickFile(row){
-  let shown=null,filter='',picked='';
+  * folder counts its seconds while it waits. `was`: what the chooser held, opened again for the page's new language. */
+ function pickFile(row,was=null){
+  let shown=null,filter='',picked='',failed='';
   const where=el('div','mm-browser-where'),up=button('Up',()=>shown&&shown.parent&&open(shown.parent));
   const places=el('select');places.setAttribute('aria-label',t('Places'));
   places.onchange=()=>{if(places.value)open(places.value);};
@@ -1783,7 +1885,8 @@ function mount(root,bridge){
   const note=el('p','mm-note'),bar=el('div','mm-browser-bar');bar.append(up,places,find);
   const send=button('Send',()=>{if(!picked)return;closeModal();computerDecide('mas_computer_send_file',{manager:row.id,path:picked});},'mm-primary');
   send.disabled=true;
-  openModal(t('Send a file')+' · '+row.name,[bar,where,list,note],[send,button('Cancel',closeModal)]);
+  openModal(t('Send a file')+' · '+row.name,[bar,where,list,note],[send,button('Cancel',closeModal)],
+   {again:()=>pickFile(row,{shown,find:find.value,picked,off:send.disabled,failed})});
   const size=bytes=>bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' KB';
   function draw(){
    if(!shown)return;
@@ -1804,6 +1907,11 @@ function mount(root,bridge){
    if(!folders.length&&!files.length)list.append(el('p','mm-note',t('No files or folders here.')));
    note.textContent=shown.more?t('Only the first {0} folders are listed: filter to find another.',(shown.folders||[]).length):'';
   }
+  function place(){
+   where.textContent=shown.path;where.title=shown.path;
+   places.replaceChildren(...[{name:t('Places'),path:''},...(shown.places||[])].map(place=>{const node=el('option',null,place.name);node.value=place.path;return node;}));
+   places.value='';up.disabled=!shown.parent;draw();
+  }
   async function open(path){
    const started=Date.now();let timer=0;
    const tick=()=>{where.textContent=t('Opening… {0} s',Math.floor((Date.now()-started)/1000));timer=setTimeout(tick,1000);};
@@ -1811,13 +1919,12 @@ function mount(root,bridge){
    try{
     const answer=await call('mas_folders',{...(path?{path}:{}),files:true});
     clearTimeout(timer);if(modal.hidden)return;
-    shown=answer;find.value='';filter='';picked='';send.disabled=true;
-    where.textContent=answer.path;where.title=answer.path;
-    places.replaceChildren(...[{name:t('Places'),path:''},...(answer.places||[])].map(place=>{const node=el('option',null,place.name);node.value=place.path;return node;}));
-    places.value='';up.disabled=!answer.parent;draw();
-   }catch(error){clearTimeout(timer);where.textContent=shown?shown.path:'';up.disabled=!(shown&&shown.parent);note.textContent=spoken(error.message);}
+    shown=answer;find.value='';filter='';picked='';failed='';send.disabled=true;place();
+   }catch(error){clearTimeout(timer);failed=error.message;where.textContent=shown?shown.path:'';up.disabled=!(shown&&shown.parent);note.textContent=spoken(error.message);}
   }
-  open('');
+  if(!was){open('');return;}
+  ({shown,picked,failed}=was);find.value=was.find;filter=was.find.trim().toLowerCase();send.disabled=was.off;up.disabled=true;
+  if(shown)place();if(failed)note.textContent=spoken(failed);
  }
  function showSharing(mode){
   sharingMode=mode;componentsMode.setAttribute('aria-pressed',String(mode==='components'));relayMode.setAttribute('aria-pressed',String(mode==='relay'));
@@ -1833,17 +1940,16 @@ function mount(root,bridge){
   const sites=relaySites();
   if(!sites.includes(relaySite)){relaySite=sites[0]||'';relayView=null;relayShown='';}
   const again=()=>{if(!disposed&&tab==='sharing'&&sharingMode==='relay')relayTimer=setTimeout(loadRelay,relaySite?RELAY_REFRESH:5000);};
-  if(!relaySite){drawRelayTop();relay.update([]);relay.note(t('Link this computer to a Plaza first: the devices that use it through Plaza show here.'));again();return;}
+  if(!relaySite){drawRelayTop();relay.update(relayRows=[]);noteRelay(()=>t('Link this computer to a Plaza first: the devices that use it through Plaza show here.'));again();return;}
   const site=relaySite,stop=relay.wait(waitingWords);
   try{const view=await call('mas_relay_devices',{site});if(!disposed&&site===relaySite)showRelay(view);}
-  catch(error){if(!disposed&&site===relaySite){relayView=null;relayShown='';drawRelayTop();relay.note(spoken(error.message),true);}}
+  catch(error){if(!disposed&&site===relaySite){relayView=null;relayShown='';drawRelayTop();noteRelay(()=>spoken(error.message),true);}}
   finally{stop();}
   again();
  }
  function showRelay(view){
-  relayView=view;drawRelayTop();
-  const waiting=view.counts&&view.counts.waiting||0;
-  relayMode.textContent=t('Devices on Plaza')+(waiting?' · '+t('{0} waiting',waiting):'');
+  relayView=view;relayRows=view.devices||[];relayNote=null;drawRelayTop();
+  relayWaiting=view.counts&&view.counts.waiting||0;tellModes();
   const mark=JSON.stringify(view.devices||[]);
   if(mark!==relayShown){relayShown=mark;relay.update(view.devices||[]);}
  }
@@ -1858,7 +1964,7 @@ function mount(root,bridge){
   if(sites.length>1){
    const select=el('select');select.setAttribute('aria-label',t('Plaza'));
    for(const site of sites){const option=el('option',null,site);option.value=site;select.append(option);}
-   select.value=relaySite;select.onchange=()=>{relaySite=select.value;relayView=null;relayShown='';relayDraft=null;relay.update([]);loadRelay();};
+   select.value=relaySite;select.onchange=()=>{relaySite=select.value;relayView=null;relayShown='';relayDraft=null;relayNote=null;relay.update(relayRows=[]);loadRelay();};
    where.append(el('strong',null,t('Plaza')),select);
   }else if(sites.length)where.append(el('strong',null,t('Plaza')),el('span','mm-plaza-site',sites[0]));
   const nodes=[where];
@@ -1867,7 +1973,7 @@ function mount(root,bridge){
    limit.setAttribute('aria-label',t('Limit'));limit.value=String(relayDraft??view.limit.seats);limit.oninput=()=>{relayDraft=limit.value;};
    const save=button('Save',()=>{
     const seats=Number(limit.value);
-    if(!Number.isInteger(seats)||seats<0||seats>1000){say(t('Choose a limit from 0 to {0} devices.',1000));return;}
+    if(!Number.isInteger(seats)||seats<0||seats>1000){say(()=>t('Choose a limit from 0 to {0} devices.',1000));return;}
     relayDraft=null;relayDecide('mas_relay_limit',{site:relaySite,limit:seats});
    });
    limit.onkeydown=event=>{if(event.key==='Enter')save.click();};
@@ -1884,7 +1990,7 @@ function mount(root,bridge){
   for(const scope of [relay.panes.detail,relayTop])for(const node of scope.querySelectorAll?.('button,input,select')||[])node.disabled=true;
   const stop=relay.wait(waitingWords);
   try{const view=await call(operation,parameters);if(!disposed)showRelay(view);}
-  catch(error){say(spoken(error.message));relayShown='';}
+  catch(error){say(()=>spoken(error.message));relayShown='';}
   finally{stop();relayTopShown='';drawRelayTop();relay.redraw();}
  }
  /** A device on Plaza: who and where it is, whether it may use this computer and when it asked and was used; Allow,
@@ -1903,8 +2009,8 @@ function mount(root,bridge){
   pane.append(fields);
   const allow=button('Allow',()=>relayDecide('mas_relay_device',{site,device,state:'allowed'}),'mm-primary');
   const block=button('Block',()=>relayDecide('mas_relay_device',{site,device,state:'blocked'}),'mm-danger');
-  const remove=button('Remove',()=>confirmBox(t('Remove {0}? It asks again at its next call.',deviceName(row)),
-   [button('Remove',()=>{closeDialog();relayDecide('mas_relay_device',{site,device,remove:true});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger');
+  const remove=button('Remove',()=>confirmBox(()=>[t('Remove {0}? It asks again at its next call.',deviceName(row)),
+   [button('Remove',()=>{closeDialog();relayDecide('mas_relay_device',{site,device,remove:true});},'mm-danger'),button('Cancel',closeDialog)]]),'mm-danger');
   const line=el('div','mm-device');
   line.append(...(row.state==='allowed'?[block]:row.state==='blocked'?[allow]:[allow,block]),remove);
   pane.append(line);
@@ -1913,23 +2019,25 @@ function mount(root,bridge){
  async function loadDevices(){
   clearTimeout(devicesTimer);
   // The first read shows its waiting seconds in both lists; later reads keep what they show.
-  const stops=devicesView?[]:[devices.wait(waitingWords),sharing.wait(waitingWords)];
+  const regular=!!devicesView,words=lang,stops=regular?[]:[devices.wait(waitingWords),sharing.wait(waitingWords)];
   try{
-   const view=await call('mas_devices',{language:lang});if(disposed)return;
-   const mark=JSON.stringify(view);
-   if(mark!==devicesShown){devicesShown=mark;renderDevices(view);}
-  }catch(error){if(!disposed){devices.note(error.message,true);sharing.note(error.message,true);devicesShown='';}}
+   const view=await call('mas_devices',{language:words},regular);if(disposed)return;
+   const mark=JSON.stringify(view),reworded=!!devicesIn&&devicesIn!==words;devicesIn=words;devicesError='';
+   // The same view in the page's new language: Plaza isn't asked again for the agents shown with it.
+   if(mark!==devicesShown){devicesShown=mark;retelling=reworded;if(reworded&&agentsHeld)agentsHeld.keep();try{renderDevices(view);}finally{retelling=false;}}
+  }catch(error){if(!disposed){devicesError=error.message;noteDevices();devicesShown='';}}
   finally{for(const stop of stops)stop();}
   // New requests show while the tab is open.
   if(!disposed&&tab!=='components')devicesTimer=setTimeout(loadDevices,5000);
  }
+ const noteDevices=()=>{devices.note(errorText(devicesError),true);sharing.note(errorText(devicesError),true);};
  async function decide(operation,parameters){
   say('');plazaShown='';
   // The controls wait while the manager decides; the lists' filters stay usable.
   for(const scope of [devices.panes.detail,sharing.panes.detail,devicesTop,sharingTop])
    for(const node of scope.querySelectorAll?.('button,input,select')||[])node.disabled=true;
-  try{const view=await call(operation,parameters);devicesShown=JSON.stringify(view);renderDevices(view);}
-  catch(error){say(spoken(error.message));devicesShown='';await loadDevices();}
+  try{const view=await call(operation,parameters);devicesShown=JSON.stringify(view);devicesError='';renderDevices(view);}
+  catch(error){say(()=>spoken(error.message));devicesShown='';await loadDevices();}
   finally{devices.redraw();sharing.redraw();}
  }
  /** What a paired device is here: Member (devices.py role_label). */
@@ -2001,8 +2109,8 @@ function mount(root,bridge){
   box.onchange=()=>{
    if(box.checked){decide('mas_plaza_connect',{site});return;}
    box.checked=true;
-   confirmBox(t('Leave {0}? This computer\'s approval there is forgotten.',site),
-    [button('Leave',()=>{closeDialog();decide('mas_plaza_disconnect',{site});},'mm-danger'),button('Cancel',closeDialog)]);
+   confirmBox(()=>[t('Leave {0}? This computer\'s approval there is forgotten.',site),
+    [button('Leave',()=>{closeDialog();decide('mas_plaza_disconnect',{site});},'mm-danger'),button('Cancel',closeDialog)]]);
   };
   const state=el('div','mm-share-row');row.append(line,state);
   if(!link){state.append(el('small','mm-note',t('Not linked')));return row;}
@@ -2024,12 +2132,15 @@ function mount(root,bridge){
  /** Share through Plaza's top: sharing with paired devices, then this computer's name and its Plazas. */
  function drawSharingTop(view){sharingTop.replaceChildren(shareRow(view),plazaRow(view.plaza));}
  function renderDevices(view){
+  drawDevices(view);
+  if(tab==='sharing'&&sharingMode==='relay'&&!relayView&&relaySites().length)loadRelay();
+ }
+ function drawDevices(view){
   devicesView=view;
   devicesTop.replaceChildren(shareRow(view,true));drawSharingTop(view);
   devices.update([...(view.requests||[]).map(request=>({...request,request:true})),...(view.devices||[])]);
   const nameOf=id=>(rows.find(row=>row.id===id)||{}).name||id;
   sharing.update((view.components||[]).map(item=>({...item,name:nameOf(item.component)})));
-  if(tab==='sharing'&&sharingMode==='relay'&&!relayView&&relaySites().length)loadRelay();
  }
  /** A pairing request (its code to compare, Approve and Deny), or a paired device (what it told about itself, when it
   * paired and was last seen and how it came, Member, Rename, Revoke, and the components it may use). The open version
@@ -2078,7 +2189,7 @@ function mount(root,bridge){
     {label:t('Address'),value:row.last_via==='network'&&row.last_address||''},
     {label:t('Alert pushes'),value:t(row.push?'On, from this device':'Off')}]},
    {label:t('Can use'),fields:[{label:t('Can use'),markup:shared.length?kit.readableMarkup(shared):e(t('No component is shared.'))}]}],{locale:context.locale});
-  const revoke=button('Revoke',()=>confirmBox(t('Revoke {0}?',row.name),[button('Revoke',()=>{closeDialog();decide('mas_device_revoke',{device:row.device});},'mm-danger'),button('Cancel',closeDialog)]),'mm-danger');
+  const revoke=button('Revoke',()=>confirmBox(()=>[t('Revoke {0}?',row.name),[button('Revoke',()=>{closeDialog();decide('mas_device_revoke',{device:row.device});},'mm-danger'),button('Cancel',closeDialog)]]),'mm-danger');
   line.append(button('Rename',()=>renameDevice(row)),revoke);
   pane.append(fields);
   if(row.platform==='Retis MAS Manager')pane.append(filesSection(row));
@@ -2118,22 +2229,26 @@ function mount(root,bridge){
   }
   return box;
  }
- /** The owner's own name for a paired device, in a popup: the list redraws the detail while the device is in use. */
- function renameDevice(row){
-  const input=el('input');input.type='text';input.maxLength=80;input.value=row.name||'';input.setAttribute('aria-label',t('Name'));
+ /** The owner's own name for a paired device, in a popup: the list redraws the detail while the device is in use.
+  * `was`: what the popup held, opened again for the page's new language. */
+ function renameDevice(row,was=null){
+  const input=el('input');input.type='text';input.maxLength=80;input.value=was?was.name:row.name||'';input.setAttribute('aria-label',t('Name'));
   const label=el('label','mm-field');label.append(el('span',null,t('Name')),input);
-  const problem=el('p','mm-error');problem.hidden=true;
+  const problem=el('p','mm-error',t('Give a name.'));problem.hidden=!(was&&was.empty);
   const save=button('Save',()=>{
    const name=input.value.trim();
-   if(!name){problem.textContent=t('Give a name.');problem.hidden=false;return;}
+   if(!name){problem.hidden=false;return;}
    closeModal();if(name!==row.name)decide('mas_device_rename',{device:row.device,name});
   },'mm-primary');
   input.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();save.click();}};
-  openModal(t('Rename {0}',row.name),[label,el('small','mm-note',t('A name you will recognise, such as Kitchen iPad.')),problem],[save,button('Cancel',closeModal)]);
-  input.focus();input.select();
+  openModal(t('Rename {0}',row.name),[label,el('small','mm-note',t('A name you will recognise, such as Kitchen iPad.')),problem],[save,button('Cancel',closeModal)],
+   {again:()=>renameDevice(row,{name:input.value,empty:!problem.hidden})});
+  input.focus();if(!was)input.select();
  }
  /** A component's Share switch (every paired device uses all of it) and its Plaza switch. */
  function drawShared(row,pane){
+  // The agents this component's detail read from Plaza, when it is drawn again only for the page's language.
+  const read=retelling?agentsHeld:null;agentsHeld=null;
   pane.append(el('h3',null,row.name));
   const label=el('label','mm-share'),box=el('input');box.type='checkbox';box.checked=!!row.shared;
   box.onchange=()=>decide('mas_component_share',{component:row.component,on:box.checked});
@@ -2148,7 +2263,7 @@ function mount(root,bridge){
    // What it runs for itself that Plaza knows as its child agents, such as a coding consultant's apps (child_agents.py).
    if(row.on_plaza&&(row.children||[]).length)pane.append(el('p','mm-note',t('Its own agents: {0}',row.children.join(', '))));
   }
-  if(row.on_plaza&&relaySites().length)pane.append(plazaAgents(row));
+  if(row.on_plaza&&relaySites().length)pane.append(plazaAgents(row,read));
  }
  /** The Plaza agents the owner lets use this component (B1, Alvin, 2026-12-11), such as the site's Order Processor
   * sending orders to Local Virtual Venue: one role of the owner's on Plaza per component, which the Manager makes and
@@ -2158,34 +2273,37 @@ function mount(root,bridge){
   * Plaza is (Alvin, 2026-12-14: "local agent should be treated as the same as agents on plaza"): a find asks every
   * linked Plaza, the agents found are grouped under their Plaza (pickers choose the place first), and each agent is let
   * in on the Plaza it was found on. Each answer, and each error, shows beside the find box. */
- function plazaAgents(row){
+ function plazaAgents(row,was=null){
   const sites=relaySites(),several=sites.length>1,box=el('div','mm-connection'),head=el('div','mm-share-row'),list=el('div','mm-agents');
   const waiting=el('small','mm-note'),findRow=el('div','mm-share-row'),pickRow=el('div','mm-share-row'),answer=el('p','mm-note');
   waiting.hidden=true;pickRow.hidden=true;answer.hidden=true;
   head.append(el('strong',null,t('Agents on Plaza')),waiting);
   const text=el('input');text.type='search';text.setAttribute('aria-label',t('Agent name'));text.placeholder=t('Agent name');
   const pick=el('select');pick.setAttribute('aria-label',t('Found agents'));
-  let found=[];const admitted=new Map(sites.map(site=>[site,[]]));
-  const letIn=button(t('Let it use {0}',row.name),()=>{const item=found[Number(pick.value)];if(item)change(item.site,item.agent,true);});
+  // What this part shows: the agents let in on each Plaza and those found, with what is typed and chosen, and the line said last.
+  const again=!!was&&was.component===row.component&&was.sites.join()===sites.join();
+  const held=agentsHeld=again?was:{component:row.component,sites,admitted:new Map(sites.map(site=>[site,[]])),found:[],text:'',pick:'',told:()=>[]};
+  held.keep=()=>{try{held.text=text.value;held.pick=pick.value;}catch{}};
+  const letIn=button(t('Let it use {0}',row.name),()=>{const item=held.found[Number(pick.value)];if(item)change(item.site,item.agent,true);});
   findRow.append(text,button('Find',()=>find()));pickRow.append(pick,letIn);
   text.onkeydown=event=>{if(event.key==='Enter')find();};
   box.append(head,list,findRow,answer,pickRow,el('p','mm-note',t('An agent you let in also asks under Devices on Plaza at its first call: allow it there.')));
   const place=site=>String(site||'').replace(/^https?:\/\//,'').replace(/\/+$/,'');
-  const tell=lines=>{const words=lines.filter(Boolean).join(' ');answer.textContent=words;answer.hidden=!words;};
+  const tell=told=>{held.told=told;const words=told().filter(Boolean).join(' ');answer.textContent=words;answer.hidden=!words;};
   // Each query counts its seconds where its answer goes (setTimeout: the confined frame offers no setInterval). One
   // call per Plaza, side by side; a Plaza that fails names itself and leaves the others' answers.
   const run=async(words,operation,parameters,on=sites)=>{
    const started=Date.now();let timer=0;
    const tick=()=>{waiting.textContent=t(words,Math.floor((Date.now()-started)/1000));timer=setTimeout(tick,1000);};
    for(const node of box.querySelectorAll?.('button,input,select')||[])node.disabled=true;
-   waiting.hidden=false;tick();tell([]);
+   waiting.hidden=false;tick();tell(()=>[]);
    try{return await Promise.all(on.map(site=>call(operation,{site,...parameters}).then(view=>({site,view}),error=>({site,error}))));}
    finally{clearTimeout(timer);waiting.hidden=true;for(const node of box.querySelectorAll?.('button,input,select')||[])node.disabled=false;}
   };
   const failed=answers=>answers.filter(item=>item.error).map(item=>several?t('{0}: {1}',place(item.site),spoken(item.error.message)):spoken(item.error.message));
-  const keep=answers=>{for(const {site,view} of answers)if(view)admitted.set(site,(view.agents||[]).filter(item=>item.component===row.component));};
+  const keep=answers=>{for(const {site,view} of answers)if(view)held.admitted.set(site,(view.agents||[]).filter(item=>item.component===row.component));};
   const draw=()=>{
-   const mine=sites.flatMap(site=>(admitted.get(site)||[]).map(item=>({...item,site})));
+   const mine=sites.flatMap(site=>(held.admitted.get(site)||[]).map(item=>({...item,site})));
    // list-detail: none, the agents let in are part of the chosen component's detail, as its permission groups are
    list.replaceChildren(...(mine.length?mine.map(item=>{
     const line=el('div','mm-share-row');
@@ -2196,31 +2314,35 @@ function mount(root,bridge){
   };
   async function find(){
    const words=String(text.value||'').trim();
-   if(words.length<2){tell([t('Type at least two letters of its name.')]);return;}
+   if(words.length<2){tell(()=>[t('Type at least two letters of its name.')]);return;}
    const answers=await run('Finding… {0} s','mas_relay_agent_find',{text:words});
-   found=answers.flatMap(({site,view})=>(view&&view.agents||[]).map(item=>({...item,site})));
-   const option=(item,index)=>{const node=el('option',null,item.type?item.name+' · '+item.type:item.name);node.value=String(index);return node;};
+   held.found=answers.flatMap(({site,view})=>(view&&view.agents||[]).map(item=>({...item,site})));
+   drawFound();
+   const none=!held.found.length;tell(()=>[...(none?[t('No agent on Plaza matches.')]:[]),...failed(answers)]);
+  }
+  function drawFound(){
+   const found=held.found,option=(item,index)=>{const node=el('option',null,item.type?item.name+' · '+item.type:item.name);node.value=String(index);return node;};
    pick.replaceChildren(...(several?sites.map(site=>{
     const rows=found.map((item,index)=>[item,index]).filter(([item])=>item.site===site);
     if(!rows.length)return null;
     const group=el('optgroup');group.setAttribute('label',place(site));group.label=place(site);
     group.append(...rows.map(([item,index])=>option(item,index)));return group;}).filter(Boolean):found.map(option)));
    pick.value=found.length?'0':'';pickRow.hidden=!found.length;
-   tell([...(found.length?[]:[t('No agent on Plaza matches.')]),...failed(answers)]);
   }
   async function change(site,agent,on){
    const answers=await run('Saving… {0} s','mas_relay_agent',{component:row.component,agent,on},[site]);
-   keep(answers);draw();tell(failed(answers));
-   if(on&&!answers[0].error){pickRow.hidden=true;text.value='';found=[];}
+   keep(answers);draw();tell(()=>failed(answers));
+   if(on&&!answers[0].error){pickRow.hidden=true;text.value='';held.found=[];}
   }
-  run('Loading… {0} s','mas_relay_agents',{}).then(answers=>{keep(answers);draw();tell(failed(answers));});
+  if(again){text.value=held.text;draw();drawFound();if(held.found.length&&held.pick)pick.value=held.pick;tell(held.told);}
+  else run('Loading… {0} s','mas_relay_agents',{}).then(answers=>{keep(answers);draw();tell(()=>failed(answers));});
   return box;
  }
  /** The one-time note after the update to the open version, with a link to the Devices tab; OK closes it for good. */
- function renderNotice(notice){
+ function renderNotice(notice,again=false){
   if(notice!=='open-version'){noticeBox.hidden=true;noticeBox.replaceChildren();return;}
-  if(!noticeBox.hidden)return;
-  const seen=async()=>{noticeBox.hidden=true;try{await call('mas_notice_seen',{});}catch(error){say(spoken(error.message));}};
+  if(!noticeBox.hidden&&!again)return;
+  const seen=async()=>{noticeBox.hidden=true;try{await call('mas_notice_seen',{});}catch(error){say(()=>spoken(error.message));}};
   const text='Paired devices no longer have roles. Each one now uses all of every component you share, and starting, stopping, logs and settings happen only on this computer.';
   noticeBox.replaceChildren(el('span',null,t(text)),
    button('Show devices',()=>showTab('devices')),button('OK',seen,'mm-primary'));
@@ -2376,7 +2498,7 @@ function mount(root,bridge){
    const before=Object.fromEntries((now.settings||[]).filter(field=>field.type!=='secret').map(field=>[field.id,field.value]));
    try{await call('mas_settings',{component:now.id,values:{...before,[FORUM_SESSIONS]:value}});}
    catch(error){throw Error(refusal(error.message,now,en));}
-   say(t('Settings saved'));
+   say(()=>t('Settings saved'));
    await load();
    return running;
   }
@@ -2423,7 +2545,7 @@ function mount(root,bridge){
     const before=Object.fromEntries((row.settings||[]).filter(field=>field.type!=='secret').map(field=>[field.id,field.value]));
     try{await call('mas_settings',{component:row.id,values:{...before,...values}});}
     catch(error){throw Error(refusal(error.message,row,en));}
-    say(t('Settings saved'));
+    say(()=>t('Settings saved'));
     await load();
     // Undo: set_settings again with the values before, the component named as its row names it (by its id when that
     // name is shared or too long for the input).
@@ -2436,7 +2558,7 @@ function mount(root,bridge){
    async check_updates(){
     await fresh();
     const list=latest.parts_list||{};
-    if(list.configured===false)throw Error(en('Component updates come with new Retis Terminal versions.')+' There is nothing to check.');
+    if(list.configured===false)throw Error(en('Component updates come with new versions of this app.')+' There is nothing to check.');
     if(latest.device&&!latest.device.install)throw Error('Only that computer checks for updates: installs happen on it.');
     const failure=await checkUpdates();
     if(disposed)throw Error('The view is closed.');
@@ -2577,12 +2699,80 @@ function mount(root,bridge){
    },
   };
  }
+ // The Components list's own AI actions: find components by words and sort them, or open one (release.py, list_detail.ai_actions).
+ const handleList=()=>{if(typeof bridge.actions?.handle==='function')components.handleActions(bridge.actions,{find:'find_components',open:'open_components'});};
  // An older host has no `actions`: the page works as before.
- if(typeof bridge.actions?.handle==='function'){const handlers=aiActions();for(const name of AI_ACTION_IDS)bridge.actions.handle(name,handlers[name]);
-  // The Components list's own: find components by words and sort them, or open one (release.py, list_detail.ai_actions).
-  components.handleActions(bridge.actions,{find:'find_components',open:'open_components'});}
+ if(typeof bridge.actions?.handle==='function'){const handlers=aiActions();for(const name of AI_ACTION_IDS)bridge.actions.handle(name,handlers[name]);}
+ handleList();
+
+ // --- the Terminal's language, while the page is open -----------------------------------------------------------------
+ /** The words the bar and the tabs keep on the page: said when it opens, and again in another language. */
+ function relabel(){
+  for(const [node,label] of [[saveName,'Save'],[cancelName,'Cancel'],[nameButton,'Set name'],[help,'How to use'],[report,'Problem report'],
+   [ownDevicesMode,'Devices'],[componentsMode,'Components']])node.textContent=t(label);
+  for(const [node,kind,label] of [[check,'update','Check for updates'],[componentsTab,'cube','Components'],[devicesTab,'devices','Local devices'],
+   [sharingTab,'share','Share through Plaza']])node.replaceChildren(icon(kind),t(label));
+  nameIcon(more,'more',t('More'));nameIcon(refresh,'restart',t('Refresh'));for(const [node,id] of guides)nameIcon(node,'info',guideName(id));
+  titleName.textContent=t('Retis MAS Manager');managerVersion.title=t('The version of this MAS Manager');
+  nameField.setAttribute('aria-label',t('MAS Manager name'));if(!nameForm.hidden)nameField.placeholder=(latest&&latest.manager||{}).default||t('MAS Manager name');
+  nameButton.title=t('Name this MAS Manager, so this computer\'s Terminals tell it from another MAS Manager here.');
+  computersNote.textContent=t('Your other computers\' Managers, on this network or through Plaza. Paired, their coding consultants and this computer\'s can talk.');
+  if(!latest)host.textContent=t('This computer');
+  if(!savedLine.hidden)tellSaved();
+  tellModes();
+ }
+ // The field being typed in: from its first input to its change, or until it is left.
+ let typed=null,coming=null;
+ const leftField=()=>{const field=typed;typed=null;try{field?.removeEventListener('blur',leftField);}catch{}};
+ const heard={input:({target})=>{if(target===typed)return;leftField();typed=target;target.addEventListener('blur',leftField);},change:leftField};
+ if(typeof root.addEventListener==='function')for(const [type,hear] of Object.entries(heard))root.addEventListener(type,hear);
+ const typing=()=>{try{return !!typed&&typed.isConnected&&typed.value!=='';}catch{return false;}};
+ /** Tells the page in the Terminal's language, once it waits for no answer, nothing is being typed and no popup has been
+  * begun; until then it looks again each second. A locale with the same words changes nothing. */
+ function follow(){
+  clearTimeout(coming);coming=null;
+  if(disposed||(language(now.locale)===lang&&!renamed))return;
+  if(asking||typing()||(modalNow&&modalNow.holds&&modalNow.holds())){coming=setTimeout(follow,1000);return;}
+  retell();
+ }
+ // Where everything that scrolls inside the page is scrolled to, put back once the same parts are drawn again.
+ const SCROLLS=['.ld-rows','.ld-detail','.ld-secondary-body','.mm-logs pre','.mm-modal-body','.mm-section','.mm-browser-list','.mm-ask-box'];
+ const scrolled=()=>SCROLLS.map(selector=>[...root.querySelectorAll(selector)].map(node=>[node.scrollTop,node.scrollLeft]));
+ const scrollBack=places=>SCROLLS.forEach((selector,at)=>{
+  const nodes=[...root.querySelectorAll(selector)];if(nodes.length!==places[at].length)return;
+  nodes.forEach((node,index)=>{const [top,left]=places[at][index];if(top)node.scrollTop=top;if(left)node.scrollLeft=left;});
+ });
+ /** Draws the page's words again from what it holds: the status, the lists with their choices, filters and folds, the open
+  * log, question and popup. Nothing is read again; the components' own names come with the next regular status. */
+ function retell(){
+  const places=scrolled(),top=root.scrollTop,popup=modalNow,panel=chosen&&chosen.shown?{id:chosen.id,make:chosen.shown}:null;
+  if(agentsHeld)agentsHeld.keep();
+  context=now;lang=language(context.locale);renamed=false;retelling=true;
+  try{
+   wordWaiting();relabel();presentTitle();
+   const [inComponents,inDevices,inSharing,inRelay,inComputers]=[components,devices,sharing,relay,computers].map(list=>{const was=list.state();list.dispose();return was;});
+   components=mountComponents(inComponents);devices=mountDevices(inDevices);sharing=mountSharing(inSharing);relay=mountRelay(inRelay);computers=mountComputers(inComputers);
+   handleList();
+   // Why a read failed, over the lists it fills. One never read yet has no empty line under that, as when the read failed:
+   // it waits until its kept places are in, which would draw one.
+   const explain=(lists,read,note)=>{if(read){note();return;}for(const list of lists)list.wait(waitingWords);Promise.resolve().then(note);};
+   if(latest){tellStatus(latest);render(rows);renderEvents();}else if(statusError)explain([components],false,()=>components.note(errorText(statusError),true));
+   if(panel&&chosen&&chosen.id===panel.id)showPanel(panel.make);
+   plazaShown='';if(devicesView)drawDevices(devicesView);if(devicesError)explain([devices,sharing],!!devicesView,noteDevices);
+   if(computersRows)computers.update(computersRows);if(computersError)explain([computers],!!computersRows,()=>computers.note(spoken(computersError),true));
+   if(relayRows)relay.update(relayRows);if(relayNote)explain([relay],!!relayRows,()=>noteRelay(relayNote.words,relayNote.bad));
+   if(relayTopShown){relayTopShown='';drawRelayTop();}
+   if(!noticeBox.hidden)renderNotice('open-version',true);
+   if(asks)confirmBox(asks);
+   if(popup)popup.again();
+   say(saidNow,statusNote);
+  }finally{retelling=false;}
+  scrollBack(places);root.scrollTop=top;
+ }
+ relabel();settle=follow;
  load();
- return ()=>{disposed=true;clearTimeout(timer);clearTimeout(devicesTimer);clearTimeout(relayTimer);clearTimeout(computersTimer);document.removeEventListener('phemacast:context',onContext);
+ return ()=>{disposed=true;clearTimeout(timer);clearTimeout(devicesTimer);clearTimeout(relayTimer);clearTimeout(computersTimer);clearTimeout(coming);document.removeEventListener('phemacast:context',onContext);
+  leftField();if(typeof root.removeEventListener==='function')for(const [type,hear] of Object.entries(heard))root.removeEventListener(type,hear);
   for(const list of [components,devices,sharing,relay,computers])list.dispose();root.replaceChildren();};
 }
 

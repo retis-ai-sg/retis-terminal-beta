@@ -10,11 +10,7 @@
 
    <img src="../images/mac-2-drag.png" width="540" alt="安裝檔的視窗：把 Retis Terminal 拖到 Applications">
 
-3. 打開 **應用程式** 資料夾，雙擊 **Retis Terminal**。測試版還沒有 Apple 簽章，第一次開啟時 macOS 會說無法驗證開發者：按 **完成**（不要按藍色的 **丟到垃圾桶**），到 **系統設定 → 隱私權與安全性**，往下捲動到「安全性」，在「已阻擋「Retis Terminal」以保護你的 Mac」旁按 **強制打開**（或 **仍要打開**），再按 **打開**。只有第一次需要。
-
-   <img src="../images/mac-3-blocked.en.png" width="260" alt="macOS 說未打開 Retis Terminal，按左邊的按鈕（完成）"> <img src="../images/mac-3-privacy.zh-TW.png" width="499" alt="隱私權與安全性的「安全性」：已阻擋 Retis Terminal，按「強制打開」">
-
-   左圖是英文版 macOS 的畫面，中文版的按鈕是 **完成** 與 **丟到垃圾桶**。
+3. 打開 **應用程式** 資料夾，雙擊 **Retis Terminal**。這個程式由 Retis AI Pte Ltd 簽章，並通過 Apple 檢查。第一次開啟時，macOS 會說它是從網際網路下載的：按 **打開**。
 
 4. 螢幕上方的選單列會出現 Retis Terminal 圖示，瀏覽器會自動開啟 Retis Terminal。點圖示可以看到 Retis Terminal 的版本，以及 **開啟**、**檢查更新** 與 **結束**。接著看 [第一次使用](first-run.md)。
 

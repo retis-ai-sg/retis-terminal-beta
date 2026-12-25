@@ -1,17 +1,19 @@
 """Remote use of this Terminal's MCP tools: AI apps outside this computer, through Plaza's front door.
 
 An AI app on this computer connects to `/mcp` (mcp_access.py). One that isn't, such as a hosted assistant, connects to
-the address Plaza gives an account for this Terminal (`https://<site>/mcp/t/<handle>`): Plaza is its sign-in, the person
-allows it on the card in their own Terminal window, and Plaza relays each call through Pipeline
+the site's one address for every account (`https://<site>/mcp`). A code from this Terminal tells Plaza which account and
+Terminal it means: the person presses Connect here, or types the code on Plaza's page, and allows the app there. The app
+then holds a random code of its own, which Plaza translates on each call and relays through Pipeline
 (`docs/spec/remote-mcp.md`). Nothing new listens here: this Terminal dials out.
 
-- It is off until a person turns it on, for their own account, in Terminal settings → AI apps. Off, this Terminal keeps
-  no link and has no address that answers.
+- It is off until a person connects an app, for their own account, in Terminal settings → AI apps. Off, this Terminal
+  keeps no link, and Plaza has nowhere to send a call.
 - `RemoteLink` is one account's link: an agent of that account's own, registered from this installation, that takes no
   inbound connections and serves one thing through its Pipeline attachment, the MCP tools (`remote_access.remote_only`).
-- `RemoteUse` holds the accounts whose remote use is on, their addresses, the apps Plaza says they allowed, and what
-  Plaza asks their windows to allow. Plaza decides who may connect; this Terminal may only refuse more (the switch, a
-  Revoke that Plaza hasn't heard yet), and never adds anyone.
+- `RemoteUse` holds the accounts whose remote use is on, asks Plaza for their codes, and knows the apps Plaza says they
+  allowed, each told to the person once. Plaza decides who may connect; this Terminal may only refuse more (the switch,
+  a Revoke that Plaza hasn't heard yet), and never adds anyone.
+- `OtherNames` keeps the names of the person's computers from those apps.
 - `CallLog` keeps each remote tool call for 30 days: when, which app, tool and window, and how it ended. Never what was
   asked or answered.
 - `refused_reference` is what a remote call may run in a Phema: reads, and operations whose owner says they don't trade.
@@ -38,13 +40,18 @@ RECORD = 'ai-apps'
 KEEP_SECONDS = 30 * 86400  # the log of remote calls (R4)
 MAX_CALLS = 100_000        # for each account; the oldest go first
 SHOWN_CALLS = 200
-# Plaza's waiting sign-in requests are asked for at most this often for each account, however many windows poll.
-REQUESTS_SECONDS = 5
+CONNECT_SECONDS = 20  # how long a person's click waits for this Terminal's link before it says so
+# While a code may still be used, Plaza is asked at most this often which apps the account allows, however many windows
+# poll: that is how a window says that an app was just allowed.
+LOOK_SECONDS = 3
+LOOK_ON_SECONDS = 30  # and this long after the code ended: an Allow at the last moment
 RETRY_SECONDS = (2, 4, 8, 15, 30)
 # A Revoke Plaza confirmed is remembered for as long as an access token given before it could still live.
 REVOKED_SECONDS = remote_access.ACCESS_SECONDS + 300
 APP = re.compile(r'^rapp-[0-9a-f]{24}$')
-ASK = re.compile(r'^ask-[0-9a-f]{32}$')
+KNOWN_APP = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
+ADDRESS = re.compile(r'https?://[^\s/?#@]+/mcp')
+CODE = re.compile(r'[2-9A-Z]{8}')
 TRADING = 'trading'
 EFFECTS = ('writesState', 'externalSend', 'paidExecution', 'startsJob', 'opensStream')
 
@@ -52,9 +59,46 @@ NOT_HERE = "AI apps outside this computer can't use this Terminal: it isn't conn
 NOT_APPROVED = 'This account has not approved this Terminal yet. Choose Request access in Plaza account first.'
 NOT_SIGNED_IN = 'Sign in to Plaza in this window first.'
 NOT_OFFERED = "This Plaza doesn't offer remote use of AI apps yet."
+NOT_CONNECTED = "This Terminal hasn't reached Plaza yet. Try again in a moment."
+NOT_ANSWERING = 'Plaza could not do that now. Try again in a moment.'
+NO_CODE = 'Plaza gave no code. Try again in a moment.'
 NO_TRADING = ("AI apps outside this computer can't trade, paper trading included. The person does that in the Terminal.")
 NO_OPERATION = ("AI apps outside this computer can run a panel only when it reads data or its agent says it doesn't "
                 "trade, and this one doesn't say. The person can run it in the Terminal.")
+
+
+# What Plaza's page says an Allow gives, in this Terminal's own words: Plaza knows no Terminal. `points` without and with
+# points to spend; `more` is folded away there.
+SAYS = {
+    'en': {
+        'lines': ['It can open and arrange your pages and read what they show.'],
+        'points': ("It can't trade, and it can't spend points: 0 a day.", "It can't trade, and it can spend up to {0} points a day."),
+        'more': [
+            'It can click and fill page controls, and take the actions agent views offer AI apps.',
+            'It can change the settings of the windows it works in, such as language and theme.',
+            "It is refused trading, paper trading included, but a page it opens runs as it does for you.",
+            "It can't read keys, approve access, change its points budget, or take an agent view's delete, send or schedule actions.",
+            'One Allow covers every window of this account in this Terminal. Each window sets how many points AI apps may spend '
+            'per day while working there, and spending in all of them counts together.',
+            'You can revoke it at any time in Terminal settings, AI apps.']},
+    'zh-Hant': {
+        'lines': ['它可以開啟和排列你的頁面，並讀取頁面顯示的內容。'],
+        'points': ('它不能交易，也不能使用點數：每天 0 點。', '它不能交易，每天最多可使用 {0} 點。'),
+        'more': [
+            '它可以點按與填寫頁面上的控制項，並執行代理檢視提供給 AI 應用程式的動作。',
+            '它可以變更它所操作視窗的設定，例如語言與主題。',
+            '它不能交易，包括模擬交易；但它開啟的頁面會照你開啟時一樣執行。',
+            '它不能讀取金鑰、核准存取、變更自己的點數預算，也不能執行代理檢視的刪除、傳送或排程動作。',
+            '按一次「允許」，即適用於此帳戶在這個終端的所有視窗。每個視窗各自設定 AI 應用程式每天可使用的點數，所有視窗的花費會合併計算。',
+            '你可以隨時在「終端設定、AI 應用程式」撤銷。']},
+}
+
+
+def says(points: int) -> Dict[str, Dict[str, List[str]]]:
+    """`SAYS` for a window whose AI apps may spend `points` a day."""
+    points = points if type(points) is int and points > 0 else 0
+    return {language: {'lines': [*words['lines'], words['points'][bool(points)].format(f'{points:,}')], 'more': words['more']}
+            for language, words in SAYS.items()}
 
 
 class RemoteLink(PlazaClient):
@@ -220,12 +264,12 @@ class CallLog:
 
 
 class RemoteUse:
-    """Remote use of one Plaza connection of this Terminal: each account's switch, link, address, apps and log.
+    """Remote use of one Plaza connection of this Terminal: each account's switch, link, codes, apps and log.
 
     `make_link(account, app)` builds an account's link; `session(account)` is the account's own session on this
     installation and `proof()` the installation's proof, both as `terminal_connection.py` keeps them; `approved(account)`
-    whether the account may use this Terminal. A person's own acts (Allow, Revoke, Replace) go to Plaza with the session
-    of the window they were made in.
+    whether the account may use this Terminal. A person's own acts (a code, Revoke) go to Plaza with the session of the
+    window they were made in.
     """
 
     def __init__(self, *, store, client, plaza_url, installation, approved, session, proof, make_link, label,
@@ -236,8 +280,9 @@ class RemoteUse:
         self.links: Dict[str, RemoteLink] = {}
         self.tasks: Dict[str, asyncio.Task] = {}
         self.problems: Dict[str, str] = {}
-        self.asked: Dict[str, tuple] = {}
-        self.asking: Dict[str, asyncio.Task] = {}
+        self.expecting: Dict[str, float] = {}   # account -> until when a code it was given may bring an app
+        self.looked: Dict[str, float] = {}      # account -> when Plaza was last asked for its apps meanwhile
+        self.looking: Dict[str, asyncio.Task] = {}
         self.locks: Dict[str, asyncio.Lock] = {}
         self.log = CallLog(store, clock=clock)
         self.app = None      # the MCP app remote calls reach (mcp_access.install sets it)
@@ -276,7 +321,7 @@ class RemoteUse:
         """Why a call with Plaza's verified token is refused here, or None. Every call, so the switch and a Revoke
         take effect at once, whatever Plaza has heard."""
         if claims.get('account') != account or claims.get('installation') != self.installation:
-            return "This address isn't this account's."
+            return "This call isn't for this account's Terminal."
         record = self.record(account)
         if record.get('on') is not True:
             return 'Remote use of this Terminal is off.'
@@ -321,7 +366,7 @@ class RemoteUse:
     async def disconnect(self, account, *, forget):
         link, task = self.links.pop(account, None), self.tasks.pop(account, None)
         self.problems.pop(account, None)
-        self.asked.pop(account, None)
+        self.expecting.pop(account, None)
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -335,8 +380,8 @@ class RemoteUse:
             await link.stop()
 
     async def keep_address(self, account, link):
-        """Ask Plaza for the account's address once its link is registered, and again when the link has a new id. The
-        same address is answered for as long as the person doesn't replace it."""
+        """Tell Plaza which agent serves this account's calls once its link is registered, and again when the link has a
+        new id. Plaza answers with the site's one address for AI apps."""
         failures, told = 0, None
         while True:
             if not link.registered:
@@ -358,14 +403,17 @@ class RemoteUse:
                 await asyncio.sleep(RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)])
                 failures += 1
 
-    async def ask_address(self, account, link, token, *, replace=False):
-        body = await self.plaza('handle', token, {'label': self.label(account), 'replace': replace},
+    async def ask_address(self, account, link, token):
+        # `codes`: this Terminal connects apps with codes. A Plaza from before them gave each account an address to copy.
+        body = await self.plaza('handle', token, {'label': self.label(account), 'codes': True},
                                 {'X-Agent-Token': link.plaza_token or ''})
         handle, address = body.get('handle'), body.get('address')
+        if body.get('codes') is not True:
+            raise HTTPException(409, NOT_OFFERED)
         if not isinstance(handle, str) or not remote_access.HANDLE.fullmatch(handle) or not isinstance(address, str) \
-                or not address.endswith('/mcp/t/' + handle):
+                or not ADDRESS.fullmatch(address):
             raise ValueError('Plaza gave no address.')
-        self.save(account, handle=handle, address=address, agent=link.agent_id, **({'apps': {}, 'revoked': {}} if replace else {}))
+        self.save(account, handle=handle, address=address, agent=link.agent_id)
 
     async def plaza(self, path, token, body=None, headers=None):
         """One call to Plaza's front door for `token`'s account, with this installation's proof."""
@@ -383,10 +431,9 @@ class RemoteUse:
         value = value if isinstance(value, dict) else {}
         if not response.is_success:
             detail = value.get('detail')
-            if response.status_code in (404, 405) and path in ('handle', 'apps', 'requests'):
+            if response.status_code in (404, 405) and path in ('handle', 'apps', 'codes'):
                 detail = NOT_OFFERED  # a Plaza from before the front door
-            raise HTTPException(response.status_code, detail if isinstance(detail, str) and detail else
-                                'Plaza could not do that now. Try again in a moment.')
+            raise HTTPException(response.status_code, detail if isinstance(detail, str) and detail else NOT_ANSWERING)
         return value
 
     # --- what the person does in Settings → AI apps --------------------------------------------------------------------
@@ -406,36 +453,61 @@ class RemoteUse:
             self.save(account, on=True)
             await self.connect(account)
 
-    async def replace(self, account, token):
-        """A new address; the old one stops and every app allowed on it must be allowed again."""
-        async with self.lock(account):
-            link = self.links.get(account)
-            if link is None or not link.registered:
-                raise HTTPException(409, 'The address can be replaced once this Terminal is connected.')
-            await self.ask_address(account, link, token, replace=True)
-            self.asked.pop(account, None)
+    async def code(self, account, token, *, app='', points=0):
+        """A new code that connects an AI app to this account's windows, in place of the last one: for an app Plaza can
+        open (`app`), the page to open now; else a code to type on Plaza's page, and the address to give the app. Use from
+        outside is turned on first where it is off: the person's own click asked for it."""
+        if not self.on(account):
+            await self.switch(account, True)
+        deadline = time.monotonic() + CONNECT_SECONDS
+        while not self.state(account)['connected']:
+            if time.monotonic() > deadline or not self.on(account):
+                raise HTTPException(503, self.problems.get(account) or NOT_CONNECTED)
+            await asyncio.sleep(0.2)
+        value = await self.plaza('codes', token, {**({'app': app} if app else {}), 'says': says(points)})
+        address, code, page = self.record(account)['address'], value.get('code'), value.get('open')
+        seconds = value.get('expires_in')
+        if type(seconds) is not int or not 0 < seconds <= 3600:
+            raise HTTPException(502, NO_CODE)
+        if app:  # the person's browser goes there, so only to this site's own page
+            if not isinstance(page, str) or not re.fullmatch(re.escape(address) + r'/oauth/start#[A-Za-z0-9_-]{20,100}', page):
+                raise HTTPException(502, NO_CODE)
+            answer = {'open': page}
+        else:
+            if not isinstance(code, str) or not CODE.fullmatch(code):
+                raise HTTPException(502, NO_CODE)
+            answer = {'code': code[:4] + '-' + code[4:], 'address': address}
+        self.expecting[account] = time.monotonic() + seconds + LOOK_ON_SECONDS
+        return {**answer, 'expiresIn': seconds}
 
     def state(self, account):
-        """What the panel shows: the switch, the address, and whether calls reach this Terminal now."""
+        """What the panel shows: the switch, and whether calls reach this Terminal now."""
         record, link = self.record(account), self.links.get(account)
         on = record.get('on') is True
         reason = None if on else self.unavailable(account)
-        # Plaza relays to the agent it gave the address for: a link registered anew is told to it first.
+        # Plaza relays to the agent it was told of: a link registered anew is told to it first.
         connected = bool(on and link is not None and link.attached and record.get('handle')
                          and record.get('agent') == link.agent_id)
         return {'available': reason is None, 'on': on, 'connected': connected,
                 **({'used': True} if self.log.any(account) else {}),
                 **({'reason': reason} if reason else {}),
-                **({'address': record['address']} if on and record.get('address') else {}),
                 **({'problem': self.problems[account]} if on and not connected and self.problems.get(account) else {})}
 
     # --- apps -------------------------------------------------------------------------------------------------------------
-    def keep_names(self, account, rows):
-        names = {row['id']: str(row.get('client_name') or '')[:80] for row in rows
-                 if isinstance(row, dict) and APP.fullmatch(str(row.get('id') or ''))}
+    def keep_apps(self, account, rows):
+        """Remember the apps' names, and those the person hasn't been told of since their last Allow: allowing one again
+        gives it a new time. One that Plaza no longer lists needs no telling."""
         record = self.record(account)
-        if names and {**(record.get('apps') or {}), **names} != (record.get('apps') or {}):
-            self.save(account, apps={**(record.get('apps') or {}), **names})
+        names, told, new = dict(record.get('apps') or {}), dict(record.get('told') or {}), dict(record.get('new') or {})
+        for row in rows:
+            names[row['id']] = str(row.get('client_name') or '')[:80]
+            if told.get(row['id']) != row.get('created'):
+                told[row['id']] = row.get('created')
+                new[row['id']] = {'clientName': names[row['id']] or 'An AI app', 'redirect': str(row.get('redirect') or '')[:200]}
+        listed = {row['id'] for row in rows} - set(record.get('revoked') or {})
+        kept = {'apps': names, 'told': told, 'new': {app: said for app, said in new.items() if app in listed}}
+        if any(kept[part] != (record.get(part) or {}) for part in kept):
+            self.save(account, **kept)
 
     def app_name(self, account, app) -> str:
         return (self.record(account).get('apps') or {}).get(app) or 'An AI app'
@@ -448,18 +520,24 @@ class RemoteUse:
         return self.app_name(account, app)
 
     async def apps(self, account, token):
-        """The apps this account allowed from outside, as Plaza keeps them, without those revoked here."""
-        for app, told in list((self.record(account).get('revoked') or {}).items()):
-            if not told:  # a Revoke Plaza couldn't be told: tell it now
-                with contextlib.suppress(HTTPException, httpx.HTTPError):
-                    await self.tell_revoked(account, token, app)
+        """The apps this account allowed from outside, as Plaza keeps them, without those revoked here, and the known
+        apps its site can open for the person (`connects`)."""
         value = await self.plaza('apps', token)
         rows = [row for row in value.get('apps') or [] if isinstance(row, dict) and APP.fullmatch(str(row.get('id') or ''))]
-        self.keep_names(account, rows)
+        record, created = self.record(account), {row['id']: row.get('created') for row in rows}
+        for app in [app for app, heard in (record.get('revoked') or {}).items() if not heard]:
+            if app in created and created[app] != (record.get('told') or {}).get(app):  # allowed again since that Revoke
+                self.save(account, revoked={k: v for k, v in (self.record(account).get('revoked') or {}).items() if k != app})
+                continue
+            with contextlib.suppress(HTTPException, httpx.HTTPError):  # a Revoke Plaza couldn't be told: tell it now
+                await self.tell_revoked(account, token, app)
+        self.keep_apps(account, rows)
         revoked = self.record(account).get('revoked') or {}
-        return [{'id': row['id'], 'clientName': str(row.get('client_name') or 'An AI app')[:80],
-                 'redirect': str(row.get('redirect') or '')[:200], 'created': row.get('created'), 'lastUsed': row.get('last_used')}
-                for row in rows if row['id'] not in revoked]
+        return {'apps': [{'id': row['id'], 'clientName': str(row.get('client_name') or 'An AI app')[:80],
+                          'redirect': str(row.get('redirect') or '')[:200], 'created': row.get('created'), 'lastUsed': row.get('last_used')}
+                         for row in rows if row['id'] not in revoked],
+                'connects': [{'id': row['id'], 'name': str(row.get('name') or '')[:40]} for row in value.get('connects') or []
+                             if isinstance(row, dict) and KNOWN_APP.fullmatch(str(row.get('id') or '')) and row.get('name')][:4]}
 
     async def tell_revoked(self, account, token, app):
         try:
@@ -475,6 +553,7 @@ class RemoteUse:
         """Refuse the app here at once, then tell Plaza; False when Plaza will be told later."""
         if not APP.fullmatch(app):
             raise HTTPException(404, 'No such AI app for this account.')
+        self.told(account, app)
         self.save(account, revoked={**(self.record(account).get('revoked') or {}), app: 0})
         try:
             await self.tell_revoked(account, token, app)
@@ -482,43 +561,126 @@ class RemoteUse:
             return False
         return True
 
-    # --- sign-in requests waiting for an Allow ------------------------------------------------------------------------------
-    async def requests(self, account, token) -> List[dict]:
-        """Plaza's sign-in requests for this account's address: nothing is asked while remote use is off."""
-        link = self.links.get(account)
-        if link is None or not self.handles(account):
-            return []
-        kept = self.asked.get(account)
-        if kept and time.monotonic() - kept[0] < REQUESTS_SECONDS:
-            return kept[1]
-        task = self.asking.get(account)
-        if task is None or task.done():  # one question for all of the account's windows
-            task = self.asking[account] = asyncio.create_task(self._ask_requests(account, token))
-        return await asyncio.shield(task)
+    # --- telling the person that an app was allowed ------------------------------------------------------------------------
+    async def allowed(self, account, token) -> List[dict]:
+        """The apps allowed since this account's windows last said so, each until the person answers its card. Plaza is
+        asked only while a code this Terminal was given may still bring one, and no window waits for it: what it says
+        shows at the next check, 3 seconds later."""
+        if time.monotonic() < self.expecting.get(account, 0) and time.monotonic() - self.looked.get(account, -1e9) >= LOOK_SECONDS:
+            task = self.looking.get(account)
+            if task is None or task.done():  # one question for all of the account's windows
+                self.looking[account] = asyncio.create_task(self._look(account, token))
+        return [{'id': app, **said} for app, said in (self.record(account).get('new') or {}).items()]
 
-    async def _ask_requests(self, account, token):
-        try:
-            value = await self.plaza('requests', token)
-            rows = [{'id': row['id'], 'clientName': str(row.get('client_name') or 'An AI app')[:80],
-                     'redirect': str(row.get('redirect') or '')[:200], 'created': row.get('created'), 'remote': True}
-                    for row in value.get('requests') or [] if isinstance(row, dict) and ASK.fullmatch(str(row.get('id') or ''))]
-        except (HTTPException, httpx.HTTPError):
-            rows = []  # asked again in a few seconds; the app's own page keeps waiting meanwhile
-        self.asked[account] = (time.monotonic(), rows)
-        return rows
+    async def _look(self, account, token):
+        with contextlib.suppress(HTTPException, httpx.HTTPError):  # asked again in a few seconds
+            await self.apps(account, token)
+        self.looked[account] = time.monotonic()
 
-    async def answer(self, account, token, ask, allow: bool):
-        value = await self.plaza('requests/' + ask + '/answer', token, {'allow': allow})
-        self.asked.pop(account, None)
-        if isinstance(value.get('app'), dict):
-            self.keep_names(account, [value['app']])
-        return value
+    def told(self, account, app):
+        """The person answered this app's card."""
+        new = dict(self.record(account).get('new') or {})
+        if new.pop(app, None) is not None:
+            self.save(account, new=new)
 
     # --- a deleted account -------------------------------------------------------------------------------------------------------
     async def drop(self, account):
         """The account was deleted (account_deletion.py): end its link; its record and log go with its data."""
         await self.disconnect(str(account), forget=True)
         self.locks.pop(str(account), None)
+
+
+# --- the names of the person's computers -----------------------------------------------------------------------------------
+
+def computer_names(network) -> tuple:
+    """What this Terminal calls the person's computers: this one, those paired with it, and those that share components
+    with it. Their names, then the places their owner gave them."""
+    import platform
+    names = {platform.node()}
+    clients, pairings = getattr(network, 'local_clients', None), getattr(network, 'pairings', None)
+    rows = [row for kept in (getattr(network, 'relay_rows', None) or {}).values() for row in kept]
+    with contextlib.suppress(Exception):  # discovery that isn't running knows no other computer
+        rows += clients.discovery.resources()
+    with contextlib.suppress(Exception):
+        rows += [{'computer': c.get('name')} for c in pairings.state()['computers'].values()]
+    names.update(row.get('computer') for row in rows)
+    return tuple({short for name in found if isinstance(name, str) and (short := name.strip().removesuffix('.local'))}
+                 for found in (names, {row.get('location') for row in rows}))
+
+
+class OtherNames:
+    """An app outside this computer reads `LLM@computer 1` where this Terminal says `LLM@MacMini`, and may name it so.
+
+    The numbers are the account's own, kept in its record, so one stays the same for as long as the account uses this
+    Terminal. Only the form that names an agent's place is changed: a word on a page that happens to be a computer's name
+    is the page's own."""
+    # Another computer's MAS Manager on Plaza names its computer itself (attas/mas_manager/plaza_link.py link_card_names).
+    MANAGER = re.compile(r'^MAS Manager@(.{1,80})$|^Retis MAS Manager on (.{1,80}): the local services ')
+
+    def __init__(self, remote, account, names=(), places=()):
+        self.remote, self.account, self.names, self.places = remote, account, {}, {}
+        self.learn(names, places)
+
+    def kept(self) -> list:
+        return list(self.remote.record(self.account).get('computers') or [])
+
+    def number(self, name) -> int:
+        kept = self.kept()
+        folded = [str(k).casefold() for k in kept]
+        if name.casefold() in folded:
+            return folded.index(name.casefold()) + 1
+        self.remote.save(self.account, computers=[*kept, name][:200])
+        return min(len(kept) + 1, 200)
+
+    def learn(self, names=(), places=()):
+        for kept, more in ((self.names, names), (self.places, places)):
+            kept.update({name.strip().casefold(): name.strip() for name in more if isinstance(name, str) and name.strip()})
+
+    def hide(self, value, *, anywhere=False):
+        """`value` with each computer's name replaced: after an agent's `@`, or `anywhere` it stands as a word (a
+        notice's own sentence). A place is often a plain word, such as Office, so it is replaced only after an `@`."""
+        for text in strings(value):
+            found = self.MANAGER.match(text)
+            if found:
+                self.learn([found[1] or found[2]])
+        names = sorted({**self.places, **self.names}.values(), key=len, reverse=True)
+        if not names:
+            return value
+        written = lambda these: '(?:' + '|'.join(map(re.escape, these)) + ')'
+        pattern = r'(?:(?<=@)|(?<=MAS Manager on )|(?<=Terminal on ))' + written(names)
+        if anywhere and self.names:
+            pattern = f'(?:{pattern}|' + r'(?<!\w)' + written(sorted(self.names.values(), key=len, reverse=True)) + ')'
+        found = re.compile(pattern + r'(?!\w)', re.IGNORECASE)
+        return each_string(value, lambda text: found.sub(lambda m: f'computer {self.number(m[0])}', text))
+
+    def back(self, value):
+        """What the app sent, with the numbers it was given turned into their names again."""
+        kept = self.kept()
+
+        def name(match):
+            number = int(match[1])
+            return '@' + kept[number - 1] if 1 <= number <= len(kept) else match[0]
+        return each_string(value, lambda text: re.sub(r'@computer (\d{1,3})(?!\d)', name, text)) if kept else value
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from strings(key)
+            yield from strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+
+
+def each_string(value, change):
+    if isinstance(value, str):
+        return change(value)
+    if isinstance(value, dict):
+        return {each_string(key, change): each_string(item, change) for key, item in value.items()}
+    return [each_string(item, change) for item in value] if isinstance(value, list) else value
 
 
 # --- what a remote call may run in a Phema ------------------------------------------------------------------------------
@@ -600,7 +762,13 @@ def accounts_of_installation(accounts):
 
 
 def install_remote_routes(app, remote, principal, window_user):
-    """The switch, the address, the remote apps and their log, for the window's own account (Settings → AI apps)."""
+    """The switch, the codes, the remote apps and their log, for the window's own account (Settings → AI apps)."""
+    async def answered(asking):
+        try:
+            return await asking
+        except httpx.HTTPError as exc:
+            raise HTTPException(503, NOT_ANSWERING) from exc
+
     async def signed_in(request, act=True):
         user = await principal(request)
         if not window_user(user):
@@ -625,16 +793,31 @@ def install_remote_routes(app, remote, principal, window_user):
         await remote.switch(user['id'], body['on'])
         return remote.state(user['id'])
 
-    @app.post('/api/mcp/remote/replace')
-    async def remote_replace(request: Request):
+    @app.post('/api/mcp/remote/connect')
+    async def remote_connect(request: Request):
+        """A code that connects an AI app: `app` one the site can open (`connects`), or nothing for a code to type."""
         user = await signed_in(request)
-        await remote.replace(user['id'], user['token'])
-        return remote.state(user['id'])
+        body = await request.json()
+        name = body.get('app') if isinstance(body, dict) else None
+        if not isinstance(body, dict) or set(body) - {'app'} or name is not None and not KNOWN_APP.fullmatch(str(name)):
+            raise HTTPException(422, 'Choose the app to connect.')
+        from .window_sessions import preferences
+        points = preferences(remote.store, user).get('aiPointsPerDay', 0)
+        return await answered(remote.code(user['id'], user['token'], app=name or '', points=points))
 
     @app.get('/api/mcp/remote/apps')
     async def remote_apps(request: Request):
         user = await signed_in(request)
-        return {'apps': await remote.apps(user['id'], user['token']) if remote.record(user['id']).get('handle') else []}
+        if remote.unavailable(user['id']):  # the panel says why
+            return {'apps': [], 'connects': []}
+        return await answered(remote.apps(user['id'], user['token']))
+
+    @app.post('/api/mcp/remote/apps/{app_id}/seen')
+    async def remote_seen(app_id: str, request: Request):
+        """The person read that this app was allowed."""
+        user = await signed_in(request)
+        remote.told(user['id'], app_id)
+        return {'status': 'seen'}
 
     @app.post('/api/mcp/remote/apps/{app_id}/revoke')
     async def remote_revoke(app_id: str, request: Request):

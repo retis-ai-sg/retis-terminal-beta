@@ -36,10 +36,11 @@ function liveStatus(force){
   const promise=api('/api/auth/connect/status',undefined,'GET').then(state=>{latest={state,at:Date.now()};return state;},error=>{latest=null;throw error;});
   latest={promise};return promise;
 }
-// One stage at a time: request access, wait for the Plaza owner, then sign in.
+// A Plaza approves a new Terminal at once when somebody signs in, so signing in is the only step. The other stages show
+// where a Plaza's owner approves each Terminal, or ended this one's access.
 const REQUEST=['not-requested','rejected','cancelled','revoked','expired'];
 const STAGES={
-  'not-requested':{step:'Step 1 of 3 · Sign in',title:'Sign in to use {0}',text:'Sign in with your {0} account, or create one. This window is ready as soon as {0} approves this Terminal.',action:'Sign in to {0}'},
+  'not-requested':{title:'Sign in to use {0}',text:'Sign in with your {0} account, or create one.',action:'Sign in to {0}'},
   rejected:{step:'Step 1 of 3 · Request access',title:'The Plaza owner declined your request',text:'Request access again if you still need it.',action:'Sign in to {0}'},
   cancelled:{step:'Step 1 of 3 · Request access',title:'Your request was cancelled',text:'Request access again if you still need it.',action:'Sign in to {0}'},
   revoked:{step:'Step 1 of 3 · Request access',title:'The Plaza owner revoked this Terminal’s access',text:'Request access again to reconnect.',action:'Sign in to {0}'},
@@ -47,13 +48,37 @@ const STAGES={
   draft:{step:'Step 1 of 3 · Finish on Plaza',title:'Finish signing in on {0}',text:'Finish on {0} in the tab that opened. This window signs in by itself when you’re done; if no tab opened, choose Open Plaza.',action:'Check status',link:'Open Plaza'},
   pending:{step:'Step 2 of 3 · Waiting for approval',title:'Waiting for the Plaza owner',text:'You’ll get an email when the owner decides. You can close this window; the Terminal keeps checking.',action:'Check status',link:'View request on Plaza'},
   scheduled:{step:'Step 3 of 3 · Sign in',title:'Access approved',text:'Sign-in opens at {0}.',action:'Check status'},
-  approved:{step:'Step 3 of 3 · Sign in',title:'Access approved',text:'The Plaza owner approved this Terminal.',action:'Sign in'},
+  approved:{title:'Sign in',text:'',action:'Sign in'},
 };
 // A Terminal someone has already used and signed out of: signing in again is just Sign in, not a setup step.
 const SIGN_IN_AGAIN={title:'Sign in',text:'',action:'Sign in'};
+// The Plaza this window is connected to, not an address typed and not yet connected.
 function plazaHost(){
   const node=document.querySelector('[data-plaza-address]');
-  try{return new URL(node?.value||node?.textContent||'').host;}catch{return 'Plaza';}
+  try{return new URL(node?.dataset.connectedUrl||node?.textContent||'').host;}catch{return 'Plaza';}
+}
+// The address typed while it isn't the connected one (null otherwise), and the line under its box. The panel draws itself
+// again as its parts load (connected:settings), so both are kept here and drawn with it (connected.js settingsHTML).
+let typedAddress=null,addressNote='',connecting=false,signInHeld=false;
+const addressForm=()=>document.querySelector('[data-plaza-address-form]');
+function sayAddress(key){
+  addressNote=key;const form=addressForm();if(!form)return;
+  const status=form.querySelector('[data-plaza-address-status]');if(key)setUIText(status,key);else status.replaceChildren();
+  form.querySelector('[type=submit]').disabled=connecting;
+}
+// For the panel being drawn. Settings opened again, or a window signed in, starts from the connected address.
+export function plazaAddress(connected,signedIn){
+  if(signedIn||!addressForm()&&!connecting){typedAddress=null;addressNote='';}
+  return {url:typedAddress??connected,note:addressNote,connecting};
+}
+// Sign in waits while an address is typed and not connected: it would sign in to the Plaza still connected. Asked again
+// whenever the page changes (initialize), as a panel drawn again and a check that ended bring the buttons back.
+const SIGN_IN='[data-window-signin],[data-connect-plaza],[data-password-submit],[data-connected-form=signin] button';
+function holdSignIn(){
+  const waits=typedAddress!==null&&!!addressForm();
+  if(waits)for(const button of document.querySelectorAll(SIGN_IN)){if(!button.disabled){button.disabled=true;button.dataset.waitsForAddress='';}}
+  else if(signInHeld)for(const button of document.querySelectorAll('[data-waits-for-address]')){button.disabled=false;delete button.dataset.waitsForAddress;}
+  signInHeld=waits;
 }
 let shown=null;  // the access step on screen, redrawn in a language chosen later
 let refusedHere=null;  // Plaza's reason for refusing this window's latest sign-in (password-signin.js)
@@ -218,6 +243,7 @@ document.addEventListener('change',async event=>{
   catch(error){if(status)status.textContent=error.message;}
 });
 async function initialize(){
+  holdSignIn();
   const connect=document.querySelector('[data-connect-plaza]:not([data-loaded])');
   if(connect){connect.dataset.loaded='true';clearTimeout(timer);check();}
   const checkbox=document.querySelector('[data-network-local]:not([data-loaded])');if(!checkbox)return;
@@ -275,15 +301,14 @@ async function connectPlaza(url){await api('/api/plaza-connection',{url},'PUT');
 document.addEventListener('submit',async event=>{
  const form=event.target.closest('[data-plaza-address-form]');if(!form)return;
  event.preventDefault();event.stopImmediatePropagation();
- const status=form.querySelector('[data-plaza-address-status]'),button=form.querySelector('[type=submit]');
- if(button.disabled)return;button.disabled=true;setUIText(status,'Checking Plaza…');
+ if(connecting)return;connecting=true;sayAddress('Checking Plaza…');
  try{await connectPlaza(form.elements.url.value);}
- catch(error){setUIText(status,error.message);button.disabled=false;}
+ catch(error){connecting=false;sayAddress(error.message);}
 },true);
 document.addEventListener('input',event=>{
  const form=event.target.closest('[data-plaza-address-form]');if(!form)return;
- const input=form.elements.url,changed=input.value.trim().replace(/\/$/,'')!==input.defaultValue.replace(/\/$/,'');
- const section=form.closest('.connected-settings');
- section?.querySelectorAll('[data-window-signin], [data-connect-plaza], [data-connected-form=signin] button').forEach(button=>button.disabled=changed);
- const status=form.querySelector('[data-plaza-address-status]');if(changed)setUIText(status,'Connect to this Plaza before signing in.');else status.replaceChildren();
+ const input=form.elements.url,plain=url=>url.trim().replace(/\/$/,'');
+ typedAddress=plain(input.value)===plain(input.dataset.connectedUrl)?null:input.value;
+ holdSignIn();
+ if(!connecting)sayAddress(typedAddress===null?'':'Connect to this Plaza before signing in.');
 });

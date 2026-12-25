@@ -3,9 +3,12 @@
 # OBSOLETE BUSINESS BRANCHES — remove after their owning-agent cutovers.
 # Keep only generic container/transport primitives; do not extend domain branches.
 # See BUSINESS_LOGIC_OBSOLETE.json. This marker does not retire live routes.
+import time
+STARTED, STARTED_AT = time.perf_counter(), time.time()  # before the other imports, which startup() times
 import asyncio
 import json
 import logging
+import os
 import sys
 import secrets
 import traceback
@@ -19,6 +22,18 @@ from starlette.requests import Request
 from ..network import Network
 from ..store import Store
 from .engine import BrowserEngine
+
+IMPORTED = time.perf_counter()
+
+
+def startup(received):
+    """Seconds this worker took until its Terminal's first message came, for the Browser start line in terminal.log
+    (processes.log_start). None where no Terminal started a process for it: the iPad app runs its workers in its own."""
+    try:
+        spawned = float(os.environ['RETIS_BROWSER_SPAWNED_AT'])
+    except (KeyError, ValueError):
+        return None
+    return {'python': max(0.0, STARTED_AT - spawned), 'imports': IMPORTED - STARTED, 'waited': max(0.0, received - IMPORTED)}
 
 
 def network_error(message):
@@ -59,7 +74,19 @@ class TerminalNetwork(Network):
     async def native_authority(self):
         return await self.rpc('native_authority',{})
     async def resolve_reference(self,reference,inputs,user,store):
-        return await self.rpc('resolve_reference',{'reference':reference,'inputs':inputs})
+        # The page's own limit for this reference decides (composition_resolution), a moment before this wait ends.
+        return await self.rpc('resolve_reference',{'reference':reference,'inputs':inputs},reference_seconds(reference))
+
+
+RPC_SECONDS=120
+REFERENCE_SECONDS=240  # the longest a page may allow one reference (phemacast.core.composition)
+
+
+def reference_seconds(reference):
+    """How long to wait for one reference: as long as its page allows (`timeoutSeconds`, 240 s at most), and a little
+    more; never less than any other call."""
+    allowed=reference.get('timeoutSeconds') if isinstance(reference,dict) else None
+    return max(RPC_SECONDS,min(REFERENCE_SECONDS,allowed)+5) if type(allowed) in (int,float) else RPC_SECONDS
 
 
 async def main():
@@ -69,26 +96,35 @@ async def main():
     user = {}
     tasks = set()
     network_pending={}
-    async def rpc(method,args):
+    async def rpc(method,args,seconds=RPC_SECONDS):
         id=secrets.token_hex(16);future=asyncio.get_running_loop().create_future();network_pending[id]=future
         try:
             print(json.dumps({'networkRequestId':id,'method':method,'args':args},allow_nan=False),flush=True)
-            return await asyncio.wait_for(future,120)
+            return await asyncio.wait_for(future,seconds)
         except (asyncio.CancelledError, TimeoutError):
             print(json.dumps({'cancelNetworkRequestId':id}),flush=True)
             raise
         finally:network_pending.pop(id,None)
 
 
-    async def dispatch(message):
+    async def dispatch(message, received):
         nonlocal engine, client, registration
+        started = None
         try:
             if message['operation'] == 'initialize':
+                started, step = startup(received), time.perf_counter()
+                # What the Terminal found out about this page and its own files just before it started this worker.
+                from phemacast.core.schema_security import remember
+                from ..build_identity import use_base_hash
+                remember(message.get('validated'))
+                use_base_hash(message.get('baseHash'))
                 registration = SimpleNamespace(**message['registration'])
                 from prompits.core import tls
                 client = tls.async_client(timeout=40, trust_env=True)  # Plaza and agents, at the process's level
                 engine = BrowserEngine(Store(Path(message['stateDir'])), TerminalNetwork(message['plaza'], registration, client,rpc))
                 engine.terminal_window = message['user'].get('terminalWindow','')
+                if started is not None:
+                    started['store'], step = time.perf_counter() - step, time.perf_counter()
             else:
                 registration.__dict__.update(message['registration'])
             user.update(message['user'])
@@ -114,6 +150,8 @@ async def main():
                 return {'type':'http.request','body':body,'more_body':False}
             request = Request({'type':'http','method':message['method'],'headers':[]}, receive)
             result = await engine.route(message.get('rest',''),request,user)
+            if started is not None:
+                result = {**result, 'startup': {**started, 'page': time.perf_counter() - step}}
             response = {'requestId':message['requestId'],'result':result}
         except HTTPException as error:
             response = {'requestId':message['requestId'],'error':error.detail,'status':error.status_code}
@@ -136,7 +174,7 @@ async def main():
                     if 'error' in message:future.set_exception(network_error(message))
                     else:future.set_result(message['result'])
                 continue
-            task = asyncio.create_task(dispatch(message))
+            task = asyncio.create_task(dispatch(message, time.perf_counter()))
             tasks.add(task)
             task.add_done_callback(tasks.discard)
     finally:

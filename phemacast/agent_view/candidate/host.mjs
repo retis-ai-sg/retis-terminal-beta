@@ -2,7 +2,7 @@
 import {previewLimits,checkedPreview} from '../confined/preview.mjs';
 import {TIMED_OUT,CHANNEL_WORDS,namesSentence} from '../confined/channel_words.mjs';
 import {CallSession,callDeclaration,callWord} from './call.mjs';
-import {fileOffer,saveBlob,saveCard,saveWord} from './save_file.mjs';
+import {fileOffer,saveBlob,saveCard,saveWord,showFile} from './save_file.mjs';
 const PROTOCOL='phemacast:agent-view-message/1';
 const MAX=300000;
 const INSTANCE_CALLS={'parameters':'parameters','set-parameters':'setParameters','save-snapshot':'saveSnapshot','snapshots':'snapshots','read-snapshot':'readSnapshot',
@@ -367,7 +367,7 @@ export class AgentView {
     if(data?.schema===PROTOCOL&&data.type==='save-reply'){if(this.frame===frame&&epoch===this.epoch)this.saveReply(data,frame);return;}
     // Where the view marked its call tiles, as the confined frame measured it; it answers nothing.
     if(data?.schema===PROTOCOL&&data.type==='call-surface'){if(this.frame===frame&&epoch===this.epoch&&spec.runtime)this.callSession?.place(data.value);return;}
-    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
+    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
     try{
@@ -478,11 +478,12 @@ export class AgentView {
       const locale=this.context?.locale;
       if(!spec.runtime)throw Error(saveWord('confined',locale));
       const offer=fileOffer(value,locale);
+      if(offer.open&&this.running)throw Error(ACTION_WORDS.fenced);
       if(this.offering)throw Error(saveWord('busy',locale));
       this.offering=true;
       let named='';try{named=typeof this.viewTitle==='function'?String(this.viewTitle()??'').trim():'';}catch{named='';}
-      Promise.resolve((this.saveFile||saveCard)({view:named||frame.title||spec.title||'',name:offer.name,size:offer.size,locale}))
-       .then(yes=>{if(yes===true)saveBlob(offer);}).catch(()=>{}).finally(()=>{this.offering=false;});
+      Promise.resolve((this.saveFile||saveCard)({view:named||frame.title||spec.title||'',name:offer.name,size:offer.size,locale,open:offer.open,shows:offer.shows}))
+       .then(yes=>{if(yes==='open')return showFile(offer,locale);if(yes===true)saveBlob(offer);}).catch(()=>{}).finally(()=>{this.offering=false;});
       response={schema:PROTOCOL,id:data.id,ok:true,value:{offered:true}};
       if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
       return;
@@ -630,14 +631,18 @@ export class AgentView {
   const locale=this.context?.locale;
   if(type==='call-leave'){if(!this.callSession?.room)throw Error(callWord('none',locale));this.callSession.leave('left');return this.callSession.state();}
   // Call speech (W1): only in this view's own call; listening starts only after the person's own press (frame.mjs).
-  if(type==='call-listen'||type==='call-say'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));
-   return type==='call-listen'?this.callSession.listen(value):this.callSession.say(value);}
+  if(type==='call-listen'||type==='call-say'||type==='call-caption'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));
+   // Captions turn on only from the person's press (frame.mjs), never by an AI app's action. While one runs, the view may
+   // still say who agreed and whether anybody reads: somebody who stopped sharing is never kept.
+   return type==='call-listen'?this.callSession.listen(value):type==='call-say'?this.callSession.say(value):this.callSession.caption(value,value?.pressed===true&&!this.running);}
   if(!spec.runtime)throw Error(callWord('confined',locale));
   const declaration=callDeclaration(spec.calls);
   if(!declaration)throw Error(callWord('undeclared',locale));
   if(!this.callAdapter||typeof this.callAdapter.client!=='function')throw Error(callWord('unavailable',locale));
   if(!this.callSession||this.callSession.frame!==frame){
    this.callSession=new CallSession({root:this.root,frame,client:this.callAdapter.client,...(this.callAdapter.consent?{consent:this.callAdapter.consent}:{}),...(this.callAdapter.speech?{speech:this.callAdapter.speech}:{}),
+    // A sentence of captions for the view's own agent, through a reference its Phema declares, as the view's own call.
+    ...(this.compositionChannel?{through:({reference,input})=>this.compositionChannel.invoke({compositionReference:reference,sourceMode:'parameters',input:{...input,request_key:Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('')}})}:{}),
     locale:()=>this.context?.locale||'en',title:()=>frame.title||spec.title||'',
     onState:state=>{if(this.frame===frame&&this.port&&this.callSession?.frame===frame)this.port.postMessage({schema:PROTOCOL,type:'call',value:state});}});
   }

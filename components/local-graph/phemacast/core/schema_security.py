@@ -111,6 +111,26 @@ def validate(schema, value, *, cpu_seconds=CPU_SECONDS):
         while len(_successes)>512:_successes.popitem(last=False)
 
 
+def validated():
+    """The digests of the inputs this process found valid, oldest first: hashes only, never schemas or values."""
+    with _cache_lock:
+        return [key.hex() for key in _successes]
+
+
+def remember(digests):
+    """Take the findings (`validated()`) of the process that started this one, so the same input starts no worker again.
+
+    Only for a parent this process already trusts with everything it runs, such as a Terminal and its Browser worker."""
+    if not isinstance(digests, list):
+        return
+    with _cache_lock:
+        for value in digests[-512:]:
+            if isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value):
+                _successes[bytes.fromhex(value)] = True
+        while len(_successes) > 512:
+            _successes.popitem(last=False)
+
+
 async def validate_async(schema, value):
     return await asyncio.to_thread(validate, schema, value)
 

@@ -233,6 +233,16 @@ class SiteBusy(HTTPException):
         super().__init__(503, busy['detail'], headers={'Retry-After': str(busy['retryAfter'])})
 
 
+class NotRunning(HTTPException):
+    """The 403 for a program on this computer that discovery doesn't list now. It stopped or is restarting, which is not
+    a 'no': `program` names it, so a scheduled run waits for it (scheduled_runs.execute). A program that went away between
+    the trust check and the call paused its run for good (downloads after a restart of Retis MAS Manager, 2026-12-22).
+    The same goes for one too busy to read a call in time (`detail`; client.ReadTooLate, a download on 2026-12-23)."""
+    def __init__(self, program, detail='This local resource is not running on this computer.'):
+        super().__init__(403, detail)
+        self.program = program
+
+
 class Network:
     @property
     def registration(self):
@@ -306,17 +316,22 @@ class Network:
     async def local_call(self, agent, operation, parameters, token=''):
         """Call a local resource on this computer. It needs no account: being on this computer is its trust. It is
         told which Plaza account is signed in to the window that asked, when it can check that (Office LLM phase 5)."""
+        from phemacast.network.client import ReadTooLate, UNREACHABLE
         await self.require_trusted(agent, token)
-        return await self.local_clients.call(agent['localId'], operation, parameters, caller=self.local_caller(token))
+        try:
+            return await self.local_clients.call(agent['localId'], operation, parameters, caller=self.local_caller(token))
+        except ReadTooLate as error:
+            raise NotRunning(agent['id'], UNREACHABLE) from error
 
     async def require_trusted(self, agent, token=''):
         if agent.get('localId'):
             # A program on this computer, listed by discovery now. Plaza never lists it and isn't asked.
             if (not self.local_clients
                     or agent.get('id') != 'local-' + agent['localId']
-                    or agent.get('address') != 'phemacast-local://' + agent['localId']
-                    or not self.local_clients.running(agent['localId'])):
+                    or agent.get('address') != 'phemacast-local://' + agent['localId']):
                 raise HTTPException(403, 'This local resource is not running on this computer.')
+            if not self.local_clients.running(agent['localId']):
+                raise NotRunning(agent['id'])
             return agent
         return await self.plaza_trust.require(agent, token)
 

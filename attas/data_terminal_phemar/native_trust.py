@@ -4,6 +4,7 @@ import sys
 import time
 from phemacast.core.composition import composition,walk_compositions,reference_paths
 from phemacast.core.composition_permissions import fingerprint
+from .edited_pages import edited_from,remember
 
 
 OWNER='phemacast:owner'
@@ -24,19 +25,20 @@ def unanswered(check,exc=None):
             else 'Plaza did not answer the '+check+' check; retrying.')
 
 
-async def owner_accepted(phema,rows,user,authority,why=None):
+async def owner_accepted(phema,rows,user,authority,why=None,origin=None):
     """The Phema's owner, as Plaza decides it for this viewer now.
 
     A Phema's own owner record (stamp version 2) is signed by Plaza for the
     account that owns it; Plaza says whether it is genuine and whether this
     viewer trusts that account now: their own, the Plaza owner for an approved
-    Terminal, or an account they trust. The record must name this Phema. Older
-    stamps (version 1) are proved by an agent the owner registered.
+    Terminal, or an account they trust. The record must name this Phema, or the
+    `origin` the viewer edited it from here (edited_pages). Older stamps
+    (version 1) are proved by an agent the owner registered.
     """
     stamp=composition(phema).get('extensions',{}).get(OWNER) or {}
     if stamp.get('version')!=2:return owner_trusted(phema,rows,user['id'])
     record=stamp.get('record')
-    if not isinstance(record,dict) or record.get('subject')!=phema.get('id'):return False
+    if not isinstance(record,dict) or record.get('subject')!=(origin or phema.get('id')):return False
     try:decision=await authority.owner(user['token'],record)
     except Exception as exc:
         if why is not None:why.append(exc)
@@ -173,8 +175,8 @@ async def component_pages(network,phema,agents,missed=None):
     for the viewer to take: {'name', 'key' (its key in this Terminal's Phema library), 'revision'}. A window keeps its
     copy of a page when the component updates, so an older copy is no longer the component's page.
 
-    `missed`, when given, collects the programs among `agents` that did not answer while their pages were read: one
-    restarting, as when Retis MAS Manager updates its components, says nothing about the page (2026-12-11).
+    `missed`, when given ({}), collects the programs among `agents` whose pages could not be read now, each with why
+    (unread): one restarting, as when Retis MAS Manager updates its components, says nothing about the page (2026-12-11).
     """
     clients=getattr(network,'local_clients',None)
     if not clients:return False,None
@@ -190,12 +192,12 @@ async def component_pages(network,phema,agents,missed=None):
         if local_id in foreign:continue
         try:described=await clients.describe(local_id)
         except Exception as exc:
-            if missed is not None and unanswered_program(exc,listed=False):missed.append(agent)
+            if missed is not None and (why:=unread(exc)):missed.setdefault(agent,why)
             continue
         for item in described.get('phemas') or []:
             try:value=(await clients.phema(local_id,item['id']))['phema']
             except Exception as exc:
-                if missed is not None and unanswered_program(exc) and agent not in missed:missed.append(agent)
+                if missed is not None and (why:=unread(exc)):missed.setdefault(agent,why)
                 continue
             if behaviour(value)==target:return True,None
             if newer is None and isinstance(phema.get('id'),str) and value.get('id')==phema['id'] and isinstance(item.get('id'),str):
@@ -207,10 +209,18 @@ async def component_pages(network,phema,agents,missed=None):
     return False,newer
 
 
-def unanswered_program(exc,*,listed=True):
-    """The program did not answer (Unreachable), or for its description no longer runs here; not a refusal."""
-    from phemacast.network.client import Unreachable
-    return isinstance(exc,Unreachable) or (not listed and getattr(exc,'status_code',None)==404)
+def unread(exc):
+    """Why a program's description or page could not be read now, or None for an answer that is a 'no'.
+
+    Not a 'no': it did not answer (Unreachable, 503), it is off discovery's list or changing its pages (404), it has had
+    its requests for this minute (429), or it failed (5xx). A program can drop off the list between the two reads while the
+    computer is busy; that 404 counted as 'Plaza does not trust its owner', which stops a scheduled run for good (four
+    downloads on 2026-12-23). A page its next description no longer names is a 'no' again. A refusal (401, 403) and a
+    different program at its address (409) stay one.
+    """
+    status=getattr(exc,'status_code',None)
+    if not isinstance(status,int) or not (status in (404,429) or status>=500):return None
+    return ' '.join(f"{status} {getattr(exc,'detail','')}".split())[:160]
 
 
 async def shipped(network,phema,agents):
@@ -219,8 +229,8 @@ async def shipped(network,phema,agents):
 
 
 class NativeTrust:
-    def __init__(self,network):
-        self.network=network
+    def __init__(self,network,store=None):
+        self.network,self.store=network,store
         # A 'not trusted' answer is remembered for 10 seconds per viewer, window and Phema.
         self.declined={}
         # When Plaza first could not confirm an agent of a Phema, per viewer, window and Phema.
@@ -295,6 +305,17 @@ class NativeTrust:
         self.log(key,phema,'slow','checking Plaza before its requests took '+format(took,'.1f')+' s'
                  +(' ('+', '.join(parts)+')' if parts else '')+'; the requests waited for it.')
 
+    async def edit(self,user,before,change):
+        """Run `change`, an edit of the page `before` in this window, and remember the edited page when `before` opened
+        without asking and the edit gave it nothing new to do. `change` answers (its result, the page now); this
+        answers (that result, whether the page now is one remembered here)."""
+        await self.apply(user,before)
+        proof=user.get('_nativeTrust')
+        result,after=await change()
+        if self.store is None:return result,False
+        if proof:remember(self.store,user['id'],before,after,proof.get('shipped'))
+        return result,edited_from(self.store,user['id'],after) is not None
+
     async def _check(self,user,phema,force,steps):
         proof=user.get('_nativeTrust') or {}
         if not force and phema and proof.get('actor')==user['id'] and proof.get('window')==user.get('terminalWindow','') and proof.get('fingerprint')==fingerprint(phema) and proof.get('expires',0)>time.time():return user
@@ -346,11 +367,17 @@ class NativeTrust:
         # A Phema's own owner record is one small question to Plaza. An owner this
         # viewer does not trust declines before the whole directory is read, so its
         # panels ask for approval at once instead of first appearing to load.
-        recorded=(composition(phema).get('extensions',{}).get(OWNER) or {}).get('version')==2
+        owner=composition(phema).get('extensions',{}).get(OWNER) or {}
+        recorded=owner.get('version')==2
         if recorded:
+            # A record that names another page: a copy the viewer edited here that does only what that page does counts
+            # as that page (edited_pages); any other is refused.
+            record=owner.get('record')
+            other=isinstance(record,dict) and record.get('subject')!=phema.get('id')
+            origin=(edited_from(self.store,user['id'],phema) or {}).get('origin') if other else None
             began=time.monotonic()
             why=[]
-            try:accepted=await owner_accepted(phema,(),user,authority,why)
+            try:accepted=await owner_accepted(phema,(),user,authority,why,origin)
             finally:steps['owner']=time.monotonic()-began
             if accepted is None:
                 self.log(key,phema,'unanswered',unanswered('owner',why[-1] if why else None))
@@ -389,7 +416,11 @@ class NativeTrust:
                 self.waiting.pop(key,None)
                 self.log(key,phema,'declined','Plaza does not trust agent '+pub+' for this account; it asks for approval.')
                 return self.decline(key,user)
+        shipped=False
         if not recorded and not owner_trusted(phema,rows,user['id']):
+            # A copy the viewer edited here of a page that came with this Terminal or a program on this computer.
+            shipped=(edited_from(self.store,user['id'],phema) or {}).get('shipped') is True
+        if not recorded and not shipped and not owner_trusted(phema,rows,user['id']):
             # The pages of the local resources it calls; a link whose agent the viewer chooses may reach any of them.
             named={a for r in refs if isinstance(a:=r['target'].get('agentId'),str)}
             chosen=any(not isinstance(r['target'].get('agentId'),str) for r in refs)
@@ -397,7 +428,7 @@ class NativeTrust:
             # Terminal ships it (bundled) reads local_entries, which also looks again at what other computers share
             # through Plaza, so a slow Plaza held Local Chat's own page for up to 30 s (O12, walk round 9). The
             # decision is the same either way: its own when a component ships it exactly or the Terminal ships it.
-            began,missed=time.monotonic(),[]
+            began,missed=time.monotonic(),{}
             try:exact,newer=await component_pages(self.network,phema,local&named|(local if chosen else set()),missed)
             finally:steps['pages']=time.monotonic()-began
             if not exact:
@@ -405,8 +436,8 @@ class NativeTrust:
                 try:exact=await bundled(self.network,user,phema)
                 finally:steps['bundled']=time.monotonic()-began
             if not exact and missed and not newer:
-                # A program it calls did not answer while its page was read: restarting, as when Retis MAS Manager
-                # updates its components (LatestPrice at 13:51 on 2026-12-11). Not a 'no', and nothing is remembered:
+                # The page of a program it calls could not be read now: restarting, as when Retis MAS Manager updates
+                # its components (LatestPrice at 13:51 on 2026-12-11), or too busy. Not a 'no', and nothing is remembered:
                 # its panels say it is not answering, a scheduled run waits for it, and the next check decides as usual.
                 from .local_resources import not_answering
                 self.declined.pop(key,None);self.waiting.pop(key,None);self.newer.pop(key,None)
@@ -414,14 +445,15 @@ class NativeTrust:
                 user['_nativeTrustNames']=stopped_names(self.network,missed,phema)
                 self.log(key,phema,'not-answering','the program on this computer it calls did not answer while its page was'
                          ' checked ('+', '.join(missed)+'); its panels say so until it answers. Plaza is not asked: it never'
-                         ' lists programs on this computer.')
+                         ' lists programs on this computer. What it got: '+'; '.join(dict.fromkeys(missed.values())))
                 return user
             if not exact:
                 self.log(key,phema,'declined','an earlier version of the page '+(newer['name'] or 'a program on this computer')
                          +' ships now; it asks for approval or an update.' if newer else
                          'Plaza does not trust its owner for this account; it asks for approval.')
                 return self.decline(key,user,newer)
+            shipped=True
         self.declined.pop(key,None);self.waiting.pop(key,None);self.said.pop(key,None);self.newer.pop(key,None)
         user['_nativeTrust']={'actor':user['id'],'window':user.get('terminalWindow',''),
-                              'fingerprint':fingerprint(phema),'expires':time.time()+15}
+                              'fingerprint':fingerprint(phema),'expires':time.time()+15,'shipped':shipped}
         return user

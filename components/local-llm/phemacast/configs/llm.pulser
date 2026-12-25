@@ -1,10 +1,10 @@
 {
     "name": "LLMPulser",
-    "type": "phemacast.pulsers.llm_pulser.LLMPulser",
+    "type": "phemacast.pulsers.llm_responses.ResponsesLLMPulser",
     "host": "127.0.0.1",
     "port": 8031,
     "role": "pulser",
-    "description": "LLM pulser for chat completions through its configured providers. Each call runs on the site's key and is priced by the model it uses; viewers with their own key call the provider from their Terminal instead.",
+    "description": "LLM pulser for chat completions through its configured providers. Each call runs on the site's key and is priced by the model and the tokens it uses; viewers with their own key call the provider from their Terminal instead.",
     "tags": [
         "llm",
         "chat",
@@ -19,6 +19,15 @@
         }
     ],
     "site_model": "claude-sonnet-5-5",
+    "responses_front_door": {
+        "enabled": false,
+        "provider": "anthropic",
+        "max_tokens": 32000,
+        "min_tokens": 4096,
+        "concurrent_calls": 2,
+        "reservation_ttl_seconds": 900,
+        "verify_interval_seconds": 30
+    },
     "default_points": 1,
     "max_tokens": 8192,
     "providers": [
@@ -37,9 +46,9 @@
             "points": 1,
             "default_model": "claude-sonnet-5-5",
             "models": [
-                {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "points": 1},
-                {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "points": 3},
-                {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "points": 1}
+                {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "points_per_1k": {"input": 0.4, "output": 2}},
+                {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "points_per_1k": {"input": 0.8, "output": 4}},
+                {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "points_per_1k": {"input": 0.02, "output": 0.1}}
             ]
         },
         {
@@ -61,7 +70,7 @@
             "party": "System",
             "name": "llm_chat",
             "title": "LLM chat",
-            "description": "Chat completion through this pulser's providers, on the site's key. The quote is the price of the model the call will use.",
+            "description": "Chat completion through this pulser's providers, on the site's key. The quote is the most the call may cost on the model it will use; you pay for the tokens it used, at least 1 point.",
             "extensions": {
                 "phemacast:ui": {
                     "version": 1,
@@ -82,7 +91,9 @@
                 "llm",
                 "chat"
             ],
-            "cost": 1,
+            "cost": 11,
+            "cost_points": 11,
+            "cost_calculation": {"type": "tokens", "basis": "maximum"},
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -112,7 +123,9 @@
             "mapping": {
                 "response": "response",
                 "model": "model",
-                "provider": "provider"
+                "provider": "provider",
+                "usage": "usage",
+                "points": "points"
             },
             "test_data": {
                 "prompt": "Say hello in one sentence."

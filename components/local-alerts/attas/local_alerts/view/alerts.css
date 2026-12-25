@@ -17,7 +17,7 @@ body>main{height:100%}
 #local-alerts *{box-sizing:border-box}#local-alerts [hidden]{display:none!important}
 #local-alerts>*{flex:none}
 #local-alerts button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:4px;background:var(--panel);padding:3px 8px;cursor:pointer}
-#local-alerts button:hover{border-color:var(--accent)}#local-alerts button:disabled{opacity:.5;cursor:default}
+#local-alerts button:hover{border-color:var(--accent)}#local-alerts button:disabled,#local-alerts button[aria-disabled=true]{opacity:.5;cursor:default}
 #local-alerts button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #local-alerts .al-primary{background:var(--accent);color:var(--panel);border-color:var(--accent)}
 #local-alerts .al-danger{border-color:var(--alert);color:var(--alert)}
@@ -37,6 +37,8 @@ body>main{height:100%}
 /* An empty status line takes no room but stays in place, so what it says later is still announced. */
 #local-alerts .al-status:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #local-alerts .al-status.al-error{color:var(--alert)}
+#local-alerts .al-no-prices{margin:0;padding:4px 9px;border-left:3px solid var(--alert);background:var(--panel);font-size:12px}
+#local-alerts .ld-row[data-state=stopped-prices] .ld-end{color:var(--alert)}
 #local-alerts .al-help{margin:0;padding:6px 9px;background:var(--panel);border-left:2px solid var(--accent);font-size:12px;
   display:flex;gap:8px;align-items:flex-start}
 #local-alerts .al-help>span{flex:1 1 auto}#local-alerts .al-help>button{flex:none}

@@ -3,7 +3,7 @@
   "files": {
     "THIRD_PARTY_NOTICES.txt": "e77d21df95ca37bbdf4a0ad5015d37a7fc583ba04627d07c1c19d65b9dfc6357",
     "attas/calculator/__init__.py": "30559e2b12d1c8f9fa5a2b59a89ee583269a20e918f608ecc704ccaf1deb23ff",
-    "attas/calculator/catalog.py": "42257b1ebf88562efe5edeed2682e199b885fea063430042716d5626d8d3b1a1",
+    "attas/calculator/catalog.py": "621eae67dc7fd230170de4d08120aa8934035fc814874ae41bf219d64bc74249",
     "attas/calculator/engine.py": "3901236f1712edfa4953800f14466289669914ed9edc157a4452edd7d4aeb9c9",
     "attas/calculator/formula.py": "e1a6c3d2a34eb44e4802be7aeae5802dad5c41805d2a81c3ec720c758e34696c",
     "attas/calculator/hedge.py": "b9e338f0eaafcaaa445ddf7b55ee886ffb0583166dd84d54a3a0f6edc2b3621a",
@@ -22,26 +22,26 @@
     "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
     "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
     "phemacast/network/discovery.py": "168e95d7a4d9e9c18613e66536cc6251db36e2372084b7f223e29ddb1dbd2819",
-    "phemacast/network/pulser.py": "c9030e94d6b0c4c44bc2a3e25f86bc75adb82caf4fed2be286eca54eb36e497f",
+    "phemacast/network/pulser.py": "6987210d0e271d665918141e60d882aa48483a24fd341c564ea7c643b09633ac",
     "phemacast/network/records.py": "1a066d2db774d162bf903e218ca9bc4482ebd9db44df7b3d78ce741e4a19dade",
-    "phemacast/network/resource_install.py": "b11af8767387b1d9cb5f54a87ab93a1606a163fe5972ae1e31e8b57e09f874f2",
-    "phemacast/network/service.py": "5367be4a400e620f5df4fef16c932a376278f151c33459831411656e95c8fcea",
+    "phemacast/network/resource_install.py": "f016c659fe981a42e487b230817e952f91bfba8888072ec425ca537d6c5eb4f1",
+    "phemacast/network/service.py": "114804442502ff369367b84b14dbacce6cb71ee0fb84d981f203b45205f05728",
     "phemacast/practices/__init__.py": "f13b901a34fededd0e4ae6bd21b5d72a7ec2b082a58677e863ff08a4043d5f06",
-    "phemacast/practices/pulser.py": "576472e6506b1dfcc43fddeba24b49b43e0b393ad3fed7fda044220ef5fb0ece",
-    "phemacast/practices/quote.py": "fe47660a194957508805b7b390354e62a239ab6b3e945862c855a3d86c370efc",
+    "phemacast/practices/pulser.py": "74e1ffeaa91f85e08741c134c7a77c5a242d63a18137d17cb0ad58e317252de3",
+    "phemacast/practices/quote.py": "5d360c09f7ad5753bf39f24bb7b7c3ebada6e224eac85f4c217acf1b42b5302e",
     "phemacast/producer/__init__.py": "14446336a97711142bf279826b54f48348b255c6d197f4244fb1a0f6c2e8d0bf",
     "phemacast/producer/expressions.py": "a8de5154851dfe358e191e1dc2480706756d0a40addf00d440e96d3c298dc427",
     "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
-    "prompits/agents/base.py": "b814c896276eacb9f3493f712639ec9242ee09dd072401eed161927eda5f0b50",
+    "prompits/agents/base.py": "e457d77d0da0f29b1a0ad41185f8bb3ce7e6afc9782594fd07fed2267453e270",
     "prompits/agents/standby.py": "bfd9a4035b4f214aa21609ef297ef1193ebd8835d14913ba738acdb95b9dad24",
     "prompits/channels/__init__.py": "b9717a01979ea61fc82466d9b976ec31e9a3919333be549b60bcaccfa37af82c",
     "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
     "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
-    "prompits/components/health.py": "544080c14a80fdfe4caa9f13d24bd49a22cb0094e87367647d09af7be9f5ff3c",
+    "prompits/components/health.py": "03db692d36a2facb894ea52a81b4fdc91987996def9ac834ee40e5ce5a57821e",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
     "prompits/components/settings.py": "11756525ed63fd933cd9a8ea2d177f649165d278d012eae445311dac81d024c6",
     "prompits/core/access_roles.py": "4882f3e80ca7044835bc93c96e0f18d07ea871d3ae587dfd4fece8b80fd9cba1",
-    "prompits/core/call_grants.py": "a8dc1da0ce133eb9600557f5739072e8b97f07c39a8bb1aff23f50d7d9661d49",
+    "prompits/core/call_grants.py": "87e8a5f7bb4b660d1501a440c2a04aa850e740d7941812e4d56d8fc8958b6cc1",
     "prompits/core/directory_runtime.py": "2df14cf60db67ea50af08c8fe22fcb8c5afd9d1f21c3d7bf1ffefe1db5cb2238",
     "prompits/core/directory_search.py": "d8ba6a1322e1aa87dc779bda918ff387d402e5b066712fbd7adc06d1b23035c0",
     "prompits/core/free_ports.py": "41c9b59031747f0bf5a0db6bd9daa00e5abfedf6fda165433ab38f9d0fc30242",
@@ -327,7 +327,7 @@
         "type": "text"
       }
     ],
-    "version": "0.2.4-beta"
+    "version": "0.3.0-beta"
   },
-  "version": "0.2.4-beta"
+  "version": "0.3.0-beta"
 }
