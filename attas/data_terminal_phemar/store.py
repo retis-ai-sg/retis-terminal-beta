@@ -18,6 +18,7 @@ from cryptography.fernet import Fernet
 from fastapi import HTTPException
 
 from prompits.core.file_lock import exclusive
+from prompits.core.sqlite_connections import closing_connect
 
 KEY = 'ATTAS_TERMINAL_VAULT_KEY'
 MISSING_KEY = ('Retis Terminal did not start: the app has not handed over its vault key. '
@@ -68,7 +69,10 @@ class Store:
         os.chmod(self.path, 0o600)
 
     def connect(self):
-        db = sqlite3.connect(self.path, timeout=10)
+        # Closed when its `with` block ends. sqlite3 alone only commits there and leaves the connection, two open files
+        # with its WAL, to the garbage collector; every request reads the store several times, and a burst of them ran a
+        # Terminal started with 256 open files out of them.
+        db = closing_connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         return db
 

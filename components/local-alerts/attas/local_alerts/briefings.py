@@ -399,7 +399,8 @@ class Briefings:
 
     def keep(self, market: str, rows: List[dict], source: str) -> dict:
         """Keep the days a schedule's rows name: closed, or named as trading days. It covers each whole year it names;
-        what was kept for the days before its first year stays (a market publishes next year's late in the year)."""
+        what was kept for the days before its first year stays (a market publishes next year's late in the year), and
+        the coverage reaches back over it only while the two meet: the days between them are not known (#1167)."""
         days_off, trading = set(), set()
         for row in rows:
             try:
@@ -418,8 +419,12 @@ class Briefings:
         earlier = lambda days: {d for d in map(schedule.as_date, days or []) if d < start}
         days_off |= earlier(kept.get('days_off'))
         trading |= earlier(kept.get('trading'))
-        if kept.get('covered_from') and schedule.as_date(kept['covered_from']) < start:
-            start = schedule.as_date(kept['covered_from'])
+        try:
+            kept_from, kept_until = schedule.as_date(kept['covered_from']), schedule.as_date(kept['covered_until'])
+        except (KeyError, TypeError, ValueError):
+            kept_from = kept_until = None
+        if kept_from and kept_from < start <= kept_until + timedelta(days=1):
+            start = kept_from
         self.store.keep_calendar(market, days_off, trading, start, end, source)
         return self.report()['calendars'][market]
 

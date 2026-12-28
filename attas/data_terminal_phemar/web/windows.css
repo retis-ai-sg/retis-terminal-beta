@@ -46,9 +46,23 @@
 .browser-window.is-dragging .browser-chrome,.browser-window.is-dragging .browser-title{cursor:grabbing}
 .window-manipulating,.window-manipulating *{user-select:none!important}.window-manipulating .chart-line{animation:none}
 .window-canvas .browser-window .chart-line{animation:none}
+@container(max-width:400px){.window-canvas .browser-title-line>.browser-instance{display:none}.window-canvas .browser-chrome .layout-fetch-status{flex:none;width:8px;height:8px;min-width:8px;max-width:8px;padding:0;border-radius:50%;background:var(--muted);color:transparent;font-size:0}.window-canvas .browser-chrome .layout-fetch-status[data-busy="true"]{background:var(--accent)}}
 @container(max-width:400px){.window-canvas .browser-layout{display:flex;flex-direction:column;overflow:auto}.window-canvas .template-panel{overflow:visible;flex-shrink:0}.window-canvas .browser-chrome{padding:9px 7px}.window-canvas .browser-title{gap:6px}.window-canvas .browser-title strong{font-size:10px}.window-canvas .window-tools{gap:0}.window-canvas .window-tools .icon-button{width:22px}.window-canvas .browser-title small{font-size:8px}.window-canvas .window-icon{display:none}}
 @media(max-width:1250px){.topbar .demo-indicator{display:none}.topbar .top-context{display:none}}
 @media(max-width:900px){.window-hint{display:none}.topbar{gap:10px}.top-actions{gap:7px}.topbar .beta{display:none}}
+/* A narrow window: "⋯" stands in for the hidden bell, settings and account; the brand and window name never overlap;
+   tiled windows keep their page names, with the status as a dot. */
+.top-more{display:none;position:relative}
+.top-more-toggle{position:relative;font-size:16px;line-height:1}
+.top-more-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;display:flex;flex-direction:column;min-width:190px;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--surface);box-shadow:0 10px 28px #0008}
+.top-more-menu>button{position:relative;display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:4px;text-align:left;font-size:12px;color:var(--text)}
+.top-more-menu>button:hover,.top-more-menu>button:focus-visible{background:var(--hover)}
+.top-more-menu>button .icon{width:15px;height:15px;flex:none;color:var(--muted)}
+.top-more-menu>button .notice-count{position:static;margin-left:auto}
+@media(max-width:720px){.topbar .top-more{display:inline-flex}.topbar .brand{flex:none;margin-right:8px}.topbar .brand+.window-menu{margin-left:0}.topbar .session-name{max-width:30vw}}
+/* A phone or a tiled window (375 or 419 px): ⋯ is as wide as the ⌘ button there, the window's name gives way and the
+   Plaza name is cut sooner, so the bar keeps every button inside the screen. */
+@media(max-width:480px){.topbar .top-more-toggle{width:26px}.topbar .brand{margin-right:0}.topbar .top-actions{flex-shrink:0}.topbar .session-name{padding:3px 7px}.topbar .plaza-status-name{max-width:64px}}
 @media(max-width:720px){.topbar{padding:0 10px;gap:7px}.topbar .brand strong{font-size:13px}.topbar .brand .retis-logo{width:20px;height:20px}.topbar .top-actions{gap:4px}.topbar .top-actions>.icon-button{display:none}.topbar .avatar{display:none}.sidebar-toggle{width:27px}.app-body.sidebar-collapsed .sidebar{width:48px;padding-left:5px;padding-right:5px}.sidebar-expanded .sidebar{display:flex;position:fixed;left:0;top:58px;width:206px;padding:25px 14px 14px;z-index:9;box-shadow:16px 0 35px #0007}.sidebar-expanded .sidebar .nav-label{display:block}.sidebar-expanded .sidebar .label-row{display:flex}.sidebar-expanded .sidebar .nav-item{justify-content:flex-start;padding:11px 12px}.sidebar-expanded .sidebar .nav-item>span{display:inline}.sidebar-expanded .sidebar .browser-nav,.sidebar-expanded .sidebar .local-status{display:block}.sidebar-expanded .sidebar .nav-count{margin-left:auto}.sidebar-expanded .main{margin-left:48px}.window-canvas .browser-footer>span{max-width:110px}.workspace-caption{min-height:23px}.window-canvas .browser-chrome{min-height:51px}.window-canvas .browser-layout{height:auto!important}.sidebar-expanded .sidebar-bottom{padding-top:20px}}
 
 /* The workspace is the available viewport, with controls but no information header. */

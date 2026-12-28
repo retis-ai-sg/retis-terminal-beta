@@ -8,6 +8,18 @@ of them. A feed a user sends through rss.read_feeds or rss_fetch is never kept, 
 Stock news has two parts: each keyword feed (a search feed, `template` in defaults.py) asked for the keyword, and the
 other chosen default feeds' articles whose headline or summary mention the keyword or one of its aliases. Each article
 says which words matched and which part found it (`via`).
+
+A keyword of plain letters, such as a US listing (TSM, UMC, ASX), is also a word of other news and of other markets'
+tickers: a search for ASX finds the Australian exchange's stories, which write its listings as ASX:NOV
+(release 0.3.1). Its keyword feed's articles therefore count only when their headline or summary names the keyword or an
+alias, as the default feeds' do, and a ticker written after an exchange's prefix (ASX:NOV) doesn't name the prefix. A code of
+digits or a name in Chinese is searched as it is written, so its search's articles count as they come.
+
+A message board files each post under a stock and puts that stock's code and name on it: at the start of its title
+(「2303 聯電 - 今天下雨了」, 「[2303 聯電] 今天下雨了」), as a part of the title of its own, or in its publisher or board
+name. That label alone doesn't make a post news about the company, whether a keyword feed's search or a default feed
+brought it (Alvin, 2026-12-27: "Fix the matching"): a post that carries the stock's label counts
+only when the rest of its headline names the company (the label's name or an alias) or its code.
 """
 from __future__ import annotations
 
@@ -29,6 +41,7 @@ SUMMARY = 200
 KEYWORD = 'keyword:'
 LANGUAGES = ('zh-Hant', 'zh-Hans')
 CONTROL = re.compile(r'[\x00-\x1f\x7f]')
+LETTERS = re.compile(r'[A-Za-z]+')  # a keyword whose search results must name it (stock_news)
 
 
 class NotFound(ValueError):
@@ -36,10 +49,70 @@ class NotFound(ValueError):
 
 
 def mentions(text: str, word: str) -> bool:
-    """Whether `text` mentions `word`: a code of letters and digits (2330, AAPL) as a whole code, other words anywhere."""
+    """Whether `text` mentions `word`: a code of letters and digits (2330, AAPL) as a whole code, other words anywhere.
+    A code followed by a colon and another code is an exchange's prefix (ASX:NOV), not the code itself."""
     if re.fullmatch(r'[A-Za-z0-9.^-]+', word):
-        return re.search(r'(?<![A-Za-z0-9])' + re.escape(word) + r'(?![A-Za-z0-9])', text, re.IGNORECASE) is not None
+        return re.search(r'(?<![A-Za-z0-9])' + re.escape(word) + r'(?![A-Za-z0-9]|:[A-Za-z0-9])', text,
+                         re.IGNORECASE) is not None
     return word.casefold() in text.casefold()
+
+
+# A board's label: a listing code (2303, 00878, 2303.TW) and the stock's short name, in brackets (「[2303 聯電]」) or
+# bare with a space between them (「2303 聯電」). A bare name is at most six characters, so a headline written straight
+# after the code (「2330 台積電法說會報喜」) isn't taken for a label.
+_CODE = r'(?P<code>\d{4,6}[A-Z]?(?:\.TWO?)?)'
+_BRACKETED = re.compile(r'[\[【［〔(（「]\s*' + _CODE + r'\s*(?P<name>[^\W\d_][^\[\]【】［］〔〕()（）「」]{0,11}?)\s*[\]】］〕)）」]')
+_BARE = re.compile(_CODE + r'\s+(?P<name>[^\W\d_][^\s:：|｜/\[\]【】［］〔〕()（）「」]{0,5})(?![^\s:：|｜/\[\]【】［］〔〕()（）「」])')
+_PARTS = re.compile(r'\s+[-–—|｜]\s+')  # a title's parts: headline - board - site
+_AFTER = re.compile(r'\s*[-–—:：|｜/]\s*|\s+')  # what follows a label at the start of a title
+
+
+def _is_label(text: str) -> Optional[re.Match]:
+    text = text.strip()
+    return _BRACKETED.fullmatch(text) or _BARE.fullmatch(text)
+
+
+def _leading_label(text: str) -> Optional[Tuple[re.Match, str]]:
+    """The label a title starts with, and what follows it: a bracketed label, or a bare one followed by a space or a mark."""
+    text = text.lstrip()
+    for pattern in (_BRACKETED, _BARE):
+        found = pattern.match(text)
+        if found:
+            after = _AFTER.match(text, found.end())
+            if after or (pattern is _BRACKETED and found.end() < len(text)):
+                rest = text[after.end() if after else found.end():]
+                if rest.strip():
+                    return found, rest
+    return None
+
+
+def _names_stock(label: re.Match, words: Sequence[str]) -> bool:
+    code, name = label.group('code').split('.')[0].casefold(), label.group('name').casefold()
+    return any(word.split('.')[0].casefold() == code or word.casefold() == name for word in words)
+
+
+def board_labelled(title: str, publisher: str, words: Sequence[str]) -> Optional[Tuple[str, List[str]]]:
+    """When a post carries a board's label for the stock `words` name, the rest of its headline (the labels and the
+    publisher left out) and the names its labels give; None for a post with no such label."""
+    title, publisher = title.strip(), publisher.strip()
+    if publisher and title.endswith(' - ' + publisher):
+        title = title[:-len(publisher) - 3]
+    labels, rest = [], []
+    for index, part in enumerate(_PARTS.split(title)):
+        whole = _is_label(part)
+        if whole and _names_stock(whole, words):
+            labels.append(whole)
+            continue
+        leading = _leading_label(part) if index == 0 else None
+        if leading and _names_stock(leading[0], words):
+            labels.append(leading[0])
+            part = leading[1]
+        rest.append(part)
+    # A publisher or board that names the stock is a board's label too, in whatever form it names it.
+    labels += [found for found in (_BRACKETED.search(publisher), _BARE.search(publisher)) if found and _names_stock(found, words)]
+    if not labels and not any(mentions(publisher, word) for word in words):
+        return None
+    return ' - '.join(rest), list(dict.fromkeys(label.group('name') for label in labels))
 
 
 def _title_key(item: Mapping[str, Any]) -> str:
@@ -178,6 +251,8 @@ class News:
     def stock_news(self, keyword: str, aliases: Sequence[str] = (), tags: Sequence[str] = (), limit: int = 20) -> Dict[str, Any]:
         keyword = keyword.strip()
         words = [keyword, *[a.strip() for a in aliases if a.strip() and a.strip() != keyword]]
+        # A keyword of plain letters (ASX) is also other news's word: its search's articles must name it or an alias.
+        searched_named = LETTERS.fullmatch(keyword) is not None
         targets = []
         for feed in chosen(tags):
             if feed.get('template'):
@@ -188,9 +263,17 @@ class News:
         found = {'default_feed': [], 'keyword_feed': []}
         for (key, _, feed, via), result in zip(targets, results):
             for item in result.get('items') or []:
-                said = item['title'] + '\n' + (item.get('summary') or '')
-                matched = [word for word in words if mentions(said, word)]
-                if via == 'default_feed' and not matched:
+                labelled = board_labelled(item['title'], item.get('publisher') or '', words)
+                if labelled:
+                    # A board's label for the stock isn't news about it: the rest of the headline must name it.
+                    rest, names = labelled
+                    matched = [word for word in dict.fromkeys([*words, *names]) if mentions(rest, word)]
+                    if not matched:
+                        continue
+                else:
+                    said = item['title'] + '\n' + (item.get('summary') or '')
+                    matched = [word for word in words if mentions(said, word)]
+                if (via == 'default_feed' or searched_named) and not matched:
                     continue
                 if via == 'keyword_feed' and keyword not in matched:
                     matched.insert(0, keyword)  # the search matched it, though the headline may not show it

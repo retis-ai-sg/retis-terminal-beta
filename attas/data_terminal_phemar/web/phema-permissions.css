@@ -13,7 +13,12 @@ dialog.phema-permissions[open]{display:flex;flex-direction:column}
 .phema-permissions li+li{margin-top:3px}
 .phema-permissions label{display:flex;align-items:center;gap:6px;margin-top:6px;color:var(--text)}
 .phema-permissions input[type=checkbox]{width:14px;height:14px;margin:0;accent-color:var(--accent)}
-.phema-permissions pre{max-height:170px;margin:8px 0;padding:8px;overflow:auto;background:var(--raised);color:var(--text);font:10px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.phema-permissions .phema-permissions-routes{margin:2px 0 0;padding-left:8px;border-left:2px solid var(--line);color:var(--muted)}
+.phema-permissions .phema-permissions-routes p{margin:0}
+.phema-permissions details>strong{display:block;margin:8px 0 2px;font-size:11px}
+.phema-permissions .phema-permissions-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 12px;margin:0 0 6px;font-size:11px}
+.phema-permissions .phema-permissions-fields dt{color:var(--muted);font-size:10px}
+.phema-permissions .phema-permissions-fields dd{margin:0;overflow-wrap:anywhere}
 .phema-permissions [role=status]{margin:6px 0 0;color:var(--red)}
 .phema-permissions [role=status]:empty,.phema-permissions [hidden]{display:none}
 .phema-permissions .hint{margin:-4px 0 6px 22px;color:#6b7877;font-size:12px}

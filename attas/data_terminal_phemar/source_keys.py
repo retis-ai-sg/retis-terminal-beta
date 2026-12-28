@@ -255,6 +255,20 @@ def key_note(info):
     return {'keyNote': note, **({'keyNoteTranslations': languages} if languages else {})}
 
 
+def description(info):
+    """What a source says it gives (its card's `description`), and that in other languages ({language tag: text}, from
+    its `translations`, as key_note reads them), bounded: the Data sources row's second line, in the window's language
+    (release 0.3.1 N9). The Terminal reads none of it."""
+    def text(value):
+        return ' '.join(value.split())[:300] if isinstance(value, str) and value.strip() else ''
+    said = text(info.get('description'))
+    if not said:
+        return {}
+    languages = {tag: words for tag, fields in (list(info['translations'].items())[:8] if isinstance(info.get('translations'), dict) else ())
+                 if isinstance(tag, str) and LANGUAGE_TAG.fullmatch(tag) and isinstance(fields, dict) and (words := text(fields.get('description')))}
+    return {'description': said, **({'descriptionTranslations': languages} if languages else {})}
+
+
 def row(store, user, source, agents, policy):
     info = info_of(agents[0], source) if agents else {}
     access = direct(info)
@@ -285,7 +299,9 @@ def row(store, user, source, agents, policy):
         elif access['credential'] == 'required' and not record:
             reason = 'Add your key to use this source.'
     llm = source.startswith(LLM)
-    name = (info.get('source_name') if llm else agents[0].get('name') if agents else '') or source.removeprefix(LLM).replace('_', ' ').title()
+    # The name people read where the card gives one (Fugle, not FugleDataSource; network.entries_of `displayName`).
+    name = ((info.get('source_name') if llm else (agents[0].get('displayName') or agents[0].get('name')) if agents else '')
+            or source.removeprefix(LLM).replace('_', ' ').title())
     return {'sourceId': source, 'name': name, 'kind': 'llm' if llm else 'data',
             'mode': chosen, 'credential': access['credential'], 'keyConfigured': bool(record),
             'keyInOtherWindow': not record and elsewhere(store, user, source),
@@ -294,7 +310,7 @@ def row(store, user, source, agents, policy):
             'sourceKeySupported': info.get('operatorOwnedData') is True, 'streams': access['streams'],
             'deviceFetch': access['device'], 'deviceFetching': access['device'] and device_fetching(),
             'publishedHosts': access['hosts'], 'hostMoved': reason == DEVICE_MOVED,
-            'accessible': not reason, 'reason': reason, **key_note(info)}
+            'accessible': not reason, 'reason': reason, **key_note(info), **description(info)}
 
 
 def save_source(store, user, source, body, agents):

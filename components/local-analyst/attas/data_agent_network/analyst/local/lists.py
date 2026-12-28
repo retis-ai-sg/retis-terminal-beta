@@ -76,14 +76,15 @@ INDUSTRIES = [
     ('32', '文化創意', ['文創', 'cultural and creative']), ('33', '農業科技', ['農科', 'agricultural technology']),
     ('35', '綠能環保', ['綠能', 'green energy']), ('36', '數位雲端', ['雲端', 'digital and cloud', 'cloud computing']),
     ('37', '運動休閒', ['運動休閒股', 'sports and leisure']), ('38', '居家生活', ['home living'])]
+# Each preset's list takes its name in the viewer's language (`name`), which also tags the news it finds.
 PRESETS = [
-    {'id': 'taiwan-stocks', 'title': {'en': 'All Taiwan stocks (TWSE and TPEx)', 'zh': '全部台股（上市與上櫃）'},
+    {'id': 'taiwan-stocks', 'title': {'en': 'All Taiwan stocks (TWSE and TPEx)', 'zh': '全部台股（上市與上櫃）'}, 'name': {'en': 'Taiwan Stock', 'zh': '全部台股'},
      'list': {'name': 'Taiwan Stock', 'kind': 'dynamic', 'refresh_hours': 24, 'sources': [
          {'url': TWSE, 'code': '公司代號', 'name': '公司簡稱', 'aliases': ['公司名稱', '英文簡稱'], 'suffix': '.TW'},
          {'url': TPEX, 'code': 'SecuritiesCompanyCode', 'name': 'CompanyAbbreviation', 'aliases': ['CompanyName', 'Symbol'], 'suffix': '.TWO'}]}},
-    {'id': 'fx', 'title': {'en': 'Currencies (FX)', 'zh': '外匯幣別'},
+    {'id': 'fx', 'title': {'en': 'Currencies (FX)', 'zh': '外匯幣別'}, 'name': {'en': 'FX', 'zh': '外匯'},
      'list': {'name': 'FX', 'kind': 'static', 'entries': [{'code': c, 'name': n, 'aliases': a} for c, n, a in CURRENCIES]}},
-    {'id': 'industries', 'title': {'en': 'Taiwan industries', 'zh': '台灣產業別'},
+    {'id': 'industries', 'title': {'en': 'Taiwan industries', 'zh': '台灣產業別'}, 'name': {'en': 'Industries', 'zh': '產業別'},
      'list': {'name': 'Industries', 'kind': 'static', 'entries': [{'code': c, 'name': n, 'aliases': a} for c, n, a in INDUSTRIES]}},
 ]
 

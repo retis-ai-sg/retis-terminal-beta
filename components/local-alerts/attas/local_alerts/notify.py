@@ -25,6 +25,8 @@ NOTIFY = 'mas_notify'
 # `not-sent`: it didn't answer before the notice was sent, so it was never shown (the third review).
 SHOWN, NO_MANAGER, NO_ANSWER, NOT_SENT, REFUSED, PASSED = 'shown', 'no-manager', 'no-answer', 'not-sent', 'refused', 'passed-on'
 DESTINATIONS = 'mas_notify_destinations'
+# The MAS Manager's own words when this computer has nothing it can show a notification with (attas/mas_manager/agent.py).
+NO_NOTIFIER = 'This computer has no notifier the Manager can use.'
 
 
 class Sending:
@@ -50,6 +52,21 @@ class Sending:
 class ManagerNotifier:
     def __init__(self, clients, *, sender='local-alerts'):
         self.clients, self.sender = clients, sender
+        # How many paired phones take this program's pushes, as the Manager last said (None: it hasn't said; a Manager
+        # from before release 0.3.1 doesn't).
+        self.phones = None
+        # Why the MAS Manager could not show the last notice asked for on this computer, '' once one was shown: the
+        # page says so beside Notifications, not only on each firing.
+        self.unable = ''
+
+    def _desktop(self, status: str, states: dict) -> None:
+        """Remember whether this computer could show the last notice asked for on it."""
+        if status == SHOWN:
+            self.unable = ''
+        elif status.startswith(REFUSED) and NO_NOTIFIER in status:
+            self.unable = NO_NOTIFIER
+        elif status == PASSED and states.get('desktop') == 'failed':
+            self.unable = NO_NOTIFIER  # it went elsewhere, so the MAS Manager didn't refuse it, but showed nothing here
 
     def manager(self):
         """The Retis MAS Manager on this computer that runs Local Alerts (phemacast/network/binding.py), or None."""
@@ -104,18 +121,25 @@ class ManagerNotifier:
         states = response.get('destinations') if isinstance(response, dict) and isinstance(response.get('destinations'), dict) else {}
         states = {str(key)[:40]: str(value)[:20] for key, value in list(states.items())[:12]}
         if isinstance(response, dict) and response.get('status') == 'shown':
-            return SHOWN, states
-        if isinstance(response, dict) and response.get('status') == 'passed on':
-            return PASSED, states
-        reason = (response or {}).get('error') or (response or {}).get('reason') or 'not shown'
-        return f'{REFUSED}: {str(reason)[:160]}', states
+            status = SHOWN
+        elif isinstance(response, dict) and response.get('status') == 'passed on':
+            status = PASSED
+        else:
+            reason = (response or {}).get('error') or (response or {}).get('reason') or 'not shown'
+            status = f'{REFUSED}: {str(reason)[:160]}'
+        if destinations is None or 'desktop' in destinations:
+            self._desktop(status, states)
+        return status, states
 
-    @staticmethod
-    def _refused(error):
+    def _refused(self, error):
         """`no-manager` when the Manager isn't there (404, 503), else `refused: <why>`."""
         detail = getattr(error, 'detail', None) or str(error) or type(error).__name__
         LOG.warning('Retis MAS Manager did not show the notification: %s', str(detail)[:200])
-        return NO_MANAGER if getattr(error, 'status_code', None) in (404, 503) else f'{REFUSED}: {str(detail)[:160]}'
+        if getattr(error, 'status_code', None) in (404, 503):
+            return NO_MANAGER
+        status = f'{REFUSED}: {str(detail)[:160]}'
+        self._desktop(status, {})
+        return status
 
     async def destinations(self) -> list:
         """The destinations the owner linked at the site's delivery agent, as the Manager reads them through its link
@@ -131,4 +155,6 @@ class ManagerNotifier:
             return []
         response = answer.get('response') if isinstance(answer, dict) and isinstance(answer.get('response'), dict) else answer
         rows = response.get('destinations') if isinstance(response, dict) else None
+        phones = response.get('phones') if isinstance(response, dict) else None
+        self.phones = phones if isinstance(phones, int) and not isinstance(phones, bool) and phones >= 0 else None
         return [dict(row) for row in rows[:30] if isinstance(row, dict)] if isinstance(rows, list) else []

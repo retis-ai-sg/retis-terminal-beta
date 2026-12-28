@@ -8,7 +8,8 @@ const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 export const MEDIA_TYPES=['text','image','audio','video','scene','interactive','viewer'];
 export function safeMediaURL(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
 export function mediaHTML(kind,value,{fallback='Media unavailable',label=x=>x,uiLabel=null,uiAttribute=null,resolveURL=x=>x,resourcePolicy=null,authenticatedLocal=false}={}){
- const text=uiLabel||((key)=>escape(label(key))),attr=uiAttribute||((name,key)=>`${name}="${escape(label(key))}"`);
+ // The fallback fills a message's {0}, {1}… as the host's own uiLabel does.
+ const text=uiLabel||((key,...args)=>escape(String(label(key)).replace(/\{(\d+)\}/g,(whole,at)=>at<args.length?String(args[at]):whole))),attr=uiAttribute||((name,key)=>`${name}="${escape(label(key))}"`);
  if(!value||typeof value!=='object')return `<p class="panel-note">${text(fallback)}</p>`;
  if(kind==='text')return `<div class="composition-text">${authoredText(value.text??value.title??'',text)}${safeMediaURL(value.url)?`<p><a href="${escape(safeMediaURL(value.url))}" target="_blank" rel="noopener noreferrer">${value.title?escape(value.title):text('Open source')}</a></p>`:''}</div>`;
  if(kind==='interactive')return interactiveHTML(value,text,label,attr);
@@ -99,7 +100,9 @@ function viewerBlocks(phema,text){
   const column=Math.min(columns,Math.max(1,p.column||1)),span=Math.min(columns-column+1,Math.max(.5,p.columnSpan||columns));
   const style=`left:${(column-1)/columns*100}%;width:${span/columns*100}%;top:${((p.row||1)-1)/rows*100}%;height:${(p.rowSpan||1)/rows*100}%`;
   return `<div class="composition-viewer-block" style="${style}"><span>${escape(p.label||String(index+1))}</span></div>`;}).join('');
- return `<p class="composition-viewer-note">${text('Blocks')} · ${panels.length}</p><div class="composition-viewer-blocks" style="height:${Math.min(640,Math.max(160,rows*56))}px" ${attr('aria-label','Blocks')}>${blocks}</div>`;
+ // One message with its count (release 0.3.1, W16, #912): a Phema's own bundle may say 'Blocks' its own way (the
+ // Designer's reads 元件, its saved blocks), and its bundle wins over the Terminal's table; none carries this key.
+ return `<p class="composition-viewer-note">${text('Blocks · {0}',panels.length)}</p><div class="composition-viewer-blocks" style="height:${Math.min(640,Math.max(160,rows*56))}px" ${attr('aria-label','Blocks')}>${blocks}</div>`;
  function attr(name,label){return `${name}="${escape(text(label))}"`;}
 }
 function viewerHTML(value,text,attr){
@@ -216,6 +219,9 @@ function mountViewers(root){
   if(address)address.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();visit();}};
   // The person is typing an address they have not sent: panel-refresh.js keeps it when the panel is drawn anew.
   if(address)address.oninput=()=>{address.dataset.typing='1';};
+  // A box the person emptied clears the page when they leave it (release 0.3.1, H5, #224, #881: Alvin, 2026-12-27, (a)),
+  // as 前往 does; a half-typed address is still never sent on its own.
+  if(address)address.onchange=()=>{if(!address.value.trim()&&current.url)visit();};
   if(pick&&file){pick.onclick=()=>file.click();
    file.onchange=async()=>{const chosen=file.files?.[0];if(!chosen)return;
     try{

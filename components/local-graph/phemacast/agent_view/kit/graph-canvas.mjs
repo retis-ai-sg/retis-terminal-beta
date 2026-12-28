@@ -109,13 +109,15 @@ export function mountGraphCanvas(container,options={}){
    const chosen=selected?.kind==='relationship'&&selected.id===r.id;
    const state=matches?(matches.relationships.has(r.id)?' gv-hit':' gv-dim'):'';
    const colour=style.color==null?'':' gv-c'+style.color;
-   let text='';
+   let text='',whole='';
    if(textsAllowed&&relTexts<relBudget){
     const caption=model.relationshipCaption(r);
     if(caption){relTexts+=1;const shortText=caption.length>24?caption.slice(0,23)+'…':caption;
+     // A caption cut short is read whole by pointing at the relationship (the browser's tooltip).
+     if(shortText!==caption)whole=`<title>${escape(caption)}</title>`;
      text=`<text class="gv-rel-text" transform="translate(${round(geometry.mx)} ${round(geometry.my)}) rotate(${round(geometry.angle)})" dy="-3">${escape(shortText)}</text>`;}
    }
-   rels.push(`<g class="gv-rel${colour}${chosen?' gv-sel':''}${state}" data-r="${escape(r.id)}"><path class="gv-hit-area" d="${geometry.line}"/><path class="gv-line" d="${geometry.line}" style="stroke-width:${width}"/>${geometry.head?`<path class="gv-head" d="${geometry.head}"/>`:''}${text}</g>`);
+   rels.push(`<g class="gv-rel${colour}${chosen?' gv-sel':''}${state}" data-r="${escape(r.id)}">${whole}<path class="gv-hit-area" d="${geometry.line}"/><path class="gv-line" d="${geometry.line}" style="stroke-width:${width}"/>${geometry.head?`<path class="gv-head" d="${geometry.head}"/>`:''}${text}</g>`);
   });
   const nodes=[];
   for(const node of shown){
@@ -123,17 +125,20 @@ export function mountGraphCanvas(container,options={}){
    const style=model.labelStyle(model.labelOf(node)),r=model.radius(node);
    const chosen=selected?.kind==='node'&&selected.id===node.id;
    const state=matches?(matches.nodes.has(node.id)?' gv-hit':' gv-dim'):'';
-   let caption='';
+   let caption='',whole='';
+   const full=model.caption(node);
    if(textsAllowed&&texts<MAX_TEXTS){
     // A caption that doesn't fit takes a smaller font first, then is cut with an ellipsis.
-    const full=model.caption(node),wide=/[\u2e80-\uffef]/.test(full)?1:0.56;
+    const wide=/[\u2e80-\uffef]/.test(full)?1:0.56;
     let size=NODE_FONT[style.size]||9.5,room=Math.max(2,Math.floor(r*2*0.88/(size*wide)));
     if(full.length>room){size=Math.max(7,size*0.82);room=Math.max(2,Math.floor(r*2*0.88/(size*wide)));}
     const textValue=full.length>room?full.slice(0,Math.max(1,room-1))+'…':full;
     texts+=1;caption=`<text class="gv-node-text" dy="0.35em" style="font-size:${size}px">${escape(textValue)}</text>`;
-   }
+    if(textValue!==full)whole=`<title>${escape(full)}</title>`;
+   }else if(full)whole=`<title>${escape(full)}</title>`;
+   // A caption cut short, or not drawn at this zoom, is read whole by pointing at the node (the browser's tooltip).
    const ring=chosen?`<circle class="gv-ring" r="${r+5}"/>`:'';
-   nodes.push(`<g class="gv-node gv-c${style.color}${chosen?' gv-sel':''}${model.pinned.has(node.id)?' gv-pin':''}${state}" data-n="${escape(node.id)}" transform="translate(${round(point.x)} ${round(point.y)})">${ring}<circle class="gv-dot" r="${r}"/>${caption}</g>`);
+   nodes.push(`<g class="gv-node gv-c${style.color}${chosen?' gv-sel':''}${model.pinned.has(node.id)?' gv-pin':''}${state}" data-n="${escape(node.id)}" transform="translate(${round(point.x)} ${round(point.y)})">${whole}${ring}<circle class="gv-dot" r="${r}"/>${caption}</g>`);
   }
   relsNode.innerHTML=chunked(rels);
   nodesNode.innerHTML=chunked(nodes);

@@ -74,10 +74,10 @@ export function keptFor(browser,kept){
  * by its catalog key (`catalog:<key>`), so Recent opens it again from that library; else the Phema by its own id.
  * `shown(title)` names a page as the window shows it (its Phema's own catalog in the window's language), so Favourites
  * and Recent read 個股頁 where the Phema's own name is Stock page. A page this Terminal keeps keeps
- * the name it was kept under. */
+ * the name it was kept under, in its Phema's own words for that name where it has them (#814). */
 export function openedItem(browser,kept,shown=title=>title){
  const row=keptFor(browser,kept);
- if(row)return {kind:'page',key:row.id,name:String(row.name||browser.customLayout?.name||'Page').slice(0,60)};
+ if(row){const title=row.name||browser.customLayout?.name||'Page';return {kind:'page',key:row.id,name:String(shown(title)||title).slice(0,60)};}
  const title=browser?.customLayout?.name||browser?.design?.title||'Page',name=String(shown(title)||title).slice(0,60);
  const selection=String(browser?.selectionKey||'');
  if(/^[a-z][a-z-]{0,30}:[A-Za-z0-9_.:-]{1,150}$/.test(selection))return {kind:'page',key:'catalog:'+selection,name};
@@ -85,12 +85,13 @@ export function openedItem(browser,kept,shown=title=>title){
  if(!id)return null;
  return {kind:'page',key:'phema:'+id,name};
 }
-/** Every item the rail can show now, by its kind and key: saved pages, saved groups, this window's workspaces. */
-export function fileRows({kept=[],groups=[],workspaces=[],currentWorkspace=null,stars=[]}={}){
+/** Every item the rail can show now, by its kind and key: saved pages, saved groups, this window's workspaces.
+ * `named(row)` names a kept page as the window shows it (its own catalog in the window's language). */
+export function fileRows({kept=[],groups=[],workspaces=[],currentWorkspace=null,stars=[],named=row=>row.name||'Page'}={}){
  const starred=new Set((stars||[]).map(rowKey));
  const rows=[
-  ...kept.map(row=>({kind:'page',key:row.id,name:row.name||'Page',when:row.savedAt?row.savedAt*(row.savedAt<1e12?1000:1):null,description:row.description||'',source:row.source||null})),
-  ...groups.map(group=>({kind:'group',key:group.id,name:group.name,when:group.updatedAt||group.savedAt||null,pages:group.pages,titles:group.titles||[],linkGroup:group.linkGroup||null,savedAt:group.savedAt||null})),
+  ...kept.map(row=>({kind:'page',key:row.id,name:named(row)||row.name||'Page',when:row.savedAt?row.savedAt*(row.savedAt<1e12?1000:1):null,description:row.description||'',source:row.source||null})),
+  ...groups.map(group=>({kind:'group',key:group.id,name:group.name,when:group.updatedAt||group.savedAt||null,pages:group.pages,titles:group.titles||[],titleNames:group.titleNames||[],linkGroup:group.linkGroup||null,savedAt:group.savedAt||null})),
   ...workspaces.map(w=>({kind:'workspace',key:w.id,name:w.name,when:w.updatedAt||null,pages:(w.browsers||[]).length,current:w.id===currentWorkspace})),
  ];
  return rows.map(row=>({...row,starred:starred.has(rowKey(row))}));

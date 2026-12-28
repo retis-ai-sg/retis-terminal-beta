@@ -104,8 +104,8 @@ async def source_call(network, store, user, item, pulse, parameters):
                   'billing': billing, **({'mappingRefs': canonical['mappingRefs']} if canonical.get('mappingRefs') else {})}
     from .run_escrow import CURRENT
     escrow = CURRENT.get()
-    if escrow is not None:  # the run's result is then known to be drawn from this source
-        escrow.drew(provenance['agentId'], provenance['sourceId'])
+    if escrow is not None:  # the run's result is then known to be drawn from this source, and how it was reached
+        escrow.drew(provenance['agentId'], provenance['sourceId'], connection)
     return result, provenance
 
 
@@ -124,6 +124,10 @@ async def llm_call(network, store, user, item, parameters, web_fetch=None):
         key, hosts = llm_key(store, user, agent, provider)
         result = await run_llm(provider, parameters['model'], parameters['messages'], parameters.get('max_tokens', 4096), key, hosts,
                                web_fetch=web_fetch)
+        from .run_escrow import CURRENT
+        escrow = CURRENT.get()
+        if escrow is not None:  # what the run sent went to this AI company, with the person's own key (release 0.3.1 N4)
+            escrow.drew(agent['id'], 'llm.' + provider['id'], 'own')
         return result, {'agentId': agent['id'], 'sourceId': 'llm.' + provider['id'], 'connection': 'own',
                         'billing': {'points': 0, 'state': 'own-key'}}
     from .service_routes import LLM_CHAT
@@ -161,7 +165,8 @@ async def source_list(network, store, user, models):
     block read Local Fugle, which the Data Consultant maps for that model but whose program here doesn't serve it, then
     said 讀取失敗; the block's menu listed only TPEx (walk finding 6a). The rule holds for every source (Alvin,
     2026-12-16, "Plaza sources too"):
-    - a copy on this computer, or another computer's (paired or through Plaza), is asked itself for every model;
+    - a copy on this computer, or another computer's (paired or through Plaza), is asked itself for every model its card
+      serves, and keeps the models the Data Consultant maps for the Terminal to run (below), as a Plaza copy does;
     - a source on Plaza is asked itself for the models the Data Consultant maps as answered by the source
       (`execution: 'source'`). The models it maps for the Terminal to run (`execution: 'terminal'`: the person's own
       key straight to the vendor, which a source that publishes only its definitions serves) never ask the source,
@@ -191,7 +196,9 @@ async def source_list(network, store, user, models):
         offered = listed.get(profile.get('source_id'))
         kept = [m for m in (offered or {}).get('models') or [] if isinstance(m, dict) and m.get('schema') in models]
         if agent.get('localId'):
-            kept = [m for m in kept if card_serves(agent, m)] if fetches(agent) else []
+            # A model the Data Consultant maps for the Terminal to run is kept as for a Plaza copy: the card lists only
+            # what its program answers itself (Local yfinance's instrument search; release 0.3.1 N10).
+            kept = [m for m in kept if m.get('execution') == 'terminal' or card_serves(agent, m)] if fetches(agent) else []
         else:
             kept = [m for m in kept if m.get('execution') == 'terminal' or fetches(agent) and (m.get('planned') or card_serves(agent, m))]
         if not kept:

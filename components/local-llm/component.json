@@ -1,11 +1,11 @@
 {
   "entry": "scripts/run_local_llm.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "298f406fa279a2606cf5d758b479843531118c7b2377083043ff43fa61373106",
+    "THIRD_PARTY_NOTICES.txt": "314fb776e8f290d7e948c50d85389713661f61ffb44c84e657442503c037b7ff",
     "attas/configs/local_chat/memory_kinds.json": "4882a47b017d916215c2ac4c714eee9e2d06f4396ce4432f59e636e699b4f42f",
     "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
     "phemacast/agent_view/__init__.py": "d0c47edc60c40b030ba4e18f23f2f3425a47036c2da1dacd57c7d6b165e29dde",
-    "phemacast/agent_view/broker.py": "a220a7d8b749be70876e3219a7c161f476f4bfb4a19ca8e502f8ad4f8b0446c9",
+    "phemacast/agent_view/broker.py": "970f800e8ddc23685e3d1868f938fa482f0281bcb1ce89c417ac284485adad40",
     "phemacast/agent_view/contracts.py": "0862c22e8f592a888d9a84515e6b1d96fe08b24953ed6707955f4afe30ca9161",
     "phemacast/agent_view/kit/list-detail.css": "787f7e1041dc5beed8057db69c893dda7090e894be4be407e25a8e1fa46fbf26",
     "phemacast/agent_view/kit/list-detail.mjs": "ddacfaf33d047df68c45b6612d7aa1fd07231b8727812188ca692b3d4ac22ab2",
@@ -15,7 +15,7 @@
     "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
     "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
     "phemacast/configs/llm.pulser": "3b3a6a9d49923b0c746b337c5249ff14e6cc22e4b73ec74ad7f729c3c95ee2fc",
-    "phemacast/core/composition.py": "45bea885911947fcbc6419d6079c14adf8b73973daa056023ce3720c6e0f3a57",
+    "phemacast/core/composition.py": "f25495bd39a8a6a287d116cd27aeee7c520974e4b9f4704e9aa3473647144dc7",
     "phemacast/core/composition_contracts.py": "db8d6b34490c1417f0c4ff9ff8b0e15aad389c05f7ce716f726987bcd6c84f44",
     "phemacast/core/composition_media.py": "4f291cc64cfd97a61a8ec3995d4d8bd2d50b37259106d37406e144581847d579",
     "phemacast/core/composition_permissions.py": "33c925d7e62485cbc6dfe61ed1823a3c388f3076d70421070f8ed34d6365d684",
@@ -25,30 +25,31 @@
     "phemacast/core/layout.py": "8ccfbdf6b9529ff24c506ff6ca9431ca122003813b73a1e40938b5a7f0db9f7f",
     "phemacast/core/llm_content.py": "130e7b11f2d1d3348189f9da964ce43cc50cd16535b661d924e4a326d2cb4531",
     "phemacast/core/phema.py": "c828f156426cc76ab82fba8c6059128be08a0fcda732c6ff64b234cf7ab0bf82",
-    "phemacast/core/phema_picture.py": "8a0d280147f53a463ef938eeaa96f4b4b6d4cb041e5a7b58f04f8f41dcae955b",
+    "phemacast/core/phema_picture.py": "bc0bf146694b05515fcbc8afed70c7ae430bec810ebd38009ae5f02ff96559b4",
     "phemacast/core/pulse_observability.py": "e277d3b53987c66bfbab701a151f4202d40604d3e953111ffcb40101d3b2be92",
     "phemacast/core/pulse_runtime.py": "fe291b40b8789889720ea09b7a9cfef7560eb944dc1baa45a93f912e988ad609",
     "phemacast/core/schema_security.py": "7cbe1c591de71cf8fe0ea994eb3202386c6a277ce3882d52fb30341ceefebb97",
     "phemacast/core/split_containers.py": "148a6f8fcdc9681112c17b6d6f3170769eb717abb40cee35f4e9a95b49ae9bdc",
     "phemacast/core/ui_localization.py": "84e23a1596678541f411bd5ca58fe8736eb536761012040f780c9e7ea6bd3fee",
     "phemacast/llm_chat/__init__.py": "2395265fd43d4b4ed5570db2b64fd0d3d08b1a2aacb06322386d782f8b64b39d",
+    "phemacast/llm_chat/chinese.py": "3a05ec782006b55b59df8348e6011d0db1d83f76f74fb62a1de8235b2a493fe2",
     "phemacast/llm_chat/contracts.py": "fd789bfeb6fc6c212b7bf7e1d84789c4358349bf0be0a783fe8712c4bff3913e",
     "phemacast/llm_chat/documents.py": "a2a9ed9da1eb6a77f5aa0fbb8c7343d2eb25dfa1e0094ef612afd2979bd1c609",
     "phemacast/llm_chat/importer.py": "2b81cc036a81ab17cdc6e7928e05b305d07fd2dd3765b0f268d1d0573087f5de",
-    "phemacast/llm_chat/memory.py": "23e69ab2b0240c8808af10ccb00141078eba50f4cbcd54c5a89263c2cc0d2bf1",
+    "phemacast/llm_chat/memory.py": "293385156b1600b16dc7c43ad588bf9d7a31dd78a52e7f176d53e9c2dbe658a0",
     "phemacast/llm_chat/pictures.py": "676a3eba93bec908697dd968ed00b0da0ec3570a39c6e3eaa89cc38b631658d1",
     "phemacast/llm_chat/previews/local-chat.webp": "64ae5697f5590f67193302c30f763e96f39042fbeca8f997f1a7be9cde467982",
     "phemacast/llm_chat/release.py": "a507a34d011d34d37b58aba1c2e003bfedfae46792bcbe1ed50e87843444dca6",
-    "phemacast/llm_chat/tools.py": "fec46d7a3520814959ca3bfcd473aa43ac6c2254b73473024bca2b7ddf4758ab",
-    "phemacast/llm_chat/view/admin.js": "2ff026dafb04e6f71c05d3835e28f5d167ac3acab1bd41824661cb05097efe60",
-    "phemacast/llm_chat/view/chat.js": "439b7ccfe6e0e11de68b865cfdd07b08dd24cfc0295cb3a09735cf4d7e64fe8b",
+    "phemacast/llm_chat/tools.py": "91da422961d9d796a9453866bedc6aa8348b09019321acf54d29f651ba83e788",
+    "phemacast/llm_chat/view/admin.js": "1a5c08dd1b12440f9fac2390e0ebc1c1a73e7f56dcae7b5cca17ff9aa0d4cd52",
+    "phemacast/llm_chat/view/chat.js": "1e54b6213b2944ed380aa57c6a8a5bd7571cce88b79972489ae08c340b95798e",
     "phemacast/llm_chat/view/import.js": "cf33f3cf0ee64b15ebfdc714b9550fcbb79434e07b23f56ae7787540347f65f6",
-    "phemacast/llm_chat/view/local-chat.css": "38ce9b536527a863bd093fc2e3a4c4d5e2f7b235b942f8fd6be20900e617fbd2",
-    "phemacast/llm_chat/view/markdown.js": "40bc0ee612dcf067493077ead35c246e7fc5423054432018c52e74f8cda349c1",
-    "phemacast/llm_chat/view/memory.js": "2b15e0e367d8193d989e40e8ecfc0af654a4dee1e3ed0cadbb1df9aacfdd2b45",
+    "phemacast/llm_chat/view/local-chat.css": "0b8c8418890edaa6da3af34eb60d1a591fb78d42ab5ec5d17bf72e8845f4419a",
+    "phemacast/llm_chat/view/markdown.js": "23ee56d33c3f79921567da7986ede30aaa4eefd61d646890ee74755d132e43f4",
+    "phemacast/llm_chat/view/memory.js": "a47deb90f7529d8aea6662b8f99b99e63951b656fe8ed5602103d41b20ddb00d",
     "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
     "phemacast/network/binding.py": "0cd0ce17d69f90a538b72aa6a43b789092b1d422a090318aa80433c2b2c3618a",
-    "phemacast/network/client.py": "dfa6ce3d9ae47ac42ee3fcdc4210e306cc85162924615f154f17a83c0f2858a6",
+    "phemacast/network/client.py": "808752b4acc07eeecc2fd0c2ccba018d41ecdfa7745f8fe257b0fbca4830a3e9",
     "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
     "phemacast/network/discovery.py": "168e95d7a4d9e9c18613e66536cc6251db36e2372084b7f223e29ddb1dbd2819",
     "phemacast/network/mcp.py": "4b6a46c5dc6072acda134efac9ead264997266d7d02c92e379054e60094d2cf0",
@@ -62,7 +63,7 @@
     "phemacast/practices/quote.py": "5d360c09f7ad5753bf39f24bb7b7c3ebada6e224eac85f4c217acf1b42b5302e",
     "phemacast/pulsers/anthropic_wire.py": "294af61939913eecbd7099f891028d873be1fbdebc96c93450f7efdd7629bf84",
     "phemacast/pulsers/llm_providers.py": "f1f0b6ce863f3c9980949f92629f74ff06ebcbc5dfdda54a276727e0c43bc8b0",
-    "phemacast/pulsers/local_chat.py": "eb7c706d0282a4414744ca24fbf598bf41bff977922d606515c396e506daf452",
+    "phemacast/pulsers/local_chat.py": "b45d75eee78c21b8de6d1286cee5027e01da45d2fc650e602acf6563577df1d7",
     "phemacast/pulsers/local_models.py": "ae3b6504f0b544dc24311d2d4254b9826c2f2343aad33aee0e6a78a0533ac0b2",
     "phemacast/pulsers/local_servers.py": "b13f17c88ef1b83ae7cc467a72391ebd16ef8013099299c1fd19a94186158e93",
     "phemacast/schemas/phema/layout.schema.json": "8719bd3df422680244b25c08a489efde9aabf40f98651bff8e22181756c13c6a",
@@ -99,10 +100,13 @@
     "prompits/core/pulse_mapping.py": "3baf665bf5390892fd4f46cad32ca9a0f966bfb427c71ee77ff30ebc127b50f6",
     "prompits/core/resource_registry.py": "25e93370c1ea79a286fe57654ebce02b99fd3d2e1f28410bfd68f82e8983ab85",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
+    "prompits/core/sqlite_connections.py": "adb388191ae91e8d5b5a33e5fe49b8cac70bb5394908c525bd902482f86aa5ac",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
     "prompits/mcp/__init__.py": "36eb36e96806a755d1e39433f6269a967bdb30f9c1f674852568d610cfb95131",
     "prompits/mcp/client.py": "3ed5ee3e0e49a5e0aed538fa3b10f7d8198019612bcbe5083d0b17dbc7f6bb72",
     "prompits/mcp/server.py": "0a700b55e8b2b4297e34d3b98bb343a6dfcd89faaf86dc309c3e5440093655ed",
+    "requirements-macos-x86_64-source.lock": "99c5df52af0dc8451c932371d205d0dda69441a7b394f9d66e9c213c4b459323",
+    "requirements-macos-x86_64.lock": "8ccceeb84c5078d6737a9440e856e2ba07b900046b30e7cf87ac31e7e379edc0",
     "requirements.lock": "7e8319afa34affd7a20252b47ec1aa80a6866da56e83408dbed76829fe33ac06",
     "scripts/run_local_llm.py": "76361b24755708dc6793ecceda69e296fbe4ecdc8ebe712320787f97d40a5db4",
     "start.py": "350f70faa5224c80c90f9678981e5a9f64a0207df1fafeb6ec70c51bb60f009c"
@@ -187,6 +191,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://github.com/rr-/docstring_parser",
@@ -417,6 +427,7 @@
     ],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -1163,7 +1174,7 @@
         "type": "folder"
       }
     ],
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

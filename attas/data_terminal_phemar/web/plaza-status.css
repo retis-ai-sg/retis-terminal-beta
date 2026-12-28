@@ -7,6 +7,8 @@
 .plaza-status-dot{width:6px;height:6px;flex-shrink:0;background:var(--dim);border-radius:50%}
 .plaza-status.is-demo-connected .plaza-status-dot{background:var(--green)}
 .plaza-status.is-terminal-stopped .plaza-status-dot{background:var(--red,#e5534b)}
+.plaza-status.is-plaza-unreachable .plaza-status-dot{background:var(--red,#e5534b)}
+.plaza-status-popover .plaza-status-away{color:var(--red,#e5534b)}
 .plaza-status-label strong{font-weight:500;color:#c1cad5}
 .plaza-status-separator{margin:0 3px;color:var(--dim)}
 .plaza-status-points{font-weight:500;color:var(--accent);cursor:pointer}

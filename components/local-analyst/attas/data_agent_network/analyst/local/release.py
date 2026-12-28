@@ -111,8 +111,8 @@ VIEW_ACTIONS = (
               f'Lists the records the window has read from the AssetStorage, newest first, {RECORD_PAGE} to a page: sentiment '
               'records, tagging runs or stock scoring, and how many there are. Nothing changes.', 'read',
               {'kind': RECORD_KIND, 'page': {'type': 'integer', 'minimum': 1, 'maximum': 10}}),
-    ai_action('refresh', 'Refresh', 'Reads the records again from the AssetStorage, as Refresh does, and answers with how '
-              'many there are. Free.', 'view', {}),
+    ai_action('refresh', 'Refresh', 'Reads again which analysts, news sources and AssetStorages there are, and the records '
+              'from the AssetStorage, as Refresh does, and answers with how many records there are. Free.', 'view', {}),
     ai_action('set_store', 'Choose the AssetStorage',
               'Chooses the AssetStorage the rules keep their records in and the window reads them from, as the AssetStorage '
               'menu does.', 'edit', {'store': {**CHOICE, 'description': 'The AssetStorage, by the name the window shows.'}}, ['store']),

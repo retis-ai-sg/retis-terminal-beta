@@ -9,6 +9,7 @@
 // The person allows it on that page, and a window here then says so once, with Revoke. Its list, Revoke and record of
 // use are below. Release 0.3 doesn't offer it yet (REMOTE_OFFERED).
 import {currentLocale,ui as html,label,t} from './i18n.js';
+import {displayDateTime} from './time-display.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // `asks`: whether this page asks (polls sign-in requests, shows the Allow card). The Terminal's own page does, and a
 // Retis Window only while it is the window in front, so the card is where the person looks and no window behind
@@ -21,7 +22,9 @@ export const VISIBLE_MS=3000,HIDDEN_MS=15000;
 let checked=-Infinity,flagged=null;
 const refusedAnswers=new Map();  // an allowed app → why Revoke or OK on its card wasn't taken; the card says it
 
-const time=value=>value?new Date(value*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):label('Never');
+// In the window's chosen time zone, 24-hour, as every Terminal time is, never in the browser's own language (release 0.3.1
+// T4, #1144: an English browser showed "Dec 26, 10:54 AM" in a Chinese window).
+const time=value=>value?displayDateTime(value):label('Never');
 const address=()=>location.origin+'/mcp';
 // How to connect: one command per AI app, each opening its own sign-in (Claude Code, Codex CLI, Hermes Agent v1.0.0).
 const CONNECT_COMMANDS=[
@@ -222,7 +225,7 @@ export function aiAppsHTML(){
  if(!onScreen().length)outside=fresh();
  queueMicrotask(()=>{load();loadRemote();});
  const budget=Number(preferences().aiPointsPerDay||0);
- return html`<section data-ai-apps><p>${label('AI apps on this computer, such as Claude Code or Codex, can control this account\'s Terminal windows once you allow them here.')}</p>
+ return html`<section data-ai-apps><p>${label('AI apps such as Claude Code or Codex, and agents working for you, can control this account\'s Terminal windows once you allow them here.')}</p>
 <form class="ai-app-budget" data-ai-app-budget><label>${label('Points AI apps may spend per day')}<input name="points" type="number" min="0" max="1000000" step="1" value="${budget}" required></label><button class="button subtle" type="submit">${label('Save')}</button></form>
 <p class="muted">${label('0 means AI apps can use only free actions.')}</p>
 <details><summary>${label('How to connect')}</summary><p>${label('Connect an AI app at {0}. Allowing it in one window allows it for that account\'s windows.',address())}</p>${CONNECT_COMMANDS.map(command=>`${MONO}${esc(command(address()))}</p>`).join('')}<p>${label('It acts in the window each call names, or else in the last used open window. To have it use one window unless a call names another, name that window in the setting:')}</p>${sendable(ownName())?'':html`<p role="note">${label('AI apps can send only a window name in A–Z letters, digits and spaces. To use it this way, rename this window.')}</p>`}${MONO}claude mcp add --transport http --header ${esc(shellWord('X-Retis-Window: '+sessionLabel()))} retis-terminal ${esc(address())}</p><p>${label('Codex: add the last line under its server in ~/.codex/config.toml:')}</p>${MONO}${esc(codexServer())}</p><p>${label('Other MCP apps: send this header with each request:')}</p>${MONO}X-Retis-Window: ${esc(sessionLabel())}</p></details>
@@ -264,7 +267,9 @@ function prompt(requests,budget,allowed=[]){
  if(!document.documentElement?.hasAttribute?.('data-toolbar-strip'))Object.assign(card.style,{top:'50%',transform:'translate(-50%,-50%)',maxHeight:'calc(100vh - 16px)'});
  if(!open.length){const next=allowedHTML(said[0]);if(card._drawn!==next)card.innerHTML=card._drawn=next;return;}
  const r=open[0];  // label() writes its values as text
- const asked=html`<p><strong>${label('{0} wants to control this account\'s Terminal windows.',r.clientName)}</strong></p>`;
+ // When it was asked, so an old sign-in left waiting can't pass for the new one.
+ // An agent reads this account's windows and asks for each change on its own card, so its headline says read (T3).
+ const asked=html`<p><strong>${label(/^agent-r-/.test(String(r.id))?'{0} wants to read this account\'s Terminal windows.':'{0} wants to control this account\'s Terminal windows.',r.clientName)}</strong></p>${r.created?html`<p class="muted" data-ai-app-asked>${label('Asked at {0}',displayDateTime(r.created))}</p>`:''}`;
  const next=html`<div style="overflow:auto;min-height:0;flex:0 1 auto">${asked}${allowing(r,budget)}</div><div style="display:flex;flex:none;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="button subtle" data-ai-app-decision="deny" data-request="${esc(r.id)}">${label('Deny')}</button><button type="button" class="button primary" data-ai-app-decision="allow" data-request="${esc(r.id)}">${label('Allow')}</button></div>`;
  // Drawn again only when it changed: each check every 3 s keeps where the person scrolled to and the focus.
  if(card._drawn!==next)card.innerHTML=card._drawn=next;
@@ -300,9 +305,9 @@ export function installAIApps(deps){
  remoteOffered=deps.remoteOffered??REMOTE_OFFERED;
  document.addEventListener('click',async event=>{
   const revoke=event.target.closest('[data-revoke-ai-app]');
-  if(revoke){revoke.disabled=true;
+  if(revoke){revoke.disabled=true;revoke.textContent=t('Revoking…');  // at once: the list draws again when it is done
    try{await api('/api/mcp/approvals/'+encodeURIComponent(revoke.dataset.revokeAiApp)+'/revoke',{method:'POST',body:{}});await load();}
-   catch(error){warning=error.message;revoke.disabled=false;paint();}
+   catch(error){warning=error.message;revoke.disabled=false;revoke.textContent=t('Revoke');paint();}
    return;}
   const add=event.target.closest('[data-add-ai-app-account]');
   if(add){add.disabled=true;

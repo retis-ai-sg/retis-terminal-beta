@@ -1,6 +1,7 @@
 /** Generic discovery and mounting of inert entries declared by owning agents. */
 import {createOwnerBusy} from './owner-busy.js';
 import {keepAboveDialogs} from './above-dialogs.js';
+import {workspaceEntryReference} from './workspace-entry-navigation.js';
 const escapeArg=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // The one status line on screen while something opens (null when none is).
 let opening=null;
@@ -58,15 +59,18 @@ export function openingIndicator(text,label='Loading layouts…'){
 
 export function installWorkspaceLauncher({request,text=x=>x,showButton=true}){
  let active,pending;
- // `where` names the Plaza asked first; `resolve` and `present` get `say` to name the step they wait for.
- const openPreferred=({name,resolve,present,where}={})=>{
+ // `where` names the Plaza asked first; `resolve` and `present` get `say` to name the step they wait for. `agent`, when
+ // given, picks the entry that agent declares (its entry's reference names it), else the entry is matched by `name`.
+ const openPreferred=({name,agent,resolve,present,where}={})=>{
   if(pending)return pending;
   const clearIndicator=openingIndicator(text);
   if(where)clearIndicator.say('Finding {0} on {1}…',name,where);
   pending=(async()=>{
    const value=await request('/api/agent-workspaces');
    if(!Array.isArray(value?.entries))throw new Error(text('Workspace discovery returned an invalid response.'));
-   const matches=value.entries.filter(e=>typeof e?.name==='string'&&e.name.trim().toLocaleLowerCase()===String(name||'').trim().toLocaleLowerCase()&&e.source_mode==='parameters'&&e.phema);
+   const named=e=>agent?workspaceEntryReference(e)?.target?.agentId===agent:
+    typeof e?.name==='string'&&e.name.trim().toLocaleLowerCase()===String(name||'').trim().toLocaleLowerCase();
+   const matches=value.entries.filter(e=>named(e)&&e.source_mode==='parameters'&&e.phema);
    if(matches.length!==1)throw new Error(matches.length?text('More than one matching owner entry is available. Choose it in Agent workspaces.'):String(name)+': '+text('No accessible owner entry is available.'));
    const detail=await resolve(matches[0],clearIndicator.say);
    if(present)return await present(detail,clearIndicator.say);
@@ -79,7 +83,7 @@ export function installWorkspaceLauncher({request,text=x=>x,showButton=true}){
   const controller=new AbortController(),dialog=document.createElement('dialog');dialog.className='config-dialog';
   const busy=createOwnerBusy(dialog,{label:()=>text('Loading agent workspaces…')});
   dialog.setAttribute('aria-label',text('Agent workspaces'));
-  const header=document.createElement('header');header.className='config-header';
+  const header=document.createElement('header');header.className='config-dialog-header';
   const title=document.createElement('h2');title.textContent=text('Agent workspaces');header.append(title);
   const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label',text('Close'));
   close.onclick=()=>dismiss();header.append(close);dialog.append(header);

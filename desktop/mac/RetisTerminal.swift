@@ -24,8 +24,9 @@ private let product = "Retis Terminal"
 private let checkEvery: TimeInterval = 3600  // hourly; the controller reads the feed at most every 12 hours
 private let stopAttempts = 5  // each waits up to two minutes for a start in progress
 
-/// The app speaks the Mac's first preferred language: Traditional Chinese (zh-Hant, zh-TW, zh-HK, zh-MO), Simplified
-/// Chinese (zh-Hans, zh-CN, zh-SG) or English.
+/// The app speaks the Terminal's language (Alvin, D17 "Follow Terminal"), else the Mac's first preferred language:
+/// Traditional Chinese (zh-Hant, zh-TW, zh-HK, zh-MO), Simplified Chinese (zh-Hans, zh-CN, zh-SG) or English; the
+/// Terminal's Japanese, Spanish and French show it in English. Its words are read each time, so they follow.
 private enum Words {
     static func language(_ preferred: String?) -> String {
         guard let tag = preferred?.lowercased() else { return "zh-Hant" }
@@ -36,56 +37,103 @@ private enum Words {
         if parts.contains("hans") || parts.contains("cn") || parts.contains("sg") { return "zh-Hans" }
         return "zh-Hant"
     }
-    static let current = language(Locale.preferredLanguages.first)
+    /// A Terminal language as the app's: its two Chinese, else English.
+    static func fromTerminal(_ code: String) -> String { code == "zh-Hant" || code == "zh-Hans" ? code : "en" }
+    /// Whether the Terminal has a language a person chose: its file names one.
+    private(set) static var chosen = false
+    private(set) static var current = read()
+    /// Read the language again (the menu as it opens, an update check's answer); true when it changed.
+    @discardableResult static func refresh() -> Bool {
+        let was = current
+        current = read()
+        return was != current
+    }
+    /// The Terminal's language (runtime.py remember_language writes it to its folder), else the Mac's first preferred
+    /// language. A run that names its language (-AppleLanguages, as the tests do) speaks it: the file is not read.
+    private static func read() -> String {
+        let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Retis Terminal/terminal/ui-language.json")
+        if !CommandLine.arguments.contains("-AppleLanguages"), let data = FileManager.default.contents(atPath: file.path),
+           let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let code = value["uiLanguage"] as? String, !code.isEmpty {
+            chosen = true
+            return fromTerminal(code)
+        }
+        chosen = false
+        return language(Locale.preferredLanguages.first)
+    }
     static func t(_ hant: String, _ hans: String, _ en: String) -> String {
         current == "zh-Hant" ? hant : current == "zh-Hans" ? hans : en
     }
-    static let open = t("開啟", "打开", "Open")
-    static let report = t("儲存問題報告", "保存问题报告", "Save Problem Report")
-    static let update = t("檢查更新", "检查更新", "Check for Updates")
-    static let quit = t("結束", "退出", "Quit")
-    static let starting = t("啟動中…", "正在启动…", "Starting…")
-    static let running = t("執行中", "正在运行", "Running")
-    static let stopping = t("正在結束…", "正在退出…", "Stopping…")
-    static let failed = t("無法啟動", "无法启动", "Not running")
-    static let stopFailed = t("無法結束", "无法退出", "Couldn't stop")
-    static let tryAgain = t("再試一次", "再试一次", "Try Again")
-    static let quitAnyway = t("仍要結束", "仍要退出", "Quit Anyway")
-    static let later = t("稍後", "稍后", "Later")
-    static let download = t("下載", "下载", "Download")
-    static let howToInstall = t("安裝說明", "安装说明", "How to Install")
-    static let ok = t("好", "好", "OK")
-    static let openInBrowser = t("在瀏覽器開啟", "在浏览器打开", "Open in Browser")
-    static let hide = t("隱藏 Retis Terminal", "隐藏 Retis Terminal", "Hide Retis Terminal")
-    static let quitApp = t("結束 Retis Terminal", "退出 Retis Terminal", "Quit Retis Terminal")
-    static let edit = t("編輯", "编辑", "Edit")
-    static let undo = t("還原", "撤销", "Undo")
-    static let redo = t("重做", "重做", "Redo")
-    static let cut = t("剪下", "剪切", "Cut")
-    static let copy = t("拷貝", "拷贝", "Copy")
-    static let paste = t("貼上", "粘贴", "Paste")
-    static let selectAll = t("全選", "全选", "Select All")
-    static let window = t("視窗", "窗口", "Window")
-    static let minimize = t("縮到最小", "最小化", "Minimize")
-    static let zoom = t("縮放", "缩放", "Zoom")
-    static let closeWindow = t("關閉視窗", "关闭窗口", "Close Window")
-    static let cancel = t("取消", "取消", "Cancel")
-    static let save = t("儲存", "保存", "Save")
-    static let dontSave = t("不儲存", "不保存", "Don't Save")
-    static let show = t("顯示", "显示", "Show")
-    static let saveBeforeClosing = t("關閉前要儲存變更嗎？", "关闭前要保存更改吗？", "Save changes before closing?")
-    static let saveBeforeQuitting = t("結束前要儲存變更嗎？", "退出前要保存更改吗？", "Save changes before quitting?")
-    static let notSavedTitle = t("有些變更無法儲存", "有些更改无法保存", "Some changes couldn't be saved")
-    static let openToSave = t("請開啟它再儲存", "请打开它再保存", "open it to save")
-    static let workspace = t("工作區", "工作区", "Workspace")
-    static let stillSaving = t("仍在儲存", "仍在保存", "still saving")
-    static let notApplied = t("變更尚未套用", "更改尚未应用", "changes not applied")
-    static let dialog = t("對話框", "对话框", "Dialog")
-    static let close = t("關閉", "关闭", "Close")
-    static let closeThese = t("要關閉這些 Phema 嗎？", "要关闭这些 Phema 吗？", "Close these Phemas?")
-    static let closingRemoves = t("關閉會移除它保存的內容：", "关闭会移除它保存的内容：", "Closing removes what it keeps:")
-    static let goesToRecent = t("它會移到「最近關閉」，7 天內可原樣重新開啟。", "它会移到“最近关闭”，7 天内可原样重新打开。",
-                                "It goes to Recently closed, where you can reopen it as it was for 7 days.")
+    static var open: String { t("開啟", "打开", "Open") }
+    static var report: String { t("儲存問題報告", "保存问题报告", "Save Problem Report") }
+    static var update: String { t("檢查更新", "检查更新", "Check for Updates") }
+    static var quit: String { t("結束", "退出", "Quit") }
+    static var starting: String { t("啟動中…", "正在启动…", "Starting…") }
+    static var running: String { t("執行中", "正在运行", "Running") }
+    static var stopping: String { t("正在結束…", "正在退出…", "Stopping…") }
+    static var failed: String { t("無法啟動", "无法启动", "Not running") }
+    static var stopFailed: String { t("無法結束", "无法退出", "Couldn't stop") }
+    static var tryAgain: String { t("再試一次", "再试一次", "Try Again") }
+    static var quitAnyway: String { t("仍要結束", "仍要退出", "Quit Anyway") }
+    static var later: String { t("稍後", "稍后", "Later") }
+    static var download: String { t("下載", "下载", "Download") }
+    static var howToInstall: String { t("安裝說明", "安装说明", "How to Install") }
+    static var ok: String { t("好", "好", "OK") }
+    static var openInBrowser: String { t("在瀏覽器開啟", "在浏览器打开", "Open in Browser") }
+    static var hide: String { t("隱藏 Retis Terminal", "隐藏 Retis Terminal", "Hide Retis Terminal") }
+    static var quitApp: String { t("結束 Retis Terminal", "退出 Retis Terminal", "Quit Retis Terminal") }
+    static var edit: String { t("編輯", "编辑", "Edit") }
+    static var undo: String { t("還原", "撤销", "Undo") }
+    static var redo: String { t("重做", "重做", "Redo") }
+    static var cut: String { t("剪下", "剪切", "Cut") }
+    static var copy: String { t("拷貝", "拷贝", "Copy") }
+    static var paste: String { t("貼上", "粘贴", "Paste") }
+    static var selectAll: String { t("全選", "全选", "Select All") }
+    static var window: String { t("視窗", "窗口", "Window") }
+    static var minimize: String { t("縮到最小", "最小化", "Minimize") }
+    static var zoom: String { t("縮放", "缩放", "Zoom") }
+    static var closeWindow: String { t("關閉視窗", "关闭窗口", "Close Window") }
+    static var cancel: String { t("取消", "取消", "Cancel") }
+    static var save: String { t("儲存", "保存", "Save") }
+    static var dontSave: String { t("不儲存", "不保存", "Don't Save") }
+    static var show: String { t("顯示", "显示", "Show") }
+    static var saveBeforeClosing: String { t("關閉前要儲存變更嗎？", "关闭前要保存更改吗？", "Save changes before closing?") }
+    static var saveBeforeQuitting: String { t("結束前要儲存變更嗎？", "退出前要保存更改吗？", "Save changes before quitting?") }
+    static var notSavedTitle: String { t("有些變更無法儲存", "有些更改无法保存", "Some changes couldn't be saved") }
+    static var openToSave: String { t("請開啟它再儲存", "请打开它再保存", "open it to save") }
+    static var workspace: String { t("工作區", "工作区", "Workspace") }
+    static var stillSaving: String { t("仍在儲存", "仍在保存", "still saving") }
+    static var notApplied: String { t("變更尚未套用", "更改尚未应用", "changes not applied") }
+    static var dialog: String { t("對話框", "对话框", "Dialog") }
+    static var close: String { t("關閉", "关闭", "Close") }
+    static var closeThese: String { t("要關閉這些 Phema 嗎？", "要关闭这些 Phema 吗？", "Close these Phemas?") }
+    static var closingRemoves: String { t("關閉會移除它保存的內容：", "关闭会移除它保存的内容：", "Closing removes what it keeps:") }
+    static var goesToRecent: String { t("它會移到「最近關閉」，7 天內可原樣重新開啟。", "它会移到“最近关闭”，7 天内可原样重新打开。",
+                                "It goes to Recently closed, where you can reopen it as it was for 7 days.") }
+    /// The starting page's two lines (#720); {0} is where its script counts the seconds.
+    static var startingSeconds: String { t("正在啟動 Retis Terminal… {0} 秒", "正在启动 Retis Terminal… {0} 秒", "Starting Retis Terminal… {0} s") }
+    static var firstStart: String { t("安裝或更新後第一次啟動，可能需要約一分鐘。", "安装或更新后第一次启动，可能需要约一分钟。",
+                              "The first start after installing or updating can take about a minute.") }
+    static var startingTerminal: String { t("正在啟動 Retis Terminal…", "正在启动 Retis Terminal…", "Starting Retis Terminal…") }
+    static var secondsUnit: String { t("秒", "秒", "s") }
+    static var notAnswering: String { t("Retis Terminal 沒有回應", "Retis Terminal 没有响应", "Retis Terminal isn't answering") }
+    static var notAnsweringAdvice: String {
+        t("它的視窗等了 2 分鐘仍無法載入。可以再試一次，或儲存問題報告附在問題回報中。",
+          "它的窗口等了 2 分钟仍无法加载。可以再试一次，或保存问题报告附在问题反馈中。",
+          "Its window waited 2 minutes and still couldn't load it. Try again, or save a problem report to attach to an issue.")
+    }
+    static var chooseOpen: String {
+        t("請在選單列圖示的選單選「開啟」再試一次。", "请在菜单栏图标的菜单中选择“打开”再试一次。",
+          "Choose Open in the menu bar icon's menu to try again.")
+    }
+    static var showDownloads: String { t("顯示下載項目", "显示下载", "Show Downloads") }
+    static func downloading(_ file: String) -> String {
+        t("瀏覽器正在下載 \(file)。", "浏览器正在下载 \(file)。", "Your browser is downloading \(file).")
+    }
+    static var openWhenDownloaded: String {
+        t("下載完成後，請從「下載項目」開啟它。", "下载完成后，请从“下载”文件夹打开它。", "Open it from Downloads when it finishes.")
+    }
     static func closePhema(_ name: String) -> String { t("要關閉 \(name) 嗎？", "要关闭 \(name) 吗？", "Close \(name)?") }
     static func saving(_ seconds: Int) -> String { t("儲存中… \(seconds) 秒", "保存中… \(seconds) 秒", "Saving… \(seconds) s") }
     static func couldntSave(_ reason: String) -> String {
@@ -377,6 +425,41 @@ private final class WeakMessages: NSObject, WKScriptMessageHandler {
     }
 }
 
+/// The starting page, the same as the Windows app's (RetisWindows.cs StartingTemplate): its two lines in the app's
+/// language, dark or light as the Mac is, and one script that counts the seconds since it opened.
+private let startingTemplate = """
+<!DOCTYPE html>
+<html lang='%LANG%'>
+<head>
+<meta charset='utf-8'>
+<meta name='color-scheme' content='dark light'>
+<title>Retis Terminal</title>
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;align-items:center;justify-content:center;background:#10151c;color:#e7ecf2;font:15px/1.5 'Segoe UI','Microsoft JhengHei UI','Microsoft YaHei UI','PingFang TC',-apple-system,system-ui,sans-serif}
+main{display:flex;flex-direction:column;align-items:center;gap:10px;padding:24px;text-align:center}
+.spinner{width:28px;height:28px;box-sizing:border-box;border-radius:50%;border:3px solid rgba(231,236,242,.16);border-top-color:#e0b577;animation:spin 1s linear infinite}
+h1{margin:6px 0 0;font-size:17px;font-weight:600}
+p{margin:0;color:#8a98aa;font-size:13px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-color-scheme: light){body{background:#f6f7f9;color:#24394b}.spinner{border-color:rgba(36,57,75,.14);border-top-color:#87541b}p{color:#50697e}}
+@media (prefers-reduced-motion: reduce){.spinner{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<div class='spinner' aria-hidden='true'></div>
+<h1>%BEFORE%<span id='seconds'>0</span>%AFTER%</h1>
+<p>%NOTE%</p>
+</main>
+<script>
+const began = Date.now(), seconds = document.getElementById('seconds');
+setInterval(() => { seconds.textContent = String(Math.floor((Date.now() - began) / 1000)); }, 1000);
+</script>
+</body>
+</html>
+"""
+
 /// The Terminal's windows in this app: the Terminal page's window (the Retis Terminal toolbar in Separate windows)
 /// and the windows its pages open: each Phema's Retis Window, and the Terminal's other pages.
 final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate, WKDownloadDelegate {
@@ -397,6 +480,15 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
     /// Developer runs only (RETIS_HOST_TRACE): a folder for a picture of each close question, drawn as the person would
     /// see it, for reviewing its words and layout (RETIS_HOST_PICTURES).
     private var pictures: URL?
+    /// The Terminal window's address (with this launch's local-access secret), when it was opened and whether it says it
+    /// is waiting, until its page loads: a page that can't load because the Terminal isn't answering yet is tried again,
+    /// instead of leaving a white window.
+    private var waiting: (address: URL, opened: Date, shown: Bool)?
+    private var retry: DispatchWorkItem?
+    /// How long the window tries: the controller's own wait for a start (retis_desktop.py BUSY_WAIT).
+    private static let waitLimit: TimeInterval = 120
+    /// Called once the Terminal window has tried for waitLimit and the Terminal still doesn't answer.
+    var unreachable: () -> Void = {}
 
     override init() {
         let path = ProcessInfo.processInfo.environment["RETIS_HOST_TRACE"] ?? ""
@@ -419,28 +511,105 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
     private var all: [HostWindow] { (terminal.map { [$0] } ?? []) + others }
     var hasWindows: Bool { !all.isEmpty }
 
-    /// Show the Terminal at this address: its window comes forward when it is open, else opens and loads it.
+    /// Show the Terminal at this address: its window comes forward when it is open, else opens and loads it. The
+    /// starting window (showStarting) loads it in place.
     func open(_ address: URL) {
-        if let terminal, terminal.isVisible || terminal.isMiniaturized {
+        let joining = starting.flatMap { $0 === terminal ? $0 : nil }
+        starting = nil
+        if joining == nil, let terminal, terminal.isVisible || terminal.isMiniaturized {
             NSApp.activate(ignoringOtherApps: true)
             terminal.deminiaturize(nil)
             terminal.makeKeyAndOrderFront(nil)
+            // A window still waiting for the Terminal, or that gave up, loads it again: Open is how the person tries again.
+            if !isTerminal(terminal.web.url) { load(address, in: terminal) }
             return
         }
-        var parts = URLComponents(url: address, resolvingAgainstBaseURL: false)
-        parts?.path = ""; parts?.query = nil; parts?.fragment = nil
-        origin = parts?.url
+        let window = joining ?? makeWindow(.terminal, configuration: terminalConfiguration(),
+                                           frame: savedFrame("RetisTerminalFrame") ?? defaultTerminalFrame())
+        terminal = window
+        load(address, in: window)
+        show(window)
+        record(["event": "opened", "role": "terminal"])
+    }
+
+    private func terminalConfiguration() -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.userContentController = content
         // The Terminal page opens its Phemas' windows itself, also when it restores them at start.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         configuration.applicationNameForUserAgent = "RetisTerminal"
-        let window = makeWindow(.terminal, configuration: configuration, frame: savedFrame("RetisTerminalFrame") ?? defaultTerminalFrame())
+        return configuration
+    }
+
+    /// The Terminal window while the Terminal starts (#720): it opens at once with a page that counts the seconds,
+    /// instead of an error page or nothing for a minute, and open(_:) loads the Terminal in it once the Terminal answers.
+    /// Nothing of the Terminal's is in it yet, so closing it asks nothing.
+    private var starting: HostWindow?
+
+    func showStarting() {
+        if let terminal {
+            NSApp.activate(ignoringOtherApps: true)
+            terminal.deminiaturize(nil)
+            terminal.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = makeWindow(.terminal, configuration: terminalConfiguration(),
+                                frame: savedFrame("RetisTerminalFrame") ?? defaultTerminalFrame())
         terminal = window
-        window.web.load(URLRequest(url: address))
+        starting = window
+        window.web.loadHTMLString(startingPage(), baseURL: nil)
         show(window)
-        record(["event": "opened", "role": "terminal"])
+        record(["event": "starting"])
+    }
+
+    /// The start failed: the starting window goes before the app says why.
+    func closeStarting() {
+        guard let window = starting else { return }
+        starting = nil
+        window.close()
+    }
+
+    private func startingPage() -> String {
+        func escaped(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+        }
+        let line = Words.startingSeconds.components(separatedBy: "{0}")
+        return startingTemplate.replacingOccurrences(of: "%LANG%", with: Words.current)
+            .replacingOccurrences(of: "%BEFORE%", with: escaped(line[0]))
+            .replacingOccurrences(of: "%AFTER%", with: escaped(line.count > 1 ? line[1] : ""))
+            .replacingOccurrences(of: "%NOTE%", with: escaped(Words.firstStart))
+    }
+
+    /// Loads the Terminal page in its window; while the Terminal doesn't answer yet, the window tries again (waiting).
+    private func load(_ address: URL, in window: HostWindow) {
+        var parts = URLComponents(url: address, resolvingAgainstBaseURL: false)
+        parts?.path = ""; parts?.query = nil; parts?.fragment = nil
+        origin = parts?.url
+        retry?.cancel()
+        waiting = (address, Date(), false)
+        window.web.load(URLRequest(url: address))
+    }
+
+    /// What the Terminal window shows while the Terminal doesn't answer: a line with the seconds since `since` counting
+    /// (every wait shows its seconds, AGENTS.md), or a line with `detail` under it.
+    private func waitPage(_ title: String, _ detail: String? = nil, since: Date? = nil) -> String {
+        func escape(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+        }
+        let seconds = since.map { start -> String in
+            let waited = max(0, Date().timeIntervalSince(start))
+            return " <span id=\"seconds\">\(Int(waited))</span> \(escape(Words.secondsUnit))<script>const start = Date.now() - \(Int(waited * 1000));"
+                + " setInterval(() => { document.getElementById('seconds').textContent = Math.floor((Date.now() - start) / 1000); }, 1000);</script>"
+        } ?? ""
+        let more = detail.map { "<p>\(escape($0))</p>" } ?? ""
+        return """
+            <!DOCTYPE html><html lang="\(Words.current)"><head><meta charset="utf-8"><title>\(product)</title><style>
+            :root { color-scheme: light dark; } body { margin: 0; height: 100vh; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; font: 13px -apple-system, sans-serif; } p { margin: 4px 16px; text-align: center; }
+            </style></head><body><p>\(escape(title))\(seconds)</p>\(more)</body></html>
+            """
     }
 
     /// The Terminal's windows close; the Terminal page reopens its Phemas' windows next time (decision 3). Only after
@@ -467,6 +636,7 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
             guard let window = window as? HostWindow else { done(true); return }
             targets = [(window, window === terminal ? "all" : "self")]
         }
+        targets.removeAll { $0.0 === starting }  // the starting page holds nothing to ask about
         guard !targets.isEmpty else { done(true); return }
         asking = true
         record(["event": "close-asked", "quitting": quitting, "windows": targets.map { $0.0.role.rawValue }])
@@ -617,7 +787,7 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
     // A window's close button (or ⌘W): its pages are asked first; the Terminal window's close asks for every window,
     // since its Phemas' windows close with it.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard let window = sender as? HostWindow else { return true }
+        guard let window = sender as? HostWindow, window !== starting else { return true }
         confirmClose(.window(window), quitting: false) { [weak window] go in
             guard go, let window else { return }
             window.close()  // close() doesn't ask again
@@ -961,6 +1131,42 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
         webView.reload()
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard webView === terminal?.web, waiting != nil, isTerminal(webView.url) else { return }
+        waiting = nil
+        retry?.cancel()
+        retry = nil
+        record(["event": "loaded", "role": "terminal"])
+    }
+
+    /// The Terminal's page can't load while the Terminal isn't listening yet (it is still starting): instead of staying
+    /// white, the window says it is starting, with the seconds, and tries again every second. After waitLimit it says the
+    /// Terminal isn't answering, and the app offers Try Again and Save Problem Report.
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let failure = error as NSError
+        guard let window = terminal, window.web === webView, let wait = waiting, failure.domain == NSURLErrorDomain,
+              [NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut].contains(failure.code) else { return }
+        let waited = Date().timeIntervalSince(wait.opened)
+        record(["event": "notAnswering", "code": failure.code, "waited": waited])
+        if waited >= Self.waitLimit {
+            waiting = nil
+            webView.loadHTMLString(waitPage(Words.notAnswering, Words.chooseOpen), baseURL: nil)
+            DispatchQueue.main.async { [weak self] in self?.unreachable() }  // its alert runs outside WebKit's callback
+            return
+        }
+        if !wait.shown {
+            waiting?.shown = true
+            webView.loadHTMLString(waitPage(Words.startingTerminal, since: wait.opened), baseURL: nil)
+        }
+        retry?.cancel()
+        let again = DispatchWorkItem { [weak self, weak window] in
+            guard let self, let window, window === self.terminal, let wait = self.waiting else { return }
+            window.web.load(URLRequest(url: wait.address))
+        }
+        retry = again
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: again)
+    }
+
     // MARK: Downloads, files and the page's alerts
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
@@ -1067,6 +1273,7 @@ final class TerminalWindows: NSObject, WKUIDelegate, WKNavigationDelegate, NSWin
         guard let window = host(notification) else { return }
         window.titleWatch = nil
         record(["event": "closed", "role": window.role.rawValue])
+        if window === starting { starting = nil }
         if window === terminal {
             saveFrame(window.toolbarMode == "grown" ? (window.beforeGrow ?? window.frame) : window.frame,
                       window.toolbarMode == "off" ? "RetisTerminalFrame" : "RetisToolbarFrame")
@@ -1129,12 +1336,20 @@ private func terminalMenu() -> NSMenu {
     return bar
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var controller = Controller()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
     private let statusLine = NSMenuItem(title: Words.starting, action: nil, keyEquivalent: "")
     private let updateLine = NSMenuItem(title: "", action: #selector(downloadUpdate), keyEquivalent: "")
+    /// The menu's lines and the status line's words, kept so they follow the Terminal's language as the menu opens (A3).
+    private var openItem = NSMenuItem(), browserItem = NSMenuItem(), updateItem = NSMenuItem(), quitItem = NSMenuItem()
+    private var status: () -> String = { Words.starting }
+    private var latest: String?
+    /// The first New version window waits until the Terminal has a language, so it doesn't cover the language box in
+    /// another language (A2); 30 minutes at most, then it shows anyway.
+    private var languageWatch: Timer?
+    private var languageWaitOver = false
     private var download: URL?
     /// Where the Terminal is: opening the app again while it starts joins that start, and Quit stops what it starts.
     private enum Phase { case idle, starting, running, stopping }
@@ -1157,21 +1372,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(statusLine)
         menu.addItem(updateLine)
         menu.addItem(.separator())
-        menu.addItem(withTitle: Words.open, action: #selector(openTerminal), keyEquivalent: "o").target = self
-        menu.addItem(withTitle: Words.openInBrowser, action: #selector(openInBrowser), keyEquivalent: "").target = self
+        openItem = menu.addItem(withTitle: Words.open, action: #selector(openTerminal), keyEquivalent: "o")
+        browserItem = menu.addItem(withTitle: Words.openInBrowser, action: #selector(openInBrowser), keyEquivalent: "")
         // A launcher, plus a check for a new Retis Terminal now rather than at the daily check. Everything else
         // (problem reports, components and their updates) is a Phema in the Terminal.
-        menu.addItem(withTitle: Words.update, action: #selector(checkUpdateNow), keyEquivalent: "").target = self
+        updateItem = menu.addItem(withTitle: Words.update, action: #selector(checkUpdateNow), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: Words.quit, action: #selector(quit), keyEquivalent: "q").target = self
+        quitItem = menu.addItem(withTitle: Words.quit, action: #selector(quit), keyEquivalent: "q")
+        for line in [openItem, browserItem, updateItem, quitItem] { line.target = self }
+        // The Terminal's language may have changed since: the menu reads it as it opens (menuNeedsUpdate).
+        menu.delegate = self
         item.menu = menu
         // The Dock icon shows the whole time the app runs, so a running Terminal is never out of sight, and Quit is
         // always one click away (Alvin, 2026-12-06). Closing the last window leaves the app running; the Dock icon or
         // the menu-bar item opens the Terminal again.
         NSApp.setActivationPolicy(.regular)
         NSApp.mainMenu = terminalMenu()
+        windows.unreachable = { [weak self] in self?.notAnswering() }
         if let address = DevTerminal.address {
-            statusLine.title = "\(product) — \(address.host ?? ""):\(address.port ?? 0)"
+            setStatus { "\(product) — \(address.host ?? ""):\(address.port ?? 0)" }
             windows.open(address)
             return
         }
@@ -1192,6 +1411,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.checkUpdate(force: false) }
     }
 
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let changed = Words.refresh()
+        relabel()
+        if changed { NSApp.mainMenu = terminalMenu() }  // the Edit and Window menus too
+    }
+
+    /// The status line keeps its words, not their text, so it follows the Terminal's language.
+    private func setStatus(_ words: @escaping () -> String) {
+        status = words
+        statusLine.title = words()
+    }
+
+    /// Every line of the menu in the language the app speaks now.
+    private func relabel() {
+        openItem.title = Words.open
+        browserItem.title = Words.openInBrowser
+        updateItem.title = Words.update
+        quitItem.title = Words.quit
+        statusLine.title = status()
+        if let latest { updateLine.title = Words.t("有新版本 \(latest) → 下載", "有新版本 \(latest) → 下载", "New version \(latest) → Download") }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openTerminal()  // Opening the app again opens the Terminal again.
         return false
@@ -1199,6 +1440,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The Dock icon's menu: what the menu-bar item offers (macOS adds Quit, Hide and the windows itself).
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        Words.refresh()
         let dock = NSMenu()
         dock.addItem(withTitle: Words.open, action: #selector(openTerminal), keyEquivalent: "").target = self
         dock.addItem(withTitle: Words.openInBrowser, action: #selector(openInBrowser), keyEquivalent: "").target = self
@@ -1233,7 +1475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func beginStop() {
         phase = .stopping
         timer?.invalidate()
-        statusLine.title = Words.stopping
+        setStatus { Words.stopping }
         controller.cancelStarts()
         stop(attempt: 1)
     }
@@ -1257,14 +1499,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func stopFailed(_ detail: String) {
-        statusLine.title = "\(product) \(version) — \(Words.stopFailed)"
+        setStatus { [version] in "\(product) \(version) — \(Words.stopFailed)" }
         let advice = Words.t("Retis Terminal 可能仍在執行。要再試一次，還是直接結束？",
                              "Retis Terminal 可能仍在运行。要再试一次，还是直接退出？",
                              "Retis Terminal may still be running. Try again, or quit anyway?")
         let answer = alert(Words.t("Retis Terminal 無法結束", "Retis Terminal 无法退出", "Retis Terminal couldn't stop"),
                            detail.isEmpty ? advice : detail + "\n\n" + advice, buttons: [Words.tryAgain, Words.quitAnyway])
         if answer == .alertFirstButtonReturn {
-            statusLine.title = Words.stopping
+            setStatus { Words.stopping }
             stop(attempt: 1)
         } else {
             NSApp.reply(toApplicationShouldTerminate: true)
@@ -1273,20 +1515,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func start(openAfter: Bool) {
         openWhenStarted = openWhenStarted || openAfter
-        guard phase == .idle else { return }  // A start in progress opens the Terminal when it is done.
+        guard phase == .idle else {
+            // A start in progress opens the Terminal when it is done; its starting window comes forward meanwhile.
+            if openAfter && phase == .starting { windows.showStarting() }
+            return
+        }
         phase = .starting
-        statusLine.title = "\(product) \(version) — \(Words.starting)"
+        setStatus { [version] in "\(product) \(version) — \(Words.starting)" }
+        // The Terminal's window opens at once and counts the seconds until the Terminal answers (#720).
+        if openWhenStarted { windows.showStarting() }
         controller.run(["start"]) { [weak self] result in
             guard let self, self.phase == .starting else { return }  // Quit meanwhile: its stop handles the rest.
             let open = self.openWhenStarted
             self.openWhenStarted = false
             if let address = result["open"] as? String, let url = URL(string: address) {
                 self.phase = .running
-                self.statusLine.title = "\(product) \(self.version) — \(Words.running)"
+                self.setStatus { [version = self.version] in "\(product) \(version) — \(Words.running)" }
                 if open { self.windows.open(url) }
             } else {
                 self.phase = .idle
-                self.statusLine.title = "\(product) \(self.version) — \(Words.failed)"
+                self.setStatus { [version = self.version] in "\(product) \(version) — \(Words.failed)" }
+                self.windows.closeStarting()
                 self.failed(result["error"] as? String ?? "")
             }
         }
@@ -1296,6 +1545,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let answer = alert(Words.t("Retis Terminal 無法啟動", "Retis Terminal 无法启动", "Retis Terminal couldn't start"), detail,
                            buttons: [Words.tryAgain, Words.report, Words.later])
         if answer == .alertFirstButtonReturn { start(openAfter: true) }
+        if answer == .alertSecondButtonReturn { saveReport() }
+    }
+
+    /// The Terminal window tried for two minutes and the Terminal still didn't answer.
+    private func notAnswering() {
+        let answer = alert(Words.notAnswering, Words.notAnsweringAdvice, buttons: [Words.tryAgain, Words.report, Words.later])
+        if answer == .alertFirstButtonReturn { openTerminal() }
         if answer == .alertSecondButtonReturn { saveReport() }
     }
 
@@ -1342,6 +1598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func checkUpdate(force: Bool) {
         controller.run(force ? ["check-update", "--force"] : ["check-update"]) { [weak self] result in
             guard let self else { return }
+            Words.refresh()
             if result["error"] is String {
                 // The controller's reason is in English and already in its log: say it in the app's language.
                 if force {
@@ -1360,8 +1617,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             self.download = (result["download"] as? String).flatMap(URL.init(string:))
+            self.latest = latest
             self.updateLine.title = Words.t("有新版本 \(latest) → 下載", "有新版本 \(latest) → 下载", "New version \(latest) → Download")
             self.updateLine.isHidden = false
+            if !force && !Words.chosen && !self.languageWaitOver {
+                self.waitForLanguage()  // the menu's New version line is already there
+                return
+            }
             let required = result["required"] as? Bool == true
             let seen = UserDefaults.standard.string(forKey: "announcedVersion")
             if force || required || seen != latest {
@@ -1385,6 +1647,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func waitForLanguage() {
+        guard languageWatch == nil else { return }
+        var waited = 0
+        languageWatch = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            Words.refresh()
+            waited += 1
+            guard Words.chosen || waited >= 360 else { return }
+            timer.invalidate()
+            self.languageWatch = nil
+            self.languageWaitOver = !Words.chosen
+            self.checkUpdate(force: false)
+        }
+    }
+
     /// One of the feed's {language: text} values in the app's language, else English; nil when it has none.
     private static func inLanguage(_ value: Any?) -> String? {
         guard let texts = value as? [String: Any] else { return nil }
@@ -1393,7 +1670,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func downloadUpdate() {
-        if let download { NSWorkspace.shared.open(download) }  // The browser downloads it; nothing installs itself.
+        guard let download else { return }
+        NSWorkspace.shared.open(download)  // The browser downloads it; nothing installs itself.
+        // A browser downloads it without changing its tab, so all a person may see is the page they had open, such as the
+        // old version's: the app says what is downloading and where to find it.
+        guard download.pathExtension.lowercased() == "dmg" else { return }
+        let answer = alert(Words.downloading(download.lastPathComponent), Words.openWhenDownloaded, buttons: [Words.ok, Words.showDownloads])
+        if answer == .alertSecondButtonReturn {
+            NSWorkspace.shared.open(FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0])
+        }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

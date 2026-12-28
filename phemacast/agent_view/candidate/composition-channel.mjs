@@ -3,26 +3,11 @@
  * adapter accepts no URL, target, identity, credential or new scope from code.
  */
 import {sha256} from './host.mjs';
-import {PERMISSION_REQUIRED} from '../confined/channel_words.mjs';
+import {FAILURES as failures,PHEMA_CHANGED,MOUNT_CHANGED} from '../confined/channel_words.mjs';
 const stable=value=>value&&typeof value==='object'?Array.isArray(value)?value.map(stable):Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])])):value;
 const encoded=value=>JSON.stringify(stable(value));
 const HASH=/^[a-f0-9]{64}$/;
-const failures={
- 'authentication-required':'Source authentication expired. Reload this Phema to refresh its session.',
- 'access-denied':'Source access was denied. Check the current account and source permissions.',
- 'points-insufficient':'Not enough Plaza points for this request.',
- 'request-rejected':'The source rejected the request.',
- 'input-rejected':'The source rejected the supplied inputs.',
- 'request-conflict':'The source reports a conflicting or unfinished request. Check its result before retrying.',
- 'source-unavailable':'The source is unavailable.',
- 'source-busy':'The source is busy. Wait for its current request to finish.',
- 'site-busy':'The site is busy. Try again shortly.',
- 'ai-points-limit':'This step would pass the points AI apps may spend today in this Terminal window. Raise the limit in Settings → AI apps, or allow more points when the AI app asks.',
- 'source-timeout':'The source timed out. Check its result before retrying.',
- 'source-failed':'The source failed before returning a verified result.',
- // The page isn't approved yet in this window: the view says so at once (its frame says it in the viewer's language).
- 'permission-required':PERMISSION_REQUIRED,
-};
+// How a failed call ends, by its failure kind: the sentences live with their translations (confined/channel_words.mjs).
 const scopeParts=state=>[state.parameterValues||{},state.instrumentOverrides||{},state.contentOverrides||{},state.entry?.design?.params||{}];
 const mountScope=state=>encoded([state.generation??null,...scopeParts(state)]);
 // A page's reads, capped (Alvin, 2026-12-14: "if the page is polling data, it should be capped"). Every view on one page
@@ -49,6 +34,15 @@ function sharedRead(request,id,maxAge,saves=0){
  reads.set(id,entry);return entry.promise;
 }
 const forgetRead=(request,id)=>{shared.get(request)?.delete(id);};
+// The container's notices that a page's values may have changed (watchValues): the first view on the page to look after
+// a notice drops the shared answer, and the other views share the read it makes.
+const noticed=new WeakMap();  // the container's request adapter -> Map(instance id -> the last notice looked at)
+function forgetOnce(request,id,notice){
+ let seen=noticed.get(request);if(!seen)noticed.set(request,seen=new Map());
+ if(notice!==undefined&&seen.get(id)===notice)return;
+ if(seen.size>200)seen.clear();
+ seen.set(id,notice);forgetRead(request,id);
+}
 // A shared answer is hashed once, however many views on the page check it.
 const hashes=new WeakMap();
 function hashed(state,kind,make){
@@ -101,7 +95,6 @@ function boundBesides(state,before,keys){
  return boundScope({...state,parameterValues:values,entry:{...(state.entry||{}),design:{...(state.entry?.design||{}),params}}});
 }
 const STALE='The selected Phema has changed or closed. Reload this view.';
-const MOUNT_CHANGED='The mounted parameters or generation changed. Reload this view before another operation.';
 // How long a starting view waits while its container shows no instance of its page at all. While the container is
 // opening one, the view waits as long as that takes, so the time before an instance shows is the only time counted:
 // a workspace restored on a slow computer took over a minute to start its pages, and its views,
@@ -159,8 +152,8 @@ function joinLive(lines,path,{signal,onLine}){
  });
 }
 export class CompositionViewChannel{
- constructor({request,instance,prefix='',reference,timeoutMs=255000,onStale=()=>{},parameters=null,panels=null,lines=null}){
-  this.otherPanels=panels;this.lines=typeof lines==='function'?lines:null;
+ constructor({request,instance,prefix='',reference,timeoutMs=615000,onStale=()=>{},parameters=null,panels=null,lines=null,values=null}){
+  this.otherPanels=panels;this.lines=typeof lines==='function'?lines:null;this.values=typeof values==='function'?values:null;
   if(typeof request!=='function'||typeof instance!=='function')throw Error('Actual container adapters are required.');
   this.request=request;this.instance=instance;this.onStale=onStale;this.updateParameters=parameters;this.prefix=prefix;this.reference=structuredClone(reference);this.timeoutMs=timeoutMs;
   const declaration=reference.extensions?.['phemacast:composition-references'];
@@ -170,7 +163,9 @@ export class CompositionViewChannel{
    this.bindings.set(row.id,row.schemaDigest);
   }
   this.pending=new Map();this.tail=Promise.resolve();this.writing=Promise.resolve();this.closed=false;this.phemaDigest=null;this.scopeDigest=null;this.mountDigest=null;
-  this.replyTimeoutMs=Math.min(270000,this.timeoutMs+15000);
+  // The channel waits 15 s longer than the page allows one reference (600 s, phemacast.core.composition), and the
+  // view's frame 15 s longer than the channel.
+  this.replyTimeoutMs=Math.min(630000,this.timeoutMs+15000);
  }
  async initialize(){
   let selected,since=Date.now();
@@ -191,6 +186,8 @@ export class CompositionViewChannel{
   const state=await this.read();this.phemaDigest=await sha256(encoded(state.phema));this.scopeDigest=await sha256(mountScope(state));this.generation=state.generation??null;
   this.mountDigest=await sha256(encoded(scopeParts(state)));this.boundDigest=await sha256(boundScope(state));
   await this.verify(state);
+  // The values the view starts from: it is told of the page's values only when they differ from these (watchValues).
+  this.lastValues=encoded(withDefaults(state,state.parameterValues));
  }
  async verify(state){
   const node=content(state.phema,this.prefix?this.prefix.split('/').filter(Boolean):[]);
@@ -207,6 +204,8 @@ export class CompositionViewChannel{
   const declaresNone=ref=>{const effects=ref?.extensions?.['phemacast:operation-effects'];
    return !!effects&&typeof effects==='object'&&Object.keys(effects).length===NO_EFFECTS.length&&NO_EFFECTS.every(name=>effects[name]===false);};
   this.light=new Set([...this.bindings.keys()].filter(id=>rules.get(id)?.maxPoints===0&&declaresNone(node.references?.find(row=>row.id===id))));
+  // Each reference's own limit in seconds: a light read waits no longer than its page allows it (invokeSelected).
+  this.limits=new Map((node.references||[]).filter(row=>row&&typeof row==='object').map(row=>[row.id,row.timeoutSeconds]));
  }
  async queued(task){
   const next=this.tail.catch(()=>{}).then(task);this.tail=next;
@@ -224,9 +223,40 @@ export class CompositionViewChannel{
   await this.writing;
   await this.savedByContainer();
   // The page's values, as the views on the page share them (sharedRead): at most PAGE_VALUES_MS old.
-  const read=async()=>{const state=await this.read(pageValuesAge());return {values:withDefaults(state,state.parameterValues)};};
+  const read=async()=>{const state=await this.read(pageValuesAge());const values=withDefaults(state,state.parameterValues);this.lastValues=encoded(values);return {values};};
   if((await this.current()).remoteId===this.remoteId)return read();
   return this.queued(read);
+ }
+ /** The page's values as they change (the view's `phemacast:parameters` event): the container tells the channel when it
+  * saved the page's values, or saw them change, and `onValues({values})` hears them about 100 ms later, the page's values
+  * with their defaults as `parameters()` answers them, only when they differ from what the view last read or wrote. A
+  * look never asks the view to reload: when its page changed beyond its values (another Phema, the source mode, a bound
+  * value such as the page's instruments) it says nothing, and the view's next call says what changed. A container
+  * without the adapter (`values`) tells nothing, and the view reads as before. */
+ watchValues(onValues){
+  if(!this.values||typeof onValues!=='function'||this.unwatch)return;
+  let timer=null,latest,looking=false,again=false;
+  const look=async()=>{
+   timer=null;if(this.closed)return;if(looking){again=true;return;}looking=true;
+   try{
+    // The view's own writes first: what it wrote it is never told of.
+    await this.writing;
+    const current=this.instance();
+    if(this.closed||!current?.remoteId||current.remoteId!==this.remoteId)return;
+    forgetOnce(this.request,this.remoteId,latest);
+    const value=await sharedRead(this.request,this.remoteId,pageValuesAge(),current.saves);
+    const state=value.state||value;
+    if(this.closed||(state.sourceMode||'parameters')!==this.reference.sourceMode||this.phemaDigest&&await phemaHash(state)!==this.phemaDigest)return;
+    if(this.scopeDigest&&await scopeHash(state)!==this.scopeDigest&&!await this.keptOnly(state))return;
+    const values=withDefaults(state,state.parameterValues),text=encoded(values);
+    if(this.closed||text===this.lastValues)return;
+    this.lastValues=text;onValues({values});
+   }catch{}  // a look that fails tells nothing; the view's next read or call says why
+   finally{looking=false;if(again&&!this.closed){again=false;notice(latest);}}
+  };
+  const notice=value=>{if(this.closed)return;latest=value;clearTimeout(timer);timer=setTimeout(look,100);};
+  const stop=this.values(notice);
+  this.unwatch=()=>{clearTimeout(timer);if(typeof stop==='function')stop();};
  }
  /** Wait for the container's own save of page values on its way, if any (its instance's `saving`). One save at most, for
   * at most 30 s: neither a person who keeps changing a field nor a save that never answers holds a view's read. A save
@@ -268,7 +298,9 @@ export class CompositionViewChannel{
     }
     throw error;
    }finally{forgetRead(this.request,this.remoteId);}
-   return {values:withDefaults(before,await this.adopt(expected,deadline,false,Object.keys(values),before))};
+   const written=withDefaults(before,await this.adopt(expected,deadline,false,Object.keys(values),before));
+   this.lastValues=encoded(written);
+   return {values:written};
   });
   // A read waits for the writes before it (parameters), never for the view's calls.
   const settled=write.then(()=>{},()=>{});this.writing=Promise.all([this.writing,settled]).then(()=>{});
@@ -481,9 +513,9 @@ export class CompositionViewChannel{
   const value=await sharedRead(this.request,this.remoteId,maxAge,current.saves);
   const state=value.state||value;
   if((state.sourceMode||'parameters')!==this.reference.sourceMode)throw this.stale('The Phema source mode changed. Reload this view.');
-  if(this.phemaDigest&&await phemaHash(state)!==this.phemaDigest)throw this.stale('The Phema changed. Reload this view before another operation.');
+  if(this.phemaDigest&&await phemaHash(state)!==this.phemaDigest)throw this.stale(PHEMA_CHANGED);
   if(this.scopeDigest&&await scopeHash(state)!==this.scopeDigest){
-   if(!await this.keptOnly(state))throw this.stale('The mounted parameters or generation changed. Reload this view before another operation.');
+   if(!await this.keptOnly(state))throw this.stale(MOUNT_CHANGED);
    this.scopeDigest=await sha256(mountScope(state));this.generation=state.generation??null;this.mountDigest=await sha256(encoded(scopeParts(state)));
   }
   return state;
@@ -514,7 +546,10 @@ export class CompositionViewChannel{
   const inputDigest=await sha256(encoded(message.input));
   const record={input:structuredClone(message.input),dispatched:false,processing:false};this.pending.set(id,record);
   try{
-   const deadline=Date.now()+this.timeoutMs,began=Date.now();
+   // A light read gives up 10 s after its own limit (20 s when it names none), not the view's: a Forum check held the
+   // next ones for 255 s.
+   const limit=Number(this.limits?.get(id)),allowed=this.light?.has(id)?Math.min(this.timeoutMs,((Number.isFinite(limit)&&limit>0?limit:20)+10)*1000):this.timeoutMs;
+   const deadline=Date.now()+allowed,began=Date.now();
    // The instance is read every 250 ms for a call's first 2 s, then every second: a long call (a chart's rows) read it
    // four times a second, and those reads made the page's other reads and saves wait their turn.
    const pause=()=>new Promise(resolve=>setTimeout(resolve,Date.now()-began<2000?250:1000));
@@ -583,5 +618,5 @@ export class CompositionViewChannel{
   onEvent({schema:'phemacast:agent-event/1',operationId:id,sequence:line.sequence,revision:line.sequence,
    status:String(line.status||'unavailable'),value:{at:typeof line.at==='number'?line.at:null,streams:structuredClone(line.streams)}});
  }
- close(){this.closed=true;this.liveAbort?.abort();}
+ close(){this.closed=true;this.liveAbort?.abort();this.unwatch?.();}
 }

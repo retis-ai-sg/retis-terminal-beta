@@ -26,6 +26,11 @@ const ICONS={
 const svg=name=>`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MIN_WIDTH=380,DEFAULT_WIDTH=560;
+// A page by the name its window shows it under: its Phema's own catalog in the window's language (#814, #1189).
+const pageName=b=>{const title=String(b?.customLayout?.name||b?.design?.title||t('Page'));return resolveUIMessage([uiBundle(b?.customLayout)],currentLocale(),title,translate);};
+// A kept page by its own catalog's name for it; a group's page by the translations its summary sends (my_files.py).
+const keptName=row=>resolveUIMessage([uiBundle(row)],currentLocale(),row.name||'Page',translate);
+const titleIn=(title,names)=>names&&typeof names==='object'?resolveUIMessage([{version:1,defaultLocale:'en',messages:{[title]:names}}],currentLocale(),title,translate):translate(currentLocale(),title);
 
 let host=null,kitLoad=null,kit=null,panel=null,panelLocale='',list=null,listFor='',loadedFor=null,loading=null,viewTimer=null,drawToken=0,pendingSelect=null;
 // The Terminal draws its page again often; the rail's node is kept and put back, with where its lists were scrolled
@@ -227,7 +232,7 @@ function loadKit(){
 
 // ---- The list and its rows ------------------------------------------------------------------------------------------
 function files(){
- return fileRows({kept:state.kept||[],groups:state.groups||[],workspaces:host.workspaces()||[],currentWorkspace:host.current()?.id,stars:state.stars});
+ return fileRows({kept:state.kept||[],groups:state.groups||[],workspaces:host.workspaces()||[],currentWorkspace:host.current()?.id,stars:state.stars,named:keptName});
 }
 function rows(section=state.view.section){
  const all=files();
@@ -322,7 +327,7 @@ function detailGroups(row){
  if(row.kind==='group')return [
   {label:t('Group'),fields:[{label:t('Pages'),value:String(row.pages||0)},{label:t('Link group'),value:row.linkGroup?t(COLOUR_NAMES[row.linkGroup]):t('Each page its own')},
    {label:t('Saved'),value:when(row.savedAt)},{label:t('Changed'),value:when(row.when)},{label:t('Opened'),value:when(row.at)}]},
-  {label:t('Pages in this group'),fields:(row.titles||[]).map((title,index)=>({label:String(index+1).padStart(2,'0'),value:title}))}];
+  {label:t('Pages in this group'),fields:(row.titles||[]).map((title,index)=>({label:String(index+1).padStart(2,'0'),value:titleIn(title,row.titleNames?.[index])}))}];
  return [{label:t('Workspace'),fields:[{label:t('Pages'),value:String(row.pages||0)},{label:t('Changed'),value:when(row.when)},{label:t('Opened'),value:when(row.at)}]}];
 }
 
@@ -435,7 +440,7 @@ export const sideRailForAI={
   if(picked.length>MAX_PAGES)throw new Error(`A group holds up to ${MAX_PAGES} pages.`);
   if(linkGroup!==null&&!LINK_COLOURS.includes(linkGroup))throw new Error('Choose a link colour: '+LINK_COLOURS.join(', ')+', or none.');
   if(state.groups===null)await loadGroups();
-  const clean=String(name||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,60)||freeName(t('{0} group',String(picked[0].customLayout?.name||picked[0].design?.title||t('Page')).slice(0,40)),(state.groups||[]).map(g=>g.name));
+  const clean=String(name||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,60)||freeName(t('{0} group',pageName(picked[0]).slice(0,40)),(state.groups||[]).map(g=>g.name));
   for(const b of picked)b.linkGroup=linkGroup;
   const group=await host.api('/api/page-groups',{method:'POST',body:{name:clean,linkGroup,pages:groupPages(host.snapshot(picked)),maximized:shownMaximized(picked)}});
   host.render();await host.persist();await loadGroups();
@@ -470,6 +475,8 @@ export function openSaveGroup(){
  const browsers=(host.current()?.browsers||[]).filter(b=>b.customLayout);
  if(!browsers.length){host.toast(t('Open a page first, then save it in a group.'));return;}
  const activeId=host.activeId?.(),chosen=new Set(startingChoice(browsers,activeId));
+ // Saved from Favourites, the group is starred there too and the rail stays on Favourites (#1188).
+ const starring=state.view.open&&state.view.section==='favourites';
  const names=(state.groups||[]).map(g=>g.name);
  const dialog=el('dialog','modal side-rail-dialog');dialog.setAttribute('aria-label',t('Save group'));
  const form=el('form','side-rail-save-form');form.method='dialog';
@@ -477,7 +484,7 @@ export function openSaveGroup(){
  const close=button('×',()=>dialog.close(),'icon-button');close.setAttribute('aria-label',t('Close'));top.append(close);
  const nameLabel=el('label','side-rail-field'),name=el('input');name.name='name';name.maxLength=60;name.required=true;
  const front=browsers.find(b=>b.id===activeId)||browsers[0];
- name.value=freeName(t('{0} group',String(front.customLayout?.name||front.design?.title||t('Page')).slice(0,40)),names);
+ name.value=freeName(t('{0} group',pageName(front).slice(0,40)),names);
  nameLabel.append(el('span',null,t('Name')),name);
  const colourBox=el('fieldset','side-rail-colours');colourBox.append(el('legend',null,t('Link group')));
  const pick=suggestedColour(browsers.filter(b=>chosen.has(b.id)),host.workspaces?.().flatMap(w=>w.browsers)||browsers,activeId);
@@ -491,7 +498,7 @@ export function openSaveGroup(){
  browsers.forEach((b,index)=>{
   const row=el('label','side-rail-page');const box=el('input');box.type='checkbox';box.name='page';box.value=b.id;box.checked=chosen.has(b.id);
   const dot=el('span','link-dot');dot.dataset.link=LINK_COLOURS.includes(b.linkGroup)?b.linkGroup:'none';
-  const title=el('span','side-rail-page-name',String(b.customLayout?.name||b.design?.title||t('Page')));
+  const title=el('span','side-rail-page-name',pageName(b));
   row.append(box,el('span','browser-number',String(index+1).padStart(2,'0')),dot,title);
   if(b.ticker)row.append(el('span','symbol-tag',b.ticker));
   pagesBox.append(row);
@@ -518,8 +525,14 @@ export function openSaveGroup(){
    dialog.close();
    await loadGroups();
    pendingSelect='group:'+group.id;
-   state.view.open=true;state.view.section='files';saveView({open:true,section:'files'});host.render();
-   if(list&&listFor==='files')choosePending();
+   if(starring){
+    const value=await host.api('/api/side-rail/star',{method:'POST',body:{kind:'group',key:group.id,name:group.name}});
+    state.stars=value.stars||state.stars;state.recent=value.recent||state.recent;redraw();
+    if(list&&listFor==='favourites')choosePending();
+   }else{
+    state.view.open=true;state.view.section='files';saveView({open:true,section:'files'});host.render();
+    if(list&&listFor==='files')choosePending();
+   }
    host.toast(t('Saved {0}.',group.name));
   }catch(failure){save.disabled=false;save.textContent=t('Save group');error.textContent=failure.message;}
  });

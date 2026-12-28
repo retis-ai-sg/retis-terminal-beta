@@ -18,6 +18,7 @@ import threading
 import time
 from pathlib import Path
 
+import httpx
 from fastapi import HTTPException
 from phemacast.agents.pulser import Pulser
 from phemacast.core.notices import DEFAULT_STYLE, DESTINATION_ID, OFF_COMPUTER, chosen
@@ -28,6 +29,7 @@ from prompits.components.notify import show as show_notification
 from . import child_agents
 from . import devices as D
 from .contracts import DEVICE_OPERATIONS, ENVELOPE, LOCAL_OPERATIONS, NAME, OWNER_OPERATIONS, RELAY_OPERATIONS, SCHEMAS, check, definition
+from .computers import NOT_REACHED
 from .control import expect_key, terminal_report
 
 LOG = logging.getLogger(__name__)
@@ -245,9 +247,13 @@ class MasManager(Pulser):
                     # The answer names the job that runs; this request started nothing.
                     return {'accepted': True, 'already_running': True, 'component': component_id, 'job': dict(running)}
                 return {'error': f"{component_id} is already being {JOB_DONE[running['kind']]}."}
-            job = self.jobs[component_id] = {'kind': kind, 'state': 'running', 'started_at': time.time(), 'error': ''}
+            # `step` says what it does now (download, waiting for another task, install, start), so the page says more
+            # than Pending for the minute and a half one can take (#730, #904).
+            job = self.jobs[component_id] = {'kind': kind, 'state': 'running', 'started_at': time.time(), 'error': '',
+                                             'step': 'download'}
 
         def run():
+            work.step = lambda name: job.update(step=name)
             # Its start is an event too (install_started, update_started), so Recent events shows when it began as well as
             # when it ended (before, Recent events showed only 安裝完成).
             self.manager.state.record_event(f'{kind}_started', component_id)
@@ -528,16 +534,21 @@ class MasManager(Pulser):
         if operation == 'mas_install':
             def install():
                 self.manager.download(component, accept_terms=terms)
+                install.step('waiting')
                 with self.lock:
+                    install.step('install')
                     self.manager.install(component, accept_terms=terms)
                     # Installing is asking for it: a program the manager runs starts at once.
                     if self.manager.supervisor.component(component).run is not None:
+                        install.step('start')
                         self.manager.start(component)
             return self._job(component, 'install', install)
         if operation == 'mas_update':
             def update():
                 self.manager.download(component, accept_terms=terms)
+                update.step('waiting')
                 with self.lock:
+                    update.step('install')
                     self.manager.update(component, restart=parameters.get('restart', True), accept_terms=terms)
             return self._job(component, 'update', update)
         if operation == 'mas_settings':
@@ -560,9 +571,13 @@ class MasManager(Pulser):
             if link is None or not hasattr(link, 'linked_destinations'):
                 raise ManagerError('Plaza is not available in this Manager.')
             try:
-                return {'destinations': link.linked_destinations()}
+                rows = link.linked_destinations()
             except ValueError as error:
                 raise ManagerError(str(error)) from error
+            # How many paired phones take this program's pushes now, so its form ticks Paired phone only when one does.
+            # Never which phones.
+            devices = self.devices
+            return {'destinations': rows, 'phones': len(devices.push_targets(parameters['sender'])) if devices is not None else 0}
         if operation == 'mas_terminal_key':
             # Its key goes only to its own Terminal, which reads it from this MAS Manager's folder (binding.py); a
             # Terminal from before that asked here.
@@ -765,6 +780,9 @@ class MasManager(Pulser):
             raise ManagerError("That computer didn't answer in time.") from None
         except (ValueError, RuntimeError) as error:
             raise ManagerError(str(error)) from error
+        except (OSError, httpx.HTTPError):
+            # Never the library's own error (#1003): the page says it in the owner's language.
+            raise ManagerError(NOT_REACHED) from None
 
     def status(self, language: str = 'en') -> dict:
         parts = self.manager.state.read().get('parts_list') or {}
@@ -774,6 +792,9 @@ class MasManager(Pulser):
             job = self.jobs.get(row['id'])
             if job:
                 row['job'] = dict(job)
+                if job.get('state') == 'running':
+                    # How long it has run, counted here so a device whose clock differs shows it right.
+                    row['job']['seconds'] = max(0, int(time.time() - job['started_at']))
             changing = self.operations.get(row['id'])
             if changing:
                 row['operation'] = dict(changing)

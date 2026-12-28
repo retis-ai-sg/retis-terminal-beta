@@ -24,11 +24,14 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace Retis
 {
-    /// The tray speaks Windows' display language: Traditional Chinese (zh-TW, zh-HK, zh-MO), Simplified Chinese
-    /// (zh-CN, zh-SG) or English. Public so the build can check LanguageOf in the compiled app.
+    /// The tray and its windows speak the Terminal's language (Alvin, D17 "Follow Terminal"): Traditional Chinese, Simplified
+    /// Chinese or English; the Terminal's Japanese, Spanish and French show them in English. The Terminal writes the
+    /// language a person chose to ui-language.json in its folder (runtime.py remember_language); until it has one, the
+    /// account's first Windows language, else the display language. Public so the build can check LanguageOf.
     public static class Words
     {
         public static string LanguageOf(CultureInfo culture)
@@ -45,13 +48,74 @@ namespace Retis
             return culture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-Hant" : "en";
         }
 
-        static readonly string Language = LanguageOf(CultureInfo.CurrentUICulture);
-        /// Read at the first word, never earlier, so a developer's --ui-language is set first.
-        static Words() { }
+        /// A Terminal language as the tray's: its two Chinese, else English.
+        public static string FromTerminal(string code)
+        {
+            return code == "zh-Hant" || code == "zh-Hans" ? code : "en";
+        }
+
+        static string language;
+        /// A developer's run speaks the language it names (--ui-language): the Terminal's file is not read.
+        public static bool Fixed;
+        /// Whether the Terminal has a language a person chose: its file names one.
+        public static bool Chosen { get; private set; }
+
+        static string LanguageFile
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Retis Terminal", "terminal", "ui-language.json"); }
+        }
+
+        /// Read the language again (the menu as it opens, and an update check's answer); true when it changed.
+        public static bool Refresh()
+        {
+            string chosen = null;
+            if (!Fixed)
+            {
+                try
+                {
+                    Dictionary<string, object> value = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(LanguageFile, Encoding.UTF8));
+                    object code;
+                    if (value != null && value.TryGetValue("uiLanguage", out code) && code is string && ((string)code).Length > 0) chosen = (string)code;
+                }
+                catch (Exception) { }
+            }
+            string was = language;
+            Chosen = chosen != null;
+            language = chosen != null ? FromTerminal(chosen) : (Fixed ? null : AccountLanguage()) ?? LanguageOf(CultureInfo.CurrentUICulture);
+            return was != null && was != language;
+        }
+
+        /// The account's first language (Settings, Language), which a single-language Windows keeps apart from its
+        /// display language; null when it can't be read.
+        static string AccountLanguage()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\International\User Profile"))
+                {
+                    string[] list = key == null ? null : key.GetValue("Languages") as string[];
+                    if (list != null && list.Length > 0 && !string.IsNullOrEmpty(list[0])) return LanguageOf(CultureInfo.GetCultureInfo(list[0]));
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        /// zh-Hant, zh-Hans or en: the language the tray speaks now (a page's lang). Read at the first word, never
+        /// earlier, so a developer's --ui-language is set first.
+        public static string Current
+        {
+            get
+            {
+                if (language == null) Refresh();
+                return language;
+            }
+        }
 
         public static string T(string hant, string hans, string en)
         {
-            return Language == "zh-Hant" ? hant : Language == "zh-Hans" ? hans : en;
+            string now = Current;
+            return now == "zh-Hant" ? hant : now == "zh-Hans" ? hans : en;
         }
     }
 
@@ -155,6 +219,18 @@ namespace Retis
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly ToolStripMenuItem statusLine = new ToolStripMenuItem();
         readonly ToolStripMenuItem updateLine = new ToolStripMenuItem();
+        /// The menu's lines, kept so they follow the Terminal's language each time the menu opens (A3).
+        readonly ToolStripMenuItem openItem = new ToolStripMenuItem();
+        readonly ToolStripMenuItem browserItem = new ToolStripMenuItem();
+        readonly ToolStripMenuItem updateItem = new ToolStripMenuItem();
+        readonly ToolStripMenuItem quitItem = new ToolStripMenuItem();
+        Func<string> status = () => "";
+        string latest;
+        /// The first New version window waits until the Terminal has a language, so it doesn't cover the language box
+        /// in another language (A2); 30 minutes at most, then it shows anyway.
+        readonly System.Windows.Forms.Timer languageWatch = new System.Windows.Forms.Timer { Interval = 5000 };
+        int languageWaited;
+        bool languageWaitOver;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly Control invoker = new Control();
         readonly string version;
@@ -185,15 +261,21 @@ namespace Retis
             menu.Items.Add(statusLine);
             menu.Items.Add(updateLine);
             menu.Items.Add(new ToolStripSeparator());
-            ToolStripMenuItem open = new ToolStripMenuItem(Words.T("開啟", "打开", "Open"), null, (s, e) => OpenTerminal());
-            open.Font = new Font(open.Font, FontStyle.Bold);
-            menu.Items.Add(open);
-            menu.Items.Add(new ToolStripMenuItem(Words.T("在瀏覽器開啟", "在浏览器打开", "Open in Browser"), null, (s, e) => OpenInBrowser()));
+            openItem.Click += (s, e) => OpenTerminal();
+            openItem.Font = new Font(openItem.Font, FontStyle.Bold);
+            menu.Items.Add(openItem);
+            browserItem.Click += (s, e) => OpenInBrowser();
+            menu.Items.Add(browserItem);
             // A launcher, plus a check for a new Retis Terminal now rather than at the daily check. Everything else
             // (problem reports, components and their updates) is a Phema in the Terminal.
-            menu.Items.Add(new ToolStripMenuItem(Words.T("檢查更新", "检查更新", "Check for Updates"), null, (s, e) => CheckUpdate(true)));
+            updateItem.Click += (s, e) => CheckUpdate(true);
+            menu.Items.Add(updateItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem(Words.T("結束", "退出", "Quit"), null, (s, e) => Quit()));
+            quitItem.Click += (s, e) => Quit();
+            menu.Items.Add(quitItem);
+            Relabel();
+            // The Terminal's language may have changed since: the menu reads it as it opens.
+            menu.Opening += (s, e) => { Words.Refresh(); Relabel(); };
             string iconPath = Path.Combine(controller.AppFolder, "RetisTerminal.ico");
             icon.Icon = File.Exists(iconPath) ? new Icon(iconPath) : SystemIcons.Application;
             icon.Text = "Retis Terminal";
@@ -208,7 +290,7 @@ namespace Retis
             if (devAddress != null)
             {
                 // A developer's run: Quit (and --quit-for-update) closes the windows and the app, and nothing else.
-                SetStatus(Words.T("執行中", "正在运行", "Running"));
+                SetStatus(() => Words.T("執行中", "正在运行", "Running"));
                 phase = Phase.Running;
                 quitRequests = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
                 Thread devQuit = new Thread(() =>
@@ -243,6 +325,14 @@ namespace Retis
             // The MAS Manager starts at login from now on (per user, no admin rights; nothing changes once set up).
             Background(new[] { "install-login" }, result => { });
             Start(true);
+            languageWatch.Tick += (s, e) =>
+            {
+                Words.Refresh();
+                if (!Words.Chosen && ++languageWaited < 360) return;
+                languageWatch.Stop();
+                languageWaitOver = !Words.Chosen;
+                CheckUpdate(false);
+            };
             timer.Interval = CheckEvery;
             timer.Tick += (s, e) => CheckUpdate(false);
             timer.Start();
@@ -303,19 +393,39 @@ namespace Retis
             return value.TryGetValue(key, out found) && found is bool && (bool)found;
         }
 
-        void SetStatus(string state)
+        /// The status line keeps its words, not their text, so it follows the Terminal's language.
+        void SetStatus(Func<string> state)
         {
-            statusLine.Text = "Retis Terminal " + version + " — " + state;
-            string tip = "Retis Terminal — " + state;
+            status = state;
+            statusLine.Text = "Retis Terminal " + version + " — " + state();
+            string tip = "Retis Terminal — " + state();
             icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
+        }
+
+        /// Every line of the menu in the language the tray speaks now.
+        void Relabel()
+        {
+            openItem.Text = Words.T("開啟", "打开", "Open");
+            browserItem.Text = Words.T("在瀏覽器開啟", "在浏览器打开", "Open in Browser");
+            updateItem.Text = Words.T("檢查更新", "检查更新", "Check for Updates");
+            quitItem.Text = Words.T("結束", "退出", "Quit");
+            SetStatus(status);
+            if (latest != null) updateLine.Text = Words.T("有新版本 " + latest + " → 下載", "有新版本 " + latest + " → 下载", "New version " + latest + " → Download");
         }
 
         void Start(bool openAfter)
         {
             openWhenStarted = openWhenStarted || openAfter;
-            if (phase != Phase.Idle) return;  // A start in progress opens the Terminal when it is done.
+            if (phase != Phase.Idle)
+            {
+                // A start in progress opens the Terminal when it is done; its starting window comes forward meanwhile.
+                if (openAfter && phase == Phase.Starting) windows.ShowStarting();
+                return;
+            }
             phase = Phase.Starting;
-            SetStatus(Words.T("啟動中…", "正在启动…", "Starting…"));
+            SetStatus(() => Words.T("啟動中…", "正在启动…", "Starting…"));
+            // The Terminal's window opens at once and counts the seconds until the Terminal answers (#720).
+            if (openWhenStarted) windows.ShowStarting();
             Lifecycle("start", result =>
             {
                 if (phase != Phase.Starting) return;  // Quit meanwhile: its stop handles the rest.
@@ -325,16 +435,17 @@ namespace Retis
                 if (address != null)
                 {
                     phase = Phase.Running;
-                    SetStatus(Words.T("執行中", "正在运行", "Running"));
+                    SetStatus(() => Words.T("執行中", "正在运行", "Running"));
                     if (open) windows.Open(address);
                     return;
                 }
                 phase = Phase.Idle;
-                SetStatus(Words.T("無法啟動", "无法启动", "Not running"));
-                DialogResult answer = MessageBox.Show(
+                SetStatus(() => Words.T("無法啟動", "无法启动", "Not running"));
+                windows.CloseStarting();
+                DialogResult answer = Answer(owner => MessageBox.Show(owner,
                     (Text(result, "error") ?? "") + Environment.NewLine + Environment.NewLine +
                     Words.T("要再試一次嗎？選「否」會改為儲存一份問題報告。", "要再试一次吗？选择“否”会改为保存一份问题报告。", "Try again? Choose No to save a problem report instead."),
-                    Words.T("Retis Terminal 無法啟動", "Retis Terminal 无法启动", "Retis Terminal couldn't start"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+                    Words.T("Retis Terminal 無法啟動", "Retis Terminal 无法启动", "Retis Terminal couldn't start"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning));
                 // The Terminal isn't running, so Retis MAS Manager's Problem report can't be opened: the app saves its own.
                 if (answer == DialogResult.Yes) Start(true);
                 else if (answer == DialogResult.No) SaveReport();
@@ -381,8 +492,12 @@ namespace Retis
 
         void CheckUpdate(bool force)
         {
+            // Asked from the menu, it says it is checking, with the seconds, until the answer shows (#901).
+            SavingPanel checking = force ? new SavingPanel(WindowWords.Checking) : null;
             Background(force ? new[] { "check-update", "--force" } : new[] { "check-update" }, result =>
             {
+                if (checking != null) checking.Close();
+                Words.Refresh();
                 string error = Text(result, "error");
                 if (error != null)
                 {
@@ -400,8 +515,14 @@ namespace Retis
                     return;
                 }
                 download = Text(result, "download");
+                this.latest = latest;
                 updateLine.Text = Words.T("有新版本 " + latest + " → 下載", "有新版本 " + latest + " → 下载", "New version " + latest + " → Download");
                 updateLine.Visible = true;
+                if (!force && !Words.Chosen && !languageWaitOver)
+                {
+                    languageWatch.Start();  // the menu's New version line is already there
+                    return;
+                }
                 bool required = Flag(result, "required");
                 string seenPath = Path.Combine(controller.State, "announced-version.txt");
                 string seen = File.Exists(seenPath) ? File.ReadAllText(seenPath).Trim() : "";
@@ -422,7 +543,11 @@ namespace Retis
                         Environment.NewLine +
                         Words.T("若 Windows 顯示「Windows 已保護您的電腦」，請按「其他資訊」→「仍要執行」。",
                                 "如果 Windows 显示“Windows 已保护你的电脑”，请点击“更多信息”→“仍要运行”。",
-                                "If Windows says \"Windows protected your PC\", choose More info → Run anyway.");
+                                "If Windows says \"Windows protected your PC\", choose More info → Run anyway.") +
+                        Environment.NewLine +
+                        Words.T("如果瀏覽器詢問是否保留這個檔案，或下載一直停在「未確認」，請選「保留」。",
+                                "如果浏览器询问是否保留此文件，或下载一直停在“未确认”，请选择“保留”。",
+                                "If your browser asks whether to keep the file, or the download stays “Unconfirmed”, choose Keep.");
                     if (AskToDownload(message, InLanguage(Part(result, "guide"))) == DialogResult.Yes)
                         OpenDownload();
                 }
@@ -498,7 +623,21 @@ namespace Retis
 
         static void Show(string text, MessageBoxIcon kind)
         {
-            MessageBox.Show(text, "Retis Terminal", MessageBoxButtons.OK, kind);
+            Answer(owner => MessageBox.Show(owner, text, "Retis Terminal", MessageBoxButtons.OK, kind));
+        }
+
+        /// A message box above the other windows, with a taskbar button: a tray app's own box has no owner and opened
+        /// behind them, so a click on the menu seemed to do nothing (#901). Its owner is a hidden window on top, as the
+        /// New version window stays on top.
+        static DialogResult Answer(Func<IWin32Window, DialogResult> ask)
+        {
+            using (Form owner = new Form { ShowInTaskbar = false, Opacity = 0, TopMost = true, FormBorderStyle = FormBorderStyle.None,
+                                           StartPosition = FormStartPosition.CenterScreen, Size = new Size(1, 1) })
+            {
+                owner.Show();
+                owner.Activate();
+                return ask(owner);
+            }
         }
 
         /// Quit: the pages are asked first what is unsaved (Save, Don't Save or Cancel), and Cancel keeps everything
@@ -524,7 +663,7 @@ namespace Retis
         {
             if (phase == Phase.Stopping) return;
             if (devAddress != null) { Finish(); return; }
-            SetStatus(Words.T("正在結束…", "正在退出…", "Stopping…"));
+            SetStatus(() => Words.T("正在結束…", "正在退出…", "Stopping…"));
             timer.Stop();
             if (phase == Phase.Idle) { Finish(); return; }
             // Quit while starting stops too: the stop runs after the start in progress, and a start still queued is skipped.
@@ -548,16 +687,16 @@ namespace Retis
 
         void StopFailed(string detail)
         {
-            SetStatus(Words.T("無法結束", "无法退出", "Couldn't stop"));
+            SetStatus(() => Words.T("無法結束", "无法退出", "Couldn't stop"));
             string advice = Words.T("Retis Terminal 可能仍在執行。要再試一次嗎？選「否」就直接結束。",
                                     "Retis Terminal 可能仍在运行。要再试一次吗？选择“否”就直接退出。",
                                     "Retis Terminal may still be running. Try again? Choose No to quit anyway.");
-            DialogResult answer = MessageBox.Show(
+            DialogResult answer = Answer(owner => MessageBox.Show(owner,
                 detail.Length == 0 ? advice : detail + Environment.NewLine + Environment.NewLine + advice,
-                Words.T("Retis Terminal 無法結束", "Retis Terminal 无法退出", "Retis Terminal couldn't stop"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                Words.T("Retis Terminal 無法結束", "Retis Terminal 无法退出", "Retis Terminal couldn't stop"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning));
             if (answer == DialogResult.Yes)
             {
-                SetStatus(Words.T("正在結束…", "正在退出…", "Stopping…"));
+                SetStatus(() => Words.T("正在結束…", "正在退出…", "Stopping…"));
                 Stop(1);
             }
             else Finish();
@@ -612,6 +751,7 @@ namespace Retis
                 CultureInfo culture = CultureInfo.GetCultureInfo(args[language + 1]);
                 CultureInfo.DefaultThreadCurrentUICulture = culture;
                 Thread.CurrentThread.CurrentUICulture = culture;
+                Words.Fixed = true;
             }
             bool first;
             using (Mutex single = new Mutex(true, SingleName, out first))

@@ -165,18 +165,21 @@ class NetworkBroker:
         if len(self.live)>=16:return  # Bounded vendor sockets per Terminal; the view keeps polling.
         hub=self.live_hub;hub.start(child,path,streams)
         async def one(stream):
-            publish=lambda part,status,rows,error,data=None,stream_id=stream['id']:hub.publish(child,path,stream_id,part,status,rows,error,data)
+            publish=lambda part,status,rows,error,data=None,reason=None,stream_id=stream['id']:hub.publish(child,path,stream_id,part,status,rows,error,data,reason)
+            from .live import run_stream,SourceStopped
+            # Each end carries a reason code beside its sentence, so a view can name what stopped.
             try:
-                from .live import run_stream
                 await run_stream(self.network,self.store,user,stream,publish)
-                publish(0,'unavailable',None,'The live stream ended. Refresh to reconnect.')
+                publish(0,'unavailable',None,'The live stream ended. Refresh to reconnect.',reason='stream-ended')
             except asyncio.CancelledError:raise
+            except SourceStopped:
+                publish(0,'unavailable',None,'The program on this computer that sends these rows stopped. Start it again, then press Refresh.',reason='source-stopped')
             except PermissionError as exc:
-                publish(0,'unauthorized',None,str(exc) or 'The vendor rejected your key or stream entitlement.')
+                publish(0,'unauthorized',None,str(exc) or 'The vendor rejected your key or stream entitlement.',reason='unauthorized')
             except HTTPException as exc:
-                publish(0,'unavailable',None,str(exc.detail)[:300])
+                publish(0,'unavailable',None,str(exc.detail)[:300],reason='refused')
             except Exception:
-                publish(0,'unavailable',None,'The live stream stopped. Refresh to reconnect.')
+                publish(0,'unavailable',None,'The live stream stopped. Refresh to reconnect.',reason='stream-broken')
         async def run():
             await asyncio.gather(*(one(stream) for stream in streams))
         task=asyncio.create_task(run());task.live_streams=streams

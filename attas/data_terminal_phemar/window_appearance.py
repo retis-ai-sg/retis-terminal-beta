@@ -74,6 +74,50 @@ def phema_windows(value):
     return [{key: row[key] for key in PLACE if key in row} for row in value]
 
 
+PHEMA_SOURCES = 100
+SOURCE_PATH = re.compile(r'[A-Za-z0-9_.:-]+(?:/[A-Za-z0-9_.:-]+)*')
+SOURCE_NAME = re.compile(r'[A-Za-z0-9_.:-]+')
+
+
+def _schema_sources(value):
+    return (isinstance(value, dict) and 1 <= len(value) <= 32
+            and all(isinstance(k, str) and len(k) <= 120 and SOURCE_NAME.fullmatch(k)
+                    and isinstance(v, str) and len(v) <= 200 and SOURCE_NAME.fullmatch(v) for k, v in value.items()))
+
+
+def _source_parts(path, parts):
+    """One path's kept source parts: under ':phema' the Phema's default source for each schema and whether blocks show
+    their sources (`source_choice.clean_default`); on a block its source for each schema or for the block."""
+    from .source_choice import clean_default
+    if not isinstance(path, str) or len(path) > 1200 or not SOURCE_PATH.fullmatch(path) or not isinstance(parts, dict) or not parts:
+        return False
+    if path == ':phema':
+        return set(parts) <= {'sources', 'showSource'} and clean_default(parts) == parts
+    return (set(parts) <= {'sources', 'sourceAgentId'}
+            and ('sources' not in parts or _schema_sources(parts['sources']))
+            and ('sourceAgentId' not in parts or (isinstance(parts['sourceAgentId'], str) and len(parts['sourceAgentId']) <= 200
+                                                  and SOURCE_NAME.fullmatch(parts['sourceAgentId']) is not None)))
+
+
+def _source_row(row):
+    return (isinstance(row, dict) and set(row) == {'phema', 'sources', 'at'}
+            and isinstance(row['phema'], str) and 1 <= len(row['phema']) <= 200
+            and type(row['at']) is int and 0 < row['at'] < 10 ** 14
+            and isinstance(row['sources'], dict) and 1 <= len(row['sources']) <= 256
+            and all(_source_parts(path, parts) for path, parts in row['sources'].items()))
+
+
+def phema_sources(value):
+    """The sources this window chose for each Phema, so they come back when it opens again (D8 "Remember them"): one
+    row per Phema (its id), newest 100, each with only the source parts of its content overrides. The Terminal keeps
+    them as they come; it knows nothing of the Phemas or the sources."""
+    if (not isinstance(value, list) or len(value) > PHEMA_SOURCES or not all(_source_row(row) for row in value)
+            or len({row['phema'] for row in value}) != len(value)):
+        raise HTTPException(422, 'Keep each Phema\'s chosen sources once: its Phema, the sources of its blocks and its '
+                                 'defaults, and when.')
+    return [{'phema': row['phema'], 'sources': row['sources'], 'at': row['at']} for row in value]
+
+
 LAYOUTS = ('single', 'separate')
 
 

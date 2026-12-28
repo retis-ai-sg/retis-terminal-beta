@@ -123,6 +123,7 @@ PAIR_OWNER_ONLY = "Pairing through Plaza is for this computer's owner's own acco
 OWNER_ONLY_PLAZA = "Only this computer's owner may do that through Plaza."
 READ_ONLY_GRANT = "Plaza's grant allows reading this component only."
 CALLER_KEY = 'caller-key'  # the door's own key; each component's is made from it
+WINDOWS = os.name == 'nt'  # file modes there say nothing of who may read
 TERMINAL_KEY = 'terminal-key'  # this computer's Terminal's key, made from it, for the file the Terminal reads
 
 
@@ -179,14 +180,24 @@ def terminal_key(folder, master: str) -> Path:
     path = Path(folder) / TERMINAL_KEY
     value = terminal_master(master)
     try:
-        if path.read_text(encoding='utf-8').strip() == value and not path.stat().st_mode & 0o077:
+        # Windows reports 0o666 or 0o444 whatever the folder's access list says, so only the value decides there: the
+        # folder is the user's own. Elsewhere a file others may read is written again.
+        if path.read_text(encoding='utf-8').strip() == value and (WINDOWS or not path.stat().st_mode & 0o077):
             return path
     except OSError:
         pass
-    path.unlink(missing_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as handle:
-        handle.write(value + '\n')
+    # A new file, private from its first byte, swapped in whole: two MAS Managers starting at once each write their
+    # own and the last one stays, where deleting and remaking the file let one of them fail with FileExistsError
+    # (a Windows start on 2026-12-26).
+    temporary = path.with_name(f'{path.name}.{os.getpid()}.{secrets.token_hex(4)}')
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(value + '\n')
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     return path
 
 

@@ -22,6 +22,24 @@ CALL_NOTICES='call-client-notices.txt'
 CALL_PACKAGES=frozenset({'livekit-client','@livekit/protocol','@livekit/mutex','@bufbuild/protobuf','events','jose','loglevel',
     'machina','sdp','sdp-transform','tslib','typed-emitter','webrtc-adapter'})
 
+# A call's background and noise effects (candidate/call-effects.mjs, docs/plans/forum-call-effects.md): loaded only when
+# the person turns one on, so their own module, built only from these pinned packages, beside the files they read (each
+# named in the module and the manifest by size and SHA-256) and their notices.
+CALL_EFFECTS='call-effects.mjs'
+EFFECTS_NOTICES='call-effects-notices.txt'
+EFFECTS_FOLDER='call-effects'
+EFFECT_PACKAGES=frozenset({'@livekit/track-processors','@mediapipe/tasks-vision','@sapphi-red/web-noise-suppressor'})
+# Served name: (package, file in it). Only MediaPipe's SIMD build is carried; a page without SIMD gets no background.
+EFFECT_PACKAGE_FILES={'vision_wasm_internal.js':('@mediapipe/tasks-vision','wasm/vision_wasm_internal.js'),
+    'vision_wasm_internal.wasm':('@mediapipe/tasks-vision','wasm/vision_wasm_internal.wasm'),
+    'rnnoise-worklet.js':('@sapphi-red/web-noise-suppressor','dist/rnnoise/workletProcessor.js'),
+    'rnnoise.wasm':('@sapphi-red/web-noise-suppressor','dist/rnnoise.wasm'),
+    'rnnoise_simd.wasm':('@sapphi-red/web-noise-suppressor','dist/rnnoise_simd.wasm')}
+# The selfie segmenter, kept in this repository (models/README.md), copied only while it is this file.
+SEGMENTER=('selfie_segmenter.tflite','191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b',249537)
+EFFECT_FILE_LIMIT=16000000
+EFFECT_NAME=re.compile(r'[a-z0-9][a-z0-9_.-]{0,63}')
+
 def esbuild_program(dependencies,*,windows=os.name=='nt'):
     # On Windows node_modules/.bin/esbuild is a shell script; npm puts the platform's own esbuild.exe beside it.
     modules=Path(dependencies)/'node_modules'
@@ -35,9 +53,9 @@ def package_of(path,modules):
     name='/'.join(parts[:2]) if parts and parts[0].startswith('@') else (parts[0] if parts else '')
     return (name,modules/name) if name and '..' not in parts else None
 
-def call_client_notices(packages):
+def call_client_notices(packages,title='The Terminal\'s call client'):
     """Each bundled package's name, version, licence and licence texts, as the call client's third-party notices."""
-    sections=['The Terminal\'s call client includes the following third-party software, unmodified, under their own licenses.\n']
+    sections=[title+' includes the following third-party software, unmodified, under their own licenses.\n']
     for name,folder in sorted(packages.items()):
         meta=json.loads((folder/'package.json').read_text(encoding='utf-8'))
         sections.append('='*78+'\n'+name+' '+str(meta.get('version',''))+' — '+str(meta.get('license',''))+'\n'+str(meta.get('homepage') or '')+'\n')
@@ -54,6 +72,12 @@ def call_client_notices(packages):
                 end=next((i for i,line in enumerate(lines) if line.endswith(('limitations under the License.','POSSIBILITY OF SUCH DAMAGE.'))),len(lines)-1)
                 header='\n'.join(lines[:end+1])
                 if header not in headers:headers.append(header)
+            # Nor those (@mediapipe/tasks-vision, whose code is minified): the licence header of its type declarations.
+            for code in sorted(folder.glob('*.d.ts')) if not headers else []:
+                found=re.match(r'/\*\*?\s*\n((?:\s*\*[^\n]*\n)+?)\s*\*/',code.read_text(encoding='utf-8',errors='replace'))
+                lines=[line.strip().lstrip('*').strip() for line in found.group(1).splitlines()] if found else []
+                header='\n'.join(lines).strip()
+                if header.startswith('Copyright') and header not in headers:headers.append(header)
             if not headers:raise ValueError('The call client bundles a package with no licence text: '+name)
             sections+=['--- header of its files ---\n'+header+'\n' for header in headers]
     return '\n'.join(sections).encode()
@@ -82,6 +106,46 @@ def build_call_client(esbuild,root,dependencies,temporary):
            'license':json.loads((folder/'package.json').read_text(encoding='utf-8')).get('license')} for name,folder in sorted(packages.items())]
     return output.read_bytes(),call_client_notices(packages),own,rows
 
+def build_call_effects(esbuild,root,dependencies,temporary):
+    """call-effects.mjs from its pinned packages only, the files it reads, and their notices; None when the tools pin none."""
+    modules=(Path(dependencies)/'node_modules').resolve()
+    if not all((modules/name/'package.json').is_file() for name in EFFECT_PACKAGES):return None
+    files={}
+    for served,(name,inside) in sorted(EFFECT_PACKAGE_FILES.items()):
+        data=(modules/name/inside).read_bytes()
+        # The worklet's source map is not carried, so its last line, naming one, is dropped.
+        if served.endswith('.js'):data=re.sub(rb'\n//# sourceMappingURL=[^\n]*\s*$',b'\n',data)
+        files[served]=data
+    model=(root/'phemacast/agent_view/models'/SEGMENTER[0]).read_bytes()
+    if len(model)!=SEGMENTER[2] or hashlib.sha256(model).hexdigest()!=SEGMENTER[1]:raise ValueError('The selfie segmenter is not the approved file.')
+    files[SEGMENTER[0]]=model
+    for picture in sorted((root/'phemacast/agent_view/candidate/backgrounds').glob('*.svg')):files['bg-'+picture.name]=picture.read_bytes()
+    if any(not EFFECT_NAME.fullmatch(name) or not 1<=len(data)<=EFFECT_FILE_LIMIT for name,data in files.items()):raise ValueError('An effect file is unnamed or too large.')
+    entries={name:{'digest':hashlib.sha256(data).hexdigest(),'bytes':len(data)} for name,data in sorted(files.items())}
+    output=Path(temporary)/CALL_EFFECTS;meta=Path(temporary)/(CALL_EFFECTS+'.json')
+    # track-processors takes only a logger from livekit-client: call-effects-log.mjs stands in, so no second call client.
+    subprocess.run([esbuild,str(root/'phemacast/agent_view/candidate/call-effects.mjs'),'--bundle','--format=esm','--minify','--legal-comments=none',
+        '--alias:livekit-client='+str(root/'phemacast/agent_view/candidate/call-effects-log.mjs'),
+        '--define:PHEMACAST_EFFECT_FILES='+json.dumps(entries,sort_keys=True),'--outfile='+str(output),'--metafile='+str(meta)],
+        cwd=root,check=True,capture_output=True,env={**os.environ,'NODE_PATH':str(modules)})
+    inputs=[(root/path).resolve() for path in json.loads(meta.read_text(encoding='utf-8'))['inputs'] if path!='<define:PHEMACAST_EFFECT_FILES>']
+    packages={};own=[]
+    for path in inputs:
+        found=package_of(path,modules)
+        if found is None:own.append(path);continue
+        if found[0] not in EFFECT_PACKAGES:raise ValueError('The call effects may bundle only their pinned packages: '+found[0])
+        packages[found[0]]=found[1]
+    if any(not p.is_relative_to(root/'phemacast') for p in own):raise ValueError('A generic host cannot bundle application code.')
+    # The files come from these packages too, so their notices name every one, whether esbuild read it or not.
+    packages.update({name:modules/name for name in EFFECT_PACKAGES})
+    for folder in list(packages.values()):
+        for name in json.loads((folder/'package.json').read_text(encoding='utf-8')).get('dependencies') or {}:
+            if not name.startswith('@types/') and name not in packages:raise ValueError('The call effects may bundle only their pinned packages: '+name)
+    rows=[{'name':name,'version':json.loads((folder/'package.json').read_text(encoding='utf-8')).get('version'),
+           'license':json.loads((folder/'package.json').read_text(encoding='utf-8')).get('license')} for name,folder in sorted(packages.items())]
+    notices=call_client_notices(packages,'The call\'s background and noise effects')+b'\n'+(root/'phemacast/agent_view/models/NOTICES.txt').read_bytes()
+    return output.read_bytes(),notices,own+[root/'phemacast/agent_view/models/NOTICES.txt'],rows,files
+
 def capture(*,source_root,dependencies,runtime_directory,destination):
     root=Path(source_root).resolve();destination=Path(destination).resolve()
     if destination.is_relative_to(root):raise ValueError('Keep captured host releases outside the source checkout.')
@@ -96,13 +160,17 @@ def capture(*,source_root,dependencies,runtime_directory,destination):
         esbuild=esbuild_program(dependencies);inputs=[];built={}
         client=build_call_client(esbuild,root,dependencies,temporary)
         if client:built[CALL_CLIENT],built[CALL_NOTICES]=client[0],client[1];inputs+=client[2]
-        # host.mjs checks the call client's digest and size before it imports it (renderer.callClientLoader).
+        effects=build_call_effects(esbuild,root,dependencies,temporary)
+        if effects:built[CALL_EFFECTS],built[EFFECTS_NOTICES]=effects[0],effects[1];inputs+=effects[2]
+        # host.mjs checks the call client's digest and size before it imports it (renderer.callClientLoader), and the
+        # effects' the same way (renderer.callEffects).
         define=['--define:PHEMACAST_CALL_CLIENT='+json.dumps({'digest':hashlib.sha256(client[0]).hexdigest(),'bytes':len(client[0])})] if client else []
+        define+=['--define:PHEMACAST_CALL_EFFECTS='+json.dumps({'digest':hashlib.sha256(effects[0]).hexdigest(),'bytes':len(effects[0])})] if effects else []
         for name,entry,flags in [('host.mjs',source/'renderer.mjs',['--format=esm',*define]),(STYLE,root/'phemacast/operation_forms_candidate/owner-busy.css',[])]:
             output=Path(temporary)/name;meta=Path(temporary)/(name+'.json')
             subprocess.run([esbuild,str(entry),'--bundle',*flags,'--minify','--outfile='+str(output),'--metafile='+str(meta)],cwd=root,check=True,capture_output=True)
             # esbuild lists an object-valued define as a virtual input; only the call client's own is expected.
-            built[name]=output.read_bytes();inputs+=[(root/path).resolve() for path in json.loads(meta.read_text(encoding='utf-8'))['inputs'] if path!='<define:PHEMACAST_CALL_CLIENT>']
+            built[name]=output.read_bytes();inputs+=[(root/path).resolve() for path in json.loads(meta.read_text(encoding='utf-8'))['inputs'] if path not in ('<define:PHEMACAST_CALL_CLIENT>','<define:PHEMACAST_CALL_EFFECTS>')]
         if any(not any(p.is_relative_to(root/layer) for layer in ('phemacast','prompits')) for p in inputs):raise ValueError('A generic host cannot bundle application code.')
         # Named with '/' on every system, so a build on Windows names its release as the downloaded app does.
         hashes={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
@@ -111,10 +179,16 @@ def capture(*,source_root,dependencies,runtime_directory,destination):
         'styles':{STYLE:{'digest':hashlib.sha256(built[STYLE]).hexdigest(),'bytes':len(built[STYLE])}},
         'runtime':{'digest':runtime.digest},'sourceHashes':hashes,
         **({'callClient':{'file':CALL_CLIENT,'digest':hashlib.sha256(built[CALL_CLIENT]).hexdigest(),'bytes':len(built[CALL_CLIENT]),
-            'packages':client[3],'notices':{'file':CALL_NOTICES,'digest':hashlib.sha256(built[CALL_NOTICES]).hexdigest(),'bytes':len(built[CALL_NOTICES])}}} if client else {})}
+            'packages':client[3],'notices':{'file':CALL_NOTICES,'digest':hashlib.sha256(built[CALL_NOTICES]).hexdigest(),'bytes':len(built[CALL_NOTICES])}}} if client else {}),
+        **({'callEffects':{'file':CALL_EFFECTS,'digest':hashlib.sha256(built[CALL_EFFECTS]).hexdigest(),'bytes':len(built[CALL_EFFECTS]),'packages':effects[3],
+            'notices':{'file':EFFECTS_NOTICES,'digest':hashlib.sha256(built[EFFECTS_NOTICES]).hexdigest(),'bytes':len(built[EFFECTS_NOTICES])},
+            'folder':EFFECTS_FOLDER,'files':{name:{'digest':hashlib.sha256(data).hexdigest(),'bytes':len(data)} for name,data in sorted(effects[4].items())}}} if effects else {})}
     identity=digest(material);manifest={**material,'release':identity}
     directory=destination/identity;directory.mkdir(exist_ok=True,mode=0o700)
-    for name,data in {**built,'manifest.json':json.dumps(manifest,sort_keys=True,indent=2).encode()}.items():
+    # The effects' files sit in a folder of their own, the address the effects read them from.
+    if effects:(directory/EFFECTS_FOLDER).mkdir(exist_ok=True,mode=0o700)
+    carried={**built,**({EFFECTS_FOLDER+'/'+name:data for name,data in effects[4].items()} if effects else {})}
+    for name,data in {**carried,'manifest.json':json.dumps(manifest,sort_keys=True,indent=2).encode()}.items():
         path=directory/name
         if path.exists() and path.read_bytes()!=data:raise ValueError('Immutable host release collision.')
         if not path.exists():
@@ -194,6 +268,21 @@ class HostReleases:
         if not isinstance(entry,dict) or entry.get('file')!=name or not 1<=entry.get('bytes',0)<=2000000:raise KeyError('No such call client file.')
         data=(directory/name).read_bytes()
         if len(data)!=entry['bytes'] or hashlib.sha256(data).hexdigest()!=entry['digest']:raise PermissionError('Approved call client changed.')
+        return data
+
+    def call_effects(self,identity,name):
+        """One of the release's call-effect files (the module, its notices, or a file it reads), checked against the
+        manifest; KeyError when the release carries no such file."""
+        manifest,directory,_=self.load(identity)
+        entry=manifest.get('callEffects')
+        if not isinstance(entry,dict) or not isinstance(name,str) or not EFFECT_NAME.fullmatch(name):raise KeyError('This host release carries no such call effect file.')
+        if name==CALL_EFFECTS:found,path=entry,directory/CALL_EFFECTS
+        elif name==EFFECTS_NOTICES:found,path=entry.get('notices'),directory/EFFECTS_NOTICES
+        else:found,path=(entry.get('files') or {}).get(name),directory/EFFECTS_FOLDER/name
+        if not isinstance(found,dict) or (name in (CALL_EFFECTS,EFFECTS_NOTICES) and found.get('file')!=name) or not 1<=found.get('bytes',0)<=EFFECT_FILE_LIMIT:
+            raise KeyError('This host release carries no such call effect file.')
+        data=path.read_bytes()
+        if len(data)!=found['bytes'] or hashlib.sha256(data).hexdigest()!=found['digest']:raise PermissionError('Approved call effects changed.')
         return data
 
     def style(self,identity,name):

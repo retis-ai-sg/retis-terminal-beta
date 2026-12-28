@@ -6,6 +6,7 @@ import copy
 import time
 from fastapi import HTTPException
 from phemacast.core.composition import composition, content_hash, reference_paths
+from prompits.core.capabilities import digest
 from phemacast.core.composition_resolution import AuthorizationPending, ResolutionStore, CompositionResolver
 from ..content_policy import effective, POLICY_FIELDS
 
@@ -69,15 +70,23 @@ async def refresh_content(engine, instance, user, *, references=None, trigger='o
     if '_contentResolver' not in instance: setup_content(engine, instance, user)
     async with instance['_contentLock']:
         generation = instance['generation']
+        started, mine = instance['sequence'], {}
         params = {k: v['default'] for k, v in instance['entry']['design']['params'].items() if 'default' in v}
         async def update(id, state):
             if instance['generation'] == generation:
                 instance.setdefault('content', {}).setdefault('results', {})[id] = state
                 instance['sequence'] += 1
+                mine[id] = instance['sequence']
                 log_notes(instance, id, state)
         result = await instance['_contentResolver'].resolve(effective(instance['phema'],instance.get('contentOverrides',{})), params, owner=user['id'], authorization_scope=kept_scope(engine, user), refresh=references, trigger=trigger, previous=instance.get('content'), on_update=update, interaction_inputs=interaction_inputs)
         if instance['generation'] == generation:
-            instance['content'] = result; instance['sourceMode'] = 'parameters'; instance['sequence'] += 1
+            # The resolve copied the page's results when it started. A light read (read_light) that answered since, and
+            # after this run's own answer for that panel, is newer: keep it, or the copy puts the older one back. The
+            # Taiwan Semiconductor Watch lost its names and news that way, on screen and in snapshots.
+            now = (instance.get('content') or {}).get('results') or {}
+            later = {id: now[id] for id, at in (instance.get('_lightAt') or {}).items() if at > max(started, mine.get(id, 0)) and id in now}
+            instance['content'] = {**result, 'results': {**(result.get('results') or {}), **later}} if later else result
+            instance['sourceMode'] = 'parameters'; instance['sequence'] += 1
 
 
 NO_EFFECTS = ('writesState', 'externalSend', 'paidExecution', 'startsJob', 'opensStream')
@@ -114,6 +123,8 @@ async def read_light(engine, instance, user, references, interaction_inputs):
         if instance['generation'] == generation and id in references:
             instance.setdefault('content', {}).setdefault('results', {})[id] = state
             instance['sequence'] += 1
+            # When it answered, so a page run that started earlier keeps this answer at its end (refresh_content).
+            instance.setdefault('_lightAt', {})[id] = instance['sequence']
     async def update(id, state):
         keep(id, state)
     result = await instance['_contentResolver'].resolve(effective(instance['phema'],instance.get('contentOverrides',{})), params, owner=user['id'], authorization_scope=kept_scope(engine, user), refresh=list(references), trigger='manual', previous=instance.get('content'), on_update=update, interaction_inputs=interaction_inputs)
@@ -304,15 +315,28 @@ def start_manual(engine, instance, user, refs, interaction_inputs=None):
         run=instance['_manualRun']=instance.get('_manualRun',0)+1
         instance.setdefault('_manualRunOf',{})[key]=run
         light=bool(interaction_inputs) and light_reads(instance,refs)
+        generation=instance['generation']
         async def generate():
             try:
                 if light: await read_light(engine,instance,user,list(refs),interaction_inputs)
                 else: await refresh_content(engine,instance,user,references=list(refs),trigger='manual',interaction_inputs=interaction_inputs)
             except asyncio.CancelledError: raise
             except Exception as exc:
-                if not light:  # a light read that fails leaves the page's content as it was; its view times it out
+                if not light:
                     instance.setdefault('content', {})['error']=type(exc).__name__
                     instance['sequence']+=1
+                elif instance['generation']==generation:
+                    # A light read that failed answers its view at once, as a source that failed, with the digest of
+                    # the interaction it answers; its view no longer waits out its whole limit.
+                    results=instance.setdefault('content', {}).setdefault('results', {})
+                    for id in key:
+                        state={'status':'failed','reason':'source-failed'}
+                        if isinstance(interaction_inputs,dict) and id in interaction_inputs:
+                            state['interactionDigest']=digest(interaction_inputs[id])
+                        results[id]=state
+                    instance['sequence']+=1
+                    # As a light answer, so a page run that started earlier keeps it at its end (refresh_content).
+                    instance.setdefault('_lightAt', {}).update(dict.fromkeys(key,instance['sequence']))
             finally:
                 active.pop(key,None)
                 instance.setdefault('manualRuns',{}).update(dict.fromkeys(key,run))
@@ -340,7 +364,160 @@ def panel_titles(instance):
     for layout in [instance.get('entry') or {},*(instance.get('nestedLayouts') or {}).values()]:
         for node in ((layout.get('design') or {}).get('layout') or {}).get('children',[]):
             if node.get('referenceId') and isinstance(node.get('title'),str):titles.setdefault(node['referenceId'],node['title'][:120])
+    # A reference no panel names, such as each read of an agent view's page, by its own title.
+    try: paths=reference_paths(instance['phema']) if instance.get('phema') else {}
+    except (KeyError,TypeError,ValueError): paths={}
+    for path,ref in paths.items():
+        if isinstance(ref.get('title'),str) and ref['title'].strip():titles.setdefault(path,ref['title'][:120])
     return titles
+
+
+MAX_ROUTES = 12  # the most routes one link lists
+MAX_ROUTE_AGENTS = 50  # the most agents one dialog looks up, by their ids
+
+
+def _results(content, path=''):
+    """{reference path: result} of loaded content, the components' too, as reference_paths names them."""
+    found = {}
+    for id, result in ((content or {}).get('results') or {}).items():
+        if isinstance(result, dict):
+            found['/'.join(filter(None, (path, id)))] = result
+    for name, child in ((content or {}).get('components') or {}).items():
+        if isinstance(child, dict):
+            found.update(_results(child, '/'.join(filter(None, (path, name)))))
+    return found
+
+
+def _bound(value, depth=0):
+    """The page parameters a link's input takes ({"$param": "/symbol"} → symbol), in order."""
+    if depth > 6:
+        return []
+    if isinstance(value, dict):
+        if isinstance(value.get('$param'), str):
+            name = value['$param'].lstrip('/').split('/')[0]
+            return [name] if name else []
+        return [name for item in list(value.values())[:40] for name in _bound(item, depth + 1)]
+    if isinstance(value, list):
+        return [name for item in value[:40] for name in _bound(item, depth + 1)]
+    return []
+
+
+def route_fields(ref):
+    """What a link sends: each of its inputs, as the page parameters it takes ({'param': name}) or, for one fixed by the
+    page, its own key ({'key': key}). Empty inputs send nothing and are left out."""
+    fields = []
+    for key, value in list((ref.get('inputs') or {}).items())[:20] if isinstance(ref.get('inputs'), dict) else ():
+        if value in (None, '', {}, []):
+            continue
+        params = list(dict.fromkeys(_bound(value)))
+        for item in ([{'param': name} for name in params] if params else [{'key': str(key)[:60]}]):
+            if item not in fields:
+                fields.append(item)
+    return fields[:12]
+
+
+def _ai_names(meta):
+    """The AI companies an agent's card names: its site model's provider and the providers it publishes (`llm_site`,
+    `llm_providers`), by the name each gives; a model on the computer itself names no company."""
+    meta = meta if isinstance(meta, dict) else {}
+    providers = {p['id']: str(p.get('name') or p['id'])[:80] for p in (meta.get('llm_providers') or [])[:8]
+                 if isinstance(p, dict) and isinstance(p.get('id'), str) and p['id']} if isinstance(meta.get('llm_providers'), list) else {}
+    site = (meta.get('llm_site') or {}).get('provider') if isinstance(meta.get('llm_site'), dict) else None
+    names = ([providers.get(site, site)] if isinstance(site, str) and site and site != 'local' else []) + list(providers.values())
+    return list(dict.fromkeys(name for name in names if name))[:8]
+
+
+async def permission_routes(engine, user, instance, entries):
+    """Where each link of the Phema sends what, for its permissions dialog (release 0.3.1 N4): {reference path: [route]}
+    and the names of the agents they name. A route is one of
+      {'to': 'agent', 'agentId', 'place', 'fields'}  the link's own agent and what it sends it (route_fields);
+      {'to': 'source', 'agentId', 'place'}           a source it drew from, as its last load recorded (run_escrow), or,
+                                                     before one, the source the Browser chose for a schema its page
+                                                     declares (`dataModels`);
+      {'to': 'vendor', 'agentId', 'hosts'}           a fetch with the person's own key, or from this device, goes to the
+                                                     vendor's own hosts, as the source publishes them;
+      {'to': 'ai', 'agentId', 'names'}               the AI companies the agent's card names.
+    A place is {'kind': 'computer'}, {'kind': 'paired', 'name': that computer} or {'kind': 'site', 'name': Plaza's host}.
+    Ids, names and hosts only, never a value or a key."""
+    from urllib.parse import urlparse
+    from ..source_choice import declared, block_choices, phema_defaults
+    from ..source_keys import direct, source_of
+    refs = reference_paths(instance['phema'])
+    results = _results(instance.get('content') if instance.get('sourceMode') != 'snapshot' else None)
+    local = {entry['id']: entry for entry in entries or [] if isinstance(entry, dict) and isinstance(entry.get('id'), str)}
+    host = urlparse(str(getattr(engine.network, 'plaza', '') or '')).hostname or ''
+    overrides = instance.get('contentOverrides') or {}
+    defaults, _ = phema_defaults(overrides)
+
+    def place(agent_id):
+        entry = local.get(agent_id)
+        if entry and (entry.get('paired') or entry.get('relay')):
+            return {'kind': 'paired', 'name': str(entry.get('computer') or entry.get('location') or '')[:80]}
+        if entry or agent_id.startswith('local-'):
+            return {'kind': 'computer'}
+        return {'kind': 'site', 'name': host}
+
+    planned = {}
+    for path, ref in list(refs.items())[:200]:
+        target = (ref.get('target') or {}).get('agentId')
+        routes = [{'to': 'agent', **({'agentId': target, 'place': place(target)} if isinstance(target, str) and target
+                                     else {'place': {'kind': 'chosen'}}), 'fields': route_fields(ref)}]
+        provenance = (results.get(path) or {}).get('provenance')
+        provenance = provenance if isinstance(provenance, dict) else {}
+        answered = provenance.get('agentId') if isinstance(provenance.get('agentId'), str) else None
+        drawn = [dict(item) for item in provenance.get('drawnFrom') or [] if isinstance(item, dict) and isinstance(item.get('agentId'), str) and item['agentId']]
+        if answered and answered != target:  # asked elsewhere: the same source in another place, or the one chosen
+            drawn.insert(0, {'agentId': answered, **({'connection': provenance['connection']} if isinstance(provenance.get('connection'), str) else {})})
+        elif answered and provenance.get('connection') in ('own', 'device'):
+            routes.append({'to': 'vendor', 'agentId': answered})
+        if not results.get(path):  # before a load: the sources chosen for the schemas its page declares
+            own = block_choices(overrides, path, ref)
+            drawn += [{'agentId': agent} for schema in declared(ref) if isinstance(agent := own.get(schema['id']) or defaults.get(schema['id']), str)]
+        for item in drawn:
+            source = str(item.get('sourceId') or '')
+            if source.startswith('llm.') and item.get('connection') == 'own':  # a model asked with the person's own key
+                routes.append({'to': 'ai', 'agentId': item['agentId'], 'provider': source[4:]})
+                continue
+            routes.append({'to': 'source', 'agentId': item['agentId'], 'place': place(item['agentId'])})
+            if item.get('connection') in ('own', 'device'):
+                routes.append({'to': 'vendor', 'agentId': item['agentId']})
+        unique = []
+        for route in routes:
+            if route not in unique:
+                unique.append(route)
+        planned[path] = unique[:MAX_ROUTES]
+    # One look at the agents these routes name: their names, cards' LLM sections and data sources, by their ids.
+    wanted = list(dict.fromkeys(route['agentId'] for routes in planned.values() for route in routes if route.get('agentId')))[:MAX_ROUTE_AGENTS]
+    cards = {agent: local[agent] for agent in wanted if agent in local}
+    remote = [agent for agent in wanted if agent not in local and not agent.startswith('local-')]
+    if remote and user.get('token'):
+        try:
+            rows = await engine.network.directory(user['token'], id=remote, view='default', keys=('data_source', 'llm_providers', 'llm_site'), local=False)
+        except Exception:  # noqa: BLE001 - Plaza not answering: the places still show, unnamed
+            rows = []
+        cards.update({row['id']: row for row in rows if isinstance(row, dict) and row.get('id') in remote})
+    names = {agent: str(card.get('displayName') or card.get('name') or '').strip()[:120] for agent, card in cards.items()
+             if str(card.get('displayName') or card.get('name') or '').strip()}
+    shown = {}
+    for path, routes in planned.items():
+        kept = []
+        for route in routes:
+            card = cards.get(route.get('agentId'), {})
+            meta = card.get('meta') if isinstance(card.get('meta'), dict) else {}
+            if route['to'] == 'vendor':
+                hosts = direct(source_of(card)).get('hosts') if card else []
+                if hosts:
+                    kept.append({**route, 'hosts': [str(h)[:120] for h in hosts[:4]]})
+            elif route['to'] == 'ai':
+                provider = route.pop('provider', '')
+                named = {p.get('id'): p.get('name') for p in meta.get('llm_providers') or [] if isinstance(p, dict)} if isinstance(meta.get('llm_providers'), list) else {}
+                kept.append({**route, 'names': [str(named.get(provider) or provider)[:80]]})
+            else:
+                kept.append(route)
+                if route['to'] == 'agent' and (companies := _ai_names(meta)):
+                    kept.append({'to': 'ai', 'agentId': route['agentId'], 'names': companies})
+        shown[path] = kept[:MAX_ROUTES]
+    return shown, names
 
 
 async def restore_snapshot(engine, instance, user, snapshot_id):

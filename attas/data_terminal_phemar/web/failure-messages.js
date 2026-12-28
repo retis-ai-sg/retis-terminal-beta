@@ -19,6 +19,15 @@ const MESSAGES={
  'request-conflict':'The request changed while loading. Press ↻ to try again.',
  // The Terminal's own answer when a snapshot no longer matches its layout's definition.
  'Snapshot belongs to another Phema revision.':'This snapshot was saved from an older version of this layout. Open it with parameters, then save a new snapshot.'};
+/** What a Terminal route answered, as api() reads it. A failure the Terminal did not handle comes as plain text
+ * ("Internal Server Error") or with no body: it reads as a sentence, never as the browser's JSON parse error
+ * (a Terminal out of open files). */
+export async function answerBody(response){
+ if(response.ok)return response.json();
+ const text=await response.text();
+ try{const body=JSON.parse(text);if(body&&typeof body==='object')return body;}catch{}
+ return {detail:t("This Terminal couldn't finish this request (error {0}). Try again in a moment.",String(response.status))};
+}
 /** The message key for a closed failure category, or null for any other reason. */
 export function failureMessage(reason){return typeof reason==='string'&&Object.hasOwn(MESSAGES,reason)?MESSAGES[reason]:null;}
 /** A panel whose program on this computer is not answering (browser/engine.py NOT_ANSWERING). */
@@ -94,20 +103,23 @@ export function notAnsweringNote(said,names){
  return {key:value.key,args:[message(given),...value.args.slice(1)],bundle:{version:1,defaultLocale:'en',messages:{[given]:each}}};
 }
 // The site gateway refused at one of its limits before anything ran (public_transport.site_refusal): the window, a
-// refused item and a check all say so in the window's language, with the limit as the gateway names it.
-const SITE_BUSY_KEY='The site is busy (its {0} limit). Try again in {1} s.';
+// refused item and a check all say so in the window's language. The limit's name means nothing to people, so the
+// sentence gives only the seconds; a tooltip keeps the limit for reports.
+const SITE_BUSY_KEY='The site is busy. Try again in {0} s.';
 const SITE_BUSY=/^The site is busy \(its ([a-z][a-z-]{0,31}) limit\)\. Try again in (\d{1,4}) s\.$/;
 /** The site-busy sentence in the window's language, or null for any other text. */
-export function siteBusy(text){const found=typeof text==='string'&&SITE_BUSY.exec(text);return found?t(SITE_BUSY_KEY,found[1],found[2]):null;}
+export function siteBusy(text){const found=typeof text==='string'&&SITE_BUSY.exec(text);return found?t(SITE_BUSY_KEY,found[2]):null;}
+/** The seconds the site-busy sentence asks to wait, or null for any other text. */
+export function busySeconds(text){const found=typeof text==='string'&&SITE_BUSY.exec(text);return found?Number(found[2]):null;}
 /** Tooltip text: the sentence with the code kept for reports, or any other reason as it is. */
 export function failureText(reason,text,names){
  if(reason===NOT_ANSWERING){const said=notAnswering(text,names);return t(said.key,...said.args);}
- const busy=siteBusy(reason);if(busy)return busy;
+ const busy=siteBusy(reason);if(busy)return busy+' ('+SITE_BUSY.exec(reason)[1]+')';
  const key=failureMessage(reason);return key?t(key)+' ('+reason+')':String(reason||'');
 }
 /** A failed request as the viewer reads it: the Terminal's own transport failure in the interface language. The failed
- * upstream may be an agent or Plaza itself (a site restarting answers 502), so it points at the Plaza status in the bar
- * instead of saying Plaza is connected; any other answer as it came. */
+ * upstream may be an agent or Plaza itself (a site restarting answers 502), so it says either may be down, and the
+ * Plaza status in the bar checks Plaza again; any other answer as it came. */
 // Local access refused: the same advice as the page's notice, in the window's language.
 export const NOT_APPROVED='This account has not approved this Terminal yet. Open Terminal settings → Plaza account and choose Request access.';
 const WRONG_ACCOUNT='Another account requested access for this window. Sign in to Plaza as this window’s account, then request access again.';
@@ -148,7 +160,8 @@ export function requestFailure(detail){
   // sentence, in the window's language; the window title and the Browser showed the raw answer.
   const known=failureMessage(detail);if(known)return t(known);
   const settings=refusedSettings(detail);if(settings)return refusedText(settings);
-  if(detail==='Registered upstream is unavailable.')return t('An agent or Plaza is temporarily unreachable. Try again in a moment; the Plaza status at the top shows whether Plaza itself is connected.');
+  // The failed upstream may be an agent or Plaza itself; the top bar's Plaza status rechecks Plaza (connected.js).
+  if(detail==='Registered upstream is unavailable.')return t('An agent or Plaza can’t be reached now. Press ↻ again in a moment.');
   // A panel the Terminal no longer has, usually because the Terminal restarted under this tab.
   // A panel the Terminal no longer has. Once this tab has seen its Terminal stop or restart, the notice at the top of the
   // tab says what to do next (reload here, or continue in the tab the app opened), so the panel points there rather than

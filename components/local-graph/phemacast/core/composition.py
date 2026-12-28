@@ -16,6 +16,7 @@ from .phema import Phema
 PROFILE = 'phemacast:composition/1'
 NODE = 'phemacast:composition'
 ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$')
+TITLE_MARKS = re.compile(r'[\r\n<>\x00-\x1f]')
 KINDS = {'pulse', 'api', 'channel', 'phemar-snapshot', 'phemar-generate', 'asset'}
 TRIGGERS = {'open', 'change', 'manual', 'interval', 'stream'}
 MAX_DEPTH = 8
@@ -29,6 +30,10 @@ from .schema_security import check_schema as schema_check, validate as bounded_v
 def validate_reference(ref):
     if not isinstance(ref, dict) or not ID.fullmatch(str(ref.get('id', ''))):
         raise ValueError('Reference requires an identifier.')
+    # A name for people where no panel of the layout names it: one short plain line, which the Phema's words translate.
+    title = ref.get('title')
+    if title is not None and (not isinstance(title, str) or not title.strip() or len(title) > 120 or TITLE_MARKS.search(title)):
+        raise ValueError('A reference title is one short plain line.')
     if ref.get('kind') not in KINDS: raise ValueError('Unsupported reference kind.')
     if type(ref.get('required', True)) is not bool: raise ValueError('Reference required must be boolean.')
     target = ref.get('target')
@@ -63,8 +68,9 @@ def validate_reference(ref):
     if refresh['trigger'] == 'stream' and ref['kind'] != 'pulse': raise ValueError('Only Pulse references can stream.')
     if refresh['trigger'] == 'stream' and not isinstance(target.get('agentId'), str): raise ValueError('A stream names its agent.')
     # An interaction that settles several paid steps, each through the payment service, can take minutes on a slow
-    # day; 240 s still ends before the view channel stops waiting (255 s).
-    for key, default, maximum in [('timeoutSeconds', 20, 240), ('maxAgeSeconds', 0, 31536000)]:
+    # day, and a model on a computer without a graphics card can take minutes to answer; 600 s still ends before the
+    # view channel stops waiting (615 s).
+    for key, default, maximum in [('timeoutSeconds', 20, 600), ('maxAgeSeconds', 0, 31536000)]:
         val = ref.get(key, default)
         if type(val) not in (float, int) or not 0 <= val <= maximum or key == 'timeoutSeconds' and val == 0: raise ValueError('Invalid ' + key)
     if ref.get('onFailure', 'retain') not in {'retain', 'unavailable'}: raise ValueError('Invalid failure policy.')

@@ -29,9 +29,11 @@ TEXT = {
         'minutes': '{n} min', 'hours': '{n} h', 'days': '{n} d',
         'prompt': ("Summarize, in English, in two or three sentences under 300 characters, these stocks' analyst sentiment: "
                    "the average score each one's news got over the last {hours} hours, from -100 (very negative) to +100 "
-                   "(very positive), and how many opinions it is from. Say only what the scores show. Give no advice, "
-                   "no prediction and no price. Scores: {scores}"),
-        'score': '{symbol} {average} from {count}', 'score_none': '{symbol} no opinions',
+                   "(very positive), and how many opinions it is from. That number counts every opinion the average is "
+                   "from, whatever each said: never call them positive or negative stories. A stock with no opinions had "
+                   "none kept in that time: say only that, never that its news was neutral or held nothing positive or "
+                   "negative. Say only what the scores show. Give no advice, no prediction and no price. Scores: {scores}"),
+        'score': '{symbol} {average} from {count}', 'score_none': '{symbol} no opinions kept',
     },
     'zh-Hant': {
         'title': '定時摘要 {time}', 'late': '應於 {due} 送出，{ran} 送出', 'now': '立即送出',
@@ -43,9 +45,10 @@ TEXT = {
         'weekdays_only': '尚無該日的交易日資料，以平日送出。',
         'minutes': '{n} 分鐘', 'hours': '{n} 小時', 'days': '{n} 天',
         'prompt': ('請用繁體中文，以兩到三句、150 字以內，摘要下列股票的分析師情緒：每檔股票的新聞在過去 {hours} 小時'
-                   '得到的平均分數（-100 非常負面，+100 非常正面）與評分則數。只說分數呈現的情況，不給建議、不做預測、'
-                   '不提價格。分數：{scores}'),
-        'score': '{symbol} {average}（{count} 則）', 'score_none': '{symbol} 無評分',
+                   '得到的平均分數（-100 非常負面，+100 非常正面）與評分筆數。評分筆數是這個平均所依據的全部評分，'
+                   '不論每筆正負，不可說成正面或負面報導的則數。沒有評分的股票，表示這段時間沒有保存任何評分，只能這樣說，'
+                   '不可說成新聞中性或未見正面、負面資訊。只說分數呈現的情況，不給建議、不做預測、不提價格。分數：{scores}'),
+        'score': '{symbol} 平均 {average}（{count} 筆評分）', 'score_none': '{symbol} 期間內沒有評分',
     },
 }
 BODY = 240  # what a notification's body holds (notify.py)

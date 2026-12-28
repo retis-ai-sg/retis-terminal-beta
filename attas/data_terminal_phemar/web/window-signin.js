@@ -1,5 +1,6 @@
 import {terminalHeaders} from './terminal-session.js';
 import {label,currentLocale} from './i18n.js';
+import {answerBody} from './failure-messages.js';
 // When Plaza can't answer a sign-in (it is restarting or busy, or the connection dropped), the message also says what
 // to do next.
 const NEXT_STEP={'Plaza sign-in is unavailable.':'Try again in a few minutes. If it keeps happening, choose Problem report in Retis MAS Manager.',
@@ -57,7 +58,9 @@ async function request(path,payload={}){
   const response=await fetch(path,{method:'POST',credentials:'same-origin',
     headers:terminalHeaders({'Content-Type':'application/json'}),body:JSON.stringify(payload),cache:'no-store',signal:AbortSignal.timeout(20000)})
     .catch(error=>{if(error.name==='TimeoutError')throw Error('Plaza sign-in timed out. Please try again.');throw error;});
-  const body=await response.json();if(!response.ok)throw Error(body.detail||'Plaza sign-in is unavailable.');return body;
+  // A failure that isn't JSON (the Terminal's own plain-text error) reads as a sentence, not the browser's parse error
+  // (WebKit's "The string did not match the expected pattern.").
+  const body=await answerBody(response);if(!response.ok)throw Error(body.detail||'Plaza sign-in is unavailable.');return body;
 }
 document.addEventListener('click',async event=>{
   const button=event.target.closest('[data-window-signin]');if(!button||pending)return;

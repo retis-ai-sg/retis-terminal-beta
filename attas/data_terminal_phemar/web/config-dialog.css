@@ -152,7 +152,9 @@ dialog.config-dialog>form{display:flex;flex-direction:column;flex:1 1 auto;min-w
 .config-pulse-choice[aria-pressed="true"] {border-color:var(--accent);}
 .config-pulse-choice span,.config-pulse-choice small {opacity:.7;}
 /* Save changes before closing? (unsaved-prompt.js): each unsaved item on a line or two, compact. */
-.unsaved-dialog{width:min(440px,calc(100vw - 32px))}
+/* As specific as dialog.config-dialog above, so the question stays 440 px wide wherever this file loads (the Terminal's
+   own page loads it since 0.3.1 group 6). */
+dialog.config-dialog.unsaved-dialog{width:min(440px,calc(100vw - 32px))}
 .unsaved-dialog .config-dialog-body{padding:14px 18px}
 .unsaved-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 .unsaved-list li{display:grid;gap:2px;min-width:0}

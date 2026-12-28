@@ -9,11 +9,11 @@ import asyncio
 import json
 from pathlib import Path
 import secrets
-import sqlite3
 import time
 from cryptography.fernet import Fernet
 from prompits.core.capabilities import canonical, digest, negotiate
 from prompits.core.operation_input import project_operation_input
+from prompits.core.sqlite_connections import closing_connect
 from .contracts import (REVIEW, UI, check, exact, manifest_digest, resolve_contracts,
                         validate_manifest, verify_assets,refresh_binding)
 
@@ -38,7 +38,8 @@ class ReceiptJournal:
             db.execute('CREATE TABLE IF NOT EXISTS unresolved_calls(scope TEXT,key TEXT,metadata TEXT,PRIMARY KEY(scope,key))')
         self.path.chmod(0o600)
 
-    def connect(self):return sqlite3.connect(self.path,timeout=10)
+    # Closed when its `with` block ends, not when the garbage collector gets to it (prompits/core/sqlite_connections.py).
+    def connect(self):return closing_connect(self.path,timeout=10)
     def reserve(self,scope,key,value):
         fingerprint=digest(value)
         with self.connect() as db:

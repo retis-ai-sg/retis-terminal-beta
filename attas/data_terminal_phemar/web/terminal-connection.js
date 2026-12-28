@@ -3,6 +3,7 @@ import {t,label,setUIText,currentLocale} from './i18n.js';
 import {activateWindowSession,addNextStep} from './window-signin.js';
 import {passwordForm} from './password-signin.js';
 import {signedOutNote} from './window-signed-out.js';
+import {answerBody,requestFailure} from './failure-messages.js';
 // Installation credentials stay in the loopback server's encrypted vault.
 let busy=false,timer=null;
 // One button signs in: it starts this Terminal's request and opens Plaza in a new tab at once. Only the window
@@ -23,7 +24,8 @@ function openPlazaTab(){try{const tab=window.open('about:blank','_blank');if(tab
 const withLanguage=url=>{try{const u=new URL(url);u.searchParams.set('lang',currentLocale());return u.href;}catch{return url;}};
 async function api(path,body,method='POST') {
   const response=await fetch(path,{method,credentials:'same-origin',headers:terminalHeaders({'Content-Type':'application/json'}),body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
-  const data=await response.json();
+  // A failure that isn't JSON reads as a sentence, not the browser's parse error.
+  const data=await answerBody(response);
   if(!response.ok)throw Error(data.detail||'Connection unavailable.');
   return data;
 }
@@ -205,7 +207,16 @@ async function check(action){
     if(state.offline)timer=setTimeout(()=>check(),30000);
     // While someone finishes on Plaza, look every few seconds so this window signs in soon after.
     else if(state.enabled&&['draft','pending','scheduled'].includes(state.status))timer=setTimeout(()=>check(),state.status==='draft'&&wanted()?3000:15000);
-  }catch(error){plazaTab?.close();plazaTab=null;status.textContent=t(error.message);addNextStep(status,error.message);timer=setTimeout(()=>check(),30000);}
+  }catch(error){
+    plazaTab?.close();plazaTab=null;
+    // The check failed: its heading stops saying it is checking, and the reason reads in the window's language.
+    // The next check, in 30 s, or a redraw, replaces both.
+    const title=panel.querySelector('[data-access-title]');if(title)setUIText(title,'Can’t check Plaza access');
+    status.textContent=requestFailure(error.message);addNextStep(status,error.message);
+    // Its access step stays unknown, so its buttons stay hidden: Try again asks at once (it also asks again in 30 seconds).
+    const retry=document.createElement('button');retry.type='button';retry.className='button';retry.dataset.accessRetry='';retry.textContent=t('Try again');
+    status.append(' ',retry);timer=setTimeout(()=>check(),30000);
+  }
   finally{busy=false;button.disabled=false;}
 }
 document.addEventListener('click',event=>{
@@ -280,7 +291,7 @@ async function renderTrustedPlazas(){
       row.append(...[name,connect,remove].filter(Boolean));container.append(row);
     }
     if(!data.plazas.length)status.textContent=t('No trusted Plazas.');
-  }catch(e){status.textContent=e.message;}
+  }catch(e){status.textContent=requestFailure(e.message);}
 }
 new MutationObserver(renderTrustedPlazas).observe(document.documentElement,{childList:true,subtree:true});
 renderTrustedPlazas();

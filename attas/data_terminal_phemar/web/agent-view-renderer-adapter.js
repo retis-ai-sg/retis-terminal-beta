@@ -42,13 +42,23 @@ export function installAgentViewRenderer({register,request,presentation,composit
  telling??=setInterval(()=>{const mountIds=shownMountIds();if(mountIds.length)request('/api/agent-views/shown',{mountIds}).catch(()=>{});},SHOWN_MS);
  register({id:'phemacast:agent-view',version:'1.0.0',render:()=>'<section data-agent-view-host style="height:100%;min-height:0"></section>',mount(root,reference,context){
   let closed=false,dispose=null;const caption=agentViewPresentation(root);
-  const status=document.createElement('p');status.setAttribute('role','status');const locale=presentation(root,context).locale;status.textContent=({'zh-Hant':'載入中…','zh-TW':'載入中…','zh-Hans':'加载中…','zh-CN':'加载中…',ja:'読み込み中…'}[locale]||'Loading…');root.querySelector('[data-agent-view-host]').append(status);
+  // The wait counts its seconds from the first moment (release 0.3.1, W15, #990: about 30 s of a still 載入中… while the
+  // approved host loaded). It stops once someone else changed the line, hid or removed it, or the view closed; the view
+  // host goes on counting from the same moment.
+  const status=document.createElement('p');status.setAttribute('role','status');const locale=presentation(root,context).locale,began=Date.now();
+  const words=({'zh-Hant':'載入中… {0} 秒','zh-TW':'載入中… {0} 秒','zh-Hans':'加载中… {0} 秒','zh-CN':'加载中… {0} 秒',ja:'読み込み中… {0} 秒'}[locale]||'Loading… {0} s');
+  let shown='';const show=()=>{shown=words.replace('{0}',String(Math.floor((Date.now()-began)/1000)));status.textContent=shown;};
+  show();root.querySelector('[data-agent-view-host]').append(status);
+  const counting=setInterval(()=>{if(closed||status.hidden||!status.isConnected||status.textContent!==shown)clearInterval(counting);else show();},1000);
   loadApprovedHost(request).then(({reference:host,module})=>{
    if(closed||!root.isConnected)return;
    // `presentation` also learns which view asks (agent-view-renderer.js gives a program on this computer its Plazas).
-   dispose=module.mountAgentView(root,reference,context,{request,presentation:(r,c)=>presentation(r,c,reference),compositionContext,openPhema,places:()=>places?places(reference):[],openPlace,...(placeInstance?{placeInstance:key=>placeInstance(reference,key,root)}:{}),hostRelease:host.release,runtimeDigest:host.runtime.digest,onPresentation:caption.update,viewTitle:()=>agentViewWindowTitle(root),...(speech?{speech}:{})});
+   dispose=module.mountAgentView(root,reference,context,{request,presentation:(r,c)=>presentation(r,c,reference),compositionContext,openPhema,places:()=>places?places(reference):[],openPlace,...(placeInstance?{placeInstance:key=>placeInstance(reference,key,root)}:{}),hostRelease:host.release,runtimeDigest:host.runtime.digest,onPresentation:caption.update,viewTitle:()=>agentViewWindowTitle(root),...(speech?{speech}:{}),loadingSince:began});
+   // A host that counts its own line (COUNTS_LOADING) takes over the count from the same moment; an earlier host release
+   // leaves this line until the view's frame replaces it.
+   if(module.COUNTS_LOADING===true)status.remove();
    mounted.set(root,{reference,handle:dispose});
   }).catch(error=>{if(closed||!root.isConnected)return;status.textContent=error.message;status.hidden=false;root.querySelector('[data-agent-view-host]').replaceChildren(status);});
-  return ()=>{closed=true;mounted.delete(root);caption.dispose();dispose?.();};
+  return ()=>{closed=true;clearInterval(counting);mounted.delete(root);caption.dispose();dispose?.();};
  }});
 }

@@ -24,7 +24,14 @@ A crossing fires only on a price newer, in its source's own time, than the one i
 "Source's own clock (Recommended)"), and its watch keeps the newest price it has seen (`watch['newest']`: its
 observedAt and price): an older one is passed over, and the same one again is a repeat. A late source still fires;
 when the shown price was already stale, a move since then fires at once. A price whose time can't be read is checked
-as before. This computer's clock never decides which price is news (from_start)."""
+as before. This computer's clock never decides which price is news (from_start).
+
+A price alert that isn't a crossing (at or above, at or below, a move) counts only prices newer than itself (Alvin,
+2026-12-25, D11: "Wait for new price"): a price its source observed before the alert was made,
+resumed or changed (`watching_since`, else `created_at`) never fires it, so one set before the open waits for the day's
+first trade rather than firing on the last close, and a stream that replays its last row after a restart fires nothing.
+A crossing already waits for a price newer than the one it started from (from_start), on its source's own clock. While
+the newest price is older than such an alert, the page says it waits for one (`waits_newer`, #1177)."""
 from __future__ import annotations
 
 import asyncio
@@ -129,6 +136,26 @@ def from_start(started, fired, watch, row, resource):
     watch = {key: value for key, value in watch.items() if key != 'start'}
     newest = {'at': row['observedAt'].strip(), 'price': number(row.get('last')), 'source': resource}
     return fired, {**watch, 'newest': newest}
+
+
+def made_at(alert):
+    """When the alert began to watch: resumed or changed (`watching_since`), else made; None when it can't be read."""
+    try:
+        return instant(alert.get('watching_since') or alert.get('created_at'))
+    except ValueError:
+        return None
+
+
+def before_alert(alert, row) -> bool:
+    """Whether this price was observed, in its source's own time, before an alert that isn't a crossing began to watch
+    (D11): it never fires it. A crossing has its own start (from_start); a price whose time can't be read is checked."""
+    began = made_at(alert)
+    if began is None or crossing(alert['condition']):
+        return False
+    try:
+        return quote_time(row.get('observedAt')) < began
+    except ValueError:
+        return False
 
 
 class AlertEngine:
@@ -278,6 +305,7 @@ class AlertEngine:
                 started = self._held(moved_off(alert, resource) or alert, held, now, resource)
                 fired, watch, detail = check(started, row, now)
                 fired, watch = from_start(started, fired, watch, row, resource)
+                fired = fired and not before_alert(alert, row)
                 if fired and ready_again(alert, now):
                     await self._fire(alert, watch, detail, resource, was=alert)
                     # The person may have paused, changed or removed an alert while the notice was out: every alert is
@@ -338,6 +366,7 @@ class AlertEngine:
             started = moved_off(alert, resource) or alert
             fired, watch, detail = check(started, row, now, value)
             fired, watch = from_start(started, fired, watch, row, resource)
+            fired = fired and not before_alert(alert, row)
             if fired and ready_again(alert, now):
                 await self._fire(alert, watch, detail, resource, was=alert)
             else:

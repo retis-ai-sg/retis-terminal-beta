@@ -11,6 +11,13 @@ never carries it. Who serves it:
 
 Either way the answer is `{schema, image, width, height}`, `image` a `data:` URL, or `{schema, image: None}`.
 A picture holds no personal data, no account names and no identifiers: it is the same for every viewer.
+
+A picture per language (Alvin, 2026-12-27: "A picture per language"): beside the default picture, which is English, a
+package may ship one for a language it is drawn in (`<phema id>.<language>.webp`, LANGUAGES), such as
+`graph-view.zh-Hant.webp`. The answer then also has `pictures`, `{language: {image}}` (`{image, width, height}` once
+checked), for the languages it ships; `image` stays the default, for any other language and for a chooser that reads
+only `image`. `pictures` is optional and added beside what was there, so the contract stays
+`phemacast:phema-picture/1`.
 """
 from __future__ import annotations
 
@@ -30,6 +37,8 @@ PICTURE_INPUT = {'type': 'object', 'properties': {'key': {'type': 'string', 'min
                                                   'revision': {'type': 'integer', 'minimum': 1}},
                  'required': ['key', 'revision'], 'additionalProperties': False}
 NONE = {'schema': SCHEMA, 'image': None}
+# The languages a package may ship a picture of its own for, as the Terminal names its languages.
+LANGUAGES = ('en', 'zh-Hant')
 
 
 def _media(raw: bytes) -> Optional[str]:
@@ -40,9 +49,12 @@ def _media(raw: bytes) -> Optional[str]:
     return None
 
 
-def path_for(package_folder, phema_id: str) -> Path:
-    """Where a package keeps the picture of the Phema `phema_id` it builds."""
-    return Path(package_folder) / FOLDER / (phema_id + '.webp')
+def path_for(package_folder, phema_id: str, language: str = '') -> Path:
+    """Where a package keeps the picture of the Phema `phema_id` it builds: the default one, or with `language` (one of
+    LANGUAGES) the one drawn in that language."""
+    if language and language not in LANGUAGES:
+        raise ValueError(f'A Phema picture is drawn in one of {", ".join(LANGUAGES)}.')
+    return Path(package_folder) / FOLDER / (phema_id + ('.' + language if language else '') + '.webp')
 
 
 def load(path) -> Optional[Dict[str, Any]]:
@@ -58,17 +70,34 @@ def load(path) -> Optional[Dict[str, Any]]:
     return {'schema': SCHEMA, 'image': f'data:{media};base64,' + base64.b64encode(raw).decode('ascii')}
 
 
-def beside(module_file, phema_id: str) -> Optional[Dict[str, Any]]:
-    """The picture a package ships for `phema_id`, found from one of the package's own files (`__file__`)."""
-    return load(path_for(Path(module_file).resolve().parent, phema_id))
-
-
-def checked(value) -> Optional[Dict[str, Any]]:
-    """A picture answer when it is one: a WebP or JPEG `data:` URL within the limits, decoded once to be sure it is
-    an image, with its size. None for anything else (a missing picture included)."""
-    if not isinstance(value, dict) or value.get('schema') != SCHEMA or not isinstance(value.get('image'), str):
+def in_folder(package_folder, phema_id: str) -> Optional[Dict[str, Any]]:
+    """The picture a package ships for `phema_id`, with the ones it ships per language (`pictures`), or None when it
+    ships no default picture."""
+    found = load(path_for(package_folder, phema_id))
+    if found is None:
         return None
-    head, _, data = value['image'].partition(',')
+    pictures = {}
+    for language in LANGUAGES:
+        # Only a file it ships is read: a package carries only the files its run reads (check_component_use.py).
+        path = path_for(package_folder, phema_id, language)
+        drawn = load(path) if path.is_file() else None
+        if drawn is not None:
+            pictures[language] = {'image': drawn['image']}
+    return {**found, 'pictures': pictures} if pictures else found
+
+
+def beside(module_file, phema_id: str) -> Optional[Dict[str, Any]]:
+    """The picture a package ships for `phema_id`, found from one of the package's own files (`__file__`), with its
+    pictures per language."""
+    return in_folder(Path(module_file).resolve().parent, phema_id)
+
+
+def _image(image) -> Optional[Dict[str, Any]]:
+    """`{image, width, height}` for a WebP or JPEG `data:` URL within the limits, decoded once to be sure it is an
+    image; None for anything else."""
+    if not isinstance(image, str):
+        return None
+    head, _, data = image.partition(',')
     media = head.removeprefix('data:').removesuffix(';base64') if head.startswith('data:') and head.endswith(';base64') else ''
     if media not in FORMATS or len(data) > MAX_BYTES * 4 // 3 + 4:
         return None
@@ -81,14 +110,33 @@ def checked(value) -> Optional[Dict[str, Any]]:
     from PIL import Image, UnidentifiedImageError
     try:
         # Only this format's decoder looks at the bytes (as the Terminal's own screenshots are read).
-        with Image.open(io.BytesIO(raw), formats=[FORMATS[media]]) as image:
-            width, height = image.size
+        with Image.open(io.BytesIO(raw), formats=[FORMATS[media]]) as opened:
+            width, height = opened.size
             if not (1 <= width <= MAX_SIZE[0] and 1 <= height <= MAX_SIZE[1]):
                 return None
-            image.load()
+            opened.load()
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         return None
-    return {'schema': SCHEMA, 'image': value['image'], 'width': width, 'height': height}
+    return {'image': image, 'width': width, 'height': height}
 
 
-__all__ = ['FOLDER', 'MAX_BYTES', 'NONE', 'PICTURE_INPUT', 'SCHEMA', 'beside', 'checked', 'load', 'path_for']
+def checked(value) -> Optional[Dict[str, Any]]:
+    """A picture answer when it is one: a WebP or JPEG `data:` URL within the limits, decoded once to be sure it is
+    an image, with its size, and each picture per language that is one too (`pictures`, LANGUAGES only). None for
+    anything else (a missing picture included); a picture per language that is not one is left out."""
+    if not isinstance(value, dict) or value.get('schema') != SCHEMA:
+        return None
+    found = _image(value.get('image'))
+    if found is None:
+        return None
+    given = value.get('pictures') if isinstance(value.get('pictures'), dict) else {}
+    pictures = {}
+    for language in LANGUAGES:
+        drawn = _image((given.get(language) or {}).get('image') if isinstance(given.get(language), dict) else None)
+        if drawn is not None:
+            pictures[language] = drawn
+    return {'schema': SCHEMA, **found, **({'pictures': pictures} if pictures else {})}
+
+
+__all__ = ['FOLDER', 'LANGUAGES', 'MAX_BYTES', 'NONE', 'PICTURE_INPUT', 'SCHEMA', 'beside', 'checked', 'in_folder', 'load',
+           'path_for']

@@ -253,15 +253,15 @@ export const MESSAGES = {
     "fr": "Importer les anciens espaces"
   },
   "Duplicate current": {
-    "zh-Hant": "複製目前項目",
-    "zh-Hans": "复制当前项目",
+    "zh-Hant": "複製這個工作區",
+    "zh-Hans": "复制这个工作区",
     "ja": "現在の項目を複製",
     "es": "Duplicar actual",
     "fr": "Dupliquer l’élément actuel"
   },
   "Delete current": {
-    "zh-Hant": "刪除目前項目",
-    "zh-Hans": "删除当前项目",
+    "zh-Hant": "刪除這個工作區",
+    "zh-Hans": "删除这个工作区",
     "ja": "現在の項目を削除",
     "es": "Eliminar actual",
     "fr": "Supprimer l’élément actuel"
@@ -518,12 +518,26 @@ export const MESSAGES = {
     "es": "Comandos del terminal",
     "fr": "Commandes du terminal"
   },
-  "Terminal commands · ⌘/Ctrl K": {
-    "zh-Hant": "終端指令 · ⌘/Ctrl K",
-    "zh-Hans": "终端命令 · ⌘/Ctrl K",
-    "ja": "ターミナルコマンド · ⌘/Ctrl K",
-    "es": "Comandos del terminal · ⌘/Ctrl K",
-    "fr": "Commandes du terminal · ⌘/Ctrl K"
+  "Terminal commands · {0}": {
+    "zh-Hant": "終端指令 · {0}",
+    "zh-Hans": "终端命令 · {0}",
+    "ja": "ターミナルコマンド · {0}",
+    "es": "Comandos del terminal · {0}",
+    "fr": "Commandes du terminal · {0}"
+  },
+  "Browser process did not respond. The request will not be replayed.": {
+    "zh-Hant": "資料瀏覽器 60 秒內沒有回應，這個要求不會重送；請按 ↻ 重試。",
+    "zh-Hans": "数据浏览器 60 秒内没有响应，这个请求不会重发；请按 ↻ 重试。",
+    "ja": "データブラウザーが 60 秒以内に応答しませんでした。この要求は再送されません。↻ を押して再試行してください。",
+    "es": "El navegador de datos no respondió en 60 s. La solicitud no se reenviará; pulsa ↻ para reintentarlo.",
+    "fr": "Le navigateur de données n’a pas répondu en 60 s. La requête ne sera pas renvoyée ; appuyez sur ↻ pour réessayer."
+  },
+  "Browser process exited. Reopen this Browser.": {
+    "zh-Hant": "資料瀏覽器的處理程序已結束，請重新開啟這個資料瀏覽器。",
+    "zh-Hans": "数据浏览器的进程已结束，请重新打开这个数据浏览器。",
+    "ja": "データブラウザーのプロセスが終了しました。このデータブラウザーを開き直してください。",
+    "es": "El proceso del navegador de datos terminó. Vuelve a abrir este navegador de datos.",
+    "fr": "Le processus du navigateur de données s’est arrêté. Rouvrez ce navigateur de données."
   },
   "Terminal command controls": {
     "zh-Hant": "終端指令控制",
@@ -819,6 +833,13 @@ export const MESSAGES = {
     "es": "Conectado",
     "fr": "Connecté"
   },
+  "Unreachable": {
+    "zh-Hant": "無法連線",
+    "zh-Hans": "无法连接",
+    "ja": "接続できません",
+    "es": "Sin conexión",
+    "fr": "Injoignable"
+  },
   "Connecting": {
     "zh-Hant": "連線中",
     "zh-Hans": "连接中",
@@ -895,6 +916,13 @@ export const MESSAGES = {
     "ja": "ログアウト",
     "es": "Cerrar sesión",
     "fr": "Se déconnecter"
+  },
+  "Sign out of this window? You will need to sign in to Plaza again to use it; other windows stay signed in.": {
+    "zh-Hant": "要登出這個視窗嗎？登出後要再登入 Plaza 才能使用；其他視窗不受影響。",
+    "zh-Hans": "要退出这个窗口吗？退出后要再登录 Plaza 才能使用；其他窗口不受影响。",
+    "ja": "このウィンドウからログアウトしますか？使うには Plaza に再度ログインする必要があります。ほかのウィンドウはログインしたままです。",
+    "es": "¿Cerrar la sesión de esta ventana? Tendrás que volver a iniciar sesión en Plaza para usarla; las demás ventanas siguen con la sesión iniciada.",
+    "fr": "Se déconnecter de cette fenêtre ? Il faudra vous reconnecter à Plaza pour l’utiliser ; les autres fenêtres restent connectées."
   },
   "Sign in to Plaza": {
     "zh-Hant": "登入 Plaza",
@@ -2843,8 +2871,8 @@ export const MESSAGES = {
     "fr": "Sélectionnez une source pour activer les correspondances ; Appliquer enregistre les modifications."
   },
   "Use App Consultant default ({0})": {
-    "zh-Hant": "使用 App Consultant 預設值（{0}）",
-    "zh-Hans": "使用 App Consultant 默认值（{0}）",
+    "zh-Hant": "使用應用顧問預設值（{0}）",
+    "zh-Hans": "使用应用顾问默认值（{0}）",
     "ja": "App Consultant の既定値を使用（{0}）",
     "es": "Usar valor predeterminado del consultor de aplicaciones ({0})",
     "fr": "Utiliser la valeur par défaut du consultant d’applications ({0})"
@@ -3200,8 +3228,8 @@ export const MESSAGES = {
     "fr": "Choisissez les champs à afficher."
   },
   "Missing values remain —. Configure the dataset in App Consultant to request additional fields.": {
-    "zh-Hant": "缺失值顯示為 —。請在 App Consultant 設定資料集以要求其他欄位。",
-    "zh-Hans": "缺失值显示为 —。请在 App Consultant 配置数据集以请求其他字段。",
+    "zh-Hant": "缺失值顯示為 —。請在應用顧問設定資料集以要求其他欄位。",
+    "zh-Hans": "缺失值显示为 —。请在应用顾问配置数据集以请求其他字段。",
     "ja": "欠損値は — のままです。追加フィールドは App Consultant でデータセットを設定してください。",
     "es": "Los valores ausentes se muestran como —. Configure el conjunto en App Consultant para solicitar más campos.",
     "fr": "Les valeurs absentes restent —. Configurez le jeu de données dans App Consultant pour demander d’autres champs."
@@ -3555,6 +3583,13 @@ export const MESSAGES = {
     "ja": "プロフィール",
     "es": "Perfil",
     "fr": "Profil"
+  },
+  "Company profile": {
+    "zh-Hant": "公司資料",
+    "zh-Hans": "公司资料",
+    "ja": "会社概要",
+    "es": "Perfil de la empresa",
+    "fr": "Profil de l’entreprise"
   },
   "Transactions": {
     "zh-Hant": "交易紀錄",
@@ -4082,15 +4117,15 @@ export const MESSAGES = {
     "fr": "Copie indépendante du navigateur ouverte."
   },
   "1 layout updated from App Consultant.": {
-    "zh-Hant": "已從 App Consultant 更新 1 個版面配置。",
-    "zh-Hans": "已从 App Consultant 更新 1 个布局。",
+    "zh-Hant": "已從應用顧問更新 1 個版面配置。",
+    "zh-Hans": "已从应用顾问更新 1 个布局。",
     "ja": "App Consultant から 1 件のレイアウトを更新しました。",
     "es": "Se actualizó 1 diseño desde App Consultant.",
     "fr": "1 disposition mise à jour depuis App Consultant."
   },
   "{0} layouts updated from App Consultant.": {
-    "zh-Hant": "已從 App Consultant 更新 {0} 個版面配置。",
-    "zh-Hans": "已从 App Consultant 更新 {0} 个布局。",
+    "zh-Hant": "已從應用顧問更新 {0} 個版面配置。",
+    "zh-Hans": "已从应用顾问更新 {0} 个布局。",
     "ja": "App Consultant から {0} 件のレイアウトを更新しました。",
     "es": "Se actualizaron {0} diseños desde App Consultant.",
     "fr": "{0} dispositions mises à jour depuis App Consultant."
@@ -6363,6 +6398,13 @@ export const MESSAGES = {
     "es": "Cargando datos…",
     "fr": "Chargement des données…"
   },
+  "Loading data… {0} s": {
+    "zh-Hant": "正在載入資料… {0} 秒",
+    "zh-Hans": "正在加载数据… {0} 秒",
+    "ja": "データを読み込み中… {0} 秒",
+    "es": "Cargando datos… {0} s",
+    "fr": "Chargement des données… {0} s"
+  },
   "A new Terminal window starts signed in to the account last used here, unless you signed out since. Each window keeps its own Plaza login, settings and open Phemas; Sign out signs out only this window.": {
     "zh-Hant": "新的終端視窗會以這裡最近使用的帳號登入，除非之後已登出。每個視窗各自保有 Plaza 登入、設定與開啟的 Phema；登出只會登出此視窗。",
     "zh-Hans": "新的终端窗口会以这里最近使用的账户登录，除非之后已退出登录。每个窗口各自保留 Plaza 登录、设置和打开的 Phema；退出登录只会退出此窗口。",
@@ -6538,30 +6580,37 @@ export const MESSAGES = {
     "es": "La autenticación de Plaza no está disponible temporalmente.",
     "fr": "L’authentification Plaza est temporairement indisponible."
   },
+  "Plaza could not verify an accepted connection to this agent for this account.": {
+    "zh-Hant": "Plaza 無法確認這個帳戶可以連線到這個代理。",
+    "zh-Hans": "Plaza 无法确认这个账户可以连接到这个代理。",
+    "ja": "Plaza は、このアカウントがこのエージェントに接続できることを確認できませんでした。",
+    "es": "Plaza no pudo verificar que esta cuenta tenga una conexión aceptada con este agente.",
+    "fr": "Plaza n’a pas pu vérifier que ce compte a une connexion acceptée avec cet agent."
+  },
   "App Consultant returned HTTP {0}.": {
-    "zh-Hant": "App Consultant 回傳 HTTP {0}。",
-    "zh-Hans": "App Consultant 返回 HTTP {0}。",
+    "zh-Hant": "應用顧問回傳 HTTP {0}。",
+    "zh-Hans": "应用顾问返回 HTTP {0}。",
     "ja": "App Consultant が HTTP {0} を返しました。",
     "es": "App Consultant devolvió HTTP {0}.",
     "fr": "App Consultant a renvoyé HTTP {0}."
   },
   "App Consultant request timed out. Retry shortly.": {
-    "zh-Hant": "App Consultant 請求逾時，請稍後重試。",
-    "zh-Hans": "App Consultant 请求超时，请稍后重试。",
+    "zh-Hant": "應用顧問請求逾時，請稍後重試。",
+    "zh-Hans": "应用顾问请求超时，请稍后重试。",
     "ja": "App Consultant への要求がタイムアウトしました。しばらくして再試行してください。",
     "es": "La solicitud a App Consultant agotó el tiempo de espera. Inténtalo de nuevo en breve.",
     "fr": "La requête à App Consultant a expiré. Réessayez dans un instant."
   },
   "App Consultant could not be reached. Retry shortly.": {
-    "zh-Hant": "無法連線至 App Consultant，請稍後重試。",
-    "zh-Hans": "无法连接到 App Consultant，请稍后重试。",
+    "zh-Hant": "無法連線至應用顧問，請稍後重試。",
+    "zh-Hans": "无法连接到应用顾问，请稍后重试。",
     "ja": "App Consultant に接続できませんでした。しばらくして再試行してください。",
     "es": "No se pudo conectar con App Consultant. Inténtalo de nuevo en breve.",
     "fr": "Impossible de joindre App Consultant. Réessayez dans un instant."
   },
   "App Consultant returned incompatible or expired recommendations.": {
-    "zh-Hant": "App Consultant 回傳不相容或已過期的建議。",
-    "zh-Hans": "App Consultant 返回不兼容或已过期的推荐。",
+    "zh-Hant": "應用顧問回傳不相容或已過期的建議。",
+    "zh-Hans": "应用顾问返回不兼容或已过期的推荐。",
     "ja": "App Consultant が互換性のない、または期限切れの推奨を返しました。",
     "es": "App Consultant devolvió recomendaciones incompatibles o caducadas.",
     "fr": "App Consultant a renvoyé des recommandations incompatibles ou expirées."
@@ -7147,12 +7196,12 @@ export const MESSAGES = {
     "es": "Esta hora ocurre dos veces en {0} por el cambio de horario. Elige UTC u otra hora.",
     "fr": "Cette heure apparaît deux fois dans {0} à cause du changement d’heure. Choisissez UTC ou une autre heure."
   },
-  "Time inputs show their zone and are converted to UTC for requests. Market follows each ticker’s exchange; when no market is available, the system zone is used and labelled. Changing the zone preserves the instant of valid date/time drafts.": {
-    "zh-Hant": "時間輸入會顯示時區，並轉換為 UTC 傳送。市場模式依各標的的交易所時區；無法判定市場時，會使用並標示系統時區。變更時區會保留有效日期時間草稿所代表的時點。",
-    "zh-Hans": "时间输入会显示时区，并转换为 UTC 发送。市场模式依各标的的交易所时区；无法判定市场时，会使用并标示系统时区。更改时区会保留有效日期时间草稿所代表的时点。",
-    "ja": "日時入力はタイムゾーンを表示し、リクエスト時に UTC へ変換します。市場モードは銘柄の取引所に従い、市場が不明な場合はシステムのゾーンを表示して使用します。ゾーンを変更しても有効な下書きの時点は維持されます。",
-    "es": "Los campos muestran su zona y se convierten a UTC al enviar. Mercado sigue la bolsa de cada símbolo; si se desconoce, se usa y muestra la zona del sistema. Cambiar la zona conserva el instante de las fechas válidas del borrador.",
-    "fr": "Les champs affichent leur fuseau et sont convertis en UTC lors de l’envoi. Marché suit la bourse du symbole ; si elle est inconnue, le fuseau système est utilisé et indiqué. Changer de fuseau conserve l’instant des dates valides du brouillon."
+  "Time inputs show their zone and are converted to UTC for requests. Publisher-provided time zones are used when declared; otherwise the system zone is used and labelled. Changing the zone preserves the instant of valid date/time drafts.": {
+    "zh-Hant": "時間輸入會顯示時區，並轉換為 UTC 傳送。資料來源有宣告時區時就用它；沒有宣告時，會使用並標示系統時區。變更時區會保留有效日期時間草稿所代表的時點。",
+    "zh-Hans": "时间输入会显示时区，并转换为 UTC 发送。数据来源有声明时区时就用它；没有声明时，会使用并标示系统时区。变更时区会保留有效日期时间草稿所代表的时点。",
+    "ja": "日時入力はタイムゾーンを表示し、リクエスト時に UTC へ変換します。提供元がタイムゾーンを宣言していればそれを使い、なければシステムのゾーンを表示して使用します。ゾーンを変更しても有効な下書きの時点は維持されます。",
+    "es": "Los campos muestran su zona y se convierten a UTC al enviar. Se usa la zona que declara el proveedor; si no la declara, se usa y muestra la zona del sistema. Cambiar la zona conserva el instante de las fechas válidas del borrador.",
+    "fr": "Les champs affichent leur fuseau et sont convertis en UTC lors de l’envoi. Le fuseau déclaré par le fournisseur est utilisé ; sinon, le fuseau système est utilisé et indiqué. Changer de fuseau conserve l’instant des dates valides du brouillon."
   },
   "Choose an account to reuse.": {
     "zh-Hant": "請選擇要沿用的帳戶。",
@@ -7727,6 +7776,13 @@ export const MESSAGES = {
     "ja": "入力内容を {0} に送信します",
     "es": "Envía sus entradas a {0}",
     "fr": "Envoie ses entrées à {0}"
+  },
+  "Sends {0} to {1}": {
+    "zh-Hant": "將 {0} 送往 {1}",
+    "zh-Hans": "将 {0} 发送至 {1}",
+    "ja": "{0} を {1} に送信します",
+    "es": "Envía {0} a {1}",
+    "fr": "Envoie {0} à {1}"
   },
   "Sends its inputs to an agent on Plaza": {
     "zh-Hant": "將輸入內容送往 Plaza 上的代理",
@@ -9086,6 +9142,13 @@ export const MESSAGES = {
     "es": "Comprobando el acceso a Plaza…",
     "fr": "Vérification de l’accès à Plaza…"
   },
+  "Can’t check Plaza access": {
+    "zh-Hant": "無法檢查 Plaza 存取權",
+    "zh-Hans": "无法检查 Plaza 访问权限",
+    "ja": "Plaza へのアクセスを確認できません",
+    "es": "No se puede comprobar el acceso a Plaza",
+    "fr": "Impossible de vérifier l’accès à Plaza"
+  },
   "Step 1 of 3 · Request access": {
     "zh-Hant": "第 1 步（共 3 步）· 申請存取",
     "zh-Hans": "第 1 步（共 3 步）· 申请访问",
@@ -9583,6 +9646,13 @@ export const MESSAGES = {
     "es": "En pausa",
     "fr": "En pause"
   },
+  "{0} paused": {
+    "zh-Hant": "{0} 已暫停",
+    "zh-Hans": "{0} 已暂停",
+    "ja": "{0} は一時停止中",
+    "es": "{0} en pausa",
+    "fr": "{0} en pause"
+  },
   "Stopped": {
     "zh-Hant": "已停止",
     "zh-Hans": "已停止",
@@ -9835,12 +9905,12 @@ export const MESSAGES = {
     "es": "Permitir para esta cuenta",
     "fr": "Autoriser pour ce compte"
   },
-  "AI apps on this computer, such as Claude Code or Codex, can control this account's Terminal windows once you allow them here.": {
-    "zh-Hant": "這台電腦上的 AI 應用程式（例如 Claude Code 或 Codex）經你在此允許後，即可操作此帳戶的終端視窗。",
-    "zh-Hans": "这台电脑上的 AI 应用（例如 Claude Code 或 Codex）经你在此允许后，即可操作此账户的终端窗口。",
-    "ja": "このコンピューターの AI アプリ（Claude Code や Codex など）は、ここで許可すると、このアカウントのターミナルウィンドウを操作できます。",
-    "es": "Las apps de IA de este ordenador, como Claude Code o Codex, pueden controlar las ventanas de Terminal de esta cuenta cuando las permites aquí.",
-    "fr": "Les apps d’IA de cet ordinateur, comme Claude Code ou Codex, peuvent contrôler les fenêtres du Terminal de ce compte une fois autorisées ici."
+  "AI apps such as Claude Code or Codex, and agents working for you, can control this account's Terminal windows once you allow them here.": {
+    "zh-Hant": "AI 應用程式（例如 Claude Code 或 Codex）與替你工作的代理，經你在此允許後，即可操作此帳戶的終端視窗。",
+    "zh-Hans": "AI 应用（例如 Claude Code 或 Codex）与替你工作的代理，经你在此允许后，即可操作此账户的终端窗口。",
+    "ja": "Claude Code や Codex などの AI アプリと、あなたのために働くエージェントは、ここで許可すると、このアカウントのターミナルウィンドウを操作できます。",
+    "es": "Las apps de IA como Claude Code o Codex, y los agentes que trabajan para ti, pueden controlar las ventanas de Terminal de esta cuenta cuando las permites aquí.",
+    "fr": "Les apps d’IA comme Claude Code ou Codex, et les agents qui travaillent pour vous, peuvent contrôler les fenêtres du Terminal de ce compte une fois autorisés ici."
   },
   "Connect an AI app at {0}. Allowing it in one window allows it for that account's windows.": {
     "zh-Hant": "在 {0} 連接 AI 應用程式。在一個視窗中允許，即對該帳戶的所有視窗生效。",
@@ -9883,6 +9953,13 @@ export const MESSAGES = {
     "ja": "{0} がこのアカウントのターミナルウィンドウの操作を求めています。",
     "es": "{0} quiere controlar las ventanas de Terminal de esta cuenta.",
     "fr": "{0} veut contrôler les fenêtres du Terminal de ce compte."
+  },
+  "{0} wants to read this account's Terminal windows.": {
+    "zh-Hant": "{0} 想要讀取此帳戶的終端視窗。",
+    "zh-Hans": "{0} 想要读取此账户的终端窗口。",
+    "ja": "{0} がこのアカウントのターミナルウィンドウの読み取りを求めています。",
+    "es": "{0} quiere leer las ventanas de Terminal de esta cuenta.",
+    "fr": "{0} veut lire les fenêtres du Terminal de ce compte."
   },
   "Last used {0}": {
     "zh-Hant": "上次使用 {0}",
@@ -10458,12 +10535,12 @@ export const MESSAGES = {
     "es": "Confiar en este propietario en Plaza",
     "fr": "Faire confiance à ce propriétaire sur Plaza"
   },
-  "An agent or Plaza is temporarily unreachable. Try again in a moment; the Plaza status at the top shows whether Plaza itself is connected.": {
-    "zh-Hant": "代理或 Plaza 暫時無法連線，請稍後再試；上方的 Plaza 狀態會顯示 Plaza 本身是否連線。",
-    "zh-Hans": "代理或 Plaza 暂时无法连接，请稍后再试；上方的 Plaza 状态会显示 Plaza 本身是否连接。",
-    "ja": "エージェントまたは Plaza に一時的に接続できません。しばらくしてから再試行してください。Plaza 自体の接続状態は上部の Plaza 表示で確認できます。",
-    "es": "Un agente o Plaza no está disponible por el momento. Inténtalo de nuevo en un momento; el estado de Plaza arriba indica si Plaza está conectado.",
-    "fr": "Un agent ou Plaza est momentanément injoignable. Réessayez dans un instant ; l’état de Plaza en haut indique si Plaza lui-même est connecté."
+  "An agent or Plaza can’t be reached now. Press ↻ again in a moment.": {
+    "zh-Hant": "代理或 Plaza 現在連不上，請稍後再按 ↻。",
+    "zh-Hans": "代理或 Plaza 现在连不上，请稍后再按 ↻。",
+    "ja": "エージェントまたは Plaza に今は接続できません。しばらくしてからもう一度 ↻ を押してください。",
+    "es": "No se puede conectar con un agente o con Plaza ahora. Vuelve a pulsar ↻ en un momento.",
+    "fr": "Un agent ou Plaza est injoignable pour le moment. Appuyez de nouveau sur ↻ dans un instant."
   },
   "Reads data": {
     "zh-Hant": "讀取資料",
@@ -10514,6 +10591,27 @@ export const MESSAGES = {
     "es": "Datos privados",
     "fr": "Données privées"
   },
+  "Private data: this item sends what you enter on the page (such as your symbols) or reads data meant only for you. It loads only when private data is allowed.": {
+    "zh-Hant": "私人資料：這一項會送出你在頁面上輸入的內容（例如股票代號），或讀取只給你的資料；要允許私人資料才會載入。",
+    "zh-Hans": "私人数据：这一项会发送你在页面上输入的内容（例如股票代码），或读取只给你的数据；要允许私人数据才会加载。",
+    "ja": "非公開データ：この項目はページで入力した内容（銘柄コードなど）を送信するか、あなた専用のデータを読み取ります。非公開データを許可したときだけ読み込みます。",
+    "es": "Datos privados: este elemento envía lo que escribes en la página (como tus símbolos) o lee datos solo para ti. Solo se carga si se permiten los datos privados.",
+    "fr": "Données privées : cet élément envoie ce que vous saisissez sur la page (comme vos symboles) ou lit des données qui vous sont réservées. Il ne se charge que si les données privées sont autorisées."
+  },
+  "AI company: {0}": {
+    "zh-Hant": "AI 公司：{0}",
+    "zh-Hans": "AI 公司：{0}",
+    "ja": "AI 企業：{0}",
+    "es": "Empresa de IA: {0}",
+    "fr": "Entreprise d’IA : {0}"
+  },
+  "Your own data": {
+    "zh-Hant": "您自己的資料",
+    "zh-Hans": "您自己的数据",
+    "ja": "あなた自身のデータ",
+    "es": "Tus propios datos",
+    "fr": "Vos propres données"
+  },
   "Confidential data": {
     "zh-Hant": "機密資料",
     "zh-Hans": "机密数据",
@@ -10527,6 +10625,13 @@ export const MESSAGES = {
     "ja": "最大 {0} ポイント",
     "es": "Hasta {0} puntos",
     "fr": "Jusqu’à {0} points"
+  },
+  "Up to {0} points each time it runs": {
+    "zh-Hant": "每次執行最多 {0} 點",
+    "zh-Hans": "每次运行最多 {0} 积分",
+    "ja": "実行するたびに最大 {0} ポイント",
+    "es": "Hasta {0} puntos cada vez que se ejecuta",
+    "fr": "Jusqu’à {0} points à chaque exécution"
   },
   "Symbols: {0}": {
     "zh-Hant": "代碼：{0}",
@@ -10625,6 +10730,20 @@ export const MESSAGES = {
     "ja": "取り消しています…",
     "es": "Revocando…",
     "fr": "Révocation…"
+  },
+  "Asked at {0}": {
+    "zh-Hant": "提出時間：{0}",
+    "zh-Hans": "提出时间：{0}",
+    "ja": "申請日時：{0}",
+    "es": "Solicitado: {0}",
+    "fr": "Demandé le {0}"
+  },
+  "This request has ended.": {
+    "zh-Hant": "這個要求已結束。",
+    "zh-Hans": "这个请求已结束。",
+    "ja": "このリクエストは終了しました。",
+    "es": "Esta solicitud ha terminado.",
+    "fr": "Cette demande est terminée."
   },
   "Plaza hasn’t confirmed this layout’s agents yet. It reloads by itself in a few seconds.": {
     "zh-Hant": "Plaza 尚未確認此版面的代理，稍後會自動重新載入。",
@@ -11291,6 +11410,27 @@ export const MESSAGES = {
     "es": "Este Terminal no responde. Puede que se haya detenido.",
     "fr": "Ce Terminal ne répond pas. Il s’est peut-être arrêté."
   },
+  "This Terminal isn't answering right now. This tab checks again every 5 seconds and carries on once it answers.": {
+    "zh-Hant": "這個 Terminal 目前沒有回應。此分頁每 5 秒會再檢查一次，Terminal 一回應就會繼續。",
+    "zh-Hans": "这个 Terminal 目前没有响应。此标签页每 5 秒会再检查一次，Terminal 一响应就会继续。",
+    "ja": "この Terminal は現在応答していません。このタブは 5 秒ごとに確認し、応答があればそのまま続行します。",
+    "es": "Este Terminal no responde en este momento. Esta pestaña vuelve a comprobarlo cada 5 segundos y continúa en cuanto responda.",
+    "fr": "Ce Terminal ne répond pas pour le moment. Cet onglet vérifie à nouveau toutes les 5 secondes et reprend dès qu’il répond."
+  },
+  "This Terminal couldn't finish this request (error {0}). Try again in a moment.": {
+    "zh-Hant": "這個 Terminal 無法完成此要求（錯誤 {0}）。請稍後再試。",
+    "zh-Hans": "这个 Terminal 无法完成此请求（错误 {0}）。请稍后再试。",
+    "ja": "この Terminal はこのリクエストを完了できませんでした（エラー {0}）。しばらくしてからもう一度お試しください。",
+    "es": "Este Terminal no pudo completar esta solicitud (error {0}). Inténtalo de nuevo en un momento.",
+    "fr": "Ce Terminal n’a pas pu terminer cette demande (erreur {0}). Réessayez dans un instant."
+  },
+  "This Terminal couldn't load this window's Plaza account.": {
+    "zh-Hant": "這個 Terminal 無法載入此視窗的 Plaza 帳戶。",
+    "zh-Hans": "这个 Terminal 无法加载此窗口的 Plaza 账户。",
+    "ja": "この Terminal はこのウィンドウの Plaza アカウントを読み込めませんでした。",
+    "es": "Este Terminal no pudo cargar la cuenta de Plaza de esta ventana.",
+    "fr": "Ce Terminal n’a pas pu charger le compte Plaza de cette fenêtre."
+  },
   "This Terminal has stopped. Open {0} again from Applications. It opens the Terminal in a new tab.": {
     "zh-Hant": "這個 Terminal 已停止。請從「應用程式」再次開啟 {0}，它會在新分頁開啟 Terminal。",
     "zh-Hans": "这个 Terminal 已停止。请从“应用程序”再次打开 {0}，它会在新标签页打开 Terminal。",
@@ -11339,6 +11479,34 @@ export const MESSAGES = {
     "ja": "このタブを再読み込み",
     "es": "Volver a cargar esta pestaña",
     "fr": "Recharger cet onglet"
+  },
+  "This Terminal has stopped. Open {0} again from the Start menu, then reload this window.": {
+    "zh-Hant": "這個 Terminal 已停止。請從「開始」功能表再次開啟 {0}，再重新載入這個視窗。",
+    "zh-Hans": "这个 Terminal 已停止。请从“开始”菜单再次打开 {0}，再重新加载这个窗口。",
+    "ja": "この Terminal は停止しました。スタートメニューから {0} をもう一度開いてから、このウィンドウを再読み込みしてください。",
+    "es": "Este Terminal se detuvo. Abre {0} de nuevo desde el menú Inicio y luego vuelve a cargar esta ventana.",
+    "fr": "Ce Terminal s’est arrêté. Rouvrez {0} depuis le menu Démarrer, puis rechargez cette fenêtre."
+  },
+  "This Terminal has stopped. Open {0} again from Applications, then reload this window.": {
+    "zh-Hant": "這個 Terminal 已停止。請從「應用程式」再次開啟 {0}，再重新載入這個視窗。",
+    "zh-Hans": "这个 Terminal 已停止。请从“应用程序”再次打开 {0}，再重新加载这个窗口。",
+    "ja": "この Terminal は停止しました。「アプリケーション」から {0} をもう一度開いてから、このウィンドウを再読み込みしてください。",
+    "es": "Este Terminal se detuvo. Abre {0} de nuevo desde Aplicaciones y luego vuelve a cargar esta ventana.",
+    "fr": "Ce Terminal s’est arrêté. Rouvrez {0} depuis Applications, puis rechargez cette fenêtre."
+  },
+  "{0} restarted. Reload this window to continue.": {
+    "zh-Hant": "{0} 已重新啟動，請重新載入這個視窗以繼續。",
+    "zh-Hans": "{0} 已重新启动，请重新加载这个窗口以继续。",
+    "ja": "{0} が再起動しました。続けるにはこのウィンドウを再読み込みしてください。",
+    "es": "{0} se reinició. Vuelve a cargar esta ventana para continuar.",
+    "fr": "{0} a redémarré. Rechargez cette fenêtre pour continuer."
+  },
+  "Reload this window": {
+    "zh-Hant": "重新載入這個視窗",
+    "zh-Hans": "重新加载这个窗口",
+    "ja": "このウィンドウを再読み込み",
+    "es": "Volver a cargar esta ventana",
+    "fr": "Recharger cette fenêtre"
   },
   "Terminal stopped": {
     "zh-Hant": "Terminal 已停止",
@@ -11663,8 +11831,8 @@ export const MESSAGES = {
     "fr": "Rechercher dans"
   },
   "Arrange windows": {
-    "zh-Hant": "排列視窗",
-    "zh-Hans": "排列窗口",
+    "zh-Hant": "開啟後自動排列所有視窗",
+    "zh-Hans": "打开后自动排列所有窗口",
     "ja": "ウィンドウを整列",
     "es": "Organizar ventanas",
     "fr": "Organiser les fenêtres"
@@ -11676,12 +11844,12 @@ export const MESSAGES = {
     "es": "Organizar todos los exploradores de datos al abrir",
     "fr": "Disposer tous les navigateurs de données après l’ouverture"
   },
-  "In single-page view they are tiled out of sight; Tile all browsers shows them side by side.": {
-    "zh-Hant": "單頁顯示時會在後方排列，看不到；按「並排所有瀏覽器」即可並排顯示。",
-    "zh-Hans": "单页显示时会在后方排列，看不到；按“平铺所有浏览器”即可并排显示。",
-    "ja": "1ページ表示では見えない後ろで並べます。「ブラウザーを並べる」で並べて表示できます。",
-    "es": "En vista de una sola página se organizan fuera de la vista; Organizar exploradores los muestra uno al lado del otro.",
-    "fr": "En vue d’une seule page, elles sont disposées hors de vue ; Disposer les navigateurs les affiche côte à côte."
+  "In single-page view they are tiled out of sight; Tile all browsers under Terminal commands shows them side by side.": {
+    "zh-Hant": "單頁顯示時會在後方排列，看不到；按「終端指令」裡的「並排所有瀏覽器」即可並排顯示。",
+    "zh-Hans": "单页显示时会在后方排列，看不到；按“终端命令”里的“平铺所有浏览器”即可并排显示。",
+    "ja": "1ページ表示では見えない後ろで並べます。「ターミナルコマンド」の「ブラウザーを並べる」で並べて表示できます。",
+    "es": "En vista de una sola página se organizan fuera de la vista; Organizar exploradores, en Comandos del terminal, los muestra uno al lado del otro.",
+    "fr": "En vue d’une seule page, elles sont disposées hors de vue ; Disposer les navigateurs, dans Commandes du terminal, les affiche côte à côte."
   },
   "Choose where to search.": {
     "zh-Hant": "請選擇搜尋範圍。",
@@ -11711,6 +11879,55 @@ export const MESSAGES = {
     "es": "No se pudieron listar los demás lugares con Phemas: {0}",
     "fr": "Impossible de lister les autres emplacements de Phemas : {0}"
   },
+  "Looking for other Phema storages… {0} s": {
+    "zh-Hant": "正在尋找其他 Phema 儲存位置… {0} 秒",
+    "zh-Hans": "正在寻找其他 Phema 存储位置… {0} 秒",
+    "ja": "ほかの Phema の保存先を探しています… {0} 秒",
+    "es": "Buscando otros lugares con Phemas… {0} s",
+    "fr": "Recherche d’autres emplacements de Phemas… {0} s"
+  },
+  "Looking up the market of {0}… {1} s": {
+    "zh-Hant": "正在查詢 {0} 的市場… {1} 秒",
+    "zh-Hans": "正在查询 {0} 的市场… {1} 秒",
+    "ja": "{0} の市場を照会しています… {1} 秒",
+    "es": "Buscando el mercado de {0}… {1} s",
+    "fr": "Recherche du marché de {0}… {1} s"
+  },
+  "{0} is listed on more than one market. Choose one:": {
+    "zh-Hant": "{0} 在多個市場上市，請選擇：",
+    "zh-Hans": "{0} 在多个市场上市，请选择：",
+    "ja": "{0} は複数の市場に上場しています。1 つ選んでください：",
+    "es": "{0} cotiza en más de un mercado. Elige uno:",
+    "fr": "{0} est coté sur plusieurs marchés. Choisissez-en un :"
+  },
+  "No other Phema storage answered. Press ↻ to look again.": {
+    "zh-Hant": "沒有其他 Phema 儲存位置回應。按 ↻ 再找一次。",
+    "zh-Hans": "没有其他 Phema 存储位置响应。按 ↻ 再找一次。",
+    "ja": "ほかの Phema の保存先から応答がありません。↻ を押してもう一度探してください。",
+    "es": "Ningún otro lugar con Phemas respondió. Pulsa ↻ para buscar de nuevo.",
+    "fr": "Aucun autre emplacement de Phemas n’a répondu. Appuyez sur ↻ pour chercher à nouveau."
+  },
+  "Enter one only.": {
+    "zh-Hant": "這裡只能填一個。",
+    "zh-Hans": "这里只能填一个。",
+    "ja": "1 つだけ入力してください。",
+    "es": "Escribe solo uno.",
+    "fr": "Saisissez-en un seul."
+  },
+  "Enter at most {0}, separated by commas.": {
+    "zh-Hant": "最多填 {0} 個，以逗號分隔。",
+    "zh-Hans": "最多填 {0} 个，以逗号分隔。",
+    "ja": "カンマで区切って最大 {0} 個まで入力してください。",
+    "es": "Escribe como máximo {0}, separados por comas.",
+    "fr": "Saisissez-en {0} au plus, séparés par des virgules."
+  },
+  "Enter at least {0}.": {
+    "zh-Hant": "至少填 {0} 個。",
+    "zh-Hans": "至少填 {0} 个。",
+    "ja": "{0} 個以上入力してください。",
+    "es": "Escribe al menos {0}.",
+    "fr": "Saisissez-en au moins {0}."
+  },
   "No matching Phemas in the places that answered.": {
     "zh-Hant": "已回應的位置中找不到符合的 Phema。",
     "zh-Hans": "已回应的位置中找不到匹配的 Phema。",
@@ -11724,6 +11941,13 @@ export const MESSAGES = {
     "ja": "{0} に問い合わせできませんでした: {1}",
     "es": "No se pudo consultar {0}: {1}",
     "fr": "Impossible d’interroger {0} : {1}"
+  },
+  "Could not read the list of {0}: {1}": {
+    "zh-Hant": "無法讀取 {0} 的清單：{1}",
+    "zh-Hans": "无法读取 {0} 的列表：{1}",
+    "ja": "{0} の一覧を読み込めませんでした: {1}",
+    "es": "No se pudo leer la lista de {0}: {1}",
+    "fr": "Impossible de lire la liste de {0} : {1}"
   },
   "Search Phemas": {
     "zh-Hant": "搜尋 Phema",
@@ -12397,6 +12621,13 @@ export const MESSAGES = {
     "es": "Bloques",
     "fr": "Blocs"
   },
+  "Blocks · {0}": {
+    "zh-Hant": "區塊 · {0}",
+    "zh-Hans": "区块 · {0}",
+    "ja": "ブロック · {0}",
+    "es": "Bloques · {0}",
+    "fr": "Blocs · {0}"
+  },
   "This Terminal cannot choose a Phema here.": {
     "zh-Hant": "這個終端無法在這裡選擇 Phema。",
     "zh-Hans": "这个终端无法在这里选择 Phema。",
@@ -12558,6 +12789,13 @@ export const MESSAGES = {
     "es": "Quitar de este Terminal",
     "fr": "Retirer de ce Terminal"
   },
+  "Remove “{0}” from this Terminal? Its saved parameters go with it.": {
+    "zh-Hant": "要從此 Terminal 移除「{0}」嗎？它儲存的參數會一併移除。",
+    "zh-Hans": "要从此 Terminal 移除“{0}”吗？它保存的参数会一并移除。",
+    "ja": "「{0}」をこの Terminal から削除しますか？保存したパラメーターも一緒に削除されます。",
+    "es": "¿Quitar «{0}» de este Terminal? Sus parámetros guardados se quitan con él.",
+    "fr": "Retirer « {0} » de ce Terminal ? Ses paramètres enregistrés sont retirés avec lui."
+  },
   "Update available": {
     "zh-Hant": "有可用的更新",
     "zh-Hans": "有可用的更新",
@@ -12628,6 +12866,13 @@ export const MESSAGES = {
     "es": "El programa de este equipo que muestra esta vista no responde. Reinícialo en Retis MAS Manager.",
     "fr": "Le programme de cet ordinateur qui affiche cette vue ne répond pas. Redémarrez-le dans Retis MAS Manager."
   },
+  "The agent that shows this view is not answering just now. Reload the view in a moment.": {
+    "zh-Hant": "顯示這個畫面的代理暫時沒有回應，請稍後重新載入畫面。",
+    "zh-Hans": "显示这个画面的代理暂时没有回应，请稍后重新载入画面。",
+    "ja": "このビューを表示するエージェントが今は応答していません。少し待ってからビューを再読み込みしてください。",
+    "es": "El agente que muestra esta vista no responde en este momento. Recargue la vista en un momento.",
+    "fr": "L’agent qui affiche cette vue ne répond pas pour le moment. Rechargez la vue dans un instant."
+  },
   "The program that shows this view is not running for this Terminal. Check in Retis MAS Manager that it is installed and running, then open the page again from New Data Browser.": {
     "zh-Hant": "這個 Terminal 沒有執行顯示此畫面的程式。請在 Retis MAS 管理員確認它已安裝並在執行中，再從「新增資料瀏覽器」重新開啟這個頁面。",
     "zh-Hans": "这个 Terminal 没有运行显示此画面的程序。请在 Retis MAS 管理器确认它已安装并在运行，再从「新建数据浏览器」重新打开这个页面。",
@@ -12641,6 +12886,13 @@ export const MESSAGES = {
     "ja": "このコンピューターの Retis MAS Manager が応答しません。数分後にもう一度お試しください。それでも応答しない場合は、コンピューターを再起動してください。",
     "es": "Retis MAS Manager no responde en este equipo. Inténtalo de nuevo en unos minutos; si sigue sin responder, reinicia el equipo.",
     "fr": "Retis MAS Manager ne répond pas sur cet ordinateur. Réessayez dans quelques minutes ; s’il ne répond toujours pas, redémarrez l’ordinateur."
+  },
+  "This page needs Retis MAS Manager running on this computer. Start it, then open the page again.": {
+    "zh-Hant": "這個頁面需要本機的 Retis MAS 管理員。請先啟動它，再重新開啟這個頁面。",
+    "zh-Hans": "这个页面需要本机的 Retis MAS 管理器。请先启动它，再重新打开这个页面。",
+    "ja": "このページには、このコンピューターで Retis MAS Manager が実行されている必要があります。起動してから、ページをもう一度開いてください。",
+    "es": "Esta página necesita Retis MAS Manager en ejecución en este equipo. Inícialo y vuelve a abrir la página.",
+    "fr": "Cette page a besoin de Retis MAS Manager sur cet ordinateur. Démarrez-le, puis rouvrez la page."
   },
   "Permissions": {
     "zh-Hant": "權限",
@@ -13378,8 +13630,8 @@ export const MESSAGES = {
     "fr": "Enregistrer l’historique de l’espace de travail"
   },
   "No picture": {
-    "zh-Hant": "沒有畫面",
-    "zh-Hans": "没有画面",
+    "zh-Hant": "沒有縮圖",
+    "zh-Hans": "没有缩略图",
     "ja": "画像なし",
     "es": "Sin imagen",
     "fr": "Pas d’image"
@@ -15093,8 +15345,8 @@ export const MESSAGES = {
     "fr": "Un programme de cet ordinateur"
   },
   "App Consultant": {
-    "zh-Hant": "App Consultant",
-    "zh-Hans": "App Consultant",
+    "zh-Hant": "應用顧問",
+    "zh-Hans": "应用顾问",
     "ja": "App Consultant",
     "es": "App Consultant",
     "fr": "App Consultant"
@@ -15147,6 +15399,13 @@ export const MESSAGES = {
     "ja": "「{0}」を削除しました。",
     "es": "{0} eliminado.",
     "fr": "{0} supprimé."
+  },
+  "Delete the workspace “{0}” ({1} pages)? You can bring it back from Workspace history.": {
+    "zh-Hant": "要刪除工作區「{0}」（{1} 個頁面）嗎？之後可以從「工作區歷史」換回。",
+    "zh-Hans": "要删除工作区“{0}”（{1} 个页面）吗？之后可以从“工作区历史”换回。",
+    "ja": "ワークスペース「{0}」（{1} ページ）を削除しますか？「ワークスペースの履歴」から戻せます。",
+    "es": "¿Eliminar el espacio de trabajo «{0}» ({1} páginas)? Puedes recuperarlo desde el historial del espacio de trabajo.",
+    "fr": "Supprimer l’espace de travail « {0} » ({1} pages) ? Vous pourrez le récupérer depuis l’historique de l’espace de travail."
   },
   "Drag to resize, or use Left and Right": {
     "zh-Hant": "拖曳調整寬度，或用左右鍵",
@@ -15491,6 +15750,13 @@ export const MESSAGES = {
     "es": "Notificaciones",
     "fr": "Notifications"
   },
+  "More": {
+    "zh-Hant": "更多",
+    "zh-Hans": "更多",
+    "ja": "その他",
+    "es": "Más",
+    "fr": "Plus"
+  },
   "Notifications, {0} unread": {
     "zh-Hant": "通知，{0} 則未讀",
     "zh-Hans": "通知，{0} 条未读",
@@ -15751,15 +16017,15 @@ export const MESSAGES = {
     "fr": "La fenêtre n’a pas pu être enregistrée."
   },
   "Saved as a snapshot of this page. The picture is copied.": {
-    "zh-Hant": "已儲存為此頁的快照，圖片已複製。",
-    "zh-Hans": "已保存为此页的快照，图片已复制。",
+    "zh-Hant": "已存成快照，並已複製圖片，可直接貼上。",
+    "zh-Hans": "已存成快照，并已复制图片，可直接粘贴。",
     "ja": "このページのスナップショットとして保存し、画像をコピーしました。",
     "es": "Guardado como instantánea de esta página. La imagen está copiada.",
     "fr": "Enregistré comme instantané de cette page. L’image est copiée."
   },
   "Saved as a snapshot of this page. The picture wasn’t copied: {0}": {
-    "zh-Hant": "已儲存為此頁的快照，但圖片未複製：{0}",
-    "zh-Hans": "已保存为此页的快照，但图片未复制：{0}",
+    "zh-Hant": "已存成快照，但圖片沒有複製：{0}",
+    "zh-Hans": "已存成快照，但图片没有复制：{0}",
     "ja": "このページのスナップショットとして保存しましたが、画像はコピーされませんでした：{0}",
     "es": "Guardado como instantánea de esta página. La imagen no se copió: {0}",
     "fr": "Enregistré comme instantané de cette page. L’image n’a pas été copiée : {0}"
@@ -15779,8 +16045,8 @@ export const MESSAGES = {
     "fr": "La fenêtre n’a pas été enregistrée : {0}"
   },
   "Saved as a snapshot of this page. Copying the picture…": {
-    "zh-Hant": "已儲存為此頁的快照，正在複製圖片…",
-    "zh-Hans": "已保存为此页的快照，正在复制图片…",
+    "zh-Hant": "已存成快照，正在複製圖片…",
+    "zh-Hans": "已存成快照，正在复制图片…",
     "ja": "このページのスナップショットとして保存しました。画像をコピーしています…",
     "es": "Guardado como instantánea de esta página. Copiando la imagen…",
     "fr": "Enregistré comme instantané de cette page. Copie de l’image…"
@@ -16044,6 +16310,13 @@ export const MESSAGES = {
     "es": "El sitio está ocupado (su límite de {0}). Vuelva a intentarlo en {1} s.",
     "fr": "Le site est occupé (sa limite {0}). Réessayez dans {1} s."
   },
+  "The site is busy. Try again in {0} s.": {
+    "zh-Hant": "網站忙碌中，請於 {0} 秒後再試。",
+    "zh-Hans": "网站繁忙，请于 {0} 秒后再试。",
+    "ja": "サイトが混み合っています。{0} 秒後にもう一度お試しください。",
+    "es": "El sitio está ocupado. Vuelve a intentarlo en {0} s.",
+    "fr": "Le site est occupé. Réessayez dans {0} s."
+  },
   "Not delivered.": {
     "zh-Hant": "未送出。",
     "zh-Hans": "未发送。",
@@ -16281,6 +16554,27 @@ export const MESSAGES = {
     "ja": "このコンピューター",
     "es": "Este equipo",
     "fr": "Cet ordinateur"
+  },
+  "Paired computer {0}": {
+    "zh-Hant": "已配對的電腦 {0}",
+    "zh-Hans": "已配对的电脑 {0}",
+    "ja": "ペアリング済みのコンピューター {0}",
+    "es": "Equipo vinculado {0}",
+    "fr": "Ordinateur associé {0}"
+  },
+  "The site {0}": {
+    "zh-Hant": "網站 {0}",
+    "zh-Hans": "网站 {0}",
+    "ja": "サイト {0}",
+    "es": "El sitio {0}",
+    "fr": "Le site {0}"
+  },
+  "This program runs on this computer. This Terminal uses it at once, with no access list.": {
+    "zh-Hant": "這個程式在這台電腦上執行，此終端可直接使用，不需要存取名單。",
+    "zh-Hans": "这个程序在这台电脑上运行，此终端可直接使用，不需要访问名单。",
+    "ja": "このプログラムはこのコンピューターで動作しています。この Terminal はアクセスリストなしですぐに使えます。",
+    "es": "Este programa se ejecuta en este equipo. Este Terminal lo usa al instante, sin lista de acceso.",
+    "fr": "Ce programme tourne sur cet ordinateur. Ce Terminal l’utilise aussitôt, sans liste d’accès."
   },
   "Another computer": {
     "zh-Hant": "另一台電腦",
@@ -16528,8 +16822,8 @@ export const MESSAGES = {
     "fr": "Chargement des Phemas… {0} s"
   },
   "The App Consultant did not answer within {0} s.": {
-    "zh-Hant": "App Consultant 在 {0} 秒內沒有回應。",
-    "zh-Hans": "App Consultant 在 {0} 秒内没有响应。",
+    "zh-Hant": "應用顧問在 {0} 秒內沒有回應。",
+    "zh-Hans": "应用顾问在 {0} 秒内没有响应。",
     "ja": "App Consultant が {0} 秒以内に応答しませんでした。",
     "es": "App Consultant no respondió en {0} s.",
     "fr": "App Consultant n’a pas répondu en {0} s."
@@ -17058,5 +17352,138 @@ export const MESSAGES = {
     "ja": "元に戻す",
     "es": "Restaurar",
     "fr": "Restaurer"
+  },
+  "Finish editing before reloading this Phema.": {
+    "zh-Hant": "請先完成編輯，再重新載入此 Phema。",
+    "zh-Hans": "请先完成编辑，再重新加载此 Phema。",
+    "ja": "編集を完了してから Phema を再読み込みしてください。",
+    "es": "Termina de editar antes de recargar este Phema.",
+    "fr": "Terminez la modification avant de recharger ce Phema."
+  },
+  "Review the layout update before reloading this Phema.": {
+    "zh-Hant": "請先檢查版面更新，再重新載入此 Phema。",
+    "zh-Hans": "请先检查布局更新，再重新加载此 Phema。",
+    "ja": "レイアウトの更新を確認してから再読み込みしてください。",
+    "es": "Revisa la actualización del diseño antes de recargar este Phema.",
+    "fr": "Vérifiez la mise à jour de la disposition avant de recharger ce Phema."
+  },
+  "Workspace name, e.g. My watchlist": {
+    "zh-Hant": "工作區名稱，例如：我的觀察清單",
+    "zh-Hans": "工作区名称，例如：我的观察清单",
+    "ja": "ワークスペース名（例：マイ ウォッチリスト）",
+    "es": "Nombre del espacio, p. ej., Mi lista de seguimiento",
+    "fr": "Nom de l’espace, p. ex. Ma liste de suivi"
+  },
+  "This page is open in Phema Edit.": {
+    "zh-Hant": "這個頁面正在 Phema 編輯中。",
+    "zh-Hans": "这个页面正在 Phema 编辑中。",
+    "ja": "このページは Phema 編集中です。",
+    "es": "Esta página está abierta en Editar Phema.",
+    "fr": "Cette page est ouverte dans Modifier Phema."
+  },
+  "Consultant": {
+    "zh-Hant": "顧問",
+    "zh-Hans": "顾问",
+    "ja": "コンサルタント",
+    "es": "Consultor",
+    "fr": "Consultant"
+  },
+  "Restore “{0}” to its version of {1} ({2} pages)? The current version stays in the history.": {
+    "zh-Hant": "要將「{0}」換回 {1} 的版本（{2} 個頁面）嗎？目前的版本會保留在歷史裡。",
+    "zh-Hans": "要将“{0}”换回 {1} 的版本（{2} 个页面）吗？当前的版本会保留在历史里。",
+    "ja": "「{0}」を {1} の版（{2} ページ）に戻しますか？現在の版は履歴に残ります。",
+    "es": "¿Restaurar «{0}» a su versión de {1} ({2} páginas)? La versión actual se queda en el historial.",
+    "fr": "Restaurer « {0} » à sa version du {1} ({2} pages) ? La version actuelle reste dans l’historique."
+  },
+  "Restore “{0}” to its version of {1}? The current version stays in the history.": {
+    "zh-Hant": "要將「{0}」換回 {1} 的版本嗎？目前的版本會保留在歷史裡。",
+    "zh-Hans": "要将“{0}”换回 {1} 的版本吗？当前的版本会保留在历史里。",
+    "ja": "「{0}」を {1} の版に戻しますか？現在の版は履歴に残ります。",
+    "es": "¿Restaurar «{0}» a su versión de {1}? La versión actual se queda en el historial.",
+    "fr": "Restaurer « {0} » à sa version du {1} ? La version actuelle reste dans l’historique."
+  },
+  "Restored an earlier version of this workspace.": {
+    "zh-Hant": "已換回此工作區先前的版本。",
+    "zh-Hans": "已换回此工作区先前的版本。",
+    "ja": "このワークスペースを以前の版に戻しました。",
+    "es": "Se restauró una versión anterior de este espacio de trabajo.",
+    "fr": "Une version antérieure de cet espace de travail a été restaurée."
+  },
+  "Resolving content… {0} s": {
+    "zh-Hant": "正在解析內容… {0} 秒",
+    "zh-Hans": "正在解析内容… {0} 秒",
+    "ja": "コンテンツを解決中… {0} 秒",
+    "es": "Resolviendo contenido… {0} s",
+    "fr": "Résolution du contenu… {0} s"
+  },
+  "Drag to move. Arrow keys to move; Shift + arrows to resize.": {
+    "zh-Hant": "拖曳移動。方向鍵移動；Shift＋方向鍵調整大小。",
+    "zh-Hans": "拖动移动。方向键移动；Shift＋方向键调整大小。",
+    "ja": "ドラッグで移動。矢印キーで移動、Shift＋矢印キーでサイズ変更。",
+    "es": "Arrastra para mover. Flechas para mover; Mayús + flechas para cambiar el tamaño.",
+    "fr": "Faites glisser pour déplacer. Flèches pour déplacer ; Maj + flèches pour redimensionner."
+  },
+  "Preparing to save… {0} s": {
+    "zh-Hant": "正在準備儲存… {0} 秒",
+    "zh-Hans": "正在准备保存… {0} 秒",
+    "ja": "保存の準備中… {0} 秒",
+    "es": "Preparando el guardado… {0} s",
+    "fr": "Préparation de l’enregistrement… {0} s"
+  },
+  "Removing {0}…": {
+    "zh-Hant": "正在移除「{0}」…",
+    "zh-Hans": "正在移除“{0}”…",
+    "ja": "「{0}」を削除しています…",
+    "es": "Quitando {0}…",
+    "fr": "Suppression de {0}…"
+  },
+  "Help": {
+    "zh-Hant": "說明",
+    "zh-Hans": "说明",
+    "ja": "ヘルプ",
+    "es": "Ayuda",
+    "fr": "Aide"
+  },
+  "To see prices, use a source that gives price history. Each row says what its source gives and whether it needs your own key; sources on this computer are installed and started in Retis MAS Manager.": {
+    "zh-Hant": "要看到價格，請使用提供價格歷史的來源。每一列會寫出這個來源提供什麼、是否需要您自己的金鑰；這台電腦上的來源在 Retis MAS 管理員安裝和啟動。",
+    "zh-Hans": "要看到价格，请使用提供价格历史的来源。每一行会写出这个来源提供什么、是否需要您自己的密钥；这台电脑上的来源在 Retis MAS 管理器安装和启动。",
+    "ja": "価格を表示するには、価格履歴を提供するソースを使ってください。各行にはそのソースが提供するものと、ご自身のキーが必要かどうかが書かれています。このコンピューターのソースは Retis MAS Manager でインストールして起動します。",
+    "es": "Para ver precios, usa una fuente que dé historial de precios. Cada fila dice qué da su fuente y si necesita tu propia clave; las fuentes de este equipo se instalan e inician en Retis MAS Manager.",
+    "fr": "Pour voir les prix, utilisez une source qui fournit l’historique des prix. Chaque ligne indique ce que fournit sa source et si elle demande votre propre clé ; les sources de cet ordinateur s’installent et se lancent dans Retis MAS Manager."
+  },
+  "Points change": {
+    "zh-Hant": "點數增減",
+    "zh-Hans": "点数增减",
+    "ja": "ポイント増減",
+    "es": "Cambio de puntos",
+    "fr": "Variation des points"
+  },
+  "Previous balance": {
+    "zh-Hant": "前餘額",
+    "zh-Hans": "前余额",
+    "ja": "前回残高",
+    "es": "Saldo anterior",
+    "fr": "Solde précédent"
+  },
+  "Reason": {
+    "zh-Hant": "原因",
+    "zh-Hans": "原因",
+    "ja": "理由",
+    "es": "Motivo",
+    "fr": "Motif"
+  },
+  "Reference": {
+    "zh-Hant": "參考編號",
+    "zh-Hans": "参考编号",
+    "ja": "参照番号",
+    "es": "Referencia",
+    "fr": "Référence"
+  },
+  "UTC time": {
+    "zh-Hant": "UTC 時間",
+    "zh-Hans": "UTC 时间",
+    "ja": "UTC 時刻",
+    "es": "Hora UTC",
+    "fr": "Heure UTC"
   }
 };

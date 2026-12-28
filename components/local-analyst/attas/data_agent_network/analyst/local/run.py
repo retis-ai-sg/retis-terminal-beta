@@ -120,8 +120,10 @@ def choices(supplied, receipt):
     def agents(name):
         return [a for a in (supplied[name].get('agents') or []) if isinstance(a, dict) and a.get('agentId')] if name not in problems else []
     found = {'kind': 'choices', 'status': 'ready',
-             # Every analyst Persona this Terminal can use, wherever it lives, as the Terminal names it.
-             'analysts': [{'agentId': a['agentId'], 'name': short(a.get('name'), 80) or 'Analyst', 'local': a.get('local') is True}
+             # Every analyst Persona this Terminal can use, wherever it lives, as the Terminal names it, without the
+             # " (Persona)" a Persona registers with.
+             'analysts': [{'agentId': a['agentId'], 'name': short(str(a.get('name') or '').removesuffix(' (Persona)'), 80) or 'Analyst',
+                           'local': a.get('local') is True}
                           for a in agents('analysts')],
              'news': news_choices(supplied['news'].get('sources') if 'news' not in problems else []),
              'stores': [{'agentId': s['agentId'], 'name': short(s.get('name'), 80) or 'AssetStorage', 'local': s.get('local') is True}

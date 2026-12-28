@@ -29,15 +29,41 @@
  *   call's state (`me.reading`), when it ends.
  * - `caption({on, ...})`: after the person's own press, the container keeps turning what they say into text until they
  *   turn it off or leave (captions.mjs, which says what is recorded, where it goes and what is never turned into text).
- *   The view reads the lines in the call's state (`captions`). */
+ *   The view reads the lines in the call's state (`captions`).
+ *
+ * Background and noise (docs/plans/forum-call-effects.md): `effects({open: true})`, after the person's own press, opens
+ * the container's own panel (effects.mjs), where they choose a blurred background, one of the release's pictures or their
+ * own, and noise removal (on at first). The container makes them in this page (call-effects.mjs, loaded only when one is
+ * on) before the camera's picture and the microphone's sound are sent: a background is set on the camera's track before
+ * it is published, and a camera whose chosen background can't start isn't sent. The choice stays on this device
+ * (`effects.keep`, else this browser's own storage); the view hears only what is chosen and on (`effects` in the state).
+ * A background too slow for the device turns off for the rest of the call, and the state says why (`off`).
+ *
+ * Cameras (Alvin, 2026-12-28: "when use Mac + iphone as camera, add a picker"): `camera({open: true})`, after the person's
+ * own press, opens the container's own list of this device's cameras (an iPhone's camera on a Mac, or an iPhone's front
+ * and back cameras), where they choose the one the call takes. A camera already on switches in place. The view hears
+ * only how many cameras there are (`cameras` in the state), never their names. The choice lasts while this page is open
+ * and is kept nowhere. */
 import {CAPTION_LIMITS,captionRequest,loudness,Sentences} from './captions.mjs';
+import {BACKGROUNDS,Slowness,browserKeep,effectWord,effectsChoice,effectsPanel,effectsRequest,pictureData} from './effects.mjs';
 const UNSAFE=/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g;
+/** The work's answer, or an error with `message` once `ms` have passed without one; `late` gets an answer that comes after. */
+export function within(work,ms,message,late=()=>{}){
+ let timer,over=false;
+ const limit=new Promise((_,no)=>{timer=setTimeout(()=>{over=true;no(Error(message));},ms);});
+ return Promise.race([Promise.resolve(work).then(value=>{if(over)late(value);return value;}),limit]).finally(()=>clearTimeout(timer));
+}
 const MEDIA=['microphone','camera','screen'];
 // consentMs: the card says no by itself before the frame's own 35-second wait for an answer runs out.
 export const CALL_LIMITS={people:250,tiles:12,name:80,key:128,ticket:4096,minTile:{width:96,height:54},minPicture:{width:32,height:24},consentMs:30000,publishMs:6000,
+ // The pictures' room: its media server answers a connect and each picture sent within these, or the wait ends with an
+ // error and the camera or screen is stopped (Alvin, 2026-12-28: "the forum app hang, can't stop sharing").
+ connectMs:20000,sendMs:20000,
  // Call speech: a clip of at most 30 seconds and 700 KB (Local Voice's own limits), held at most 10 seconds after it
  // stops; an answer from the speech program within 25 seconds, before the frame's 35-second wait; 1,000 characters read.
- listenMs:30000,clipBytes:700000,clipHoldMs:10000,transcribeMs:25000,text:4000,say:1000,voicesMs:1000};
+ listenMs:30000,clipBytes:700000,clipHoldMs:10000,transcribeMs:25000,text:4000,say:1000,voicesMs:1000,
+ // Cameras the container lists for the person, at most.
+ cameras:12};
 /** How the call's pictures are taken and sent in their own room: a camera at most 540p, a shared screen at most 1080p. */
 const SENDS={camera:{source:'Camera',capture:{audio:false,video:{resolution:{width:960,height:540,frameRate:24}}},
   publish:{simulcast:true,videoEncoding:{maxBitrate:800000,maxFramerate:24}}},
@@ -78,6 +104,12 @@ const WORDS={
  micOff:{en:'Turn on your microphone to ask by voice.','zh-Hant':'請開啟麥克風再用語音提問。','zh-Hans':'请打开麦克风再用语音提问。',ja:'音声で質問するにはマイクをオンにしてください。',es:'Activa tu micrófono para preguntar por voz.',fr:'Activez votre micro pour poser une question à voix haute.'},
  notListening:{en:"You're not being listened to.",'zh-Hant':'目前沒有在聆聽。','zh-Hans':'目前没有在聆听。',ja:'聞き取りは行っていません。',es:'No se te está escuchando.',fr:'Vous n’êtes pas écouté.'},
  clipLarge:{en:'That was too long to ask in one go: at most 30 seconds.','zh-Hant':'太長了，一次最多 30 秒。','zh-Hans':'太长了，一次最多 30 秒。',ja:'長すぎます。一度に 30 秒までです。',es:'Fue demasiado largo: como máximo 30 segundos.',fr:'C’était trop long : 30 secondes au plus.'},
+ slowVideo:{en:"The media server didn't answer, so your camera or screen didn't start. Try again.",'zh-Hant':'媒體伺服器沒有回應，你的鏡頭或螢幕沒有開始分享，請再試一次。','zh-Hans':'媒体服务器没有响应，你的摄像头或屏幕没有开始共享，请再试一次。',ja:'メディアサーバーが応答しなかったため、カメラまたは画面を開始できませんでした。もう一度お試しください。',es:'El servidor de medios no respondió, así que tu cámara o pantalla no se inició. Inténtalo de nuevo.',fr:'Le serveur média n’a pas répondu : votre caméra ou votre écran n’a pas démarré. Réessayez.'},
+ chooseCamera:{en:'Choose a camera','zh-Hant':'選擇鏡頭','zh-Hans':'选择相机',ja:'カメラを選択',es:'Elige una cámara',fr:'Choisir une caméra'},
+ cameraN:{en:'Camera {n}','zh-Hant':'鏡頭 {n}','zh-Hans':'相机 {n}',ja:'カメラ {n}',es:'Cámara {n}',fr:'Caméra {n}'},
+ cameraFailed:{en:"That camera couldn't start. Choose another.",'zh-Hant':'這個鏡頭無法啟動，請選擇其他鏡頭。','zh-Hans':'这个相机无法启动，请选择其他相机。',ja:'このカメラを開始できませんでした。別のカメラを選んでください。',es:'Esa cámara no pudo iniciarse. Elige otra.',fr:'Cette caméra n’a pas pu démarrer. Choisissez-en une autre.'},
+ noCameras:{en:'No camera found on this device.','zh-Hant':'這部裝置上沒有找到鏡頭。','zh-Hans':'这台设备上没有找到相机。',ja:'このデバイスにカメラが見つかりません。',es:'No se encontró ninguna cámara en este dispositivo.',fr:'Aucune caméra trouvée sur cet appareil.'},
+ cameraDone:{en:'Done','zh-Hant':'完成','zh-Hans':'完成',ja:'完了',es:'Listo',fr:'Terminé'},
  slow:{en:"Local Voice didn't answer in time. Try again.",'zh-Hant':'Local Voice 未及時回應，請再試一次。','zh-Hans':'Local Voice 未及时响应，请再试一次。',ja:'Local Voice が時間内に応答しませんでした。もう一度お試しください。',es:'Local Voice no respondió a tiempo. Inténtalo de nuevo.',fr:'Local Voice n’a pas répondu à temps. Réessayez.'},
  captions:{en:'Captions on','zh-Hant':'字幕開啟','zh-Hans':'字幕开启',ja:'字幕オン',es:'Subtítulos activados',fr:'Sous-titres activés'},
  captionsOff:{en:'This container can\'t make captions here.','zh-Hant':'此處無法製作字幕。','zh-Hans':'此处无法制作字幕。',ja:'ここでは字幕を作成できません。',es:'Aquí no se pueden crear subtítulos.',fr:'Impossible de créer des sous-titres ici.'},
@@ -145,6 +177,50 @@ export function videoRequest(value,declaration,locale){
  if(['camera','screen'].some(kind=>change[kind]&&!declaration.media.includes(kind))||change.watch&&!declaration.media.some(kind=>kind!=='microphone'))throw Error(callWord('media',locale));
  const {server,ticket}=callJoin({server:value.server,ticket:value.ticket},declaration,locale);
  return {change,server,ticket};
+}
+/** What the view may ask of the cameras: open the container's own list, after the person's own press in the view. */
+export function cameraRequest(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!['open','pressed'].includes(key))||value.open!==true)throw Error('Say open: true to show the list of cameras.');
+ return {open:true};
+}
+/** This device's cameras as the container lists them for the person: each one's id and name, in the device's order. A
+ * camera with no name yet (before the person first allowed one) is numbered. Never sent to the view. */
+export function cameraList(devices,locale){
+ return (Array.isArray(devices)?devices:[]).filter(d=>d?.kind==='videoinput'&&typeof d.deviceId==='string'&&d.deviceId).slice(0,CALL_LIMITS.cameras)
+  .map((d,i)=>({id:d.deviceId,name:plain(d.label,CALL_LIMITS.name)||callWord('cameraN',locale,{n:i+1})}));
+}
+// The camera the person chose, for the rest of this page's calls: kept nowhere else.
+let chosenCamera='';
+/** A list of this device's cameras, in the container's own dialog: one is chosen at a time, and Done or Esc closes it. */
+export function cameraPanel({locale,cameras,chosen,choose,onClose=()=>{}}){
+ const dialog=document.createElement('dialog');dialog.className='pc-call-camera';dialog.setAttribute('aria-label',callWord('chooseCamera',locale));
+ const css=(node,style)=>{Object.assign(node.style,style);return node;};
+ css(dialog,{font:'13px system-ui,sans-serif',color:'CanvasText',background:'Canvas',border:'1px solid GrayText',borderRadius:'8px',padding:'10px 12px',
+  width:'min(340px,92vw)',maxHeight:'80vh',overflow:'auto',boxShadow:'0 6px 24px rgba(0,0,0,.25)'});
+ const head=css(document.createElement('h3'),{margin:'0 0 8px',font:'600 14px system-ui,sans-serif'});head.textContent=callWord('chooseCamera',locale);
+ const note=css(document.createElement('p'),{margin:'0 0 6px',color:'#b3261e'});note.setAttribute('role','status');
+ const list=css(document.createElement('div'),{display:'grid',gap:'2px'});list.setAttribute('role','radiogroup');list.setAttribute('aria-label',callWord('chooseCamera',locale));
+ const done=document.createElement('button');done.type='button';done.textContent=callWord('cameraDone',locale);
+ css(done,{font:'inherit',fontWeight:'600',padding:'3px 14px',borderRadius:'6px',cursor:'pointer'});
+ const foot=css(document.createElement('div'),{display:'flex',justifyContent:'flex-end',marginTop:'8px'});foot.append(done);
+ let closed=false,busy=false;
+ const close=()=>{if(closed)return;closed=true;if(dialog.open)dialog.close();dialog.remove();onClose();};
+ done.onclick=close;dialog.oncancel=event=>{event.preventDefault();close();};
+ function refresh(){
+  if(closed)return;const all=cameras(),now=chosen();
+  list.replaceChildren(...all.map(camera=>{
+   const row=css(document.createElement('label'),{display:'flex',gap:'8px',alignItems:'center',padding:'5px 6px',borderRadius:'6px',cursor:'pointer',
+    background:camera.id===now?'rgba(47,111,223,.14)':'transparent'});
+   const pick=document.createElement('input');pick.type='radio';pick.name='pc-call-camera';pick.value=camera.id;pick.checked=camera.id===now;pick.disabled=busy;
+   const name=css(document.createElement('span'),{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'});name.textContent=camera.name;
+   pick.onchange=async()=>{if(!pick.checked)return;busy=true;note.textContent='';refresh();
+    try{await choose(camera.id);}catch{note.textContent=callWord('cameraFailed',locale);}busy=false;refresh();};
+   row.append(pick,name);return row;}));
+  if(!all.length)list.textContent=callWord('noCameras',locale);
+ }
+ dialog.append(head,note,list,foot);document.body.append(dialog);refresh();dialog.showModal();
+ (list.querySelector('input:checked')||done).focus();
+ return {refresh,close,dialog};
 }
 /** A listen the view asks for: on or off, and the language spoken as Local Voice takes it (`auto`, `zh-TW` or `en`). */
 export function listenRequest(value){
@@ -228,6 +304,12 @@ export function consentCard({view,host,media,locale,company=''}){
   dialog.append(text,row);document.body.append(dialog);dialog.showModal();no.focus();
  });
 }
+/** One of the release's pictures (an SVG), drawn once at 1280×720 into a JPEG, which every browser's processor reads. */
+async function drawnPicture(url){
+ const image=new Image();image.src=url;await image.decode();
+ const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;canvas.getContext('2d').drawImage(image,0,0,1280,720);
+ return canvas.toDataURL('image/jpeg',0.9);
+}
 let active=null;
 /** The call of one view. `client()` loads the media client; `consent(request)` asks the person. */
 export class CallSession {
@@ -235,10 +317,14 @@ export class CallSession {
  // `synth`, `Recorder` and `Utterance`: the page's own speech and recording (replaced in tests).
  // `through`: hands one sentence of captions to the view's own agent ({reference, input}) and answers its result, or none.
  constructor({root,frame,client,consent=consentCard,locale=()=>'en',title=()=>'',onState=()=>{},speech=null,through=null,meter=loudness,
-  synth=globalThis.speechSynthesis,Recorder=globalThis.MediaRecorder,Utterance=globalThis.SpeechSynthesisUtterance}){
+  synth=globalThis.speechSynthesis,Recorder=globalThis.MediaRecorder,Utterance=globalThis.SpeechSynthesisUtterance,effects=null}){
   this.root=root;this.frame=frame;this.client=client;this.consent=consent;this.locale=locale;this.title=title;this.onState=onState;
   this.speech=speech;this.through=through;this.meter=meter;this.captions=null;this.agreed=new Set();this.synth=synth;this.Recorder=Recorder;this.Utterance=Utterance;this.listening=null;this.reading=null;
+  // Background and noise: `effects` is the container's {loader(), base, keep?}; none, and the call has no effects.
+  this.fx={adapter:effects?.loader&&effects?.base?effects:null,keep:effects?.keep||browserKeep(),kept:null,module:null,loading:0,can:null,off:'',
+   video:null,audio:null,context:null,paused:false,slowness:new Slowness(),panel:null,preview:null,images:new Map(),noiseTurn:0,noiseOff:false,since:0};
   this.room=null;this.at='';this.status='idle';this.reason=null;this.allowed=new Set();this.deafened=false;this.volumes=new Map();this.box=null;this.boxes=null;this.pictures=null;this.picturing=Promise.resolve();this.tiles=new Map();this.sounds=new Map();this.timer=null;
+  this.cameraList=[];this.cameraMenu=null;this.onDevices=null;
  }
  static get active(){return active;}
  /** Join a room: ask the person, connect, then turn on what they allowed. Answers the call's state. In a call already,
@@ -255,6 +341,8 @@ export class CallSession {
   if(from){this.status='joining';this.clear();this.agreed.clear();if(!known)this.allowed.clear();}
   wanted.forEach(kind=>this.allowed.add(kind));this.host=host;this.at=at;
   active=this;this.status='joining';this.emit();
+  // Noise removal's audio context is made here, within the person's click, so the page lets it run.
+  if(wanted.includes('microphone'))this.audioContext();
   try{
    const client=await this.client();
    if(!client?.Room)throw Error(callWord('unavailable',locale));
@@ -266,6 +354,7 @@ export class CallSession {
    room.on(client.RoomEvent.Disconnected,()=>{if(this.room===room&&this.status==='joined')this.ended('left');});
    const started=performance.now();
    await room.connect(server,ticket,{autoSubscribe:true});
+   this.watchCameras();
    // Joined once what the person allowed is on, so the view never hears a half-made call.
    for(const kind of wanted)await this.turn(kind,true);
    this.joinMs=Math.round(performance.now()-started);
@@ -290,8 +379,14 @@ export class CallSession {
  async turn(kind,on){
   const me=this.room.localParticipant;
   try{
-   if(kind==='microphone')await me.setMicrophoneEnabled(on);
-   else if(kind==='camera')await me.setCameraEnabled(on);
+   // Noise removal follows without holding the call: until it runs, the microphone is sent as it is.
+   if(kind==='microphone'){await me.setMicrophoneEnabled(on);if(on)this.withNoise();}
+   // A camera with a chosen background gets it before it is sent, as in the pictures' room (take).
+   else if(kind==='camera'&&on&&this.fx.adapter&&this.kept().choice.background!=='none'&&!this.cameraTrack()){
+    const track=await this.take('camera');
+    try{await me.publishTrack(track,{source:this.Track.Source.Camera});}catch(error){track.stop();throw error;}
+   }
+   else if(kind==='camera'){await me.setCameraEnabled(on,on?this.cameraCapture().video:undefined);if(on)this.findCameras();}
    else await me.setScreenShareEnabled(on,{audio:false});
   }catch(error){if(error?.name==='NotAllowedError')throw Error(callWord('blocked',this.locale()));throw error;}
  }
@@ -318,8 +413,9 @@ export class CallSession {
  }
  async take(kind){
   const me=this.room?.localParticipant;if(!me)throw Error(callWord('none',this.locale()));
-  const [track]=await (kind==='camera'?me.createTracks(SENDS.camera.capture):me.createScreenTracks(SENDS.screen.capture));
+  const [track]=await (kind==='camera'?me.createTracks(this.cameraCapture()):me.createScreenTracks(SENDS.screen.capture));
   if(!track)throw Error(callWord('failed',this.locale()));
+  if(kind==='camera'){await this.withBackground(track);this.findCameras();}
   return track;
  }
  sent(kind){return this.pictures?.room.localParticipant?.getTrackPublication?.(this.Track.Source[SENDS[kind].source])||null;}
@@ -346,14 +442,16 @@ export class CallSession {
   room.on(RoomEvent.Disconnected,()=>{if(this.pictures===pictures){this.closePictures();this.dropped=true;this.changed();}});
   // Whether the pictures are in view changes with the page's own visibility too.
   pictures.look=()=>this.changed();document.addEventListener('visibilitychange',pictures.look);this.pictures=pictures;
-  try{await room.connect(server,ticket,{autoSubscribe:false});}
+  try{await within(room.connect(server,ticket,{autoSubscribe:false}),CALL_LIMITS.connectMs,callWord('slowVideo',this.locale()));}
   catch(error){if(this.pictures===pictures)this.closePictures();this.dropped=false;throw error;}
   if(this.pictures!==pictures)throw Error(callWord('none',this.locale()));
  }
  async send(kind,track){
   const me=this.pictures.room.localParticipant,source=this.Track.Source[SENDS[kind].source],until=performance.now()+CALL_LIMITS.publishMs;
   // The person's place to show reaches a room they are already in a moment after the view was told of it.
-  for(;;)try{await me.publishTrack(track,{source,...SENDS[kind].publish});return;}
+  // A send the media server never answers ends at the limit; if it is published after all, it is taken back.
+  const late=()=>me.unpublishTrack(track,true).catch(()=>{});
+  for(;;)try{await within(me.publishTrack(track,{source,...SENDS[kind].publish}),CALL_LIMITS.sendMs,callWord('slowVideo',this.locale()),late);return;}
   catch(error){if(error?.status!==403||performance.now()>until||!this.pictures)throw error;await new Promise(resolve=>setTimeout(resolve,200));}
  }
  // Ask for everyone's pictures while the person watches, and for none otherwise.
@@ -478,6 +576,184 @@ export class CallSession {
   return {device:this.canCaption(false),service:this.canCaption(true),on:!!captions,wait:!!captions?.wait,hears:!!captions?.cutter&&!captions.wait,company:captions?.company||'',
    lines:captions?captions.lines.map(line=>({...line})):[],...(captions?.error||this.captionsEnded?{error:captions?.error||this.captionsEnded}:{})};
  }
+ // --- cameras ---------------------------------------------------------------------------------------------------------
+ /** How a camera is taken: the call's size, from the camera the person chose while it is still there. */
+ cameraCapture(){
+  const use=chosenCamera&&(!this.cameraList.length||this.cameraList.some(camera=>camera.id===chosenCamera))?chosenCamera:'';
+  return {...SENDS.camera.capture,video:{...SENDS.camera.capture.video,...(use?{deviceId:{exact:use}}:{})}};
+ }
+ /** This device's cameras now. Their names come once the person has allowed a camera. */
+ async findCameras(){
+  try{this.cameraList=cameraList(await globalThis.navigator?.mediaDevices?.enumerateDevices?.(),this.locale());}catch{this.cameraList=[];}
+  this.cameraMenu?.refresh();this.emit();return this.cameraList;
+ }
+ // A camera plugged in or taken away (an iPhone coming near the Mac or leaving) changes the list at once.
+ watchCameras(){
+  const devices=globalThis.navigator?.mediaDevices;if(!devices?.addEventListener||this.onDevices)return void this.findCameras();
+  this.onDevices=()=>this.findCameras();devices.addEventListener('devicechange',this.onDevices);this.findCameras();
+ }
+ unwatchCameras(){
+  if(this.onDevices)globalThis.navigator?.mediaDevices?.removeEventListener?.('devicechange',this.onDevices);
+  this.onDevices=null;this.cameraMenu?.close();this.cameraMenu=null;
+ }
+ // The camera on now: the one its track was taken from, else the one chosen, else the device's first.
+ cameraNow(){
+  const track=this.cameraTrack(),id=track?.mediaStreamTrack?.getSettings?.().deviceId||'';
+  return [id,chosenCamera].find(value=>value&&this.cameraList.some(camera=>camera.id===value))||this.cameraList[0]?.id||'';
+ }
+ /** Open the container's own list of cameras, after the person's own press in the view, while they are in the call. */
+ async camera(value,pressed){
+  const locale=this.locale();cameraRequest(value);
+  if(!this.room||this.status!=='joined')throw Error(callWord('none',locale));
+  if(!pressed)throw Error('Open the list of cameras from your own press in the view.');
+  if(!this.cameraMenu){
+   this.cameraMenu=cameraPanel({locale,cameras:()=>this.cameraList,chosen:()=>this.cameraNow(),choose:id=>this.useCamera(id),onClose:()=>{this.cameraMenu=null;this.emit();}});
+   this.findCameras();
+  }
+  return {open:true,cameras:this.cameraList.length};
+ }
+ /** The person's choice: taken by the camera already on, in place, and by every camera turned on after in this page. */
+ async useCamera(id){
+  if(!this.cameraList.some(camera=>camera.id===id))throw Error(callWord('cameraFailed',this.locale()));
+  const before=chosenCamera;chosenCamera=id;
+  const track=this.cameraTrack();
+  // LiveKit answers false when the track didn't move to that camera.
+  try{const moved=track?.setDeviceId?await track.setDeviceId(id):track&&this.room?.switchActiveDevice?await this.room.switchActiveDevice('videoinput',id):true;
+   if(moved===false)throw Error(callWord('cameraFailed',this.locale()));}
+  catch(error){chosenCamera=before;throw error;}
+  this.changed();
+ }
+ // --- background and noise (effects.mjs; call-effects.mjs does the work) -------------------------------------------
+ /** What is kept on this device: the choice and the person's own picture, read once. */
+ kept(){return this.fx.kept??=(kept=>({choice:effectsChoice(kept?.choice),picture:pictureData(kept?.picture)}))(this.fx.keep.read());}
+ /** Open the container's own panel, after the person's own press in the view, while they are in the call. */
+ async effects(value,pressed){
+  const locale=this.locale();effectsRequest(value);
+  if(!this.room||this.status!=='joined')throw Error(callWord('none',locale));
+  if(!this.fx.adapter)throw Error(effectWord('cantBackground',locale));
+  if(!pressed)throw Error('Open the background and noise panel from your own press in the view.');
+  if(!this.fx.panel){
+   const fx=this.fx;
+   fx.panel=effectsPanel({locale,base:fx.adapter.base,
+    state:()=>({...this.kept(),can:fx.can,off:fx.off||(fx.noiseOff?'noise':''),loading:fx.loading>0,since:fx.since}),
+    preview:()=>this.previewVideo(),choose:choice=>this.choose(choice),picture:data=>this.keepPicture(data),
+    onClose:()=>{fx.panel=null;this.dropPreview();this.emit();}});
+   this.effectsModule().catch(()=>{fx.can={background:false,noise:false};fx.panel?.refresh();});
+  }
+  this.emit();return this.effectsState();
+ }
+ effectsState(){
+  const fx=this.fx;if(!fx.adapter)return null;const {choice,picture}=this.kept();
+  return {background:choice.background,noise:choice.noise,own:!!picture,on:{background:!!fx.video,noise:!!fx.audio},can:fx.can?{...fx.can}:null,
+   off:fx.off,noiseOff:!!fx.noiseOff,open:!!fx.panel};
+ }
+ async effectsModule(){
+  const fx=this.fx;if(!fx.adapter)throw Error('unsupported');
+  if(!fx.module){
+   fx.loading++;fx.since||=Date.now();fx.panel?.refresh(false);
+   try{const module=await fx.adapter.loader();fx.can={background:!!module.canBackground(),noise:!!module.canNoise()};fx.module=module;}
+   finally{if(!--fx.loading)fx.since=0;fx.panel?.refresh();this.emit();}
+  }
+  return fx.module;
+ }
+ // Noise removal's 48 kHz audio context, while the choice wants it and the page can run one.
+ audioContext(){
+  const fx=this.fx;
+  if(!fx.adapter||!this.kept().choice.noise||typeof globalThis.AudioContext!=='function'||typeof globalThis.AudioWorkletNode!=='function')return null;
+  if(!fx.context||fx.context.state==='closed'){try{fx.context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});}catch{fx.context=null;}}
+  return fx.context;
+ }
+ // A background's picture as LiveKit's processor takes it: one of the release's, drawn once into a JPEG here, or the own.
+ image(background){
+  if(background==='own')return Promise.resolve(this.kept().picture);
+  if(!BACKGROUNDS.includes(background))return Promise.resolve(null);
+  const images=this.fx.images;
+  if(!images.has(background))images.set(background,drawnPicture(this.fx.adapter.base+'bg-'+background+'.svg').catch(error=>{images.delete(background);throw error;}));
+  return images.get(background);
+ }
+ async processor(track,choice){
+  const fx=this.fx,module=await this.effectsModule();
+  if(!fx.can.background)throw Error('unsupported');
+  const image=choice.background==='blur'?null:await this.image(choice.background);
+  if(choice.background!=='blur'&&!image)throw Error('picture');
+  fx.loading++;fx.since||=Date.now();fx.panel?.refresh(false);
+  try{
+   const processor=await module.backgroundProcessor({base:fx.adapter.base,choice:{background:choice.background,image},onFrame:ms=>this.frameTook(track,ms)});
+   await track.setProcessor(processor,true);fx.video={track,processor};fx.slowness.reset();if(fx.off==='failed')fx.off='';
+   return processor;
+  }finally{if(!--fx.loading)fx.since=0;fx.panel?.refresh(false);}
+ }
+ /** The camera's chosen background, set on its new track before the track is sent. One that can't start keeps the
+  * camera off: the person chose not to show their room. */
+ async withBackground(track){
+  const fx=this.fx,choice=this.kept().choice;
+  if(!fx.adapter||choice.background==='none'||fx.paused)return;
+  try{await this.processor(track,choice);}
+  catch{track.stop();fx.video=null;fx.off='failed';fx.panel?.refresh();this.emit();throw Error(effectWord('backgroundFailed',this.locale()));}
+ }
+ // Each processed picture's time: a background that is too slow for the device turns off for the rest of the call.
+ frameTook(track,ms){
+  const fx=this.fx;if(fx.video?.track!==track||fx.paused)return;
+  if(!fx.slowness.feed(ms))return;
+  fx.paused=true;fx.off='slow';fx.video=null;track.stopProcessor?.().catch(()=>{});fx.panel?.refresh();this.emit();
+ }
+ /** Noise removal on the microphone the call sends, while the choice wants it: RNNoise in this page's audio context. If
+  * it can't run (or the page won't let the context run), the plain microphone is sent and the state says so. */
+ async withNoise(){
+  const fx=this.fx,choice=this.kept().choice,track=this.room?.localParticipant?.getTrackPublication?.(this.Track?.Source?.Microphone)?.track;
+  if(!fx.adapter||!track)return;
+  // Only the last change counts: a switch turned off while the noise removal loaded leaves it off.
+  const turn=++fx.noiseTurn,stale=()=>turn!==fx.noiseTurn||this.room?.localParticipant?.getTrackPublication?.(this.Track?.Source?.Microphone)?.track!==track;
+  if(!choice.noise){if(fx.audio||track.getProcessor?.()){fx.audio=null;await track.stopProcessor?.().catch(()=>{});}fx.noiseOff=false;this.emit();return;}
+  if(fx.audio?.track===track)return;
+  try{
+   const module=await this.effectsModule();if(stale())return;if(!fx.can.noise)throw Error('unsupported');
+   const context=this.audioContext();if(!context)throw Error('unsupported');
+   await track.setAudioContext(context);await track.setProcessor(module.noiseProcessor({base:fx.adapter.base}));
+   if(stale()){if(turn!==fx.noiseTurn&&!this.kept().choice.noise)await track.stopProcessor().catch(()=>{});return;}
+   if(context.state!=='running'){await track.stopProcessor().catch(()=>{});throw Error('suspended');}
+   fx.audio={track};fx.noiseOff=false;
+  }catch{if(turn!==fx.noiseTurn)return;fx.audio=null;fx.noiseOff=true;}
+  fx.panel?.refresh(false);this.emit();
+ }
+ /** A new choice from the panel: kept on this device, and taken at once by what is on. */
+ async choose(next){
+  const fx=this.fx,before=this.kept().choice,choice=effectsChoice(next);
+  fx.kept={...this.kept(),choice};fx.keep.write({choice});
+  if(choice.background!==before.background){fx.paused=false;if(fx.off==='slow'||fx.off==='failed'||fx.off==='unchanged')fx.off='';await this.rebackground().catch(()=>{fx.off='unchanged';});}
+  if(choice.noise!==before.noise)await this.withNoise();
+  fx.panel?.refresh();this.emit();
+ }
+ /** The person's own picture (a JPEG made in the panel), or none: kept on this device, and shown at once if chosen.
+  * (Not `picture`: that name is the pictures' room's.) */
+ async keepPicture(data){
+  const fx=this.fx,picture=pictureData(data);fx.kept={...this.kept(),picture};fx.keep.write({picture});
+  if(picture&&this.kept().choice.background==='own')await this.rebackground().catch(()=>{fx.off='unchanged';});
+  this.emit();
+ }
+ // The camera as sent: in the pictures' room (the Forum's way), or in the call's own room (a view that joins with it).
+ cameraTrack(){return this.sent('camera')?.track||this.room?.localParticipant?.getTrackPublication?.(this.Track?.Source?.Camera)?.track||null;}
+ // The camera already sent takes the choice: switched in place, set, or taken off; a camera that is off takes it when on.
+ async rebackground(){
+  const fx=this.fx,choice=this.kept().choice,track=this.cameraTrack();
+  if(!track)return;
+  if(choice.background==='none'){if(fx.video){fx.video=null;await track.stopProcessor();}return;}
+  if(fx.video?.track===track){
+   const image=choice.background==='blur'?null:await this.image(choice.background);
+   await fx.module.switchBackground(fx.video.processor,{background:choice.background,image});return;
+  }
+  await this.processor(track,choice);
+ }
+ // The person's own camera as sent, for the panel: a video of its track while it is on.
+ previewVideo(){
+  const fx=this.fx,track=this.cameraTrack();
+  if(!track){this.dropPreview();return null;}
+  if(fx.preview?.track!==track){this.dropPreview();const video=track.attach();video.muted=true;video.playsInline=true;fx.preview={track,video};}
+  return fx.preview.video;
+ }
+ dropPreview(){const preview=this.fx.preview;if(!preview)return;this.fx.preview=null;preview.track.detach?.(preview.video);preview.video.remove();}
+ // What the call's effects hold ends with the call or its move to another room; the choice stays kept.
+ dropEffects(){const fx=this.fx;fx.panel?.close();fx.panel=null;this.dropPreview();fx.video=null;fx.audio=null;fx.slowness.reset();}
  /** Read one text aloud with this device's own voice, or stop reading. Answers when it starts; `me.reading` says when it ends. */
  async say(value){
   const locale=this.locale(),request=sayRequest(value,locale);
@@ -506,12 +782,13 @@ export class CallSession {
   if(this.status==='left'||this.status==='failed')return;
   this.clear();
   this.status=reason==='failed'?'failed':'left';this.reason=reason;if(active===this)active=null;
-  this.allowed.clear();this.agreed.clear();this.emit();
+  this.allowed.clear();this.agreed.clear();
+  const fx=this.fx;fx.context?.close?.().catch(()=>{});fx.context=null;fx.paused=false;fx.off='';fx.noiseOff=false;this.emit();
  }
  // The room, and what was drawn, heard and read in it: at the end of the call, and when it moves to another room.
  clear(){
   if(this.room){const room=this.room;this.room=null;room.disconnect().catch(()=>{});}
-  this.closePictures();this.dropListening();this.dropCaptions();this.hush();
+  this.closePictures();this.dropListening();this.dropCaptions();this.hush();this.dropEffects();this.unwatchCameras();
   clearTimeout(this.timer);for(const sound of this.sounds.values())sound.remove();this.sounds.clear();
   for(const id of [...this.tiles.keys()])this.drop(id);this.layer?.remove();this.layer=null;this.strip?.remove();this.strip=null;
  }
@@ -525,7 +802,7 @@ export class CallSession {
    participant.setVolume?.(this.deafened?0:this.volumes.get(participant.identity)??1);
  }
  // Many events come at once (a join brings several); the state and tiles are rebuilt once, a frame later.
- changed(){clearTimeout(this.timer);this.timer=setTimeout(()=>{this.levels();this.draw();this.followMicrophone();this.bar();this.emit();},16);}
+ changed(){clearTimeout(this.timer);this.timer=setTimeout(()=>{this.levels();this.draw();this.followMicrophone();this.bar();this.fx.panel?.refresh(false);this.emit();},16);}
  people(){
   const room=this.room;if(!room)return [];
   const speaking=new Set((room.activeSpeakers||[]).map(p=>p.identity)),pictures=this.pictures?.room;
@@ -545,7 +822,9 @@ export class CallSession {
    // `moves`: a join while in the call moves it to that room.
    video:{open:!!this.pictures,watching:!!this.pictures?.watch&&this.pictures.room.localParticipant?.permissions?.canSubscribe!==false,
     seen:!!this.boxes?.length&&document.visibilityState!=='hidden',dropped:!!this.dropped,shares:typeof globalThis.navigator?.mediaDevices?.getDisplayMedia==='function'},
-   listens:typeof this.speech?.transcribe==='function',moves:true,
+   listens:typeof this.speech?.transcribe==='function',moves:true,effects:this.effectsState(),
+   // `cameras`: how many cameras this device has, so the view offers a choice when there is more than one (`camera`).
+   cameras:this.cameraList.length,
    // `device`, `service`: where this container can turn speech into captions; the last lines heard, each with its number.
    captions:this.captionState()};
  }

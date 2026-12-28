@@ -22,6 +22,8 @@ export function presentAgentViewTitle(root,{title}){
  const surface=root.closest('[data-browser]');
  if(surface&&surface.querySelectorAll('[data-panel-id]').length!==1)return;
  if(surface){
+  // The Terminal keeps the caption on the window's Browser, so a redraw of the whole page keeps it (#1032).
+  surface.dispatchEvent(new CustomEvent('phemacast:view-caption',{bubbles:true,detail:{title}}));
   const caption=surface.querySelector('.browser-title-line strong')||(surface.id==='browser-surface'?surface.querySelector(':scope > header strong'):null);if(caption)caption.textContent=title;
   surface.setAttribute('aria-label',title+' browser');
   for(const button of document.querySelectorAll('.browser-nav-item,.window-tabs button')){

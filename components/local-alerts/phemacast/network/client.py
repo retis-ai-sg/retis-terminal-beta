@@ -41,7 +41,7 @@ DESCRIBE_EVERY = 60
 VIEW_PREFIX = '/local/v2/views/'
 # How long a call waits for a word of its answer, and the most a program on this computer may ask for one of its
 # operations (`operation_seconds` in its description), such as a model there that takes minutes to answer.
-CALL_SECONDS, LONGEST_CALL_SECONDS = 120, 240
+CALL_SECONDS, LONGEST_CALL_SECONDS = 120, 600
 
 
 def call_seconds(described, operation) -> float:

@@ -121,16 +121,20 @@ export class GraphModel{
   return hidden;
  }
  /** Hide what expanding the node showed, unless something else still holds it (pinned, chosen, linked to another
- * shown node, or shown by another expand); returns the ids hidden. */
- collapse(id){
+ * shown node, or shown by another expand); returns the ids hidden. `kept`, when given, gets each node the expand showed
+ * that stays, with why: {id, why: 'pinned' | 'chosen' | 'expanded' (another expand showed it) | 'linked'}, so the
+ * view can say why a collapse hid less than the expand showed. */
+ collapse(id,kept=null){
   const removed=[];const added=this.expanded.get(id)||[];this.expanded.delete(id);
   const held=new Set([...this.expanded.values()].flat());
   for(const other of added){
-   if(!this.shown.has(other)||this.pinned.has(other)||held.has(other)||(this.selected?.kind==='node'&&this.selected.id===other))continue;
+   if(!this.shown.has(other))continue;
+   const why=this.pinned.has(other)?'pinned':(this.selected?.kind==='node'&&this.selected.id===other)?'chosen':held.has(other)?'expanded':null;
+   if(why){kept?.push({id:other,why});continue;}
    // What its own expand showed doesn't hold it: that goes with it.
    const own=new Set(this.expanded.get(other)||[]);
    const linked=[...this.neighbours(other)].some(next=>next!==id&&this.shown.has(next)&&!added.includes(next)&&!own.has(next));
-   if(linked)continue;
+   if(linked){kept?.push({id:other,why:'linked'});continue;}
    if(this.expanded.has(other))removed.push(...this.collapse(other));
    this.shown.delete(other);removed.push(other);
   }

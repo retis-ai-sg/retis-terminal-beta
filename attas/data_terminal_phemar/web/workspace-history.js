@@ -1,7 +1,7 @@
 // Workspace history (workspace_history.py): Terminal settings choose how many ten-minute, daily, weekly and monthly
 // versions a window keeps, on top of every minute for the last 10 minutes and every hour for the last 24 hours.
 // After each save the page takes a small picture of the window area for that version, which the history list shows.
-import {ui as html,label,currentLocale} from './i18n.js';
+import {ui as html,label,t,currentLocale} from './i18n.js';
 import {keep} from './ai-capture.js';
 import {toJpeg} from './preview-raster.js';
 import {eachFramePicture} from './workspace-previews.js';
@@ -44,8 +44,25 @@ function entryHTML(entry,current){
  return html`<li class="workspace-history-entry" data-history-revision="${entry.revision}"><figure class="workspace-history-picture" ${entry.picture?'data-history-picture':''}>${entry.picture?'':html`<span>${label('No picture')}</span>`}</figure>${aboutHTML(entry)}<div class="workspace-history-meta"><time>${esc(when(entry.updatedAt))}</time>${current?html`<strong>${label('Current')}</strong>`:html`<button type="button" class="button" data-restore-revision="${entry.revision}">${label('Restore revision')}</button>`}</div></li>`;
 }
 
-/** The Workspace history dialog: the current version and each kept version with its picture, newest first. */
-export async function openWorkspaceHistory({api,persist}){
+// Restoring a version asks first (#1187), then reloads; once reloaded, 復原 puts back the version it replaced (Alvin's
+// choice (b), 2026-12-27). The replaced version's number goes across the reload in a one-time note in this window's
+// session storage: discardable UI state, read and removed once, ignored after RESTORE_NOTE_MS.
+export const RESTORE_NOTE='restore-undo',RESTORE_NOTE_MS=120000;
+// The default workspace keeps its English name as saved and shows it in the window's language (app.js workspaceName).
+const workspaceName=name=>name==='Research desk'?t(name):name;
+
+/** The question before a version replaces the workspace: its name, when it was saved and its pages, where it recorded them. */
+function confirmHTML(entry,current){
+ const name=workspaceName([entry.workspace,current?.workspace].find(n=>typeof n==='string'&&n.trim())||t('Workspace'));
+ const pages=Number.isInteger(entry.pages)&&entry.pages>=0?entry.pages:null;
+ const question=pages===null?label('Restore “{0}” to its version of {1}? The current version stays in the history.',name,when(entry.updatedAt)):
+  label('Restore “{0}” to its version of {1} ({2} pages)? The current version stays in the history.',name,when(entry.updatedAt),String(pages));
+ return html`<div class="workspace-history-confirm" role="group" data-restore-question="${entry.revision}"><p>${question}</p><div><button type="button" class="button" data-restore-cancel>${label('Cancel')}</button><button type="button" class="button primary" data-restore-confirm="${entry.revision}">${label('Restore revision')}</button></div></div>`;
+}
+
+/** The Workspace history dialog: the current version and each kept version with its picture, newest first. `storage`
+ * (this window's session storage, scoped as app.js scopes it) carries the note that offers 復原 after the reload. */
+export async function openWorkspaceHistory({api,persist,storage=null,reload=()=>location.reload()}){
  await persist();
  const [{records,current},settings]=await Promise.all([api('/api/workspace-state/revisions'),api('/api/settings')]);
  const counts=historyCounts(settings?.preferences?.workspaceHistory);
@@ -55,9 +72,22 @@ export async function openWorkspaceHistory({api,persist}){
  document.body.append(dialog);dialog.showModal();dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  dialog.addEventListener('click',async event=>{
   if(event.target.closest('[data-close-history]'))dialog.close();
-  const value=event.target.closest('[data-restore-revision]')?.dataset.restoreRevision;
+  if(event.target.closest('[data-restore-cancel]')){const row=event.target.closest('[data-history-revision]');row?.querySelector('[data-restore-question]')?.remove();row?.querySelector('[data-restore-revision]')?.focus();return;}
+  // 還原版本 asks first, in the version's own card; only its Restore revision replaces the workspace.
+  const asked=event.target.closest('[data-restore-revision]')?.dataset.restoreRevision;
+  if(asked!==undefined){
+   dialog.querySelectorAll('[data-restore-question]').forEach(node=>node.remove());
+   const entry=entries.find(row=>String(row.revision)===asked),card=event.target.closest('[data-history-revision]');
+   if(entry&&card){card.insertAdjacentHTML('beforeend',confirmHTML(entry,current));card.querySelector('[data-restore-confirm]')?.focus();}
+   return;
+  }
+  const value=event.target.closest('[data-restore-confirm]')?.dataset.restoreConfirm;
   if(value===undefined)return;
-  try{await api('/api/workspace-state/rollback',{method:'POST',body:{previousRevision:Number(value),revision:current.revision}});location.reload();}
+  try{
+   await api('/api/workspace-state/rollback',{method:'POST',body:{previousRevision:Number(value),revision:current.revision}});
+   try{storage?.setItem(RESTORE_NOTE,JSON.stringify({replaced:current.revision,at:Date.now()}));}catch{}
+   reload();
+  }
   catch(error){dialog.querySelector('[data-history-status]').textContent=error.message;}
  });
  // Pictures load after the list shows, a few at a time.
@@ -74,6 +104,26 @@ export async function openWorkspaceHistory({api,persist}){
  await Promise.all([next(),next(),next()]);
  return dialog;
 }
+
+/** Once a window has loaded after a restore, offer 復原 for a minute (undoToast): it restores the version the restore
+ * replaced, which the store kept (store.py), and reloads. The note is read and removed at once; one older than
+ * RESTORE_NOTE_MS, or none, shows nothing. Answers whether it offered. */
+export function offerRestoreUndo({api,storage,undoToast,label,html,notice=()=>{},reload=()=>location.reload()}){
+ let note=null;
+ try{const raw=storage?.getItem(RESTORE_NOTE);storage?.removeItem(RESTORE_NOTE);note=raw?JSON.parse(raw):null;}catch{note=null;}
+ if(!note||!Number.isInteger(note.replaced)||!Number.isFinite(note.at)||Date.now()-note.at>RESTORE_NOTE_MS||note.at>Date.now()+1000)return false;
+ undoToast({text:label('Restored an earlier version of this workspace.'),onUndo:async()=>{
+  try{
+   const {current}=await api('/api/workspace-state/revisions');
+   await api('/api/workspace-state/rollback',{method:'POST',body:{previousRevision:note.replaced,revision:current.revision}});
+   reload();
+  }catch(error){notice(error?.message||String(error));}
+ }},{label,html});
+ return true;
+}
+
+/** A window that couldn't load its workspace drops the note with no card; the replaced version stays in the history. */
+export function dropRestoreUndo(storage){try{storage?.removeItem(RESTORE_NOTE);}catch{}}
 
 /** Takes a picture of the window area once saves have been quiet for a moment, and files it with that version. */
 // Agent views draw inside sandboxed frames that a page capture can't see, so the history picture showed every view as an

@@ -16,7 +16,9 @@
 #local-analyst .la-help{padding:6px 9px;background:var(--panel);border-left:2px solid var(--accent);margin:6px 0;max-width:860px}
 #local-analyst .la-settings{border-block:1px solid var(--line);padding:6px 0;margin-bottom:6px;display:flex;flex-direction:column;gap:6px}
 #local-analyst .la-row{display:flex;gap:6px;flex-wrap:wrap}#local-analyst .la-field{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--muted);flex:1;min-width:120px}
-#local-analyst .la-field select,#local-analyst .la-field input{color:var(--ink);font-size:13px}
+/* What is typed reads as text, in the ink's colour, and an example as a fainter hint. */
+#local-analyst .la-field select,#local-analyst .la-field input,#local-analyst .la-field textarea{color:var(--ink);font-size:13px}
+#local-analyst ::placeholder{color:var(--muted);opacity:.75}
 #local-analyst .la-table{border:1px solid var(--line);border-radius:4px;background:var(--panel);max-height:420px;overflow:auto}
 #local-analyst .la-tr{display:grid;grid-template-columns:150px 100px minmax(110px,180px) 52px minmax(0,1fr);gap:8px;align-items:baseline;width:100%;
   border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;text-align:left;padding:5px 8px}
@@ -57,7 +59,7 @@
 /* Named lists: one row each, an editor below a list being edited (static entries, or URL sources and their columns). */
 #local-analyst .la-list-list{display:flex;flex-direction:column;gap:4px}#local-analyst .la-list{display:flex;flex-direction:column;gap:3px}
 #local-analyst .la-editor{display:flex;flex-direction:column;gap:4px;padding:4px 0 6px 14px;border-left:2px solid var(--line)}
-#local-analyst .la-editor textarea{font:12px/1.4 ui-monospace,Menlo,monospace;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:4px 7px;max-width:640px}
+#local-analyst .la-editor textarea{font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:4px 7px;max-width:640px}
 #local-analyst .la-rule .la-address{flex:3 1 260px;max-width:none}#local-analyst .la-rule .la-narrow{flex:0 0 72px}
 #local-analyst .la-entries{max-width:640px;min-width:0}
 #local-analyst .la-hint{color:var(--muted);font-size:12px;margin:0}#local-analyst .la-lists{display:flex;gap:6px;flex-wrap:wrap}

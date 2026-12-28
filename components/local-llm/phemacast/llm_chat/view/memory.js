@@ -1,7 +1,8 @@
 /* Local Chat's Memory page (記憶; release 0.3 #5, Alvin, 2026-12-22, "Approve the note",
    docs/plans/release-0.3-5-memory.md): what the person told Local Chat about themselves, kept for them alone on the
    computer that serves it. A list beside the chosen fact (phemacast's list-detail kit): filter, sort, New memory as a row
-   of the list with its form in the detail, edit, Undo for a learned one, and delete after a confirm. Above the list, the
+   of the list with its form in the detail, edit, and Undo learning for a learned one and delete, each after a confirm
+   (#1160: Undo here took a fact away at once, where Delete asked first). Above the list, the
    person's two switches (memory on, shared with AI apps) and Forget everything after a confirm.
    A fact's kind and text are the page's own fields (AGENTS.md, the Local Chat exception): an AI app reaches them through
    `add_memory`, and reads the list through `find_memory` and `open_memory` only while the person shares their memory
@@ -69,20 +70,30 @@ function mount(box,ctx){
    const changed=el('div','lc-field-group');
    changed.append(el('span','lc-label',t('Changed')),el('span',null,when(m.updated)));
    detail.append(about,changed);
-   if(m.replaced)detail.append(el('p','lc-status',t('Undo brings back what it replaced.')));
+   if(m.replaced)detail.append(el('p','lc-status',t('Undo learning brings back what it replaced.')));
   }
   const steps=el('div','lc-steps');
   steps.append(btn('Save','lc-primary',()=>run(()=>pending(stepsOf(steps),detail,()=>save(m,kind,text.value)))));
   if(m.draft)steps.append(btn('Cancel','lc-ghost',()=>{drafting=false;list.update(rows());}));
   else{
-   if(m.origin==='learned')steps.append(btn('Undo','',()=>run(()=>pending(stepsOf(steps),detail,async()=>{
-    await change({action:'undo',id:m.id});note(t('Undone'));}))));
+   // Undo here removes the fact, or brings back what it replaced, for good: it asks first, as Delete does, with its
+   // question after the buttons as Delete's is (#1160).
+   const undoing=m.origin==='learned'&&confirm==='undo:'+m.id;
+   if(m.origin==='learned'&&!undoing)steps.append(btn('Undo learning','',()=>{confirm='undo:'+m.id;list.redraw();}));
    if(confirm===m.id){
     const row=el('div','lc-confirm');
     row.append(el('span',null,t('Delete this memory?')),btn('Delete','lc-danger',()=>run(()=>pending(stepsOf(row),detail,async()=>{
      confirm=null;await change({action:'delete',id:m.id});note(t('Deleted'));}))),btn('Cancel','',()=>{confirm=null;list.redraw();}));
     steps.append(row);
    }else steps.append(btn('Delete','lc-danger',()=>{confirm=m.id;list.redraw();}));
+   if(undoing){
+    const row=el('div','lc-confirm');
+    row.append(el('span',null,t(m.replaced?'Undo what Local Chat learned? What it replaced comes back, and this is not learned again.'
+     :'Undo what Local Chat learned? It is removed, and not learned again.')),
+     btn('Undo learning','lc-danger',()=>run(()=>pending(stepsOf(row),detail,async()=>{
+      confirm=null;await change({action:'undo',id:m.id});note(t('Undone'));}))),btn('Cancel','',()=>{confirm=null;list.redraw();}));
+    steps.append(row);
+   }
   }
   detail.append(steps);
   pane.replaceChildren(detail);

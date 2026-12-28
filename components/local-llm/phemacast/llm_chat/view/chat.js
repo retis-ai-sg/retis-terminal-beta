@@ -54,8 +54,9 @@ const ZH={'Something went wrong.':'發生錯誤。','Local Chat':'本機對話',
  'My instructions':'我的指示','Instructions for all your conversations, such as how to answer.':'給您所有對話的指示，例如回答的方式。',
  'Library':'文件庫','Ask against':'詢問的集合','No library collections yet.':'還沒有文件庫集合。','{0} files':'{0} 個檔案','1 file':'1 個檔案','{0} passages':'{0} 個段落','1 passage':'1 個段落',
  'Attach':'附加文件','Remove':'移除','Remove {0}?':'要移除 {0} 嗎？','Reading…':'讀取中…','Read whole only':'僅能整份讀取',
- 'Sending {0} · part {1} of {2}':'傳送 {0} · 第 {1}/{2} 部分','Reading the documents… {0} s':'讀取文件中… {0} 秒','Attached {0}.':'已附加 {0}。',
- 'Thinking':'思考過程','Sources: {0}':'來源：{0}','Not read: {0}':'未讀取：{0}','p. {0}':'第 {0} 頁',
+ 'Sending {0} · part {1} of {2}':'傳送 {0} · 第 {1}/{2} 部分','Reading the documents… {0} s':'讀取文件中… {0} 秒',
+ 'Reading the pictures… {0} s':'讀取圖片中… {0} 秒','Attached {0}.':'已附加 {0}。',
+ 'Thinking':'思考過程','Sources: {0}':'來源：{0}','Attached documents: {0}':'附上的文件：{0}','Not read: {0}':'未讀取：{0}','p. {0}':'第 {0} 頁',
  '{0} tokens':'{0} 個詞元','≈{0} tokens':'約 {0} 個詞元','{0} tokens/s':'每秒 {0} 個詞元','first token {0} s':'首個詞元 {0} 秒','{0} s':'{0} 秒',
  'Context {0} of {1} tokens':'上下文 {0} / {1} 詞元','older messages no longer fit':'較早的訊息已放不下','documents whole':'文件整份',
  'document passages':'文件段落','Previous version':'上一版','Next version':'下一版','Saved':'已儲存',
@@ -122,7 +123,13 @@ const ZH={'Something went wrong.':'發生錯誤。','Local Chat':'本機對話',
  'The person does not share their memory with AI apps.':'使用者未將記憶分享給 AI 應用程式。',
  'Remembered:':'已記住：','updated':'已更新','Not now':'暫時不要',
  'Local Chat can remember what you tell it about yourself, such as what you hold and the risk you accept, on this computer and for you alone.':'本機對話可以記住您提到的自身資訊，例如持有的資產與可接受的風險，只為您保存在這台電腦。',
- 'Learning from your question… {0} s':'正在從您的問題學習… {0} 秒',
+ // Release 0.3.1: what memory kept nothing of, and why (#1157, #1158); its seconds while it sorts (#1159); Undo on the
+ // Memory tab asks first (#1160).
+ 'Sorting memory… {0} s':'正在整理記憶… {0} 秒','Not remembered: {0}':'未記住：{0}',
+ 'It is about someone else, not you. Add it on the Memory tab to keep it.':'這是關於別人的事，不是您的。要保存，請在「記憶」分頁新增。',
+ 'Undo learning':'撤銷記住','Undo learning brings back what it replaced.':'撤銷記住會還原它取代的內容。',
+ 'Undo what Local Chat learned? It is removed, and not learned again.':'要撤銷本機對話自動記住的這一項嗎？它會被移除，之後也不會再自動記住。',
+ 'Undo what Local Chat learned? What it replaced comes back, and this is not learned again.':'要撤銷本機對話自動記住的這一項嗎？會還原它取代的內容，之後也不會再自動記住這一項。',
  // Release 0.3 #10: import from another app (import.js).
  'Import from another app':'從其他應用程式匯入','Back to memory':'返回記憶','All files':'所有檔案','Files found':'找到的檔案','Search files':'搜尋檔案',
  'File':'檔案','App':'應用程式','Shared skills':'共用技能','Skill':'技能','Instructions':'指示','Project memories':'專案記憶','Long note':'長篇備註',
@@ -406,7 +413,10 @@ function run(fn,raise=false){return Promise.resolve().then(async()=>{note('');tr
 const bar=el('header','lc-bar'),title=el('h2','lc-title'),tabs=el('nav','lc-tabs');
 const chatTab=btn('Chat','',()=>setTab('chat')),memoryTab=btn('Memory','',()=>setTab('memory')),adminTab=btn('Admin','',()=>setTab('admin'));adminTab.hidden=true;
 const picker=el('div','lc-picker'),pickerButton=btn('','lc-picker-button',()=>toggleMenu()),menu=el('div','lc-menu');
-menu.hidden=true;picker.append(pickerButton,menu);
+// With no model server, Refresh beside the button reads the servers again (#1095): no need to reload the page.
+const modelsRefresh=btn('Refresh','lc-ghost lc-models-refresh',()=>run(async()=>{
+ modelsRefresh.disabled=true;try{await loadModels(true);}finally{modelsRefresh.disabled=false;}}));
+menu.hidden=true;modelsRefresh.hidden=true;picker.append(pickerButton,modelsRefresh,menu);
 const newButton=btn('New conversation','',()=>newConversation()),helpButton=btn('How to Use','lc-ghost',()=>{state.help=!state.help;drawHelp();});
 const mineButton=btn('My instructions','lc-ghost',()=>run(()=>toggleMine()));
 const status=el('p','lc-status'),help=el('section','lc-help'),mineBox=el('section','lc-help');status.setAttribute('role','status');mineBox.hidden=true;
@@ -417,7 +427,7 @@ root.replaceChildren(bar,status,help,mineBox,chatBox,memoryBox,adminBox);
 const note=(text,error=false)=>{status.textContent=text?String(text):'';status.className='lc-status'+(error?' lc-error':'');};
 function drawBar(){
  title.textContent=t('Local Chat');chatTab.textContent=t('Chat');memoryTab.textContent=t('Memory');adminTab.textContent=t('Admin');
- newButton.textContent=t('New conversation');helpButton.textContent=t('How to Use');mineButton.textContent=t('My instructions');
+ newButton.textContent=t('New conversation');helpButton.textContent=t('How to Use');mineButton.textContent=t('My instructions');modelsRefresh.textContent=t('Refresh');
  chatTab.className=state.tab==='chat'?'lc-on':'';memoryTab.className=state.tab==='memory'?'lc-on':'';adminTab.className=state.tab==='admin'?'lc-on':'';
  picker.hidden=state.tab!=='chat';newButton.hidden=state.tab!=='chat';mineButton.hidden=state.tab!=='chat';
  drawPicker();
@@ -465,6 +475,7 @@ function drawPicker(){
  pickerButton.textContent=(model||(servers().length?t('Choose a model'):t('No model')))+' ▾';
  pickerButton.title=model?(state.models.computer+' · '+(serverOf(model)?.name||'')):'';
  pickerButton.disabled=!servers().length;
+ modelsRefresh.hidden=!!servers().length;
 }
 function drawMenu(){
  menu.hidden=!state.menu;
@@ -477,6 +488,15 @@ function drawMenu(){
  }
  menu.replaceChildren(...parts);
 }
+// Escape closes the menu and gives the button back its focus; so does a press anywhere else on the page, without the
+// focus (#1058).
+function closeMenu(focus=false){
+ if(!state.menu)return;
+ state.menu=false;drawMenu();
+ if(focus)try{pickerButton.focus();}catch{}
+}
+root.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.menu)closeMenu(true);});
+root.addEventListener('pointerdown',event=>{if(state.menu&&event.target&&!picker.contains(event.target))closeMenu();});
 function toggleMenu(){
  state.menu=!state.menu;drawMenu();
  if(!state.menu)return;
@@ -497,12 +517,29 @@ function choose(model){
  if(changed&&thread&&!thread.conversation&&thread.messages.querySelector('.lc-empty'))thread.messages.replaceChildren(el('p','lc-empty',emptyLine(model)));
  return {model,server:serverOf(model)?.name||'',computer:state.models.computer};
 }
-async function loadModels(refresh=false){
+async function loadModels(refresh=false,quiet=false){
+ const had=servers().length;
  state.models=await call('llm_chat_models',refresh?{refresh:true}:{});
  if(typeof state.models.log==='boolean'){state.log=state.models.log;drawLogged();}
  if(!state.model||!offered(state.model))state.model=state.models.default?.model||servers()[0]?.models[0]||'';
  drawPicker();drawControls();
- if(!servers().length)note(say(state.models.reasons?.[zh()?'zh-Hant':'en']||state.models.reason||''),true);
+ if(!servers().length){if(!quiet)note(say(state.models.reasons?.[zh()?'zh-Hant':'en']||state.models.reason||''),true);}
+ else if(!had){
+  // Found since: the reason there was none goes, and a new conversation's opening line names the model.
+  note('');
+  if(thread&&!thread.conversation&&thread.messages.querySelector('.lc-empty'))thread.messages.replaceChildren(el('p','lc-empty',emptyLine(state.model)));
+ }
+ watchModels();
+}
+// While no model server is found, the servers are read again every MODELS_AGAIN ms, so one started after the page
+// opened shows by itself (#1095).
+const MODELS_AGAIN=10000;
+let modelsTimer=null;
+function watchModels(){
+ clearTimeout(modelsTimer);modelsTimer=null;
+ if(disposed||servers().length)return;
+ // Not through run(): it would clear the page's note each time.
+ modelsTimer=setTimeout(()=>{modelsTimer=null;if(!disposed)loadModels(true,true).catch(()=>watchModels());},MODELS_AGAIN);
 }
 
 // ---- the conversations: a list beside the chosen one, the pinned ones first --------------------------------------------
@@ -587,7 +624,7 @@ function openThread(c,pane){
   if(thread?.key!==key)return;
   showConversation(got,true);
  }).catch(error=>{line.stop();if(thread?.key===key)messages.replaceChildren(el('p','lc-note lc-error',said(error)));});
- return ()=>{if(thread?.key===key){clearTimeout(thread.learnTimer);thread=null;}};
+ return ()=>{if(thread?.key===key){clearTimeout(thread.learnTimer);stopAllSorting();thread=null;}};
 }
 // Local LLM's answer for the open conversation: its messages along the versions shown, its documents and its context.
 function showConversation(got,first=false){
@@ -599,11 +636,12 @@ function showConversation(got,first=false){
  if(typeof got.log==='boolean'){state.log=got.log;drawLogged();}
  // list-detail: none, the chosen conversation's messages in the order they were written
  // What a question taught memory shows under its answer (or under the question, while it has none).
- thread.marks=new Map();
+ thread.marks=new Map();stopAllSorting();
  thread.messages.replaceChildren(...got.messages.map((message,i)=>{
   const node=bubble(message),before=got.messages[i-1],after=got.messages[i+1];
   const question=message.role==='assistant'&&before?.role==='user'?before:message.role==='user'&&after?.role!=='assistant'?message:null;
-  if(question){const holder=el('div','lc-remembered');node.append(holder);thread.marks.set(question.id,holder);drawMarks(holder,question.remembered||[]);}
+  if(question){const holder=el('div','lc-remembered');node.append(holder);thread.marks.set(question.id,holder);
+   drawMarks(holder,question.remembered||[],question.unkept||[],got.sorting?.[question.id]);}
   return node;
  }));
  clearTimeout(thread.learnTimer);
@@ -763,7 +801,10 @@ function versions(message){
 function thought(text,label){const box=el('details','lc-think'),summary=el('summary',null,label),body=el('div','lc-think-text',text);box.append(summary,body);return box;}
 function sourcesOf(value){
  const out=[];
- const sources=value?.sources||[],unread=value?.unread||[];
+ const all=value?.sources||[],unread=value?.unread||[];
+ // Attached documents the answer cites none of are named as attached, not as its sources (#1059).
+ const listed=all.filter(s=>s.listed),sources=all.filter(s=>!s.listed);
+ if(listed.length)out.push(el('p','lc-sources',f('Attached documents: {0}',listed.map(s=>s.name).join(' · '))));
  if(sources.length){
   // A story's or a web result's name opens its address, through the Terminal as any link here.
   const line=el('p','lc-sources'),words=text=>document.createTextNode(text);
@@ -854,20 +895,31 @@ async function switchMemory(change){
  memory?.took(await call('llm_chat_memory',{action:'switch',...change}));
 }
 const kindOf=id=>{const k=(state.memory?.kinds||[]).find(k=>k.id===id);return k?(zh()?k.names['zh-Hant']:k.names.en)||id:id;};
-function drawMarks(holder,facts){
- holder.hidden=!facts.length;
- if(!facts.length)return holder.replaceChildren();
- holder.replaceChildren(el('span','lc-label',t('Remembered:')),...facts.map(fact=>{
+// Why memory kept nothing of a question, as Local LLM names it (#1157, #1158). The secret's words are Local LLM's own
+// (SAID_ZH), so they are said with `say`.
+const UNKEPT={secret:'Memory never keeps passwords, keys, or card, account or ID numbers.',
+ others:'It is about someone else, not you. Add it on the Memory tab to keep it.'};
+// Each question's "Sorting memory… N s" line while its memory is sorted (#1159), stopped before its holder is drawn
+// again or leaves the page: a line left counting off the page would touch a node the surface forgot.
+const sortLines=new Map();
+function stopSorting(holder){const line=sortLines.get(holder);if(line){line.stop();sortLines.delete(holder);}}
+function stopAllSorting(){for(const line of sortLines.values())line.stop();sortLines.clear();}
+function drawMarks(holder,facts,unkept=[],seconds=null){
+ stopSorting(holder);
+ const reasons=unkept.filter(reason=>UNKEPT[reason]),sorting=Number.isFinite(seconds);
+ holder.hidden=!facts.length&&!reasons.length&&!sorting;
+ holder.replaceChildren(...(facts.length?[el('span','lc-label',t('Remembered:'))]:[]),...facts.map(fact=>{
   const item=el('span','lc-mark');
   item.append(el('span',null,kindOf(fact.kind)+' · '+fact.text+(fact.replaced?' ('+t('updated')+')':'')),
    btn('Undo','lc-ghost',()=>run(async()=>{
     for(const b of holder.querySelectorAll('button'))b.disabled=true;
     try{memory?.took(await call('llm_chat_memory',{action:'undo',id:fact.id}));}
     finally{for(const b of holder.querySelectorAll('button'))b.disabled=false;}
-    drawMarks(holder,facts.filter(other=>other!==fact));note(t('Undone'));
+    drawMarks(holder,facts.filter(other=>other!==fact),reasons);note(t('Undone'));
    })));
   return item;
- }));
+ }),...reasons.map(reason=>el('p','lc-note',f('Not remembered: {0}',say(UNKEPT[reason])))));
+ if(sorting)sortLines.set(holder,kit.waitingLine(holder,t('Sorting memory… {0} s'),locale,Date.now()-Math.max(0,seconds)*1000));
 }
 // While a question of the open conversation still waits to teach memory, what it taught is read again every 2 seconds
 // (for 15 minutes at most: Local LLM drops a question that waited longer).
@@ -876,7 +928,7 @@ function watchLearning(own,tries){
  if(disposed||thread!==own||tries>450)return;
  own.learnTimer=setTimeout(()=>call('llm_chat_memory',{action:'learned',conversation:own.conversation}).then(got=>{
   if(thread!==own)return;
-  for(const [question,holder] of own.marks)drawMarks(holder,got.remembered?.[question]||[]);
+  for(const [question,holder] of own.marks)drawMarks(holder,got.remembered?.[question]||[],got.unkept?.[question]||[],got.sorting?.[question]);
   if(got.learning)watchLearning(own,tries+1);else memory?.load().catch(()=>{});
  },()=>watchLearning(own,tries+5)),2000);
 }
@@ -1133,7 +1185,8 @@ async function startAsking(parameters,own,box='',pictures=[]){
   if(got.run)followStarted(got);
  }
  const sent=requestKey().slice(0,64);
- try{return await call('llm_chat_start',{...parameters,sent});}
+ // The page's language goes with each question, so the answer is in it (L3, release 0.3.1 item 17).
+ try{return await call('llm_chat_start',{...parameters,sent,language:locale});}
  catch(error){
   const lost={sent,key,what,box,pictures};unsure.set(key,lost);findOut(lost);
   throw error;
@@ -1281,7 +1334,8 @@ function runLine(r){
   :r.state==='writing'?(r.pending?.kind==='ok'?f('Waiting for your OK… {0} s',seconds):r.pending?.kind==='terminal'?f('Reading your Terminal… {0} s',seconds)
    :r.pending?.kind==='terminal-ok'?f('Waiting for your OK in the Terminal… {0} s',seconds)
    :r.reading?f('Reading the documents… {0} s',seconds):r.steps?.some(s=>s.state==='running')?f('Using tools… {0} s',seconds)
-   :r.thinking&&!r.text?f('Thinking… {0} s',seconds):f('Writing… {0} s',seconds))
+   :r.thinking&&!r.text?f('Thinking… {0} s',seconds):r.pictures&&!r.text?f('Reading the pictures… {0} s',seconds)
+   :f('Writing… {0} s',seconds))
   :r.state==='done'?'':say(r.note||'')||t(r.state==='stopped'?'Stopped':r.state);
 }
 function tick(r){
@@ -1302,7 +1356,7 @@ function poll(r){
    if(got.state==='gone'){r.state='gone';finished(r);return;}
    const before=r.state;
    r.text+=got.text||'';r.length=got.length??r.length;r.state=got.state;r.ahead=got.ahead;r.seconds=got.seconds;noteSeconds(r,got.seconds);r.thinking=!!got.thinking;r.note=got.note||'';
-   r.reading=!!got.reading;r.thought+=got.thought||'';r.thoughtLength=got.thought_length??r.thoughtLength;
+   r.reading=!!got.reading;r.pictures=!!got.pictures;r.thought+=got.thought||'';r.thoughtLength=got.thought_length??r.thoughtLength;
    if(got.stats)r.stats=got.stats;if(got.sources)r.sources=got.sources;
    if(got.steps)r.steps=got.steps;if(got.version!=null)r.version=got.version;r.pending=got.pending||null;
    // A call for the Terminal waits for this page, which carries it there once.
@@ -1337,7 +1391,9 @@ const admin=globalThis.phemacastLocalChatAdmin?.mount(adminBox,{kit,t,say,count,
  // The log switched on the admin page: the chat page's notice follows at once (F3).
  logChanged:on=>{state.log=!!on;drawLogged();},
  // A preset changed on the admin page: the chat page reads them again when it next needs them.
- presetsChanged:()=>{state.presets=null;},libraryChanged:()=>{state.library=null;}});
+ presetsChanged:()=>{state.presets=null;},libraryChanged:()=>{state.library=null;},
+ // Manage's model list read again, or what it offers changed: the picker reads it too (#1095).
+ modelsChanged:()=>run(()=>loadModels())});
 // ---- the Memory page: the person's own (memory.js) --------------------------------------------------------------------
 const memory=globalThis.phemacastLocalChatMemory?.mount(memoryBox,{kit,t,say,el,btn,call,run,note,when,bridge,locale:()=>locale,
  show:()=>setTab('memory'),instructions:text=>{if(mineInput)mineInput.value=text;},changed:info=>{state.memory=info;drawAsking();}});
@@ -1473,5 +1529,5 @@ try{Promise.resolve(bridge.kept?.read?.('local-chat.model')).then(answer=>{const
  if(typeof value==='string'&&value&&!state.model)state.model=value;drawPicker();}).catch(()=>{});}catch{}
 setTab('chat');drawHelp();
 run(async()=>{await loadModels();await loadConversations();await checkAdmin();await memory?.load();});
-globalThis.disposeLocalChat=()=>{disposed=true;for(const r of runs.values()){clearTimeout(r.timer);clearTimeout(r.tick);}if(thread)clearTimeout(thread.filesTimer);list.dispose();admin?.dispose();memory?.dispose();};
+globalThis.disposeLocalChat=()=>{disposed=true;stopAllSorting();clearTimeout(modelsTimer);for(const r of runs.values()){clearTimeout(r.timer);clearTimeout(r.tick);}if(thread)clearTimeout(thread.filesTimer);list.dispose();admin?.dispose();memory?.dispose();};
 })();

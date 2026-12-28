@@ -7,25 +7,48 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
 import tarfile
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import IO, Callable, Sequence
 
 from prompits.components.parts_list import Artifact, Component
+from prompits.components.platforms import current_platform
 from prompits.components.state import Layout, State
 
 CHUNK = 256 * 1024
 
 Opener = Callable[[str], IO[bytes]]
 Progress = Callable[[int, int], None]
+# Which step an install is on, for the page that shows it: download, unpack (a downloaded package), copy (one the host app
+# ships), libraries (its Python libraries, the long one) and place.
+Step = Callable[[str], None]
 Libraries = Callable[..., None]  # (folder) or (folder, previous=<installed version folder>)
 LOCK = "requirements.lock"
 INDEX = "https://pypi.org/simple"
+# A package may also carry locks for one platform, which only that platform reads (an Intel Mac's: release 0.3.1, D4,
+# Alvin, 2026-12-25: "A: as the app"). `requirements-<platform>.lock` holds pins that take the place of requirements.lock's
+# pins of the same libraries there (cryptography 48.0.1, the last with an Intel Mac wheel). `requirements-<platform>-
+# source.lock` holds libraries whose compiled modules only speed up their own Python source and have no wheel for that
+# platform (zeroconf): they install from the wheel of SOURCE_WHEELS[platform], by hash, and keep their Python source
+# alone. Both come from the package index as wheels only, as the Mac app installs them (scripts/build_desktop_app.py,
+# MAC_OVERRIDES and MAC_PURE_PYTHON).
+SOURCE_WHEELS = {"macos-x86_64": "macosx_11_0_arm64"}
+COMPILED = (".so", ".pyd")
+
+
+def platform_lock(platform: str) -> str:
+    return f"requirements-{platform}.lock"
+
+
+def source_lock(platform: str) -> str:
+    return f"requirements-{platform}-source.lock"
 # Windows: the manager may run without a console; its pip and interpreter checks must not open a console window.
 NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
@@ -151,7 +174,85 @@ def python_tag(python: str) -> str:
     return (getattr(result, "stdout", "") or "").strip() if getattr(result, "returncode", 1) == 0 else ""
 
 
-def pip_libraries(python: str, *, index_url: str = INDEX, pip: Sequence[str] | None = None) -> Libraries:
+def _normalized(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _pins(text: str) -> dict[str, list[str]]:
+    """Each requirement of a hashed lock's text with its continuation lines, by normalized name."""
+    blocks: dict[str, list[str]] = {}
+    current = None
+    for line in text.splitlines():
+        match = re.match(r"^([A-Za-z0-9_.-]+)==", line)
+        if match:
+            current = _normalized(match.group(1))
+            blocks[current] = [line]
+        elif current and line.startswith((" ", "\t")):
+            blocks[current].append(line)
+        else:
+            current = None
+    return blocks
+
+
+def _platform_locks(folder: Path, platform: str) -> tuple[Path | None, Path | None]:
+    """This platform's own lock and source lock in a package folder, each None when the package has none."""
+    own, source = folder / platform_lock(platform), folder / source_lock(platform)
+    return (own if own.is_file() else None,
+            source if source.is_file() and platform in SOURCE_WHEELS else None)
+
+
+def libraries_digest(folder: Path, platform: str) -> str:
+    """What a version's `lib/` was installed from on `platform`: its lock's SHA-256, or, where the package carries locks
+    for that platform, the SHA-256 of all three."""
+    lock = (Path(folder) / LOCK).read_bytes()
+    own, source = _platform_locks(Path(folder), platform)
+    if own is None and source is None:
+        return hashlib.sha256(lock).hexdigest()
+    digest = hashlib.sha256(lock)
+    for path in (own, source):
+        digest.update(b"\n" + (path.read_bytes() if path else b""))
+    return digest.hexdigest()
+
+
+def platform_requirements(folder: Path, platform: str, scratch: Path) -> tuple[Path, Path | None]:
+    """(the lock pip installs on `platform`, the source lock or None): requirements.lock with this platform's own pins in
+    place of its pins of the same libraries, and without the libraries the source lock installs."""
+    folder = Path(folder)
+    own, source = _platform_locks(folder, platform)
+    if own is None and source is None:
+        return folder / LOCK, None
+    replaced = {*(_pins(own.read_text(encoding="utf-8")) if own else {}),
+                *(_pins(source.read_text(encoding="utf-8")) if source else {})}
+    blocks = [block for name, block in _pins((folder / LOCK).read_text(encoding="utf-8")).items() if name not in replaced]
+    blocks += list((_pins(own.read_text(encoding="utf-8")) if own else {}).values())
+    # Each requirement ends at its last hash line, so none runs on into the next.
+    lines = [line for block in blocks for line in [*block[:-1], block[-1].rstrip(" \\")]]
+    wanted = Path(scratch) / LOCK
+    wanted.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return wanted, source
+
+
+def keep_python_source(lib: Path, source: Path):
+    """Remove the compiled modules of the libraries `source` pins from `lib/`, each beside the Python file it was built
+    from; one with no Python source to fall back on stops the install."""
+    names = set(_pins(source.read_text(encoding="utf-8")))
+    for record in sorted(Path(lib).glob("*.dist-info/RECORD")):
+        if _normalized(record.parent.name[:-len(".dist-info")].rsplit("-", 1)[0]) not in names:
+            continue
+        for row in record.read_text(encoding="utf-8").splitlines():
+            entry = row.split(",", 1)[0]
+            if not entry.endswith(COMPILED) or ".." in PurePosixPath(entry).parts:
+                continue
+            module = Path(lib).joinpath(*PurePosixPath(entry).parts)
+            if not module.is_file():
+                continue
+            if not module.with_name(module.name.split(".")[0] + ".py").is_file():
+                raise InstallError(f"{entry} has no Python source to fall back on")
+            module.unlink()
+
+
+def pip_libraries(python: str, *, index_url: str = INDEX, pip: Sequence[str] | None = None,
+                  platform: str | None = None) -> Libraries:
     """Install a package's `requirements.lock` (every pin hashed, no other packages) into its own `lib/` folder.
 
     The libraries come from the package index as wheels only (nothing is built here, so no compiler and no unhashed
@@ -159,42 +260,58 @@ def pip_libraries(python: str, *, index_url: str = INDEX, pip: Sequence[str] | N
     signed parts list fixed, or inside the host app. Each component keeps its own `lib/`.
 
     `pip` is how to run pip (default `<python> -m pip`); a host app may keep pip outside its Python's import path.
-    On an update, `previous` is the installed version's folder: when its lock is the same and its `lib/` was
+    `platform` is the platform `python` runs on (default this process's, since the manager runs every component on its
+    own interpreter); a package's locks for that platform are read there alone (platform_lock, source_lock).
+    On an update, `previous` is the installed version's folder: when its locks are the same and its `lib/` was
     installed for the same interpreter, that `lib/` is copied instead of downloaded again.
     """
     command = list(pip) if pip else [python, "-m", "pip"]
+    where = platform or current_platform()
+
+    def run_pip(*arguments: str):
+        result = subprocess.run([*command, "--isolated", "install", "--no-input", "--disable-pip-version-check",
+                                 "--require-hashes", "--no-deps", "--only-binary=:all:", "--index-url", index_url,
+                                 *arguments], capture_output=True, text=True, **NO_WINDOW)
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip().splitlines()[-1:] or ["pip failed"]
+            raise InstallError("could not install the package's libraries: " + detail[0][:300])
 
     def install(folder: Path, previous: Path | None = None):
         lock = folder / LOCK
         if not lock.is_file():
             return
-        if previous is not None and _same_libraries(lock, previous, python_tag(python)):
+        if previous is not None and _same_libraries(folder, previous, python_tag(python), where):
             shutil.copytree(previous / "lib", folder / "lib", symlinks=True)
             return
-        result = subprocess.run([*command, "--isolated", "install", "--no-input", "--disable-pip-version-check",
-                                 "--require-hashes", "--no-deps", "--only-binary=:all:", "--index-url", index_url,
-                                 "--target", str(folder / "lib"), "-r", str(lock)], capture_output=True, text=True, **NO_WINDOW)
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout or "").strip().splitlines()[-1:] or ["pip failed"]
-            raise InstallError("could not install the package's libraries: " + detail[0][:300])
+        with tempfile.TemporaryDirectory() as scratch:
+            wanted, source = platform_requirements(folder, where, Path(scratch))
+            run_pip("--target", str(folder / "lib"), "-r", str(wanted))
+            if source is not None:
+                version = python_tag(python).split(" ", 1)[0].rpartition("-")[2]
+                if not version.isdigit() or len(version) < 2:
+                    raise InstallError(f"{python} did not say its interpreter tag")
+                run_pip("--upgrade", "--platform", SOURCE_WHEELS[where], "--python-version", f"{version[0]}.{version[1:]}",
+                        "--implementation", "cp", "--abi", f"cp{version}", "--target", str(folder / "lib"), "-r", str(source))
+                keep_python_source(folder / "lib", source)
         tag = python_tag(python)
         if tag and (folder / "lib").is_dir():
-            (folder / "lib" / MARKER).write_text(tag + "\n" + hashlib.sha256(lock.read_bytes()).hexdigest() + "\n", encoding="utf-8", newline="\n")
+            (folder / "lib" / MARKER).write_text(tag + "\n" + libraries_digest(folder, where) + "\n", encoding="utf-8", newline="\n")
     return install
 
 
 MARKER = ".installed-for"
 
 
-def _same_libraries(lock: Path, previous: Path, tag: str) -> bool:
+def _same_libraries(folder: Path, previous: Path, tag: str, platform: str) -> bool:
     if not tag:
         return False
     marker = previous / "lib" / MARKER
     if not marker.is_file() or not (previous / LOCK).is_file():
         return False
-    if (previous / LOCK).read_bytes() != lock.read_bytes():
+    digest = libraries_digest(folder, platform)
+    if libraries_digest(previous, platform) != digest:
         return False
-    return marker.read_text(encoding="utf-8").splitlines()[:2] == [tag, hashlib.sha256(lock.read_bytes()).hexdigest()]
+    return marker.read_text(encoding="utf-8").splitlines()[:2] == [tag, digest]
 
 
 def library_tag(lib: Path) -> str:
@@ -285,11 +402,12 @@ class Installer:
         self.libraries = libraries
 
     def install(self, component: Component, platform: str, *, progress: Progress | None = None,
-                folder: Path | None = None) -> Path:
+                folder: Path | None = None, step: Step | None = None) -> Path:
         """Put `component.version` beside the installed versions. The current version is not changed.
 
         `folder` is a component the host app ships: its files are copied instead of downloaded (its libraries still
-        install as for a download)."""
+        install as for a download). `step` hears each step as it begins."""
+        step = step or (lambda name: None)
         artifact = None if folder is not None else component.artifact_for(platform)
         if folder is None and artifact is None:
             raise InstallError(f"{component.id} {component.version} has no package for {platform}")
@@ -301,20 +419,25 @@ class Installer:
         if folder is None:
             suffix = ".zip" if artifact.format == "zip" else ".tar.gz"
             archive = self.layout.downloads / f"{component.id}-{component.version}{suffix}"
+            step("download")
             download(artifact, archive, opener=self.opener, progress=progress)
         staging = target.with_name(target.name + ".unpacking")
         shutil.rmtree(staging, ignore_errors=True)
         try:
             if archive is not None:
+                step("unpack")
                 unpack(archive, artifact.format, staging)
             else:
+                step("copy")
                 copy_included(Path(folder), staging)
             if self.libraries:
+                step("libraries")
                 previous = self._current_folder(component.id)
                 if previous is not None:
                     self.libraries(staging, previous=previous)
                 else:
                     self.libraries(staging)
+            step("place")
             os.replace(staging, target)
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)

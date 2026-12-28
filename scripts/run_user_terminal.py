@@ -23,6 +23,23 @@ def write(path,value):
     temporary.write_text(json.dumps(value,indent=2)+'\n', encoding='utf-8', newline='\n');temporary.chmod(0o600);temporary.replace(path)
 
 
+# terminal.log is kept to at most LOG_FILES files of about LOG_LIMIT each (FinMAS #17): a Terminal can run for weeks.
+LOG_LIMIT=64*2**20
+LOG_FILES=3
+
+
+def rotate_log(log,limit=LOG_LIMIT,files=LOG_FILES):
+    """Before a start: a log over `limit` becomes log.1, log.1 log.2 and so on, the oldest dropped. A step that fails
+    (a file another program holds open on Windows) leaves the files as they are, and the Terminal writes on."""
+    try:
+        if log.stat().st_size<=limit:return
+    except OSError:return
+    for number in range(files-1,0,-1):
+        source=log.with_name(f'{log.name}.{number-1}') if number>1 else log
+        try:source.replace(log.with_name(f'{log.name}.{number}'))
+        except OSError:pass
+
+
 def stop_child(process):
     """Reap a child before reporting shutdown or propagating startup errors."""
     if process is None:return
@@ -387,6 +404,9 @@ def main():
     from attas.data_terminal_phemar.local_access import write_secret, ENV as LOCAL_ACCESS_ENV
     access_token=write_secret(host_state/'local-access.json')
     env[LOCAL_ACCESS_ENV]=str(host_state/'local-access.json')
+    # The Terminal's language for the desktop app's tray and update windows (runtime.py remember_language; A3).
+    env['ATTAS_UI_LANGUAGE_FILE']=str(host_state/'ui-language.json')
+    rotate_log(state/'terminal.log')
     with (state/'terminal.log').open('ab') as log:
         process=subprocess.Popen([sys.executable,str(ROOT/'scripts/serve_data_terminal.py'),'--kind','data-terminal','--id',identity['id'],'--port',str(args.port),*(['--web-dir',str(prebuilt_ui(prebuilt))] if prebuilt else [])],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
     record={'pid':process.pid,'id':identity['id'],'url':f'http://127.0.0.1:{args.port}/','plaza':plaza,'transport':'local-only' if local_only else 'direct-https'}

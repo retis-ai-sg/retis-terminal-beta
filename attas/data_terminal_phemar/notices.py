@@ -60,7 +60,18 @@ def keep_days(store, owner):
 
 def shown(row):
     return {**{key: row.get(key) for key in ('id', 'source', 'sourceName', 'title', 'body', 'level', 'at', 'received', 'read')},
+            **({'sourceNames': row['sourceNames']} if row.get('sourceNames') else {}),
             **({'translations': row['translations']} if row.get('translations') else {})}
+
+
+def names_of(value):
+    """A source's names in each language, as this computer's Retis MAS Manager gives them (phema_library.resource_names):
+    {language: name}, each a short line; {} when there are none."""
+    if not isinstance(value, dict):
+        return {}
+    return {code: text.strip() for code, text in list(value.items())[:8]
+            if isinstance(code, str) and len(code) <= 12 and isinstance(text, str) and 1 <= len(text.strip()) <= 80
+            and text.strip().isprintable()}
 
 
 def listing(store, owner, now=None):
@@ -75,14 +86,15 @@ def listing(store, owner, now=None):
     store.delete_ids(owner, KIND, old)
     rows = [shown(row) for row in rows[:MAX_KEPT]]
     sources = {}
-    for row in rows:
-        sources.setdefault(row['source'], row['sourceName'])
+    for row in rows:  # newest first: a source's newest notice names it
+        sources.setdefault(row['source'], (row['sourceName'], row.get('sourceNames')))
     return {'notices': rows, 'unread': sum(1 for row in rows if not row['read']), 'keepDays': days, 'keepChoices': list(KEEP_DAYS),
-            'sources': [{'id': key, 'name': name} for key, name in sources.items()]}
+            'sources': [{'id': key, 'name': name, **({'names': names} if names else {})} for key, (name, names) in sources.items()]}
 
 
-def keep(store, owner, source, source_name, notice, now=None, read=False):
-    """Keep one notice unless it is already kept; True when it is new."""
+def keep(store, owner, source, source_name, notice, now=None, read=False, names=None):
+    """Keep one notice unless it is already kept; True when it is new. `names`: its source's names in each language,
+    where its program's Retis MAS Manager gives them (names_of)."""
     identity = record_id(source, notice['id'])
     try:
         store.get(owner, KIND, identity)
@@ -90,15 +102,18 @@ def keep(store, owner, source, source_name, notice, now=None, read=False):
     except HTTPException as exc:
         if exc.status_code != 404:
             raise
+    names = names_of(names)
     store.put(owner, KIND, identity, {'source': source, 'sourceName': source_name, 'title': notice['title'],
                                       'body': notice.get('body', ''), 'level': notice.get('level', 'info'),
                                       'at': notice['at'], 'received': time.time() if now is None else now, 'read': read,
+                                      **({'sourceNames': names} if names else {}),
                                       **({'translations': notice['translations']} if notice.get('translations') else {})})
     return True
 
 
-async def take(store, owner, key, source, name, call):
-    """Ask one agent for what is new since the cursor it last gave (kept under `key`) and keep it as from `source`.
+async def take(store, owner, key, source, name, call, names=None):
+    """Ask one agent for what is new since the cursor it last gave (kept under `key`) and keep it as from `source`
+    (named `name`, and `names` in each language where they are known).
     Returns how many were new; an agent that doesn't answer, or answers with something else, gives none."""
     try:
         cursor = store.get(owner, CURSORS, key).get('cursor')
@@ -110,14 +125,17 @@ async def take(store, owner, key, source, name, call):
         value = contract.checked(await asyncio.wait_for(call(contract.ask(cursor)), ASK_TIMEOUT))
     except (asyncio.TimeoutError, HTTPException, httpx.HTTPError, ValueError, OSError):
         return 0
-    added = sum(keep(store, owner, source, name[:80], notice) for notice in value['notices'])
+    added = sum(keep(store, owner, source, name[:80], notice, names=names) for notice in value['notices'])
     if value['cursor'] is not None and value['cursor'] != cursor:
         store.put(owner, CURSORS, key, {'cursor': value['cursor']})
     return added
 
 
-async def collect(store, owner, clients):
-    """Ask each program on this computer that offers notices for what is new; keep it. Returns how many were new."""
+async def collect(store, owner, clients, names=None):
+    """Ask each program on this computer that offers notices for what is new; keep it. Returns how many were new.
+    `names`: {resource id: {'names'}} as this computer's Retis MAS Manager names its programs (phema_library
+    resource_names), so a notice's source reads in the window's language."""
+    names = names if isinstance(names, dict) else {}
     if clients is None:
         return 0
     try:
@@ -130,7 +148,8 @@ async def collect(store, owner, clients):
 
     return sum(await asyncio.gather(*(
         take(store, owner, row['id'], 'local:' + row['id'], str(row.get('name') or row['id']),
-             lambda parameters, row=row: clients.call(row['id'], contract.OPERATION, parameters)) for row in offering)))
+             lambda parameters, row=row: clients.call(row['id'], contract.OPERATION, parameters),
+             (names.get(row['id']) or {}).get('names')) for row in offering)))
 
 
 async def collect_site(store, owner, network, token):
@@ -322,7 +341,8 @@ def install_notice_routes(app, principal, store, network):
         site = late.pop(account, None)
         if site is None and token and network is not None:
             site = asyncio.ensure_future(collect_site(store, account, network, token))
-        added = await collect(store, account, getattr(network, 'local_clients', None))
+        from .phema_library import program_names
+        added = await collect(store, account, getattr(network, 'local_clients', None), await program_names(network, token))
         if site is not None:
             done, _ = await asyncio.wait({site}, timeout=SITE_WAIT)
             if not done:

@@ -41,7 +41,7 @@ Across the top of the chart (on a narrow chart, some of these are under **More**
 - **📅 Events:** marks ex-dividend dates, EPS and monthly revenue on the price panel.
 - **± Position:** plan a trade with **Side** (Long or Short), **Entry**, **Stop**, **Target** and **Quantity**. It draws risk and reward. Nothing places an order.
 - **⏰ Alert:** set a price alert that [Local Alerts & Briefings](local-components.md#local-alerts--briefings) on your computer watches.
-- **★ Indicator sets:** save the chart's indicators as a set under a name, and use it on another chart. Sets are kept in Local AssetStorage on your computer.
+- **🗂 Indicator sets:** save the chart's indicators as a set under a name, and use it on another chart. Sets are kept in Local AssetStorage on your computer.
 
 Drawing tools sit beside the chart: **Trend line**, **Ray**, **Horizontal line**, **Vertical line**, **Parallel channel**, **Rectangle**, **Fibonacci retracement**, **Measure** and **Text**, with colour, line style and width, **Magnet**, **Undo**, **Redo** and **Delete drawing**. A chart holds up to 100 drawings. On a narrow chart they fold behind **✎ Drawing tools**; on a narrower one, buttons such as Compare, Sets and Events fold in with them, behind **⋯ More**.
 

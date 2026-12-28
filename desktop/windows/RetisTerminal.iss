@@ -77,6 +77,19 @@ es.RemoveData=¿Eliminar también sus datos de Retis Terminal (espacios de traba
 es.OpenNow=Abrir Retis Terminal
 fr.RemoveData=Supprimer aussi vos données Retis Terminal (espaces de travail, paramètres et clés API) ?%n%nChoisissez « Non » pour les conserver et les retrouver après une réinstallation.
 fr.OpenNow=Ouvrir Retis Terminal
+; Said before an install closes a running Retis Terminal (A9); Finish is the installer's own button, in its language.
+en.WillClose=Retis Terminal is running. Setup will close it now, with Retis MAS Manager and the programs it runs; if anything is unsaved, Retis Terminal asks you first. It opens again when you click Finish, and your data and sign-in stay.
+en.NotClosed=Setup stopped; Retis Terminal keeps running. Run Setup again when you're ready.
+zh_hant.WillClose=Retis Terminal 正在執行。安裝程式會先關閉它，以及 Retis MAS 管理員和它執行的程式；若有尚未儲存的內容，Retis Terminal 會先詢問您。按「完成」後會再開啟，您的資料和登入都會保留。
+zh_hant.NotClosed=已停止安裝，Retis Terminal 繼續執行。準備好後再執行一次安裝程式。
+zh_hans.WillClose=Retis Terminal 正在运行。安装程序会先关闭它，以及 Retis MAS 管理器和它运行的程序；如有尚未保存的内容，Retis Terminal 会先询问您。点击“完成”后会再打开，您的数据和登录都会保留。
+zh_hans.NotClosed=已停止安装，Retis Terminal 继续运行。准备好后再运行一次安装程序。
+ja.WillClose=Retis Terminal が実行中です。セットアップはこれから Retis Terminal を終了し、Retis MAS Manager とそれが実行しているプログラムも終了します。保存されていない内容がある場合は、Retis Terminal が先に確認します。「完了」をクリックすると再び開き、データとサインイン状態はそのまま残ります。
+ja.NotClosed=セットアップを中止しました。Retis Terminal は引き続き実行されています。準備ができたら、もう一度セットアップを実行してください。
+es.WillClose=Retis Terminal se está ejecutando. El programa de instalación lo cerrará ahora, junto con Retis MAS Manager y los programas que ejecuta; si hay algo sin guardar, Retis Terminal se lo preguntará antes. Se abrirá de nuevo al hacer clic en «Finalizar», y sus datos y su sesión se conservan.
+es.NotClosed=La instalación se detuvo; Retis Terminal sigue ejecutándose. Vuelva a ejecutar el programa de instalación cuando esté listo.
+fr.WillClose=Retis Terminal est en cours d’exécution. Le programme d’installation va le fermer maintenant, ainsi que Retis MAS Manager et les programmes qu’il exécute ; si quelque chose n’est pas enregistré, Retis Terminal vous le demandera d’abord. Il se rouvrira lorsque vous cliquerez sur « Terminer », et vos données et votre connexion sont conservées.
+fr.NotClosed=Installation interrompue ; Retis Terminal continue de fonctionner. Relancez le programme d’installation quand vous serez prêt.
 
 [Messages]
 ; Replaces Inno Setup's own first question, which asks to "completely remove" the app "and all of its components" and
@@ -175,6 +188,15 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  { A running Retis Terminal holds the tray's one-instance lock (RetisTerminal.cs SingleName): say first that it closes,
+    and with it the MAS Manager and its programs, instead of letting them vanish mid-install (A9). Cancel leaves it
+    running; a silent install isn't asked. }
+  if CheckForMutexes('Local\RetisTerminalTray') then
+    if SuppressibleMsgBox(CustomMessage('WillClose'), mbInformation, MB_OKCANCEL, IDOK) = IDCANCEL then
+    begin
+      Result := CustomMessage('NotClosed');
+      Exit;
+    end;
   AskTrayToQuit();
   StopRunning();
   Result := '';
@@ -192,6 +214,10 @@ begin
                    'RetisMASManager');
   if CurUninstallStep = usPostUninstall then
   begin
+    { The MAS Manager's start at login (the Run value). manager-stop removes it, but only when the app's Python runs;
+      by this step nothing of the app is left to add it back (#185). Windows' firewall rules for the app's Python stay:
+      this per-user uninstaller has no administrator rights, and rules for a removed program allow nothing. }
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'RetisMASManager');
     Data := ExpandConstant('{localappdata}\Retis Terminal');
     if DirExists(Data) then
       if SuppressibleMsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then

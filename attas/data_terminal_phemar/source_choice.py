@@ -218,13 +218,20 @@ def schema_rows(directory, refs, overrides):
 
 # Short English words a schema name may hold that are not abbreviations.
 PLAIN_WORDS = frozenset({'a', 'an', 'and', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'per', 'the', 'to'})
+# A last part too general to name its schema alone: the part before it names whose (release 0.3.1, P6, #1053:
+# company.profile.v1 read "Profile", which a Chinese window shows as 個人資料, a person's profile).
+GENERIC = frozenset({'profile'})
 
 
 def label_of(schema_id):
     """A readable name for a schema id such as market.order_book.v1 ("Order book"); a short name reads in capitals,
-    as company.esg.v1 ("ESG") and market.fx-forwards.v1 ("FX forwards") do."""
+    as company.esg.v1 ("ESG") and market.fx-forwards.v1 ("FX forwards") do, and a general last part takes the part before
+    it, as company.profile.v1 ("Company profile") does."""
     parts = [p for p in str(schema_id).split('.') if p and not (p[0] == 'v' and p[1:].isdigit())]
-    words = (parts[-1] if parts else str(schema_id)).replace('_', ' ').replace('-', ' ').split(' ')
+    name = parts[-1] if parts else str(schema_id)
+    if len(parts) > 1 and name.lower() in GENERIC:
+        name = parts[-2] + ' ' + name
+    words = name.replace('_', ' ').replace('-', ' ').split(' ')
     text = ' '.join(w.upper() if w.isalpha() and len(w) <= 3 and w.lower() not in PLAIN_WORDS else w for w in words)
     return text[:1].upper() + text[1:]
 

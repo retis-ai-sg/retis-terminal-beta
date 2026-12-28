@@ -23,7 +23,10 @@
 
 /* Both lines belong to the draggable browser header. The ticker stays visible
    while long layout and company names yield their width with ellipses. */
-.browser-chrome .browser-title{min-width:0;flex:1 1 0}
+.browser-chrome .browser-title{flex:1 1 auto;min-width:min(7em,45%)}
+/* In a window up to 600 px wide its tools need that room: the title yields it, so the tools, Close among them, never
+   slip under the window's right edge (the 400 px block in windows.css keeps the name there). */
+@container(max-width:600px){.browser-chrome .browser-title{min-width:0}}
 .browser-title .browser-identity{display:flex;flex-direction:column;gap:2px;flex:1 1 0;min-width:0;max-width:100%}
 .browser-title .browser-title-line{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%}
 .browser-title .browser-title-line>strong{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}
@@ -75,3 +78,8 @@
 /* Browser number belongs to the title row and remains visible when names truncate. */
 .browser-title .browser-title-line>.browser-instance{flex:none;padding:0;color:var(--dim);font-size:9px;line-height:1.4;white-space:nowrap}
 .browser-title .browser-title-line>.symbol-tag:empty{display:none}
+/* What the command box finds, said under it (#717). */
+.terminal-command-hint{margin:6px 2px 0;font-size:11px;line-height:1.35;color:var(--muted)}
+/* The Command reference: what the command bar finds and runs, and the keys (#727). */
+.command-reference h3{margin:10px 0 4px;font-size:13px}.command-reference h3:first-child{margin-top:0}.command-reference p{margin:4px 0}
+.command-reference-list{margin:0;padding:0 0 0 18px;columns:2;column-gap:24px;font-size:12px;line-height:1.6}

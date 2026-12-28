@@ -45,6 +45,16 @@ def _term_key(term: Mapping[str, Any]) -> str:
     return f"{term.get('id')}@{term.get('version')}"
 
 
+def _with_listed(declared: list[dict[str, Any]], listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A choice's own options, each as the component lists it now where it does (its name, and `disabled` while it can't
+    be chosen here, such as a tool that isn't installed), in their own order; then the others it lists."""
+    said: dict[str, dict[str, Any]] = {}
+    for option in listed:
+        said.setdefault(option["value"], option)
+    own = {option["value"] for option in declared}
+    return [said.get(option["value"], option) for option in declared] + [option for option in listed if option["value"] not in own]
+
+
 class ComponentManager:
     def __init__(self, root, trusted_keys: Mapping[str, bytes], *, public_keys: Sequence[Mapping[str, str]] = (),
                  platform: str | None = None,
@@ -67,7 +77,8 @@ class ComponentManager:
         self.fixer = fixer  # asks a running component to fix rows of its settings form (health.ask_fix)
         self.start_grace = start_grace
         self.installer = Installer(self.state, self.layout, opener=opener,
-                                   libraries=pip_libraries(python, pip=pip) if install_libraries else None)
+                                   libraries=pip_libraries(python, pip=pip, platform=self.platform)
+                                   if install_libraries else None)
         self.supervisor = Supervisor(self.state, self.layout, python=python, clock=clock, **supervisor_options)
         self._installing: dict[str, dict[str, Any]] = {}
         # Components the host app ships (offer_included): offered without a parts list, kept in memory only.
@@ -434,7 +445,8 @@ class ComponentManager:
     def setting_options(self, component_id: str, field_id: str, values: Mapping[str, Any] | None = None,
                         *, language: str = "en", item: str | None = None, refresh: bool = False) -> dict[str, Any]:
         """The options a choice offers now: its own, then those listed from this computer for the values the form
-        holds (`values`, such as the folder just chosen; the saved ones otherwise). With `item`, the choice `item` of
+        holds (`values`, such as the folder just chosen; the saved ones otherwise). One of its own that the component
+        lists too shows as the component lists it now (`_with_listed`). With `item`, the choice `item` of
         one entry of the records field `field_id`, and `values` that entry's; `<its records>.<choice>` names a choice in
         an entry's own records. `refresh` asks the component to read again now what it lists (the form's Refresh)."""
         try:
@@ -455,11 +467,9 @@ class ComponentManager:
             say = lambda texts, fallback: texts.get(language) or texts.get("en") or fallback
             options = [{"value": option["value"], "name": say(option["names"], option["value"])} for option in choice["options"]]
             if choice.get("options_from"):
-                given = {option["value"] for option in options}
                 entry_values = {key: value for key, value in (values or {}).items() if isinstance(key, str)}
-                options += [option for option in self._listed(component, choice, entry_values, language, records=records,
-                                                              refresh=refresh)
-                            if option["value"] not in given]
+                options = _with_listed(options, self._listed(component, choice, entry_values, language, records=records,
+                                                             refresh=refresh))
             return {"component": component_id, "field": field_id, "item": item, "options": options}
         if field is None or field["type"] != "choice":
             raise ManagerError(f"{component_id} has no choice {field_id}.")
@@ -468,9 +478,7 @@ class ComponentManager:
         if field.get("options_from"):
             current = {**component_settings.read(self.layout.data_dir(component_id), component.settings),
                        **{key: value for key, value in (values or {}).items() if isinstance(key, str)}}
-            given = {option["value"] for option in options}
-            options += [option for option in self._listed(component, field, current, language, refresh=refresh)
-                        if option["value"] not in given]
+            options = _with_listed(options, self._listed(component, field, current, language, refresh=refresh))
         return {"component": component_id, "field": field_id, "options": options}
 
     def folders(self, path: str | None = None, *, files: bool = False, hidden: bool = False) -> dict[str, Any]:
@@ -566,15 +574,19 @@ class ComponentManager:
                 kept[component.id] = sorted(self._accepted_in(data, component.id) | set(wanted))
 
     def _download(self, component: Component):
-        progress = {"version": component.version, "received": 0, "total": 0}
+        # The step it is on too (installer.Step), so a long one (its libraries) shows what it waits for (#904).
+        progress = {"version": component.version, "received": 0, "total": 0, "step": ""}
         self._installing[component.id] = progress
 
         def report(received: int, total: int):
             progress["received"], progress["total"] = received, total
 
+        def step(name: str):
+            progress["step"] = name
+
         _, folder = self._offer(component.id)
         try:
-            self.installer.install(component, self.platform, progress=report, folder=folder)
+            self.installer.install(component, self.platform, progress=report, folder=folder, step=step)
         except InstallError as error:
             self.state.record_event("install_failed", component.id, version=component.version, reason=str(error))
             raise ManagerError(str(error)) from error

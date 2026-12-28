@@ -23,6 +23,7 @@ from phemacast.core.notices import DESTINATION_ID, OFF_COMPUTER
 
 from . import briefing_words, operands, words
 from .conditions import calculations
+from .engine import before_alert
 from .contracts import (ENVELOPE, KEYED, MAX_ALERTS, MAX_BRIEFINGS, MAX_BRIEFING_SYMBOLS, MAX_BRIEFING_TIMES, MAX_ANALYST_ALERTS, MAX_INDICATOR_ALERTS, MAX_SYMBOLS, NAME, ANALYST_KINDS, PERMISSION_GROUPS, PULSE,
                         check, check_operation, definition)
 from .indicators import OFFERED as INDICATORS_OFFERED
@@ -217,7 +218,9 @@ class LocalAlerts(Pulser):
             if DESTINATION_ID.fullmatch(identity) and kind in OFF_COMPUTER:
                 kept.append({'id': identity, 'kind': kind, 'label': str(row.get('label') or '')[:60],
                              'state': str(row.get('state') or 'active')[:20]})
-        return {'destinations': kept[:12]}
+        # Whether a paired phone takes the pushes, so the forms tick Paired phone only then (#703, #1169).
+        phones = getattr(self.engine.notifier, 'phones', None) if rows is not None else None
+        return {'destinations': kept[:12], **({'phones': min(phones, 99)} if isinstance(phones, int) else {})}
 
     def _resync(self, analyst=False):
         if self.engine:
@@ -234,6 +237,7 @@ class LocalAlerts(Pulser):
         prices = dict(engine.prices) if engine else {}
         feed = engine.feed.report() if engine else {'sources': [], 'streams': [], 'unplaced': []}
         manager = bool(engine and engine.notifier.manager())
+        unable = getattr(engine.notifier, 'unable', '') if engine and manager else ''
         alerts = []
         for alert in self.store.list():
             row = shown(alert)
@@ -243,6 +247,9 @@ class LocalAlerts(Pulser):
                 row['source_waits'] = waits
             if alert['symbol'] in prices:
                 row['quote'] = prices[alert['symbol']]
+                if alert['state'] == 'active' and before_alert(alert, prices[alert['symbol']]):
+                    # It counts only a price newer than itself (D11), and the newest is older: the page says it waits.
+                    row['waits_newer'] = prices[alert['symbol']].get('observedAt')
             quiet = engine.quiet_reason(alert) if engine else ''
             if quiet:  # why its latest price could not be read while the stream brings none
                 row['price_reason'] = quiet
@@ -260,7 +267,8 @@ class LocalAlerts(Pulser):
             alerts.append(row)
         analyst = engine.analyst.report() if engine and engine.analyst is not None else {'state': 'off', 'reason': '', 'source': '', 'alerts': 0}
         return {'alerts': alerts, 'recent': self.store.events(None, 20), 'unread': self.store.unread(),
-                'feed': feed, 'choices': choices(engine), 'analyst': analyst, 'manager': manager, 'limits': {'alerts': MAX_ALERTS, 'symbols': MAX_SYMBOLS, 'indicators': MAX_INDICATOR_ALERTS, 'analyst': MAX_ANALYST_ALERTS},
+                'feed': feed, 'choices': choices(engine), 'analyst': analyst, 'manager': manager,
+                **({'notifier': unable} if unable else {}), 'limits': {'alerts': MAX_ALERTS, 'symbols': MAX_SYMBOLS, 'indicators': MAX_INDICATOR_ALERTS, 'analyst': MAX_ANALYST_ALERTS},
                 'offered': INDICATORS_OFFERED, 'operands': operands.catalog()}
 
 
@@ -343,13 +351,14 @@ def build(network, state, *, clients=None, key='', source='', leaves=False, conn
     keyed = KeyedSource(clients, key, state, source=source, leaves=leaves, network=plaza, connect=connect) if key else None
     shared = SharedRows() if keyed is not None else None
     indicators = Indicators(clients, plaza)
+    notifier = ManagerNotifier(clients)  # one for alerts and briefings: what it learns of this computer's notifier is shared
     engine = AlertEngine(store, lambda observe: QuoteFeed(clients, observe, keyed=keyed, shared=shared,
                                                           own=network.get('resourceId')),
-                         ManagerNotifier(clients), indicators,
+                         notifier, indicators,
                          lambda fire: AnalystWatcher(clients, store, fire), LatestPrices(clients, plaza))
     from .briefing_store import BriefingStore
     from .briefings import Briefings
-    briefings = Briefings(BriefingStore(state), clients, ManagerNotifier(clients))
+    briefings = Briefings(BriefingStore(state), clients, notifier)
     engine.briefings = briefings
     engine.clients = clients
     engine.list_choices = lambda: key_choices(clients, plaza)

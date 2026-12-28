@@ -309,12 +309,19 @@ class BrowserEngine:
             from ..phema_security import review,binding_scope
             body=await request.json() if request.method=='POST' else None
             result=review(self.store,user,instance['phema'],body,binding_scope(instance))
-            # The dialog names each link by the panel it fills, the agent it goes to and the symbols it reads.
-            from .content import panel_titles
+            # The dialog names each link by the panel it fills, the agent it goes to and the symbols it reads, and
+            # where it sends what: its agent, the sources it drew from and their places (release 0.3.1 N4).
+            from .content import panel_titles,permission_routes
             local=await self.local_names(user,instance['phema'])
             newer=component_update(instance.get('_nativeTrustUser') or {})
-            result={**result,'panelTitles':panel_titles(instance),
-                    'agentNames':{**await self.agent_names(user,instance['phema']),**{k:v for k,v in local.items() if v}},
+            try:entries=await self.network.local_entries(user.get('token',''))
+            except Exception:entries=[]
+            routes,routed=await permission_routes(self,user,instance,entries)
+            params=instance['entry']['design']['params']
+            result={**result,'panelTitles':panel_titles(instance),'routes':routes,
+                    'phemaName':str(instance['phema'].get('name') or instance['entry']['design'].get('title') or '')[:120],
+                    'parameterTitles':{k:v['title'][:80] for k,v in params.items() if isinstance(v,dict) and isinstance(v.get('title'),str)},
+                    'agentNames':{**routed,**await self.agent_names(user,instance['phema']),**{k:v for k,v in local.items() if v}},
                     'localAgents':sorted(local),'pairedComputers':await self.paired_computers(user,instance['phema']),
                     **({'componentUpdate':newer} if newer else {}),
                     'parameters':{k:v['default'] for k,v in instance['entry']['design']['params'].items() if 'default' in v}}

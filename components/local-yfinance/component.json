@@ -1,7 +1,7 @@
 {
   "entry": "scripts/run_local_yfinance.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "744d32626e7b40d21c529bd954cf309d194278f8ba69734a54d1a070d55ab0ad",
+    "THIRD_PARTY_NOTICES.txt": "f87d863c23514f65b47cace6ebb8ad03d1fdb5f86e68cedee7e6c6220ff34698",
     "attas/data_agent_network/__init__.py": "fc30bdb4ab7e06929ad5bc6dcdc6f9d3106f2fb0a56edcf889f6a0d26b491d30",
     "attas/data_agent_network/catalogs/yfinance/manifest.json": "065ff404710299fad322f23fd84604fce4919be231332ec5dfdbdc929d43b4ae",
     "attas/data_agent_network/catalogs/yfinance/models.json": "f707b78b8cecf7a72957cba412e516edccea400d077d7a8c9c2b645b6ba16ed6",
@@ -14,7 +14,7 @@
     "attas/data_agent_network/scaffold/provider_access.py": "de819f7965ab4885ad8e5582703fa317ce5be4d30619a314d7e987618a4ff8a6",
     "attas/data_agent_network/scaffold/source_base.py": "0cbdb133a0a0c2fb4a9c5b538b637dcc3c62c071f5f182eafcbb295d07967205",
     "attas/data_agent_network/scaffold/yfinance_source.py": "f9a7b97306725881778938391d94813f9ad6e784b8d2d0e6d75d70dc3ed7b0fe",
-    "attas/data_agent_network/source_symbology.json": "ca1e3bc3d8742f84db87b821707f522004a80822129a466fde72c6991c020716",
+    "attas/data_agent_network/source_symbology.json": "9cf654352f38a14c8de05139fe4e56e46fe1ed2253add71acc085f7d1c921e50",
     "attas/data_agent_network/symbology_config.py": "78e06b871a954819f326ac2dd88baefd99ec5e086faa13f74922da198790f2ed",
     "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
     "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
@@ -87,6 +87,8 @@
     "prompits/core/resource_registry.py": "25e93370c1ea79a286fe57654ebce02b99fd3d2e1f28410bfd68f82e8983ab85",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
+    "requirements-macos-x86_64-source.lock": "9d9c4d220ef57fda4e6a5768998543b1c4aa943707b444b887a9a409c940e0ba",
+    "requirements-macos-x86_64.lock": "92246974d9422eccc3c15f4bd56f4815307c60f5fbb5e54a942622c8bdbb34b0",
     "requirements.lock": "b5d836e40821c2735027455fc4ee88b816a4520438f30135804495e6b2af77cb",
     "scripts/run_local_yfinance.py": "e065d211386f5fd26973c1dc259f8f48bc986aa26b1c1ab15d8ad881683dd4c7",
     "start.py": "603bba0404ba94f0556edd985e65df22d824b0bf211547fa3b2f655604408de4"
@@ -192,6 +194,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://github.com/tiran/defusedxml",
@@ -402,6 +410,7 @@
     "pages": [],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -442,7 +451,7 @@
         "version": "2026-11-18"
       }
     ],
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

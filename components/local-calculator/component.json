@@ -1,7 +1,7 @@
 {
   "entry": "scripts/run_local_calculator.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "e77d21df95ca37bbdf4a0ad5015d37a7fc583ba04627d07c1c19d65b9dfc6357",
+    "THIRD_PARTY_NOTICES.txt": "fdc9b342cb692f74accebf25e77db53891855b501424218f3ecd6b241db8535f",
     "attas/calculator/__init__.py": "30559e2b12d1c8f9fa5a2b59a89ee583269a20e918f608ecc704ccaf1deb23ff",
     "attas/calculator/catalog.py": "621eae67dc7fd230170de4d08120aa8934035fc814874ae41bf219d64bc74249",
     "attas/calculator/engine.py": "3901236f1712edfa4953800f14466289669914ed9edc157a4452edd7d4aeb9c9",
@@ -59,6 +59,8 @@
     "prompits/core/record_schema.py": "b029cfc9a589dad98aaa3e07eb9ecde738d4c80969a3a7624c25c6e439ebfa95",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
+    "requirements-macos-x86_64-source.lock": "73028be43ce1f90e2779364cb3238a1598e975c14883aadc8d2399f45a000b87",
+    "requirements-macos-x86_64.lock": "afaf6a45a7cabb513e465d9ca7f264fe3f220fd56154aeb5766bd6475dc69a77",
     "requirements.lock": "13229417e29fd3db2050680ea3b75c86a661be6af4ec3db0673f32ead16c87cf",
     "scripts/run_local_calculator.py": "dbd743e96f68a0a2e85cfb843a8c9c787790edfe44c3d0205ed875c6ce3dc19b",
     "start.py": "5841f93129a6209e4ec49ab34ddf6660d0b8eec833d29c82684660ad6a6826e8"
@@ -134,6 +136,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://github.com/fastapi/fastapi",
@@ -284,6 +292,7 @@
     "pages": [],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -315,7 +324,7 @@
         "default": "",
         "descriptions": {
           "en": "How this computer's Terminal lists it, such as \"Calculator on the studio Mac\". Empty: Local Calculator.",
-          "zh-Hant": "這台電腦的 Terminal 列出它時用的名稱，例如「工作室 Mac 上的計算器」。留空則為「本機計算器」（Local Calculator）。"
+          "zh-Hant": "這台電腦的 Terminal 列出這個服務時用的名字，例如「工作室 Mac 上的計算器」。留空就用「本機計算器」。"
         },
         "id": "name",
         "max_length": 60,
@@ -327,7 +336,7 @@
         "type": "text"
       }
     ],
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

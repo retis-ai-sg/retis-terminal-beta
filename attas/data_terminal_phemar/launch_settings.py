@@ -62,6 +62,13 @@ def terminal_product(root=ROOT):
     return package_manifest(root).get('product') or None
 
 
+def terminal_docs(root=ROOT):
+    """The public guide's root a package names (`docs`), which the Help button opens, else None (a checkout, or a
+    manifest without one: the button is hidden). Only an https address is taken."""
+    value = package_manifest(root).get('docs')
+    return value if isinstance(value, str) and value.startswith('https://') and len(value) <= 300 and value.endswith('/') else None
+
+
 def prebuilt_folder(root=ROOT):
     """The captured UI and agent views a desktop app was built with (scripts/build_desktop_app.py), else None."""
     folder = Path(root).parent / 'prebuilt'

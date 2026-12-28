@@ -6,13 +6,14 @@ import {openPhemaPermissions} from './phema-permissions.js';
 import {localResourcesHTML} from './local-resources.js';
 import {chatForm,selectTarget,parseArguments,targetKey} from './pulse-chat.js';
 import {normalizeContentOverrides} from './content-policies.js';
-import {requestFailure,NOT_APPROVED,NOT_ANSWERING,refusedSettings,leftOutText} from './failure-messages.js';
+import {requestFailure,answerBody,NOT_APPROVED,NOT_ANSWERING,refusedSettings,leftOutText} from './failure-messages.js';
 import {noteSignedOut,clearSignedOut} from './window-signed-out.js';
 import {writeAboveDialogs} from './above-dialogs.js';
 import {installRendererModules} from './composition-renderers.js';
 import {ui as uiHTML,label,message,t,configureLocale,languageSettingsHTML,setUIText,clearUIText,attribute,setUIAttribute,validLocale,applyUI,currentLocale,scopedTranslate} from './i18n.js';
 import {entryToPhema,phemaToEntry,browserCapabilities,hydratePhemaPayload,setBrowserAdvertisement} from './phema-transfer.js';
 import {contentPanel,mountContent,openContentSnapshots,openContentPolicy} from './phema-browser.js';
+import {uiBundle} from './phema-i18n.js';
 import {snapshotPicture} from './workspace-previews.js';
 import {normalizeFieldBindings} from './field-bindings.js';
 import {applyDisplayTimezone,displayTime,displayDateTime,displayTimeTitle,timezoneSettingsHTML} from './time-display.js';
@@ -47,7 +48,7 @@ import {plazaAddress} from './terminal-connection.js';
 import {windowSignIn} from './window-signin.js';
 import {deletionStatusHTML} from './account-deletion.js';
 import {legalLinksHTML} from './legal-links.js';
-import {terminalStopped,unreachable,terminalPresence,onTerminalPresence,decideRestart,presenceLauncher,terminalReplaced,windowMoved,movedText,movedMessage,restartedMessage} from './terminal-presence.js';
+import {terminalStopped,unreachable,terminalPresence,stoppedConfirmed,onTerminalPresence,decideRestart,presenceLauncher,terminalReplaced,windowMoved,movedText,movedMessage,restartedMessage} from './terminal-presence.js';
 // How the Terminal names the signed-in account: its name with its Plaza username, "Jumbo Claude (Keve-7122)", the username
 // once when they are the same.
 export const accountName=user=>{const name=String(user?.name||''),username=String(user?.username||'');return username&&name&&username!==name?`${name} (${username})`:name||username;};
@@ -74,13 +75,13 @@ export async function api(path, options={}) {
   // sends none.
   const devicesWaiting=response.headers?.get?.('X-Plaza-Devices');
   if(devicesWaiting!=null&&requestedBy&&runtime.user?.id===requestedBy)noteDevicesWaiting(Number(devicesWaiting));
-  const body=await response.json();
+  const body=await answerBody(response);
   if(response.ok&&requestedBy&&/\/api\/instances(?:\/|\?|$)/.test(path))notePaidResults(body);
   // A guest request can finish after sign-in. It must not discard the newly
   // adopted account or restart its document.
   // The reloaded page is a signed-out window; it says it was signed out (window-signed-out.js).
   if(response.status===401&&requestedBy&&runtime.user?.id===requestedBy){runtime.user=null;noteSignedOut(body.detail);location.reload();}
-  if(!response.ok){const detail=typeof body.detail==='string'?body.detail:body.detail?.message||JSON.stringify(body.detail||body);const error=new Error(requestFailure(detail));error.status=response.status;error.detail=detail;throw error;}
+  if(!response.ok){const detail=typeof body.detail==='string'?body.detail:body.detail?.message||JSON.stringify(body.detail||body);if(PLAZA_SILENT.has(detail))checkPlaza();const error=new Error(requestFailure(detail));error.status=response.status;error.detail=detail;throw error;}
   return hydratePhemaPayload(body);
 }
 
@@ -146,7 +147,9 @@ export async function connect({requireUser=false}={}) {
     else if(terminalWindow()&&!companion)await request('/api/auth/window-session',{method:'POST',body:{}}).catch(()=>{});
     const bootstrap=await request('/api/bootstrap?discovery=background');
     if(requireUser&&!bootstrap.user)throw new Error('Sign-in status could not be confirmed. Please retry.');
-    Object.assign(runtime,bootstrap);presenceLauncher(runtime.launcherApp);
+    const before=accountName(runtime.user);Object.assign(runtime,bootstrap);presenceLauncher(runtime.launcherApp);
+    // Open views learn the window's account name (agent-view-renderer.js presentation): a new one reaches them at once.
+    if(accountName(runtime.user)!==before)dispatchEvent(new CustomEvent('phemacast:presentation-changed'));
     if(runtime.user)clearSignedOut();
     if(bootstrap.localAccess==='required')localAccessNotice();
     // A signed-in window whose Plaza can't be reached waits for it in its account's language, instead of starting signed out.
@@ -225,6 +228,30 @@ function redrawStatus(){
 }
 // The top bar follows whether this tab's Terminal answers (terminal-presence.js).
 onTerminalPresence(redrawStatus);
+// Whether Plaza answers, asked again when a panel's refresh failed or Plaza's account check didn't answer: the top bar
+// says "Unreachable" while it doesn't, rechecks every 30 s, and says "Connected" again at its first answer.
+// A busy site or a refusal is not Plaza unreachable: they leave the status as it is.
+const PLAZA_RECHECK_MS=30000,PLAZA_CHECK_GAP_MS=10000;
+let plazaCheck=null,plazaRecheck=0,plazaChecked=0;
+export function checkPlaza({again=false}={}){
+ if(plazaCheck||typeof fetch!=='function'||runtime.plaza.localOnly||!runtime.plaza.url)return plazaCheck;
+ // Failures in a row ask once: not again within 10 s, except the 30 s recheck.
+ if(!again&&Date.now()-plazaChecked<PLAZA_CHECK_GAP_MS)return null;
+ plazaChecked=Date.now();
+ plazaCheck=(async()=>{
+  let away=null;
+  try{
+   const response=await fetch('/api/bootstrap?discovery=background',{credentials:'same-origin',cache:'no-store',headers:terminalHeaders()});
+   if(response.ok)away=!!(await response.json())?.plazaUnreachable;
+   else if(response.status===502||response.status===504)away=true;
+  }catch{}  // the Terminal itself didn't answer: the top bar already follows that (terminal-presence.js)
+  if(away!==null&&away!==!!runtime.plaza.unreachable){runtime.plaza.unreachable=away;redrawStatus();}
+  clearTimeout(plazaRecheck);plazaRecheck=runtime.plaza.unreachable?setTimeout(()=>checkPlaza({again:true}),PLAZA_RECHECK_MS):0;
+ })().finally(()=>{plazaCheck=null;});
+ return plazaCheck;
+}
+// The answers that say Plaza, or an agent through it, didn't answer.
+const PLAZA_SILENT=new Set(['Plaza authentication is temporarily unavailable.','Registered upstream is unavailable.']);
 // When the Terminal answers again, it is the same process if it still has one of this tab's panels; a new process
 // answers that the panel is unknown (a restart), and the tab offers a reload.
 decideRestart(async()=>{
@@ -378,10 +405,13 @@ const REGISTRY_STATES={registered:'Registered',success:'Registered',idle:'Not re
 const plazaHost=()=>{try{return new URL(runtime.plaza.url).host;}catch{return '';}};
 export function statusHTML() {
   if(runtime.plaza.localOnly)return uiHTML`<details class="plaza-status is-demo-connected"><summary aria-label="Local connection status"><span class="plaza-status-dot"></span>Local / <strong>Ready</strong></summary><section class="plaza-status-popover"><p>Using paired local Phemacast resources. Plaza login is not required.</p><button data-action="settings">Terminal settings</button></section></details>`;
-  const host=plazaHost(),presence=terminalPresence();
+  // It may only be busy: "Not answering" until three checks of /health in a row got no answer.
+  const host=plazaHost(),presence=terminalPresence(),stopped=stoppedConfirmed();
   wantPoints();
-  if(presence!=='up')return uiHTML`<details class="plaza-status is-terminal-stopped"><summary aria-label="Plaza connection status" title="${esc(runtime.plaza.url||'')}"><span class="plaza-status-dot"></span><span class="plaza-status-label">${host?`<span class="plaza-status-name" data-plaza-name>${esc(host)}</span>`:'Plaza'} <span class="plaza-status-separator" aria-hidden="true">/</span> <strong>${label(presence==='stopped'?'Terminal stopped':presence==='moved'?'Open in another tab':'Terminal restarted')}</strong></span></summary><section class="plaza-status-popover"><p>${presence==='moved'?label(...movedMessage(runtime.launcherApp)):presence==='stopped'?label('This Terminal is not responding. It may have stopped.'):label(...restartedMessage(runtime.launcherApp))}</p></section></details>`;
-  return uiHTML`<details class="plaza-status ${runtime.plaza.registered?'is-demo-connected':''}"><summary aria-label="Plaza connection status" title="${esc(runtime.plaza.url||'')}"><span class="plaza-status-dot"></span><span class="plaza-status-label">${host?`<span class="plaza-status-name" data-plaza-name>${esc(host)}</span>`:'Plaza'} <span class="plaza-status-separator" aria-hidden="true">/</span> <span class="plaza-status-state" data-plaza-state><strong>${label(runtime.plaza.registered?'Connected':host?'Connecting':'Not connected')}</strong>${pointsHTML()}</span></span></summary><section class="plaza-status-popover"><h3>${label(runtime.user?'Signed in':'Guest')}</h3><p>${runtime.user?.name?esc(accountName(runtime.user)):label('Sign in to retrieve data and save consultant layouts.')}</p><dl class="plaza-status-facts">${host?uiHTML`<div><dt>Plaza address</dt><dd title="${esc(runtime.plaza.url)}">${esc(host)}</dd></div>`:''}<div><dt title="This Terminal's registration in the Plaza directory">Plaza directory</dt><dd>${label(REGISTRY_STATES[runtime.plaza.state]||runtime.plaza.state||'Not registered')}</dd></div><div><dt title="App Consultants this Terminal found on Plaza. They provide the layouts you can open.">Connected App Consultants</dt><dd>${runtime.consultants.length}</dd></div>${runtime.user?uiHTML`<div><dt>Available Plaza points</dt><dd data-plaza-points ${pointsTitle()}>${esc(pointsCell())}</dd></div>`:''}</dl><button data-action="plaza">Account settings ↗</button>${runtime.user?uiHTML`<p><a href="./account.html#transactions" target="_blank" rel="noopener">Transaction history ↗</a></p>`:''}</section></details>`;
+  if(presence!=='up')return uiHTML`<details class="plaza-status is-terminal-stopped"><summary aria-label="Plaza connection status" title="${esc(runtime.plaza.url||'')}"><span class="plaza-status-dot"></span><span class="plaza-status-label">${host?`<span class="plaza-status-name" data-plaza-name>${esc(host)}</span>`:'Plaza'} <span class="plaza-status-separator" aria-hidden="true">/</span> <strong>${label(presence==='stopped'?(stopped?'Terminal stopped':'Not answering'):presence==='moved'?'Open in another tab':'Terminal restarted')}</strong></span></summary><section class="plaza-status-popover"><p>${presence==='moved'?label(...movedMessage(runtime.launcherApp)):presence==='stopped'?(stopped?label('This Terminal is not responding. It may have stopped.'):label("This Terminal isn't answering right now. This tab checks again every 5 seconds and carries on once it answers.")):label(...restartedMessage(runtime.launcherApp))}</p></section></details>`;
+  // Plaza's account check failed with no answer: "Unreachable" until it answers again (checkPlaza).
+  const away=!!runtime.plaza.unreachable;
+  return uiHTML`<details class="plaza-status ${away?'is-plaza-unreachable':runtime.plaza.registered?'is-demo-connected':''}"><summary aria-label="Plaza connection status" title="${esc(runtime.plaza.url||'')}"><span class="plaza-status-dot"></span><span class="plaza-status-label">${host?`<span class="plaza-status-name" data-plaza-name>${esc(host)}</span>`:'Plaza'} <span class="plaza-status-separator" aria-hidden="true">/</span> <span class="plaza-status-state" data-plaza-state><strong>${label(away?'Unreachable':runtime.plaza.registered?'Connected':host?'Connecting':'Not connected')}</strong>${pointsHTML()}</span></span></summary><section class="plaza-status-popover">${away?uiHTML`<p class="plaza-status-away" role="status">${label('Can’t reach {0}',host||'Plaza')}</p>`:''}<h3>${label(runtime.user?'Signed in':'Guest')}</h3><p>${runtime.user?.name?esc(accountName(runtime.user)):label('Sign in to retrieve data and save consultant layouts.')}</p><dl class="plaza-status-facts">${host?uiHTML`<div><dt>Plaza address</dt><dd title="${esc(runtime.plaza.url)}">${esc(host)}</dd></div>`:''}<div><dt title="This Terminal's registration in the Plaza directory">Plaza directory</dt><dd>${label(REGISTRY_STATES[runtime.plaza.state]||runtime.plaza.state||'Not registered')}</dd></div><div><dt title="App Consultants this Terminal found on Plaza. They provide the layouts you can open.">Connected App Consultants</dt><dd>${runtime.consultants.length}</dd></div>${runtime.user?uiHTML`<div><dt>Available Plaza points</dt><dd data-plaza-points ${pointsTitle()}>${esc(pointsCell())}</dd></div>`:''}</dl><button data-action="plaza">Account settings ↗</button>${runtime.user?uiHTML`<p><a href="./account.html#transactions" target="_blank" rel="noopener">Transaction history ↗</a></p>`:''}</section></details>`;
 }
 const publisherName=id=>runtime.catalog.publishers.find(p=>p.id===id)?.name||'';
 // Spending rows name their agents and operations from those pulses' records, read by id (no catalog of every agent).
@@ -424,6 +454,13 @@ function pointsSpendingHTML(){
 // (2026-11-18); this only remembers the last answer so a redraw does not ask Plaza again. A Plaza that does not keep the
 // choice shows no box, and one that keeps no language shows no menu. '' is no single language (繁體中文 + English).
 let newsletter={user:null,value:null,language:null,loading:false,status:''};
+// Sign out asks first. The ask stays when the panel draws again, and ends when it is answered or
+// the settings are opened again.
+let signoutAsking=false;
+function signoutAskHTML(){
+ return uiHTML`<div class="connected-actions connected-confirm" role="alertdialog" aria-labelledby="connected-confirm-text"><p id="connected-confirm-text">Sign out of this window? You will need to sign in to Plaza again to use it; other windows stay signed in.</p><button class="button subtle danger" data-connected-action="signout">Sign out</button><button class="button subtle" data-connected-action="signout-cancel">Cancel</button></div>`;
+}
+document.addEventListener('click',event=>{if(event.target.closest?.('[data-action="settings"],[data-action="plaza"]'))signoutAsking=false;},true);
 const NEWSLETTER_LANGUAGES=[['','繁體中文 + English'],['en','English'],['zh-Hant','繁體中文'],['zh-Hans','简体中文'],['ja','日本語'],['es','Español'],['fr','Français']];
 function newsletterHTML(){
  if(newsletter.user!==runtime.user.id){
@@ -456,7 +493,9 @@ export function settingsHTML(tab='all') {
  const address=plazaAddress(runtime.plaza.url,!!runtime.user);
  // Its Plaza access button stays hidden until terminal-connection.js knows the status: no Request access shows before
  // Plaza answers.
- const account=runtime.plaza.localOnly?uiHTML`<p>Local device · Plaza is not required</p>`:hosted&&!terminalWindow()?uiHTML`<p>${esc(runtime.user?.name||'Sign in through Attas')}</p><p>Plaza login is managed by Attas.</p><a class="button" href="/" target="_top">Open Attas account</a>${runtime.kind==='data-terminal'?uiHTML`<p><a href="${esc(hostedPath("/settings.html",location))}" target="_blank" rel="noopener">Open Terminal account settings</a> to disconnect this Terminal before switching accounts.</p>`:''}`:runtime.user&&!signIn.unfinished?uiHTML`<p>${esc(accountName(runtime.user))}</p><button class="button" data-connected-action="signout">Sign out</button> <button class="button" data-account-delete>Delete account…</button><p data-account-delete-status role="status">${deletionStatusHTML()}</p>${newsletterHTML()}${runtime.plaza.delegatedLogin?uiHTML`<p><label><input type="checkbox" data-network-local checked> Prefer verified sources on this local network</label></p><p data-network-status role="status">Direct HTTPS · no tunnel</p>`:''}`:runtime.plaza.delegatedLogin?uiHTML`<section class="plaza-access" data-plaza-access data-fills-itself><p><small data-access-step></small><br><strong data-access-title>Checking Plaza access…</strong></p><p data-connect-status role="status"></p><div data-access-actions><button class="button primary" data-connect-plaza hidden>Request access</button><p data-window-signin-status role="status"></p></div></section>`:uiHTML`<button class="button primary" data-window-signin ${signIn.pending==='session'?'disabled':''}>Sign in to Plaza</button><button class="button" data-window-signin data-alternate ${signIn.pending==='alternate'?'disabled':''}>Use another account</button><p data-window-signin-status role="status">${signIn.message}</p><details class="manual-connection"><summary>Advanced: manual sign-in</summary><form data-connected-form="signin"><label>Plaza identifier<input name="identifier" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary">Sign in to Plaza</button></form></details>`;
+ // A window whose account couldn't load (its bootstrap failed, so its Plaza is unknown) says so and tries again, instead
+ // of the sign-in panel of a Terminal with no site connection.
+ const account=runtime.plaza.localOnly?uiHTML`<p>Local device · Plaza is not required</p>`:hosted&&!terminalWindow()?uiHTML`<p>${esc(runtime.user?.name||'Sign in through Attas')}</p><p>Plaza login is managed by Attas.</p><a class="button" href="/" target="_top">Open Attas account</a>${runtime.kind==='data-terminal'?uiHTML`<p><a href="${esc(hostedPath("/settings.html",location))}" target="_blank" rel="noopener">Open Terminal account settings</a> to disconnect this Terminal before switching accounts.</p>`:''}`:runtime.user&&!signIn.unfinished?uiHTML`<p>${esc(accountName(runtime.user))}</p><div class="connected-actions" ${signoutAsking?'hidden':''}><button class="button" data-connected-action="signout-ask">Sign out</button><button class="button" data-account-delete>Delete account…</button></div>${signoutAsking?signoutAskHTML():''}<p data-account-delete-status role="status">${deletionStatusHTML()}</p>${newsletterHTML()}${runtime.plaza.delegatedLogin?uiHTML`<p><label><input type="checkbox" data-network-local checked> Prefer verified sources on this local network</label></p><p data-network-status role="status">Direct HTTPS · no tunnel</p>`:''}`:runtime.error&&!runtime.plaza.url?uiHTML`<p role="alert" data-account-unloaded>This Terminal couldn't load this window's Plaza account.</p><p>${label(runtime.error)}</p><button class="button primary" data-connected-action="reload-account">Try again</button>`:runtime.plaza.delegatedLogin?uiHTML`<section class="plaza-access" data-plaza-access data-fills-itself><p><small data-access-step></small><br><strong data-access-title>Checking Plaza access…</strong></p><p data-connect-status role="status"></p><div data-access-actions><button class="button primary" data-connect-plaza hidden>Request access</button><p data-window-signin-status role="status"></p></div></section>`:uiHTML`<button class="button primary" data-window-signin ${signIn.pending==='session'?'disabled':''}>Sign in to Plaza</button><button class="button" data-window-signin data-alternate ${signIn.pending==='alternate'?'disabled':''}>Use another account</button><p data-window-signin-status role="status">${signIn.message}</p><details class="manual-connection"><summary>Advanced: manual sign-in</summary><form data-connected-form="signin"><label>Plaza identifier<input name="identifier" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary">Sign in to Plaza</button></form></details>`;
  const restricted=runtime.user?uiHTML`<h3>Agent settings</h3><p>Only this agent’s owner can change its configuration, layouts, and data-source connections.</p>`:uiHTML`<p>Sign in to Plaza to manage connections and save settings.</p>`;
  const sections={
   workspace:languageSettingsHTML()+(canConfigure?uiHTML`${timezoneSettingsHTML(p.displayTimezone,p.specifiedTimezone)}${displayFormatSettingsHTML(p.displayFormat)}${marketSettingsHTML(p.marketAppearance)}${workspaceHistorySettingsHTML(p.workspaceHistory)}`:''),
@@ -489,7 +528,19 @@ document.addEventListener('submit',async event=>{
 document.addEventListener('click',async event=>{
  const button=event.target.closest('[data-connected-action]');if(!button)return;
  try {
-  if(button.dataset.connectedAction==='signout'){await api('/api/auth/signout',{method:'POST',body:{}});clearSignedOut();location.reload();}
+  // Sign out asks first, in a row under the account's buttons; its Sign out is the one that signs out.
+  if(button.dataset.connectedAction==='signout-ask'){
+   const row=button.closest('.connected-actions');row.parentElement.querySelector('.connected-confirm')?.remove();
+   signoutAsking=true;row.hidden=true;row.insertAdjacentHTML('afterend',signoutAskHTML());
+   row.nextElementSibling.querySelector('[data-connected-action="signout-cancel"]').focus();return;
+  }
+  if(button.dataset.connectedAction==='signout-cancel'){
+   signoutAsking=false;const ask=button.closest('.connected-confirm'),row=ask.previousElementSibling;ask.remove();
+   if(row){row.hidden=false;row.querySelector('[data-connected-action="signout-ask"]')?.focus();}return;
+  }
+  if(button.dataset.connectedAction==='signout'){signoutAsking=false;await api('/api/auth/signout',{method:'POST',body:{}});clearSignedOut();location.reload();}
+  // The window loads again and reopens Settings on Plaza account (app.js #plaza).
+  if(button.dataset.connectedAction==='reload-account'){history.replaceState({},'','#plaza');location.reload();return;}
   if(button.dataset.connectedAction==='points-history'){openPointsHistory({load:async()=>{const rows=await loadSpending();spentPulses(rows);return {rows};},agentName:publisherName,operationName});return;}
   if(button.dataset.connectedAction==='reconcile'){await api('/api/billing/'+button.dataset.id+'/reconcile',{method:'POST',body:{}});runtime.settings=await api('/api/settings');spending.at=0;document.dispatchEvent(new CustomEvent('connected:settings'));return;}
  }catch(error){const f=document.querySelector('[data-connected-feedback]');if(f)f.textContent=error.message;}
@@ -518,9 +569,9 @@ export function followBrowser(b,remoteId,forward){
  // Until that page answers, the instance's older values don't replace the ones shown; a control's run waits for it (update).
  entry.forward=values=>{entry.writing+=1;const take=taken=>{b.parameterValues=structuredClone(taken||{});rendering();return structuredClone(taken||{});};
   // A value the page refused isn't kept here either: that page answers with the values it has.
-  const sent=forward(values).then(take,error=>{if(error.refused)take(error.values);throw error;}).finally(()=>{entry.writing-=1;});noteSave(entry,sent.catch(()=>{}));return sent;};
+  const sent=forward(values).then(take,error=>{if(error.refused)take(error.values);throw error;}).finally(()=>{entry.writing-=1;});noteSave(entry,sent.catch(()=>{}),b.id);return sent;};
  if(!remoteId||!runtime.user)return;
- entry.events=watchBrowserInstance(api,'/api/instances/'+encodeURIComponent(remoteId),state=>{entry.state=state;if(!entry.writing)b.parameterValues=state.parameterValues||{};b.sourceMode=state.sourceMode||'parameters';
+ entry.events=watchBrowserInstance(api,'/api/instances/'+encodeURIComponent(remoteId),state=>{entry.state=state;seenValues(b.id,entry,state);if(!entry.writing)b.parameterValues=state.parameterValues||{};b.sourceMode=state.sourceMode||'parameters';
   if(state.phema){const current=phemaToEntry(state.phema);if(JSON.stringify(current)!==JSON.stringify(b.customLayout)){b.customLayout=current;b.design=browserDesign(current.design,state.instrumentOverrides);}}
   rendering();},error=>{
   if(entry.cancelled)return;entry.state.transport='Reconnecting';
@@ -533,11 +584,35 @@ export function followBrowser(b,remoteId,forward){
 // `saving` is the one on its way (null once it answered; it never rejects), and `saves` changes as one starts and as it
 // answers, so a view waits for a field the person just filled in and never takes a read of the page from before it.
 let saveCount=0;
-function noteSave(entry,save){
+function noteSave(entry,save,id){
  entry.saves=++saveCount;
  // Since when this Browser's saves have gone unanswered: a wait for them ends 30 s after that (savedValues).
  if(!entry.saving)entry.waitingSince=Date.now();
- const own=entry.update=entry.saving=save.finally(()=>{entry.saves=++saveCount;if(entry.saving===own){entry.saving=null;entry.waitingSince=null;}});
+ const own=entry.update=entry.saving=save.finally(()=>{entry.saves=++saveCount;if(entry.saving===own){entry.saving=null;entry.waitingSince=null;}valuesChanged(id);});
+}
+// The views on a Browser that follow its page values (phemacast:parameters; release 0.3.1, H3): Browser id -> listeners.
+// The Terminal tells them once a save of the page's values answered, and when its own read of the instance shows other
+// values than it last saw (a value saved by another window, or by the page itself); each view reads the values then and
+// hears them only when they differ from what it has.
+const valueWatchers=new Map(),valuesDue=new Set();let valueNotice=0;
+/** Follow the page values of the Browser that shows view `root`: `listener(notice)` runs after each possible change;
+ * the views that look after one notice share one read. Answers a function that stops it. */
+export function watchCompositionViewValues(root,listener){
+ const {browserId}=viewPlace(root);if(!browserId||typeof listener!=='function')return ()=>{};
+ let listeners=valueWatchers.get(browserId);if(!listeners)valueWatchers.set(browserId,listeners=new Set());
+ listeners.add(listener);
+ return ()=>{listeners.delete(listener);if(!listeners.size&&valueWatchers.get(browserId)===listeners)valueWatchers.delete(browserId);};
+}
+function valuesChanged(id){
+ if(!id||!valueWatchers.has(id)||valuesDue.has(id))return;
+ valuesDue.add(id);
+ queueMicrotask(()=>{valuesDue.delete(id);const notice=++valueNotice;for(const listener of [...(valueWatchers.get(id)||[])])try{listener(notice);}catch{}});
+}
+// A read of Browser `id`'s instance: its views hear of values other than the ones last seen there.
+function seenValues(id,entry,state){
+ const text=JSON.stringify(state?.parameterValues||{});
+ if(entry.seenValues===text)return;
+ entry.seenValues=text;valuesChanged(id);
 }
 /** What the page refused, from the Terminal's answer to a save of `sent`; null for any other failure. The Terminal names
  * every setting it refused, by its title or else its key (browser/nested.py setting_name), among the ones this save
@@ -628,7 +703,7 @@ export function syncBrowsers(browsers,workspaceId,onUpdate) {
       // A value the page refused is taken back and named; the window keeps the others it holds, and sends them again.
       const held=entry.state?.parameterValues||{},refused=refusal(error,entry,design,JSON.parse(sent),held);
       if(refused){keepAccepted(b,entry,held,sent,refused.refused);notice(error.message);rendering();return refused;}
-      entry.state.error=error.message;rendering();}).finally(()=>{entry.inflight-=1;}));continue;
+      entry.state.error=error.message;rendering();}).finally(()=>{entry.inflight-=1;}),b.id);continue;
   }
   if(entry){entry.cancelled=true;entry.events?.close();if(entry.remoteId)released=api('/api/instances/'+entry.remoteId,{method:'DELETE'}).catch(()=>{});}
   entry={signature,designSignature:JSON.stringify(design),range:b.range,state:{status:'loading',results:{}},sentValues:JSON.stringify(b.parameterValues||{}),inflight:0};nodes.set(b.id,entry);
@@ -643,7 +718,7 @@ export function syncBrowsers(browsers,workspaceId,onUpdate) {
     // A value this window kept that its page no longer takes was left out, so the window opened: it says which, and
     // keeps what the page took.
     if(remote.leftOutSettings?.length){keepAccepted(b,entry,remote.parameterValues,entry.sentValues);notice(leftOutText(remote.leftOutSettings));}if((b.uiLanguage||null)!==(remote.uiLanguage||null))await api('/api/instances/'+remote.id,{method:'PUT',body:{uiLanguage:b.uiLanguage||null}});if(entry.range!==b.range)syncBrowsers(latest,currentWorkspace,rendering);
-    entry.events=watchBrowserInstance(api,'/api/instances/'+remote.id,state=>{entry.state=state;retryUnconfirmedTrust(b,state);noticeFailedRefresh(b.id,entry,state);
+    entry.events=watchBrowserInstance(api,'/api/instances/'+remote.id,state=>{entry.state=state;seenValues(b.id,entry,state);retryUnconfirmedTrust(b,state);noticeFailedRefresh(b.id,entry,state);
       if(state.phema){const current=phemaToEntry(state.phema);if(JSON.stringify(current)!==JSON.stringify(b.customLayout)){
         b.customLayout=current;b.design=browserDesign(current.design,state.instrumentOverrides);b.layoutId=layoutKind(current.baseLayoutId);
         const mine=keptValues(entry,b,state);
@@ -732,6 +807,9 @@ export async function applyBrowserPhemaEdit(b,next,settings){
  let node=nodes.get(b.id);if(node?.ready&&!node.remoteId)await node.ready;node=nodes.get(b.id);if(!node?.remoteId)throw new Error('Browser is still initializing. Try again shortly.');
  const body={entry:next,command:next.command,parameterValues:b.parameterValues||{},instrumentOverrides:b.instrumentOverrides||{},layoutTabs:b.layoutTabs||{},...(settings||{})};
  const remote=await api('/api/instances/'+node.remoteId,{method:'PUT',body});
+ // Each edit counts, so the page's agent views remount on the edited Phema (phema-browser.js render key), as their own
+ // reload would: kept, they stopped at their next read on the Phema they were mounted on (#1142, Alvin's choice (a)).
+ b.phemaRevision=(b.phemaRevision||0)+1;
  b.customLayout=next;b.layoutId=layoutKind(next.baseLayoutId);b.design=browserDesign(next.design,remote.instrumentOverrides);b.command=remote.command;b.commandDraft=remote.command;b.tickers=remote.entry.design.params.tickers?.default||[];
  for(const key of ['fieldBindings','refreshOverrides','contentOverrides','instrumentOverrides','parameterValues','layoutTabs','range','uiLanguage'])b[key]=remote[key]??(key==='range'?'1M':key==='uiLanguage'?null:{});
  b.ticker=browserSymbol(b);
@@ -789,7 +867,7 @@ function notice(text){const toast=document.getElementById('toast');if(!toast)ret
 const trustRetries=new Map();
 const refreshWatches=new Map();
 // A ↻ the Terminal accepted that ends with only earlier data says so, as a ↻ it couldn't accept does.
-function noticeFailedRefresh(browserId,entry,state){if(failedRefreshes(refreshWatches,browserId,entry.remoteId,state).length)notice(t('Couldn’t get new data. The panel still shows earlier data; press ↻ again once the connection is back.'));}
+function noticeFailedRefresh(browserId,entry,state){if(failedRefreshes(refreshWatches,browserId,entry.remoteId,state).length){notice(t('Couldn’t get new data. The panel still shows earlier data; press ↻ again once the connection is back.'));checkPlaza();}}
 /** Panels that failed only because the user's own local source stopped answering reload by themselves once a local
  * source runs again, as one ↻ for each. A local source costs nothing; panels reading from Plaza still wait for ↻.
  * Retries back off from 15 seconds to 2 minutes. */
@@ -894,7 +972,7 @@ document.addEventListener('click',async event=>{
   if(!entry?.remoteId){notice(entry?.state?.error||t('This layout is still opening. Press ↻ again in a moment.'));return;}
  }
  if(!entry?.remoteId){if(button.dataset.phemaPermissions)notice(t('Permissions open once this layout has loaded.'));else if(button.dataset.contentRefresh)notice(t('This layout is still opening. Press ↻ again in a moment.'));return;}
- try{if(button.dataset.phemaPermissions){await openPhemaPermissions(entry.remoteId,api,change=>reloadAfterPermission(entry,latest.find(b=>b.id===browserId),change),button.closest('[data-browser]'));}else if(button.dataset.contentConfig){await openContentPolicy(entry.remoteId,reference,api,values=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);document.dispatchEvent(new CustomEvent('browser:interaction'));}});}else if(reference){button.disabled=true;const answer=await api('/api/instances/'+entry.remoteId+'/content',{method:'POST',body:{references:[reference]}});watchRefresh(refreshWatches,browserId,entry.remoteId,reference,answer);rendering();}else await openContentSnapshots(entry.remoteId,api,(snapshotId,shown)=>saveSnapshotScreenshot(browserId,snapshotId,shown),(values,sources)=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);if(sources?.byPanel)b.panelSources=sources.byPanel;document.dispatchEvent(new CustomEvent('browser:interaction'));rendering();}},pageName(browserId,button),pageTitle(browserId),()=>{const shown=nodes.get(browserId);return contentPlace(shown?.remoteId,shown?.state);});}
+ try{if(button.dataset.phemaPermissions){await openPhemaPermissions(entry.remoteId,api,change=>reloadAfterPermission(entry,latest.find(b=>b.id===browserId),change),button.closest('[data-browser]'));}else if(button.dataset.contentConfig){await openContentPolicy(entry.remoteId,reference,api,values=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);document.dispatchEvent(new CustomEvent('browser:interaction'));}});}else if(reference){button.disabled=true;const answer=await api('/api/instances/'+entry.remoteId+'/content',{method:'POST',body:{references:[reference]}});watchRefresh(refreshWatches,browserId,entry.remoteId,reference,answer);rendering();}else await openContentSnapshots(entry.remoteId,api,(snapshotId,shown)=>saveSnapshotScreenshot(browserId,snapshotId,shown),(values,sources)=>{const b=latest.find(b=>b.id===browserId);if(b){b.contentOverrides=normalizeContentOverrides(values);if(sources?.byPanel)b.panelSources=sources.byPanel;document.dispatchEvent(new CustomEvent('browser:interaction'));rendering();}},pageName(browserId,button),pageTitle(browserId),()=>{const shown=nodes.get(browserId);return contentPlace(shown?.remoteId,shown?.state);},uiBundle(latest.find(b=>b.id===browserId)?.customLayout));}
  catch(error){button.title=error.message;
   // A ↻ that can't reach its data says so, and the layout shows it still has the earlier data.
   if(button.dataset.contentRefresh&&reference){notice(t('Couldn’t get new data. The panel still shows earlier data; press ↻ again once the connection is back.'));if(entry.state&&(!error.status||error.status>=500)){entry.state.transport='Reconnecting';rendering();}}}
@@ -982,7 +1060,7 @@ export async function attachBrowserInstance(id,onUpdate) {
  try{const saved=JSON.parse(scopedStorage().getItem('browser-draft:'+b.id)||'{}');b.discussionDrafts=normalizeDiscussionDrafts(saved.discussionDrafts);b.interactionDrafts=normalizeInteractionDrafts(saved.interactionDrafts);}catch{}
  rendering=()=>onUpdate(b);
  latest.push(b);const entry={remoteId:remote.id,state:remote,viewOnly:true};nodes.set(b.id,entry);
- entry.events=watchBrowserInstance(api,hostedPath('/api/instances/'+remote.id,location),state=>{entry.state=state;retryUnconfirmedTrust(b,state);noticeFailedRefresh(b.id,entry,state);const contentChanged=b.sourceMode!==(entry.state.sourceMode||'parameters')||(entry.state.sourceMode==='snapshot'&&b.contentSnapshotId!==entry.state.content?.snapshotId);b.sourceMode=entry.state.sourceMode||'parameters';b.contentSnapshotId=b.sourceMode==='snapshot'?entry.state.content?.snapshotId:undefined;if(contentChanged)document.dispatchEvent(new CustomEvent('browser:interaction'));b.layoutTabs=entry.state.layoutTabs||{};b.parameterValues=entry.state.parameterValues||{};b.uiLanguage=entry.state.uiLanguage||null;b.fieldBindings=entry.state.fieldBindings||{};b.refreshOverrides=entry.state.refreshOverrides||{};b.customLayout=entry.state.phema?phemaToEntry(entry.state.phema):entry.state.entry;b.instrumentOverrides=entry.state.instrumentOverrides||{};b.contentOverrides=entry.state.contentOverrides||{};b.design=entry.state.entry.design;b.range=entry.state.range;b.command=entry.state.command;b.ticker=browserSymbol(b);onUpdate(b);},error=>{entry.state.transport='Reconnecting';if(error.status===404)entry.state.error='This browser instance has closed.';onUpdate(b);},{initial:remote});
+ entry.events=watchBrowserInstance(api,hostedPath('/api/instances/'+remote.id,location),state=>{entry.state=state;seenValues(b.id,entry,state);retryUnconfirmedTrust(b,state);noticeFailedRefresh(b.id,entry,state);const contentChanged=b.sourceMode!==(entry.state.sourceMode||'parameters')||(entry.state.sourceMode==='snapshot'&&b.contentSnapshotId!==entry.state.content?.snapshotId);b.sourceMode=entry.state.sourceMode||'parameters';b.contentSnapshotId=b.sourceMode==='snapshot'?entry.state.content?.snapshotId:undefined;if(contentChanged)document.dispatchEvent(new CustomEvent('browser:interaction'));b.layoutTabs=entry.state.layoutTabs||{};b.parameterValues=entry.state.parameterValues||{};b.uiLanguage=entry.state.uiLanguage||null;b.fieldBindings=entry.state.fieldBindings||{};b.refreshOverrides=entry.state.refreshOverrides||{};b.customLayout=entry.state.phema?phemaToEntry(entry.state.phema):entry.state.entry;b.instrumentOverrides=entry.state.instrumentOverrides||{};b.contentOverrides=entry.state.contentOverrides||{};b.design=entry.state.entry.design;b.range=entry.state.range;b.command=entry.state.command;b.ticker=browserSymbol(b);onUpdate(b);},error=>{entry.state.transport='Reconnecting';if(error.status===404)entry.state.error='This browser instance has closed.';onUpdate(b);},{initial:remote});
  return b;
 }
 
@@ -1106,7 +1184,7 @@ export function agentTabBrowser(b,tabId){
   entry.remoteId=remote.id;entry.state=remote;
   entry.browser={id:key,tabOf:b.id,tab:tabId,customLayout:layout,design:browserDesign(layout.design,{}),parameterValues:remote.parameterValues||{},
    instrumentOverrides:{},layoutTabs:{},sourceMode:'parameters',uiLanguage:b.uiLanguage||null};
-  entry.events=watchBrowserInstance(api,'/api/instances/'+remote.id,state=>{entry.state=state;if(entry.browser&&!entry.writing)entry.browser.parameterValues=state.parameterValues||{};rendering();},error=>{
+  entry.events=watchBrowserInstance(api,'/api/instances/'+remote.id,state=>{entry.state=state;seenValues(key,entry,state);if(entry.browser&&!entry.writing)entry.browser.parameterValues=state.parameterValues||{};rendering();},error=>{
    if(entry.cancelled)return;entry.state.transport='Reconnecting';
    // The tab's Browser closed (its view is gone, or the window's instance was opened again): it opens anew when shown.
    if(error.status===404){entry.cancelled=true;entry.events?.close();if(nodes.get(key)===entry)nodes.delete(key);}
@@ -1150,7 +1228,7 @@ function saveTabValues(entry,next){
    if(JSON.stringify(tb.parameterValues||{})===sent){const left=acceptedPart(next,held,refused.refused);if(left.unsaved)saveTabValues(entry,left.values);else keepTabValues(entry,left.values);}
    notice(error.message);rendering();return refused;
   })
-  .finally(()=>{entry.writing-=1;}));
+  .finally(()=>{entry.writing-=1;}),tb.id);
 }
 function viewPlace(root){
  const surface=root.closest('[data-content-interaction]');

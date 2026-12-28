@@ -34,7 +34,8 @@ WAIT_SECONDS = 60
 IDLE_SECONDS = 600
 
 NOT_INSTALLED = 'faster-whisper is not installed on this computer. Reinstall Local Voice in Retis MAS Manager.'
-NOT_INSTALLED_ZH = '這台電腦尚未安裝 faster-whisper。請在 Retis MAS Manager 中重新安裝本機語音。'
+# In Chinese, Retis MAS Manager is called by the name its page shows, Retis MAS 管理員.
+NOT_INSTALLED_ZH = '這台電腦尚未安裝 faster-whisper。請在 Retis MAS 管理員中重新安裝本機語音。'
 BUSY = 'Local Voice is turning another question into text. Try again in a moment.'
 
 
@@ -63,7 +64,7 @@ def missing_model(model):
     about = contracts.MODELS[model]['about']
     return (f'The Whisper {model} model (about {about}) is not downloaded yet. Download it in Retis MAS Manager: '
             'Local Voice, Download data.',
-            f'尚未下載 Whisper {model} 模型（約 {about}）。請在 Retis MAS Manager 的本機語音按「下載資料」。')
+            f'尚未下載 Whisper {model} 模型（約 {about}）。請在 Retis MAS 管理員的本機語音按「下載資料」。')
 
 
 class Whisper:

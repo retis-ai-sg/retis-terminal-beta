@@ -13,12 +13,19 @@ import asyncio
 import json
 import time
 
+import httpx
 from fastapi import HTTPException
+from phemacast.network.client import Unreachable
 
 MAX_EVENT = 280_000          # one event's JSON, under the view channel's 300 000-character limit
 HEARTBEAT = 15               # seconds between keep-alive lines while nothing changes
 MODEL_REQUEST_TICKERS = 12   # the own-key executor's model request takes this many tickers per connection
 MAX_DATA = 40                # characters of a source's own word for what its rows are (live, delayed, …)
+
+
+class SourceStopped(Exception):
+    """The program on this computer that sends a stream's rows isn't answering: it isn't listening, or it went away
+    mid-stream. The line says so with its own reason."""
 
 
 def chunks(values, size):
@@ -53,7 +60,7 @@ class LiveHub:
                                            'at': time.time()}
         self._changed(child)
 
-    def publish(self, child, path, stream_id, part, status, rows=None, error=None, data=None):
+    def publish(self, child, path, stream_id, part, status, rows=None, error=None, data=None, reason=None):
         entry = self.entries.get((id(child), path))
         stream = (entry or {}).get('streams', {}).get(stream_id)
         if stream is None:
@@ -61,7 +68,7 @@ class LiveHub:
         if rows is not None:
             stream['parts'][part] = [row for row in rows if isinstance(row, dict)]
             stream['data'][part] = data
-        stream['status'], stream['error'] = status, error
+        stream['status'], stream['error'], stream['reason'] = status, error, reason
         entry['sequence'] += 1
         entry['at'] = time.time()
         self._changed(child)
@@ -79,7 +86,9 @@ class LiveHub:
             rows = [row for part in sorted(stream['parts']) for row in stream['parts'][part]]
             streams[stream_id] = {'source': stream['source'], 'model': stream['model'], 'status': stream['status'],
                                   'rows': rows, **({'data': data} if (data := declared(stream)) else {}),
-                                  **({'error': stream['error']} if stream['error'] else {})}
+                                  **({'error': stream['error']} if stream['error'] else {}),
+                                  # Why it stopped, as a code a view can word itself (source-stopped, stream-ended, …).
+                                  **({'reason': stream['reason']} if stream.get('reason') else {})}
         statuses = {s['status'] for s in streams.values()}
         status = 'live' if 'live' in statuses else 'waiting' if 'waiting' in statuses else next(iter(statuses), 'unavailable')
         value = {'reference': path, 'sequence': entry['sequence'], 'status': status, 'at': entry['at'], 'streams': streams}
@@ -149,11 +158,14 @@ async def run_stream(network, store, user, stream, publish):
         parts = chunks(instruments, streaming.get('maxSymbols'))
 
         async def local(index, symbols):
-            async for value in clients.stream(agent['localId'], 'quotes', {'schema': stream['model'], 'symbols': symbols}):
-                status, rows, data = stream_rows(value)
-                if status == 'unavailable':
-                    raise ConnectionError(str(value.get('error') or 'The program ended its stream.'))
-                publish(index, status, rows, None, data)
+            try:
+                async for value in clients.stream(agent['localId'], 'quotes', {'schema': stream['model'], 'symbols': symbols}):
+                    status, rows, data = stream_rows(value)
+                    if status == 'unavailable':
+                        raise ConnectionError(str(value.get('error') or 'The program ended its stream.'))
+                    publish(index, status, rows, None, data)
+            except (httpx.TransportError, Unreachable) as exc:
+                raise SourceStopped() from exc
         await asyncio.gather(*(local(i, part) for i, part in enumerate(parts)))
         return
     from phemacast.core.own_key import live_values

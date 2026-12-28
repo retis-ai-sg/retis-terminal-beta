@@ -6,3 +6,5 @@
 .phema-editing [data-block-config]{width:21px;height:19px;min-width:0;min-height:0;padding:0;border:0;background:transparent}
 
 .phema-edit-dialog textarea{resize:vertical;font:inherit}
+/* The Add data block search hint and counts are notes, not errors: only a failed search or read is red. */
+.phema-edit-dialog [data-pulse-search]{color:var(--muted)}.phema-edit-dialog [data-pulse-search][data-error]{color:var(--red)}

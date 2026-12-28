@@ -131,7 +131,11 @@ export class WorkspacePreviews{
      if(shot.declined){if(this.last.get(key)===capturedAt){if(previous===undefined)this.last.delete(key);else this.last.set(key,previous);}continue;}
      const image=shot.image;
      if(!image)continue;
-     const record=await this.api(`/api/workspace-previews/${encodeURIComponent(w.id)}/${encodeURIComponent(b.previewId)}`,{method:'PUT',body:{image,capturedAt},signal:AbortSignal.timeout(8000)});
+     // A window opened with its layout's defaults files its first good picture as the layout's too (layoutPreviewDue,
+     // app.js openSelectedPhema); every other picture is the window's own only.
+     const layoutPreview=b.layoutPreviewDue===true;
+     const record=await this.api(`/api/workspace-previews/${encodeURIComponent(w.id)}/${encodeURIComponent(b.previewId)}`,{method:'PUT',body:{image,capturedAt,layoutPreview},signal:AbortSignal.timeout(8000)});
+     if(layoutPreview)b.layoutPreviewDue=false;
      this.records.set(key,record);this.changed(record);
     }catch{/* A failed capture keeps the last successful screenshot. */}
    }

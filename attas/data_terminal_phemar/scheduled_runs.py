@@ -10,18 +10,20 @@ copied from each result into the next call at paths the view names.
 
 A run lives on the Terminal window's sign-in. It pauses when that sign-in ends,
 when Plaza refuses the call, or after three failures in a row, and resumes when
-the window signs in again or the view starts it again. A call refused only
+the window signs in again or the view starts it again, and after failures by itself (below). A call refused only
 because a program on this computer it calls is not answering (restarting, as
 when Retis MAS Manager updates its components) or Plaza could not confirm its
 agents just now waits instead, and the run resumes by itself once the same
 trust check passes again (Alvin, 2026-12-11: "Yes, make it"). Closing the view or its
 Browser does not stop a run; the view or the Terminal's runs list stops it.
 
-A run whose answers say it may be kept trying (KEEP_TRYING, `response.keep_trying`) needs nobody to start it again after
-a passing fault (Alvin, 2026-12-24: "Do all three", for Download Commander's downloads): after three failures in a row it
-waits 5 minutes and tries again by itself, then 10 and 20, and at most 30; and a program on this computer that went away
-just as the run called it is waited for, the third time in a row as long as after failures: the data fetched for such a
-call is lost, and each new try asks its vendor again. Every other run, a trading strategy's among them, stops and waits for the person.
+A run paused after three failed calls in a row needs nobody to start it again (Alvin, 2026-12-24: "Do all three", for
+Download Commander's downloads; for every run since 2026-12-27, release 0.3.1 N2, decided (b)): it waits 5 minutes and
+tries again by itself, then 10 and 20, and at most 30, and its first pause of a streak leaves one notice in the
+notification centre ("{0} paused"), so the person learns of it without opening it. A run whose answers say it may be
+kept trying (KEEP_TRYING, `response.keep_trying`) also waits for a program on this computer that went away just as the
+run called it, the third time in a row as long as after failures: the data fetched for such a call is lost, and each
+new try asks its vendor again.
 
 A run may name notices in its results (`notices`: where they are, where they go and the style off the computer;
 release 0.3 #2 and T5-4). After each good call the Terminal keeps the new ones in its inbox and hands each to this
@@ -57,8 +59,11 @@ MAX_INPUT = 200_000    # bytes of a run's inputs, and of its carry-over value
 MAX_RESULT = 450_000   # bytes of the latest result kept for the view
 LOG_ENTRIES = 50
 FAILURES = 3
+# What a busy site (429, 503) or a Plaza that can't be reached (502, 504) answers: never a sign-out (user_for).
+BUSY = (429, 502, 503, 504)
 KEEP_TRYING = ['response', 'keep_trying']   # where a good answer says its run may be kept trying
-RETRY_FIRST, RETRY_MOST = 300, 1800         # seconds such a run waits after failures in a row, doubling up to the most
+RETRY_FIRST, RETRY_MOST = 300, 1800         # seconds a run waits after failures in a row, doubling up to the most
+PAUSED = '{0} paused'                       # the notice of a run's first pause in a streak (ui-messages.tsv)
 SIGN_IN_CHECK, PROGRAM_CHECK = 60, 15   # seconds between checks of a paused run that waits
 KEY = re.compile(r'^[A-Za-z0-9_.:-]{1,100}$')
 FIELD = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,63}$')
@@ -356,7 +361,11 @@ class ScheduledRuns:
                            'remembered_login_probe': True}}
         try:
             return await self.principal(Request(scope), False)
-        except HTTPException:
+        except HTTPException as exc:
+            # A busy site or Plaza that can't be reached is not a sign-out: its caller says so and keeps the sign-in, an
+            # AI app's approval and a run's state. Only a real refusal means signed out.
+            if exc.status_code in BUSY:
+                raise
             return None
 
     async def execute(self, owner, id, *, user=None, override=None, due=False):
@@ -369,7 +378,14 @@ class ScheduledRuns:
             if due and run.get('nextAt', 0) > time.time():
                 return {}  # a call the view sent just now already served this tick
             generation = run.get('generation')
-            user = user or await self.user_for(owner, run.get('window', ''))
+            try:
+                user = user or await self.user_for(owner, run.get('window', ''))
+            except HTTPException as exc:
+                # The site busy or Plaza unreachable: this tick fails and the next comes on time. The run isn't paused
+                # for a sign-in, and the failure isn't counted.
+                run['nextAt'] = time.time() + run['everySeconds']
+                self.save(owner, run)
+                return {'error': str(exc.detail), 'code': exc.status_code}
             if not user:
                 return self.finish(owner, id, generation, pause='Sign in to this Terminal window again to resume.',
                                    code=401, waiting='sign-in')
@@ -482,13 +498,14 @@ class ScheduledRuns:
             run['failures'] = max(run.get('failures', 0) + 1, lost or 0)
             self.note(run, 'failed', failure)
             if run['failures'] >= FAILURES:
-                reason = 'Three calls in a row failed: ' + failure
-                if run.get('keepTrying'):
-                    wait = min(RETRY_MOST, RETRY_FIRST * 2 ** min(run['failures'] - FAILURES, 8))
-                    reason = (f'{reason if run["failures"] == FAILURES else str(run["failures"]) + " calls in a row failed: " + failure}'
-                              f' This run tries again by itself in {wait // 60} minutes.')
-                    run['retryAt'] = now + wait
+                # Every run tries again by itself after 5, 10 and 20 minutes, then every 30 (N2, decided (b)).
+                wait = min(RETRY_MOST, RETRY_FIRST * 2 ** min(run['failures'] - FAILURES, 8))
+                reason = (f'{"Three calls in a row failed: " + failure if run["failures"] == FAILURES else str(run["failures"]) + " calls in a row failed: " + failure}'
+                          f' This run tries again by itself in {wait // 60} minutes.')
+                run['retryAt'] = now + wait
                 run.update(status='paused', reason=reason, generation=generation + 1)
+                if run['failures'] == FAILURES:  # one notice a streak, not one at each wait
+                    self.paused_notice(owner, run, generation, reason, now)
             else:
                 run['nextAt'] = now + run['everySeconds']
         else:
@@ -509,11 +526,32 @@ class ScheduledRuns:
             return {'error': pause or failure, 'code': code or 502, 'value': value}
         return {'value': {'at': now, 'value': value}}
 
+    def paused_notice(self, owner, run, generation, reason, now):
+        """Keep one notice in the inbox that the run paused: "{0} paused" with its name, in each language the window
+        may show (ui-messages.tsv), and why as it says it. The run's own notices' name is its source's."""
+        from .source_keys import _catalog
+        name = str(run.get('label') or run.get('phemaTitle') or 'Scheduled run')[:80]
+        words = _catalog().get(PAUSED) or {}
+        body = reason[:notice_contract.BODY_CHARS]
+        translations = notice_contract.translations_of(
+            {language: {'title': words[language].replace('{0}', name)} for language in notice_contract.LANGUAGES
+             if isinstance(words.get(language), str)}, body)  # each with the reason, which the window shows beside it
+        notice = {'id': f'paused-{generation}', 'title': PAUSED.replace('{0}', name)[:notice_contract.TITLE_CHARS],
+                  'body': body, 'level': 'warning', 'at': now,
+                  **({'translations': translations} if translations else {})}
+        try:
+            inbox.keep(self.store, owner, 'run:' + run['id'], name, notice, now)
+        except HTTPException as exc:  # the inbox could not keep it: the run's own reason still says why
+            LOG.warning('Scheduled run %s paused; its notice was not kept: %s', run['id'], exc.status_code)
+
     async def resume_waiting(self, owner, run):
         """A run paused only for the window's sign-in resumes once that window signs in again; one waiting for a
         program on this computer, or for Plaza to confirm, once that program is listed and the trust check every call
         takes passes again."""
-        user = await self.user_for(owner, run.get('window', ''))
+        try:
+            user = await self.user_for(owner, run.get('window', ''))
+        except HTTPException:  # the site busy or Plaza unreachable: asked again on the next round
+            return
         if not user:
             return
         if run.get('waitingForProgram') and not await self.answering(owner, user, run):
@@ -529,7 +567,7 @@ class ScheduledRuns:
     resume_signed_in = resume_waiting
 
     async def try_again(self, owner, run):
-        """A run kept trying (KEEP_TRYING) goes on after its wait. Its failures stay counted, so the next wait is longer
+        """A run paused after failures goes on after its wait. Its failures stay counted, so the next wait is longer
         until a call succeeds."""
         current = self.read(owner, run['id'])
         if (current and current.get('status') == 'paused' and current.get('generation') == run.get('generation')

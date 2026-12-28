@@ -1,15 +1,15 @@
 {
   "entry": "scripts/run_local_graph.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "2b0852948bbae02abecb8793d730751191c73d2a5ef1ecbc9e64892b45d54da8",
+    "THIRD_PARTY_NOTICES.txt": "fc6df0552182d839a66ead0a752f41d32a61f07eb620d99b782e06ca2f92f590",
     "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
     "phemacast/agent_view/__init__.py": "d0c47edc60c40b030ba4e18f23f2f3425a47036c2da1dacd57c7d6b165e29dde",
-    "phemacast/agent_view/broker.py": "a220a7d8b749be70876e3219a7c161f476f4bfb4a19ca8e502f8ad4f8b0446c9",
+    "phemacast/agent_view/broker.py": "970f800e8ddc23685e3d1868f938fa482f0281bcb1ce89c417ac284485adad40",
     "phemacast/agent_view/contracts.py": "0862c22e8f592a888d9a84515e6b1d96fe08b24953ed6707955f4afe30ca9161",
-    "phemacast/agent_view/kit/graph-canvas.mjs": "81a314758064bf68eb7015396b360bd6f2fd095ab7708908cab7e81c11c52b52",
+    "phemacast/agent_view/kit/graph-canvas.mjs": "893ceeb8f6d11d46936fd8173a181738ba8db1193719b772e4514ad6472f311d",
     "phemacast/agent_view/kit/graph-formats.mjs": "ace3f5361ecaa9570fa2a62818af1ce0d9d1f565eb4429ec4894a97668a13625",
     "phemacast/agent_view/kit/graph-layout.mjs": "74eae7c1fdf8d738d309bc5d0fde27c7a82199becc0537330f25f4b4f3e92ff8",
-    "phemacast/agent_view/kit/graph-model.mjs": "a91eba806d43174be89ab515163bbe66fb913f4e7cce0cea6483250927241d9c",
+    "phemacast/agent_view/kit/graph-model.mjs": "b28a639100806bbc1928802eac4270cd13c4874a7759732cbcd71b0197216e8a",
     "phemacast/agent_view/kit/graph.css": "d6dd43aca1d64be1b50df086cba7714941dd26cbcba44cd7380b175bfdcbe821",
     "phemacast/agent_view/kit/list-detail.css": "787f7e1041dc5beed8057db69c893dda7090e894be4be407e25a8e1fa46fbf26",
     "phemacast/agent_view/kit/list-detail.mjs": "ddacfaf33d047df68c45b6612d7aa1fd07231b8727812188ca692b3d4ac22ab2",
@@ -19,7 +19,7 @@
     "phemacast/agent_view/release.py": "db4e3e00e8d2436ffcd7b5b1c54c1b6c99ed797e77da39dfc8debb2868d9f0ee",
     "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
     "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
-    "phemacast/core/composition.py": "45bea885911947fcbc6419d6079c14adf8b73973daa056023ce3720c6e0f3a57",
+    "phemacast/core/composition.py": "f25495bd39a8a6a287d116cd27aeee7c520974e4b9f4704e9aa3473647144dc7",
     "phemacast/core/composition_contracts.py": "db8d6b34490c1417f0c4ff9ff8b0e15aad389c05f7ce716f726987bcd6c84f44",
     "phemacast/core/composition_media.py": "4f291cc64cfd97a61a8ec3995d4d8bd2d50b37259106d37406e144581847d579",
     "phemacast/core/composition_permissions.py": "33c925d7e62485cbc6dfe61ed1823a3c388f3076d70421070f8ed34d6365d684",
@@ -29,7 +29,7 @@
     "phemacast/core/layout.py": "8ccfbdf6b9529ff24c506ff6ca9431ca122003813b73a1e40938b5a7f0db9f7f",
     "phemacast/core/llm_content.py": "130e7b11f2d1d3348189f9da964ce43cc50cd16535b661d924e4a326d2cb4531",
     "phemacast/core/phema.py": "c828f156426cc76ab82fba8c6059128be08a0fcda732c6ff64b234cf7ab0bf82",
-    "phemacast/core/phema_picture.py": "8a0d280147f53a463ef938eeaa96f4b4b6d4cb041e5a7b58f04f8f41dcae955b",
+    "phemacast/core/phema_picture.py": "bc0bf146694b05515fcbc8afed70c7ae430bec810ebd38009ae5f02ff96559b4",
     "phemacast/core/pulse_observability.py": "e277d3b53987c66bfbab701a151f4202d40604d3e953111ffcb40101d3b2be92",
     "phemacast/core/pulse_runtime.py": "fe291b40b8789889720ea09b7a9cfef7560eb944dc1baa45a93f912e988ad609",
     "phemacast/core/schema_security.py": "7cbe1c591de71cf8fe0ea994eb3202386c6a277ce3882d52fb30341ceefebb97",
@@ -41,11 +41,12 @@
     "phemacast/graph_view/contracts.py": "a2a1115d249c90f386ae51fc0eeda9cd164c1d9968043ccaebe5d44c3f6ed46d",
     "phemacast/graph_view/local.py": "f040f15e64279398c832b22e7c6d267173f4c88aad2765f8ae0aa8c679b7bf11",
     "phemacast/graph_view/previews/graph-view.webp": "53e695060e3d7ad00baf5d0792046e5f6a21cad9cf83b7ff4e7a751009e5da9c",
+    "phemacast/graph_view/previews/graph-view.zh-Hant.webp": "44c0c88bc112bbb55fe41d80365eee2347b5076d1b259ced0c6d8770287c3d0c",
     "phemacast/graph_view/release.py": "ef243943f5b8f5284ebcdfb8c12bcba7b5d7bdb3118adcadb4a7db2c44c79e52",
     "phemacast/graph_view/view/graph-view.css": "ff07684c4eaf0ea082a4ccf9bbcb3c1cfc0474c105db56aa60e8a7443399d546",
-    "phemacast/graph_view/view/graph-view.mjs": "95f0e8166714b06b1978755e0a0326799c38b79f74e85d6a6a927b01563721fa",
+    "phemacast/graph_view/view/graph-view.mjs": "ea5409f7305a47c070f22fe9f028a10a58725670c6e4361fa7098520bfb8c95c",
     "phemacast/graph_view/view/samples.mjs": "6a8e074e958198bb8a09afe2c6205a7766bb06863160a858849b8d1c4d55cac9",
-    "phemacast/graph_view/view/words.mjs": "c8ceeb8cf3e084f0bdee02a9f720b986988c3aff0943d9c0c985b74fbbe59ef5",
+    "phemacast/graph_view/view/words.mjs": "dc52db8740c008d968f69d8582353bf86575da15b42f7eeec9442acfdd93d8f1",
     "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
     "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
     "phemacast/network/discovery.py": "168e95d7a4d9e9c18613e66536cc6251db36e2372084b7f223e29ddb1dbd2819",
@@ -90,7 +91,10 @@
     "prompits/core/record_schema.py": "b029cfc9a589dad98aaa3e07eb9ecde738d4c80969a3a7624c25c6e439ebfa95",
     "prompits/core/resource_registry.py": "25e93370c1ea79a286fe57654ebce02b99fd3d2e1f28410bfd68f82e8983ab85",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
+    "prompits/core/sqlite_connections.py": "adb388191ae91e8d5b5a33e5fe49b8cac70bb5394908c525bd902482f86aa5ac",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
+    "requirements-macos-x86_64-source.lock": "ae9209917308e6373cf4bc8a24d3bb98ef5e6260d7806f9ee67e72ddd66d24d8",
+    "requirements-macos-x86_64.lock": "791e0f56ebe75f5703add2fb93e9db4a585004fc40716233b86ec1f8fd78ea4b",
     "requirements.lock": "d3f976e3c0b22171826dd6d9b369fe9ed4595a03b5102a88c969f4043a5017bb",
     "scripts/run_local_graph.py": "38fa6aa4eb5bdfb59db0eff33f9dc25c97ca56798a89401d9c0a1f4bc5d8d6ec",
     "start.py": "4d29a7b79cd5676e55e316feefe7ff42ae371146cab5a7113d32c120e1419754"
@@ -160,6 +164,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://github.com/fastapi/fastapi",
@@ -312,6 +322,7 @@
     ],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -343,7 +354,7 @@
         "default": "",
         "descriptions": {
           "en": "How this computer's Terminal lists it, such as \"Graphs on the studio Mac\". Empty: Local Graph.",
-          "zh-Hant": "這台電腦的 Terminal 列出它時用的名稱，例如「工作室 Mac 上的圖形」。留空則為「本機圖形」（Local Graph）。"
+          "zh-Hant": "這台電腦的 Terminal 列出這個服務時用的名字，例如「工作室 Mac 上的圖形」。留空就用「本機圖形」。"
         },
         "id": "name",
         "max_length": 60,
@@ -355,7 +366,7 @@
         "type": "text"
       }
     ],
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

@@ -26,7 +26,7 @@ All of them run on Macs with Apple silicon and on Windows. On a Mac with an Inte
 
 In **New Data Browser**, type `MAS` in **Search Phemas**, pick **Retis MAS Manager** (marked **Local**), then choose **Open Retis MAS Manager**.
 
-The top bar names this computer and has **Refresh**, **Check for updates**, **Problem report**, the free disk space and **How to use**. The **Components** tab lists every component with its state:
+The top bar names this computer and has **Check for updates**, **Refresh** (the round arrow) and the **⋯** (**More**) menu, which holds **Set name**, **Problem report** and **How to use**. The footer shows the parts list and the free disk space. Under the bar are the **Components**, **Local devices** and **Share through Plaza** tabs, each with an ⓘ that explains it. The **Components** tab lists every component with its state; choose one in the list and its detail opens on the right:
 
 | State | Meaning |
 | --- | --- |
@@ -34,20 +34,20 @@ The top bar names this computer and has **Refresh**, **Check for updates**, **Pr
 | **Installing**, **Starting**, **Restarting** | Wait a moment. |
 | **Running** | Ready to use. |
 | **Stopped** | Choose **Start**. |
-| **Needs data** | It needs a download it offers before it is ready; the row says what. |
+| **Needs data** | It needs a download it offers before it is ready; its detail says what. |
 | **Needs its server** | Local LLM found no model server running on this computer. See [Local Chat](local-chat.md). |
 | **Unhealthy** | It started but isn't answering. **Restart** it, or send a **Problem report**. |
 | **Waiting** | It starts when you open Retis Terminal. |
 
-Each row also has:
+The chosen component's detail also has:
 
 - **Update**, when a newer version is ready, and **Roll back**, to go back to the version before. Roll back asks first.
-- **Settings** (the gear): the component's own settings. **Save and restart** applies them at once.
+- **Settings** (the gear): the component's own settings. **Save and restart** applies them at once. A folder is chosen with **Choose…**, which opens a folder browser; it can't be typed.
 - **Logs**: what the component did recently.
 - **Remove**: uninstalls it. Its data stays unless you untick **Keep data**.
 - **Licences**: the licences of what its Install downloads.
 
-**Problem report** saves a file on this computer and tells you where. Attach it to your report; it has no passwords or keys. See [Report a problem](report-a-problem.md).
+**⋯** → **Problem report** saves a file on this computer and shows where on its own line under the top bar. Attach it to your report; it has no passwords or keys. See [Report a problem](report-a-problem.md).
 
 ### Use your components from a phone or tablet
 

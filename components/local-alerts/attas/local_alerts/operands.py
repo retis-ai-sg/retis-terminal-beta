@@ -19,8 +19,9 @@ OPS = {
     'crosses_above': ('Crosses above', '向上穿越'),
     'crosses_below': ('Crosses below', '向下穿越'),
     'crosses': ('Crosses', '穿越'),
-    'gt': ('>', '>'), 'ge': ('≥', '≥'), 'lt': ('<', '<'), 'le': ('≤', '≤'),
-    'eq': ('= (within margin)', '=（容差內）'),
+    # In Chinese as words, as the chart's ⏰ form says them (#1178).
+    'gt': ('>', '高於'), 'ge': ('≥', '達到或高於'), 'lt': ('<', '低於'), 'le': ('≤', '達到或低於'),
+    'eq': ('= (within margin)', '等於（容差內）'),
 }
 CROSSING = frozenset({'crosses_above', 'crosses_below', 'crosses'})
 

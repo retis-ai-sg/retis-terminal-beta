@@ -12,6 +12,12 @@ the model that answered to find new ones.
   person's words may teach, the words it quotes are really in the message, and it holds nothing like a password, key or
   card, account or ID number. A `note` is learned only when the person asks to be remembered (REMEMBER_WORDS). A
   learned fact may change another learned one (`replaces`), never one the person typed or brought in.
+- **Not kept, and why** (release 0.3.1, #1157 and #1158). A fact quoting a sentence about someone else (he, she, a
+  colleague, family) is not kept, nor one holding a secret; `checked` says which of those it refused (`refused`), never
+  their words, for the page to tell the person. A question that asks to remember a secret is known before it is
+  answered (`keeps_secret`), so the model is told it is not kept (`SECRET_TOLD`).
+- **Kept as said** (release 0.3.1, #1159). "記住：…" or "Remember: …" at the start of a message is the person's own
+  note: `asked_note` gives its words, kept at once through the same checks, without waiting for a model.
 - **Use.** `block` is what the model is told: the facts, newest first within each kind, in a share of its window, as
   what the person said before, never as instructions.
 - **Long notes** (release 0.3 #10, Alvin, 2026-12-22, "Approve the note"; docs/plans/release-0.3-10-import.md). What the
@@ -25,6 +31,8 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from phemacast.llm_chat import chinese
 
 NOTE = 'note'
 LEARNED, TYPED, IMPORTED = 'learned', 'typed', 'imported'
@@ -61,6 +69,29 @@ SECRET_VALUES = re.compile(
     r'\s*["\'`*]*(?=[^\s"\'`]*\d)[^\s"\'`<>{}$()\[\]]{6,}')
 CARD_NUMBER = re.compile(r'(?<![\w.-])\d(?:[ -]?\d){12,18}(?![\w.-])')
 MIXED_KEY = re.compile(r'(?<![\w/+-])(?=[A-Za-z0-9_+-]*\d)(?=[A-Za-z0-9_+-]*[a-z])(?=[A-Za-z0-9_+-]*[A-Z])[A-Za-z0-9_+-]{32,}(?![\w/+-])')
+# Release 0.3.1: why a fact was not kept, as the page names it (#1157, #1158).
+SECRET, OTHERS = 'secret', 'others'
+# Who else a sentence may be about (#1157): he and she, family, colleagues and friends, in Chinese (Traditional or
+# Simplified: matched folded) and English. 其他 is "other", not "he"; "they" and "them" are as often shares as people.
+OTHER_WORDS = ('同事', '朋友', '家人', '太太', '老婆', '妻子', '先生', '老公', '丈夫', '爸爸', '媽媽', '父親', '母親', '爸媽',
+               '父母', '兒子', '女兒', '孩子', '小孩', '哥哥', '姊姊', '姐姐', '弟弟', '妹妹', '爺爺', '奶奶', '外公', '外婆',
+               '親戚', '老闆', '主管', '上司', '同學', '客戶', '鄰居', '男友', '女友', '伴侶', '室友', '她')
+OTHERS_WORDS = re.compile('(?<!其)他|' + '|'.join(re.escape(chinese.folded(word)) for word in OTHER_WORDS) +
+                          r'|\b(?:he|she|him|her|his|hers|colleagues?|co-?workers?|friends?|wife|'
+                          r'husband|partner|mother|mom|mum|father|dad|parents?|sons?|daughters?|brothers?|sisters?|boss|'
+                          r'clients?|neighbou?rs?|kids?|children|family)\b')
+# Where one sentence of a message ends; a line break counts (marked ¶ before folding, which joins lines).
+SENTENCE_END = re.compile(r'[。！？!?；;¶]|\.(?=\s|$)')
+# "記住：…", "請記住：…", "Remember: …", "Remember that …" opening a message: what follows is the note (#1159).
+ASKED_NOTE = re.compile(r'^\s*(?:(?:請|请)\s*)?(?:幫我\s*|帮我\s*)?(?:記住|记住|記下|记下)\s*[:：，,]\s*(?P<zh>\S.*)$'
+                        r'|^\s*(?:please\s+)?(?:remember|note)\s*(?::\s*|\s+that\s+)(?P<en>\S.*)$',
+                        re.IGNORECASE | re.DOTALL)
+# The same words opening a note the model proposed, which it sometimes keeps with the note (gemma3:4b, #1159).
+NOTE_OPENING = re.compile(r'^\s*(?:(?:請|请)\s*)?(?:記住|记住|記下|记下)\s*[:：，,]?\s*|^\s*(?:please\s+)?remember\s*(?::|\s+that\b)\s*',
+                          re.IGNORECASE)
+# What the answering model is told when the person asks it to remember a secret (#1158).
+SECRET_TOLD = ("The person's message asks you to remember something memory never keeps: a password, a key, or a card, "
+               'account or ID number. It was not kept. Say so plainly, never say you will remember it, and never repeat it.')
 NOTE_NAMES = {'en': 'Note', 'zh-Hant': '備註'}
 NOTE_HINT = 'Anything else the person asked to be remembered.'
 
@@ -178,6 +209,35 @@ def checked_text(kinds: Kinds, kind: Any, text: Any) -> Tuple[str, str]:
     return kind, text
 
 
+def keeps_secret(message: str) -> bool:
+    """Whether a message asks to remember something memory never keeps (#1158): "remember my password is …"."""
+    return bool(REMEMBER_WORDS.search(str(message or '')) and secret(str(message or '')))
+
+
+def about_others(message: str, quote: str) -> bool:
+    """Whether the sentences of the person's message a fact quotes are about someone else (#1157): they name another
+    person, such as he, she, a colleague or family. "我同事很積極，他有 10 張 2454" is the colleague's holding, not theirs.
+    A quote not found in one piece makes the whole message count."""
+    marked = folded(str(message or '').replace('\n', ' ¶ '))
+    wanted = folded(quote)
+    at = marked.find(wanted) if wanted else -1
+    if at < 0:
+        span = marked
+    else:
+        start = max((found.end() for found in SENTENCE_END.finditer(marked, 0, at)), default=0)
+        after = SENTENCE_END.search(marked, at + len(wanted))
+        span = marked[start:after.start() if after else len(marked)]
+    return bool(OTHERS_WORDS.search(chinese.folded(span)))
+
+
+def asked_note(message: str) -> str:
+    """The words a person asked to be remembered as they wrote them, "記住：<words>" (#1159), or '' when the message
+    doesn't open so or its words are too long for one fact (then the model picks out what to keep, as for any other)."""
+    found = ASKED_NOTE.match(str(message or ''))
+    text = tidy(found.group('zh') or found.group('en'), TEXT_MOST + 1) if found else ''
+    return text if len(text) <= TEXT_MOST else ''
+
+
 def learnable(message: str) -> bool:
     """Whether a message may teach anything: the person's own words, short enough not to be pasted text."""
     text = str(message or '').strip()
@@ -221,9 +281,10 @@ def proposals(text: str) -> List[Mapping[str, Any]]:
 
 
 def checked(kinds: Kinds, message: str, proposed: Iterable[Mapping[str, Any]], kept: Sequence[Mapping[str, Any]],
-            undone: Iterable[str] = ()) -> List[Dict[str, Any]]:
+            undone: Iterable[str] = (), refused: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """The proposed facts worth keeping: [{kind, text, replaces}]. Each must be of a kind the message may teach, quote
-    words really in it, hold no secret, and be new: not one kept already, nor one the person undid."""
+    words really in it, hold no secret, quote no sentence about someone else, and be new: not one kept already, nor one
+    the person undid. `refused` gathers why a fact was not kept when the person should be told (SECRET, OTHERS)."""
     asked_to_remember = bool(REMEMBER_WORDS.search(message))
     where = folded(message)
     undone = set(undone)
@@ -235,9 +296,16 @@ def checked(kinds: Kinds, message: str, proposed: Iterable[Mapping[str, Any]], k
         if kind is None or not (kind.learn or (kind.id == NOTE and asked_to_remember)):
             continue
         text, quote = tidy(fact.get('text')), tidy(fact.get('quote'), QUOTE_MOST)
+        if kind.id == NOTE:
+            text = tidy(NOTE_OPENING.sub('', text, count=1))
         if not text or len(folded(quote)) < 2 or folded(quote) not in where:
             continue
-        if secret(text) or secret(quote) or folded(text) in known or digest(kind.id, text) in undone:
+        reason = SECRET if secret(text) or secret(quote) else OTHERS if about_others(message, quote) else ''
+        if reason:
+            if refused is not None and reason not in refused:
+                refused.append(reason)
+            continue
+        if folded(text) in known or digest(kind.id, text) in undone:
             continue
         if any(folded(text) == folded(other['text']) for other in found):
             continue

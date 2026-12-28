@@ -34,13 +34,22 @@
 .ps-badge{display:block;font-size:11px;color:var(--accent,#9a6a1f)}.phema-selector .ps-option-head .ps-badge{flex:none;margin-left:auto;white-space:nowrap}
 .ps-keep{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .ps-keep p{margin:0;flex-basis:100%}
+/* Removing a Phema kept here asks first, under its button, as deleting a workspace does (.workspace-confirm): its
+   sentence, then Remove and Cancel, wrapping in a narrow dialog. */
+.phema-selector .ps-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-basis:100%;padding:10px 11px;border:1px solid #d4dcd8;border-left:2px solid #a43d39;border-radius:5px;background:#fff;min-width:0}
+.phema-selector .ps-confirm>p{flex:1 1 100%;margin:0;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.phema-selector .ps-confirm>button{padding:6px 11px;font-size:12px}
+.phema-selector .ps-confirm>button.danger{border-color:#a43d39;color:#a43d39}
 
 /* Where to search: one checkbox per storage, beside the search box. */
 .phema-selector .ps-storages{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-left:4px;font-size:12px;color:#62736e}
 .phema-selector .ps-storages .ps-storages-label{font-size:11px}
 .phema-selector .ps-storages label.ps-storage{flex-direction:row;align-items:center;gap:4px;color:#283c43;cursor:pointer;white-space:nowrap}
 .phema-selector .ps-storages input{margin:0;padding:0}
-.phema-selector .ps-storage[aria-busy=true]::after{content:'…';color:#8a9a96}
+/* A box still being asked shows '…' after its name; the room for it is kept while it answers, so the boxes beside it
+   don't move (#892). */
+.phema-selector .ps-storage::after{content:'…';color:#8a9a96;visibility:hidden}
+.phema-selector .ps-storage[aria-busy=true]::after{visibility:visible}
 /* A storage that is slow or not answering, beside the count. */
 .phema-selector .ps-status-row{display:flex;gap:12px;align-items:baseline;margin:6px 16px;min-height:18px}
 .phema-selector .ps-status-row .ps-status{margin:0;flex:none}
@@ -70,6 +79,8 @@
 .phema-selector .ps-permissions-slot{display:flex;flex-direction:column;gap:4px;margin:2px 0 6px}
 .phema-selector .ps-permissions-toggle{align-self:flex-start}
 .phema-selector .ps-permissions{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line,#ccd5dd);border-radius:6px}
+/* Closed, it shows nothing: the rule above would otherwise win over [hidden] (same weight, later). */
+.phema-selector .ps-permissions[hidden]{display:none}
 .phema-selector .ps-permission-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .phema-selector .ps-permission-name{min-width:8em;font-weight:600}
 .phema-selector .ps-permission-roles{display:flex;flex-wrap:wrap;gap:4px 12px;flex-basis:100%;padding-left:8em}

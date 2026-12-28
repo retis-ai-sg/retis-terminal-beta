@@ -405,6 +405,26 @@ def ensure_manager(wait=60.0):
     raise Failure('The MAS Manager did not start. Its log is ' + str(manager_state() / 'manager.log'))
 
 
+def answers(url, wait):
+    """Whether the Terminal at `url` answers its /health with 200, asking every quarter second for up to `wait`
+    seconds (0: once). The launcher records the Terminal before it listens (#720), so a recorded Terminal may not
+    answer yet. Loopback only, never through a proxy, as the launcher's own health check (trust_env=False)."""
+    if not url:
+        return False
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # tls: loopback
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            with opener.open(url + 'health', timeout=2) as response:  # tls: loopback (the Terminal's health address)
+                if response.status == 200:
+                    return True
+        except (OSError, ValueError):
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
 def managed_start():
     """Hand the Terminal's key to the manager and wait until the Terminal it starts answers."""
     key = os.environ.get('ATTAS_TERMINAL_VAULT_KEY', '')
@@ -413,6 +433,8 @@ def managed_start():
     current = status()
     managed = (manager_status() or {}).get('terminal') or {}
     if current.get('running') and managed.get('running'):
+        # It may still be starting (another start asked the manager a moment ago): give it time to answer.
+        answers(current.get('url') or '', 30)
         return {**address(), 'alreadyRunning': True}
     if current.get('running'):
         # A Terminal this app started before the manager ran it: stop it, so the manager runs the only one.
@@ -431,7 +453,9 @@ def managed_start():
         raise Failure(f'The MAS Manager could not start the Terminal: {exc}')
     deadline = time.monotonic() + BUSY_WAIT
     while time.monotonic() < deadline:
-        if status().get('running'):
+        current = status()
+        # Only once it answers: the app's window would otherwise load an address nothing listens on yet (#720).
+        if current.get('running') and answers(current.get('url') or '', 0):
             value = address()
             settings['port'] = url_port(value['url'], port)  # where it listens, should the manager have moved it
             save_settings(settings)
@@ -646,6 +670,9 @@ def doctor(kit, *, fetch=None):
             checks.append((f'Port {port}', False, type(exc).__name__))
     space = shutil.disk_usage(Path.home()).free // 2**30
     checks.append(('Disk space (1 GB free)', space >= 1, f'{space} GB free'))
+    sys.path[:0] = [str(KIT)]  # report_tools.py sits beside this file, in the app and in a checkout
+    import report_tools
+    checks.append(report_tools.components_check(manager_state() / 'components'))
     site = str(kit.get('site') or '').rstrip('/')
     if site:
         try:
@@ -682,6 +709,10 @@ def report(folder=None):
     if ((check or {}).get('result') or {}).get('current') != kit.get('version'):
         check = None  # made by an earlier version: it would name that version as this one
     lines.append('settings: ' + json.dumps({'port': settings.get('port'), 'updateCheck': check}))
+    lines += report_tools.components_report(manager_state() / 'components', manager_status() is not None)
+    manager_log = manager_state() / 'manager.log'
+    if manager_log.is_file():
+        lines += ['', '## manager.log', *manager_log.read_text(encoding='utf-8', errors='replace').splitlines()[-50:]]
     for directory in report_tools.state_directories(terminal_state()):
         log_file = directory / 'terminal.log'
         if log_file.is_file():

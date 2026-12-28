@@ -75,11 +75,37 @@ def _titles(pages):
     return titles
 
 
+UI_LANGUAGES = ('en', 'zh-Hant', 'zh-Hans', 'ja', 'es', 'fr')
+
+
+def _title_names(pages):
+    """Each page's own translations of its name, as its Phema carries them (`phemacast:ui`), or None: the side rail shows
+    a group's pages in the window's language, as their windows do (#814). The pages are read as the Terminal opens them
+    (`workspace_state.project`, as `read_group` does), and nothing is rewritten."""
+    from .workspace_state import project
+    try:
+        browsers = project({'workspaces': [{'browsers': pages}]})['workspaces'][0]['browsers']
+    except Exception:  # a page the Terminal can't read shows its name as saved
+        return [None] * len(pages)
+    names = []
+    for title, browser in zip(_titles(pages), browsers):
+        layout = browser.get('customLayout') if isinstance(browser, dict) else None
+        extensions = layout.get('extensions') if isinstance(layout, dict) and isinstance(layout.get('extensions'), dict) else {}
+        nested = extensions.get('phemacast:layout') if isinstance(extensions.get('phemacast:layout'), dict) else {}
+        bundle = extensions.get('phemacast:ui') or (nested.get('extensions') or {}).get('phemacast:ui')
+        messages = bundle.get('messages') if isinstance(bundle, dict) and bundle.get('version') == 1 else None
+        found = messages.get(title) if isinstance(messages, dict) else None
+        found = {code: text[:120] for code, text in found.items() if code in UI_LANGUAGES and isinstance(text, str) and text.strip()} \
+            if isinstance(found, dict) else {}
+        names.append(found or None)
+    return names + [None] * (len(pages) - len(names))
+
+
 # --- saved page groups ---------------------------------------------------------------------------------------------
 def group_summary(row):
     pages = row.get('pages') or []
     return {'id': row['id'], 'name': row.get('name'), 'linkGroup': row.get('linkGroup'), 'pages': len(pages),
-            'titles': _titles(pages), 'maximized': row.get('maximized'), 'savedAt': row.get('savedAt'), 'updatedAt': row.get('updatedAt')}
+            'titles': _titles(pages), 'titleNames': _title_names(pages), 'maximized': row.get('maximized'), 'savedAt': row.get('savedAt'), 'updatedAt': row.get('updatedAt')}
 
 
 def list_groups(store, owner):
@@ -190,7 +216,9 @@ def opened(store, owner, value):
     recent = [item, *[r for r in kept['recent'] if (r['kind'], r['key']) != (item['kind'], item['key'])]]
     # A starred item takes the name it was opened under now: a page starred under its Phema's own English name reads in
     # the window's language once it opens again.
-    stars = [{**s, 'name': item['name']} if (s['kind'], s['key']) == (item['kind'], item['key']) else s for s in kept['stars']]
+    # It takes the time it was opened too, so Favourites and Recent show the same time (#814).
+    stars = [{**s, 'name': item['name'], 'at': item['at']} if (s['kind'], s['key']) == (item['kind'], item['key']) else s
+             for s in kept['stars']]
     return _write(store, owner, stars, recent)
 
 

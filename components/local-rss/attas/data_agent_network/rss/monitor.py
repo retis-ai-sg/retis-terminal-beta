@@ -242,6 +242,24 @@ def source_stories(entry, echo):
     return stories
 
 
+# A source that serves other listings only (TWSE's board or TPEx's, a market's own exchange) refuses a stock it doesn't
+# list; that is no failure, and the person can do nothing about it.
+NOT_COVERED = re.compile(r'does not cover these listings', re.IGNORECASE)
+
+
+def source_note(name, error):
+    """What the monitor says of a source whose read failed: its name once, then why; None for one that doesn't list the
+    stock. The Terminal may already put the source's name before its error ("TPExDataSource:
+    TPExDataSource: ...")."""
+    reason = short(error, 200)
+    if NOT_COVERED.search(reason):
+        return None
+    name = short(name, 80) or 'News'
+    while reason.lower().startswith(name.lower() + ':'):
+        reason = reason[len(name) + 1:].strip()
+    return f'{name}: {reason or "no answer"}'
+
+
 def link(stories, tags, instrument):
     """Give each story its analysts' tags and the stocks they name; an article that names the instrument (its code, or
     a name an analyst gave it) is linked to it. Returns the names found for the instrument."""
@@ -293,16 +311,30 @@ def matches(story, query, since):
     return True
 
 
-def facets(stories):
-    """The sources and topics the stories come with, for the query bar's choices, most used first."""
+def facets(stories, query=None, since=None):
+    """The sources and topics the stories come with, for the query bar's choices, most used first. Each counts the stories
+    the rest of the query lets through: a source's count follows the stock, topic, words and time chosen, and a topic's the
+    stock, source, words and time ("台股 (75)" beside 11 stories of 2330.TW). One with none left is
+    left out, unless it is the one chosen."""
+    query = query or {}
+    chosen_source, chosen_topic = query.get('source') or '', (query.get('topic') or '').strip().lower()
     sources, topics = {}, {}
     for story in stories:
-        row = sources.setdefault(story['source']['key'], {**story['source'], 'count': 0})
-        row['count'] += 1
-        for topic in topics_of(story):
-            topics[topic] = topics.get(topic, 0) + 1
-    return (sorted(sources.values(), key=lambda r: (KINDS.index(r['kind']), -r['count'], r['name'])),
-            [{'topic': t, 'count': n} for t, n in sorted(topics.items(), key=lambda kv: (-kv[1], kv[0]))][:60])
+        key = story['source']['key']
+        row = sources.setdefault(key, {**story['source'], 'count': 0})
+        if matches(story, {**query, 'source': ''}, since):
+            row['count'] += 1
+        if matches(story, {**query, 'topic': ''}, since):
+            for topic in topics_of(story):
+                topics[topic] = topics.get(topic, 0) + 1
+        elif chosen_topic:
+            for topic in topics_of(story):
+                if topic.lower() == chosen_topic:
+                    topics.setdefault(topic, 0)
+    rows = [r for r in sources.values() if r['count'] or r['key'] == chosen_source]
+    named = [(t, n) for t, n in topics.items() if n or t.lower() == chosen_topic]
+    return (sorted(rows, key=lambda r: (KINDS.index(r['kind']), -r['count'], r['name'])),
+            [{'topic': t, 'count': n} for t, n in sorted(named, key=lambda kv: (-kv[1], kv[0]))][:60])
 
 
 def answer(stories, query, now, notes, aliases):
@@ -314,7 +346,7 @@ def answer(stories, query, now, notes, aliases):
             continue  # one story from two sources keeps its first: the person's own subscription
         seen.add(mark)
         unique.append(story)
-    sources, topics = facets(unique)
+    sources, topics = facets(unique, query, since)
     shown = [s for s in unique if matches(s, query, since)]
     shown.sort(key=lambda s: (moment(s['publishedAt']) or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
     return {'kind': 'monitor', 'query': {k: v for k, v in query.items() if v not in (None, '')}, 'stories': shown[:MAX_STORIES],
@@ -323,4 +355,4 @@ def answer(stories, query, now, notes, aliases):
 
 
 __all__ = ['ANALYST_PULSE', 'KINDS', 'MODELS', 'WHEN', 'answer', 'first_items', 'link', 'own_stories', 'source_items',
-           'source_stories', 'sources_of', 'analysts_of', 'tags_items', 'tags_of']
+           'source_note', 'source_stories', 'sources_of', 'analysts_of', 'tags_items', 'tags_of']

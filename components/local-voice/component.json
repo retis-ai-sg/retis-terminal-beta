@@ -1,7 +1,7 @@
 {
   "entry": "scripts/run_local_voice.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "1206c64b269350b89bf0cd2f635cf2afc5b4ba71a59ace4245ea3ca7b4c350bb",
+    "THIRD_PARTY_NOTICES.txt": "e00aaffe43af0e42ed53f37ae8eef381f19e4b9850f16c1769a13210f511a083",
     "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
     "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
     "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
@@ -11,7 +11,7 @@
     "phemacast/local_voice/agent.py": "5f4bcfd7ccb4c1cea9b947a36a8cc77735a67f0f39013013e86229cf37ec0429",
     "phemacast/local_voice/contracts.py": "239f4f7c99dc5781699b53bbb4a358193467591855e2ceb702ff64b99c5bc058",
     "phemacast/local_voice/local.py": "41a3da4a77bc061b6cd3ec33e533ed05f622730aae49cf615938b82e3ca60e24",
-    "phemacast/local_voice/whisper.py": "49667172f0b05f9a7bcf8f6dff3a5f69d81c4f12b0d4b51e7d980fcba51a8b79",
+    "phemacast/local_voice/whisper.py": "4a81bf02a03edc6b144f1eb0e8021484d213bc150e6ae1c13135e72cad1f2568",
     "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
     "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
     "phemacast/network/discovery.py": "168e95d7a4d9e9c18613e66536cc6251db36e2372084b7f223e29ddb1dbd2819",
@@ -49,6 +49,8 @@
     "prompits/core/practice.py": "f2c78c398a502b17c5618cbc65768ce7814083a0dd0be1d0843e1ccf551fc9c7",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
+    "requirements-macos-x86_64-source.lock": "96330f3638ebfc8dcd3c14ac9370a466411c9a7233a9bda5002d7751fe8c5944",
+    "requirements-macos-x86_64.lock": "fcebda3961fc1013fa9a9d1b254dcea284f4b0b11558f3c9140a477619f90ff5",
     "requirements.lock": "7dec362148f9fd858af59339c49aa645aa0d55663da0c39ee2368f69f8df1ba9",
     "scripts/run_local_voice.py": "39a95d4303b0ce3e9549090962ed3520cf1af25fdd252ddc654596404871cd67",
     "start.py": "f0541021680c5b526756c6d1116f94eff81763d7b0477fca3bb7778a6b71c3f7"
@@ -76,8 +78,8 @@
       }
     ],
     "descriptions": {
-      "en": "Speech to text on this computer with Whisper: a spoken question of at most 30 seconds becomes text, for your Terminal. The audio and the text are not kept.",
-      "zh-Hant": "在這台電腦上以 Whisper 把語音轉成文字：最長 30 秒的口頭問題轉成文字，供您的 Terminal 使用。不保存音訊與文字。"
+      "en": "Speech to text on this computer with Whisper, for your Terminal: captions of what you say in Forum voice rooms and meetings, and a question of at most 30 seconds asked by voice, such as to a Persona. Install downloads about 370 MB; then Download data fetches the Whisper model (small: about 480 MB). The audio and the text are not kept.",
+      "zh-Hant": "在這台電腦上以 Whisper 把語音轉成文字，供您的 Terminal 使用：論壇語音室與會議中您說話的字幕，以及用語音提出最長 30 秒的問題，例如問 Persona。安裝約下載 370 MB，之後按「下載資料」再下載 Whisper 模型（小型約 480 MB）。不保存音訊與文字。"
     },
     "id": "local-voice",
     "names": {
@@ -156,6 +158,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://opennmt.net",
@@ -384,6 +392,7 @@
     "pages": [],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -477,7 +486,7 @@
         "type": "choice"
       }
     ],
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

@@ -23,6 +23,11 @@
 .workspace-name-form button:hover,.workspace-save-row button:hover{transform:none;background:var(--hover);color:var(--text)}
 .workspace-name-form button .icon,.workspace-create-form button .icon,.workspace-save-row button .icon{width:13px;height:13px;flex:none}
 .workspace-save-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;min-width:0}
+/* Deleting a workspace asks first: its sentence, then Delete and Cancel, wrapping in a narrow dialog. */
+.workspace-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding:10px 11px;border:1px solid var(--line);border-left:2px solid var(--red);border-radius:5px;background:var(--raised);min-width:0}
+.workspace-confirm>p{flex:1 1 100%;margin:0;color:var(--text);font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.workspace-confirm>button{min-height:30px;padding:6px 11px;font-size:10px;border-radius:5px}
+.workspace-confirm>button.danger{border-color:var(--red);color:var(--red)}
 .workspace-storage-status{min-width:0;color:var(--dim);font-size:9px;line-height:1.6;overflow-wrap:anywhere}
 .workspace-save-row button{flex:none;min-height:30px;padding:6px 9px;font-size:9px;background:transparent;color:var(--accent);border-color:#4b4030}
 .workspace-list{display:flex;flex-direction:column;gap:7px;min-width:0;min-height:0;max-height:min(280px,34dvh);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#3b4654 transparent;padding:2px;margin:0 -2px}
@@ -105,4 +110,8 @@ dialog.workspace-history-dialog::backdrop{background:#050a10a6}
 .workspace-history-meta time{color:var(--muted,#83909d)}
 .workspace-history-meta strong{font-weight:600;color:var(--accent,#d8b27a)}
 .workspace-history-meta .button{padding:3px 10px;font-size:12px}
+.workspace-history-confirm{display:flex;flex-direction:column;gap:6px;padding:6px;border:1px solid var(--accent,#d8b27a);border-radius:4px;font-size:12px}
+.workspace-history-confirm p{margin:0;line-height:1.4}
+.workspace-history-confirm div{display:flex;justify-content:flex-end;gap:6px}
+.workspace-history-confirm .button{padding:3px 10px;font-size:12px}
 @media(max-width:720px){.workspace-history-list{grid-template-columns:1fr 1fr;gap:8px}}

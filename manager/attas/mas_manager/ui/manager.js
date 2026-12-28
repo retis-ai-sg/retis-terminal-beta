@@ -15,6 +15,9 @@ const REASONS={'waiting for handover':'Starts when you open Retis Terminal','nee
 const ASK_BEFORE_RESTART=new Set(['terminal']);
 // An answer without a result: thrown in English, as every error is, and worded where it shows.
 const NO_RESULT='The manager returned no result.';
+// A status read that waits this long counts as the manager not answering: the Terminal's channel
+// may hold a call to a stopped manager for minutes before it gives up.
+const NO_ANSWER_MS=8000;
 const HELP=['Choose a Retis component on the left to see it on the right: install it, update it, start or stop it, or read its log.',
  'Local devices: approve each device that asks to pair if its code matches, or revoke it later. A paired device uses all of each component you share; starting, stopping, logs and settings stay on this computer.',
  'Share through Plaza: choose the components your paired devices may use.',
@@ -77,26 +80,56 @@ const MESSAGES={
  'Component':'元件','Version':'版本','Status':'狀態','Actions':'操作','State':'目前狀態',
  'Memory':'記憶體','On disk':'磁碟用量','Data':'資料','Platform':'平台','Pairing request':'配對要求','Can use':'可使用',
  'Code':'配對碼','Updates at next start':'下次啟動時更新',
- 'Not installed':'未安裝','Installing':'安裝中','Stopped':'已停止','Starting':'啟動中','Running':'執行中','Needs data':'需要資料','Needs its server':'需要伺服器',
+ 'Not installed':'未安裝','Installing':'安裝中','Stopped':'已停止','Starting':'啟動中','Running':'執行中','Needs data':'還要下載資料','Needs its server':'找不到所需的伺服器',
  'Unhealthy':'異常','Restarting':'重新啟動中','Waiting':'等待中','Starts when you open Retis Terminal':'開啟 Retis Terminal 時啟動',
- 'Starting…':'啟動中…','Stopping…':'停止中…','Restarting…':'重新啟動中…','Removing…':'移除中…','Rolling back…':'復原中…',
+ 'Starting…':'啟動中…','Stopping…':'停止中…','Restarting…':'重新啟動中…','Removing…':'移除中…','Rolling back…':'換回前一版中…',
  'Loading':'載入中','Not answering':'沒有回應','Keeps crashing':'一再當機','Not ready':'尚未就緒','Attempt {0}':'第 {0} 次嘗試',
  'Health check failed':'健康檢查失敗','Its health check answered in an unknown format':'健康檢查的回應格式無法辨識',
  'Component updates come with new versions of this app.':'元件更新隨本 App 的新版本提供。',
- 'Install':'安裝','Update':'更新','Start':'啟動','Stop':'停止','Restart':'重新啟動','Roll back':'復原','Logs':'記錄','Remove':'移除',
+ 'Install':'安裝','Update':'更新','Start':'啟動','Stop':'停止','Restart':'重新啟動','Roll back':'換回前一版','Logs':'記錄','Remove':'移除',
  'Update to {0}':'更新至 {0}','Not offered for this computer':'此電腦無可用版本',
  'Accept and install':'同意並安裝','Accept and update':'同意並更新','Accept these terms first:':'請先同意以下條款：','Cancel':'取消',
  'Licences':'授權條款','and {0} more':'以及另外 {0} 個','Third-party notices':'第三方授權聲明','No notices.':'沒有授權聲明。',
  'Install downloads these from the Python Package Index (PyPI):':'安裝時會從 Python 套件索引（PyPI）下載以下程式庫：',
  'Restart now':'立即重新啟動','At next start':'下次啟動時','Restart {0} now to finish the update?':'立即重新啟動 {0} 以完成更新？',
- 'Remove {0}?':'移除 {0}？','Roll {0} back to {1}?':'要將 {0} 復原到 {1} 嗎？','Keep data':'保留資料','Close':'關閉','Recent events':'最近事件','No events in the last 3 days.':'最近 3 天沒有事件。',
+ 'Remove {0}?':'移除 {0}？','Roll {0} back to {1}?':'要將 {0} 換回前一版 {1} 嗎？','Keep data':'保留資料','Close':'關閉','Recent events':'最近事件','No events in the last 3 days.':'最近 3 天沒有事件。',
  'Parts list {0} · checked {1}':'元件清單 {0} · 檢查於 {1}','Updates not checked yet.':'尚未檢查更新。',
  'These are the licences of the open-source libraries {0} uses, as their authors published them (in English).':
   '以下是 {0} 使用的開源程式庫授權條款，依作者發布的原文（英文）列出。',
- 'Last error: {0}':'最近錯誤：{0}','Updates at next start: {0}':'下次啟動時更新：{0}','{0} failed: {1}':'{0} 失敗：{1}',
+ 'Updates at next start: {0}':'下次啟動時更新：{0}','{0} failed: {1}':'{0} 失敗：{1}',
  'The manager returned no result.':'管理員沒有回應。','Pending':'待處理','Retis MAS Manager':'Retis MAS 管理員',
+ // Closing a popup with changes not saved asks first (#820), and a list of projects shows each one's folder where its
+ // name alone doesn't tell them apart.
+ 'Close without saving?':'不儲存就關閉嗎？','Your changes are lost.':'您所做的變更將會遺失。','Discard changes':'放棄變更',
+ 'Keep editing':'繼續編輯','Folder':'資料夾',
+ // A component's latest error: a short line in the viewer's language, the log's own line behind Details (#916).
+ '{0} logged an error at {1}':'{0} 在 {1} 記下一個錯誤','{0} logged an error':'{0} 記下一個錯誤','Details':'詳細',
+ 'Hide details':'隱藏詳細',
+ // Wording asked for in #1183 and #1185: the data a component still downloads after it installs, a data download's
+ // progress in the viewer's language, the version Roll back returns to, and what its data folder holds.
+ 'After it installs, Download data fetches: {0}':'安裝後，還要按「下載資料」下載：{0}',
+ 'Downloading {0} · {1} s':'下載中：{0} · {1} 秒','Downloading {0} · {1} s · {2} so far':'下載中：{0} · {1} 秒 · 已下載 {2}',
+ 'Roll back to {0}':'換回 {0}','Settings and data':'設定與資料',
+ // What an install or update does now, and for how long (#730, #904); a program starting is checked (#730).
+ 'Downloading {0}%':'下載中 {0}%','Downloading…':'下載中…','Preparing its files…':'準備檔案中…',
+ 'Installing its libraries…':'安裝所需程式庫中…','Waiting for another task…':'等待其他工作完成…','Installing…':'安裝中…',
+ '{0} s':'{0} 秒','Checking…':'檢查中…',
+ // When the manager doesn't answer (#1067): the components below are as it last gave them, and wait.
+ 'Retis MAS Manager is not answering. The list below is from {0}; its buttons wait until it answers.':
+  'Retis MAS 管理員沒有回應。下方清單是 {0} 的資料；按鈕要等管理員回應後才能使用。',
+ 'Asking it again… {0} s':'再次詢問中… {0} 秒',
+ // The Terminal's own words when it can't reach the manager (local_resources.py MANAGER_NOT_ANSWERING).
+ 'Retis MAS Manager is not answering on this computer. Try again in a few minutes; if it still does not answer, restart the computer.':
+  '這台電腦上的 Retis MAS 管理員沒有回應。請過幾分鐘再試；如果仍然沒有回應，請重新啟動電腦。',
+ // Why another computer couldn't be paired (computers.py, agent.py).
+ "That computer didn't answer in time.":'那台電腦沒有及時回應，請稍後再試。',
+ "Couldn't reach that computer. Check this computer's network and try again in a moment.":'連不到那台電腦。請檢查這台電腦的網路，稍後再試。',
+ // What the Terminal's composition channel says when a call failed on the way (composition-channel.mjs failures).
+ 'The source failed before returning a verified result.':'管理員在回覆前就失敗了，請稍後再試。',
+ 'The source timed out. Check its result before retrying.':'管理員回覆逾時。請先確認結果再重試。',
+ 'The source is unavailable.':'管理員目前無法使用。',
  'Problem report':'問題回報','Report saved on this computer: {0}':'回報已存於這台電腦：{0}','Download data':'下載資料','Download {0}':'下載 {0}',
- 'Stop download':'停止下載','Downloading: {0}':'下載中：{0}','Download finished':'下載完成','Download failed':'下載失敗',
+ 'Stop download':'停止下載','Download finished':'下載完成','Download failed':'下載失敗',
  'CPU {0}% · memory {1}':'CPU {0}% · 記憶體 {1}','{0} on disk':'磁碟用量 {0}','{0} on disk ({1} data)':'磁碟用量 {0}（資料 {1}）','Data download':'資料下載','Free disk: {0}':'可用磁碟：{0}',
  '{0} keeps crashing.':'{0} 一再當機。','{0} has been unhealthy for a while.':'{0} 已異常一段時間。',
  '{0} could not download its data.':'{0} 無法下載資料。',
@@ -201,7 +234,7 @@ Object.assign(MESSAGES,{'Settings':'設定','Save':'儲存','Save and restart':'
 Object.assign(MESSAGES,{'Needs settings':'需要設定','Choose its settings to start it':'選好設定後即可啟動','Save and start':'儲存並啟動',
  'Solve now?':'要現在處理嗎？','Solve now':'現在處理','Later':'稍後',
  'Ask again':'再請一次','Solving… {0} s':'處理中… {0} 秒','Done':'已處理','Solve now: {0}.':'現在處理會：{0}。',
- 'All sites':'所有網站','Filter by site':'依網站篩選','Other site…':'其他網站…','Site address':'網站位址','Connect':'連線',
+ 'All sites':'所有網站','Used before':'用過的網站','Filter by site':'依網站篩選','Other site…':'其他網站…','Site address':'網站位址','Connect':'連線',
  'None for {0}.':'{0} 沒有任何項目。','{0} is linked already.':'{0} 已經連結。',
  'Linked. Press Refresh to list what it offers.':'已連結。按「重新整理」列出它提供的項目。',
  'Give the site\'s address.':'請輸入網站位址。',
@@ -251,11 +284,14 @@ const REFUSALS=[[/^at most (\d+) entries$/,'at most {0} entries'],[/^must be on 
  [/^must be a number$/,'must be a number'],[/^must be a whole number$/,'must be a whole number'],
  [/^must be from (\S+) to (\S+)$/,'must be from {0} to {1}'],[/^choose one of the offered values$/,'choose one of the offered values'],
  [/^must be text$/,'must be text'],[/^must be 1 to (\d+) characters$/,'must be 1 to {0} characters'],
- [/^(.+) is not allowed here$/,'{0} is not allowed here']];
+ [/^(.+) is not allowed here$/,'{0} is not allowed here'],
+ // A folder setting whose folder isn't on this computer (prompits.components.manager `_check_fields`, #915).
+ [/^that folder is not on this computer$/,'that folder is not on this computer']];
 Object.assign(MESSAGES,{'{0}: {1}':'{0}：{1}','at most {0} entries':'最多 {0} 項','must be on or off':'只能是開或關',
  'must be a number':'必須是數字','must be a whole number':'必須是整數','must be from {0} to {1}':'必須介於 {0} 到 {1}',
  'choose one of the offered values':'請從提供的選項中選擇','must be text':'必須是文字','must be 1 to {0} characters':'必須是 1 到 {0} 個字元',
- '{0} is not allowed here':'不接受 {0}','Unknown settings: {0}':'不明的設定：{0}','{0} has no settings.':'{0} 沒有設定。'});
+ '{0} is not allowed here':'不接受 {0}','Unknown settings: {0}':'不明的設定：{0}','{0} has no settings.':'{0} 沒有設定。',
+ 'that folder is not on this computer':'這台電腦上找不到這個資料夾'});
 // Why linking to a site failed (plaza_link.py plain_error), naming the site: said in the viewer's language.
 const PLAZA_WORDS=[[/^Can't find (.+)\. Check the site's address\.$/,"Can't find {0}. Check the site's address."],
  [/^(.+)'s certificate couldn't be checked\.$/,"{0}'s certificate couldn't be checked."],
@@ -325,6 +361,18 @@ function actions(row){
  return [...new Set(list)];
 }
 function busy(row){return !!(row.job&&row.job.state==='running');}
+/** What a running install or update does now, from its job's step and, while it fetches its files, the row's progress;
+ * '' when the job says nothing more (#730, #904). */
+function jobStep(row,t){
+ const job=row.job||{},progress=row.state==='installing'&&row.progress||{};
+ if(job.step==='waiting')return t('Waiting for another task…');
+ if(job.step==='install')return t('Installing…');
+ if(job.step==='start')return t('Starting…');
+ if(progress.step==='download')return progress.total?t('Downloading {0}%',Math.floor(progress.received*100/progress.total)):t('Downloading…');
+ if(progress.step==='libraries')return t('Installing its libraries…');
+ if(progress.step)return t('Preparing its files…');
+ return t('Pending');
+}
 // On a paired device (its status carries `device`), a row offers only what the Manager allows it there: nothing that
 // manages the component (devices.py).
 const ACTION_OPERATIONS={install:'mas_install',update:'mas_update',start:'mas_start',stop:'mas_stop',restart:'mas_restart',
@@ -350,6 +398,8 @@ function unaccepted(row){return (row.terms||[]).filter(term=>!term.accepted);}
 function reason(row,t){
  const text=String(row.reason||'');
  if(!text||(row.state==='starting'&&text==='port closed'))return '';
+ // Starting, a health check that hasn't answered yet is checked again, not failed (#730).
+ if(row.state==='starting'&&text.startsWith('health check'))return t('Checking…');
  const attempt=/^attempt (\d+)$/.exec(text);
  if(attempt)return t('Attempt {0}',attempt[1]);
  if(text.startsWith('health check failed'))return t('Health check failed');
@@ -493,7 +543,8 @@ function mount(root,bridge){
  // A failed status read says so until a later one answers; what an action or a button reports stays until the next one.
  // What is said is a text as it came, or a function that words it, so the line can be said again in another language.
  let statusNote=false,saidNow='';
- const errorText=message=>message===NO_RESULT?t(NO_RESULT):message;
+ // An error in the viewer's language when the page has words for it (the manager's and the channel's), else as it came.
+ const errorText=message=>t(String(message??''));
  const say=(text,fromStatus=false)=>{saidNow=text;note.textContent=typeof text==='function'?text():errorText(text);statusNote=fromStatus&&!!text;};
  // This MAS Manager's own name (Alvin, 2026-12-13): with several MAS Managers on one computer, this computer's Terminals
  // show each by its name, with its own components. Only the owner names it, here; an empty name gives back the one its
@@ -598,12 +649,14 @@ function mount(root,bridge){
  if(typeof more.addEventListener==='function')more.addEventListener('keydown',escapeMenu);
  nameButton.className='mm-menu-item';report.className='mm-menu-item';
  menu.append(nameButton,report,help);
- const refresh=iconButton('restart','Refresh',()=>{if(tab==='components')return load();loadDevices();if(tab==='sharing'&&sharingMode==='relay')loadRelay();
+ const refresh=iconButton('restart','Refresh',()=>{if(tab==='components')return refreshComponents();loadDevices();if(tab==='sharing'&&sharingMode==='relay')loadRelay();
   if(tab==='devices'&&deviceMode==='computers')loadComputers();},'mm-refresh');
  top.append(title,managerName,managerVersion,nameForm,grow,host,check,refresh,more,menuBack,menu);
  nav.append(tabs);
  bar.append(top,nav);
  const statusLine=el('div','mm-statusline');statusLine.append(note);
+ // Over the components while the manager doesn't answer (#1067): what is below is from its last answer, and waits.
+ const staleLine=el('p','mm-stale');staleLine.setAttribute('role','status');staleLine.hidden=true;
  const footer=el('footer','mm-footer'),counts=el('span','mm-counts');
  footer.append(counts,parts,space);
  // list-detail: none, a few alert lines over the page, each naming its component
@@ -616,8 +669,15 @@ function mount(root,bridge){
  modalBox.setAttribute('role','dialog');modalBox.setAttribute('aria-modal','true');
  // It takes the focus when it opens, so Escape closes it however it was opened (a tab's guide opens from a button outside it).
  modalBox.setAttribute('tabindex','-1');modal.append(modalBox);
- modal.onclick=event=>{if(event&&event.target===modal)closeModal();};
- if(typeof modalBox.addEventListener==='function')modalBox.addEventListener('keydown',event=>{if(event.key==='Escape')closeModal();});
+ modal.onclick=event=>{if(event&&event.target===modal)leaveModal();};
+ // Escape in a menu or a box closes only that control's own list (#820: it closed the settings, and what was added was
+ // lost); elsewhere it leaves the popup as its ✕ does, or, while asked whether to discard, keeps editing.
+ if(typeof modalBox.addEventListener==='function')modalBox.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  if(['SELECT','INPUT','TEXTAREA'].includes(event.target&&event.target.tagName))return;
+  const asking=modalBox.querySelector('.mm-leave');if(asking){asking.remove();modalBox.focus?.();return;}
+  leaveModal();
+ });
  // Each tab takes the window below the bar: its list on the left, the chosen item on the right.
  const componentsBox=el('section','mm-components');
  const devicesBox=el('section','mm-devices'),devicesTop=el('div','mm-share-top'),devicesList=el('div','mm-list-box');
@@ -638,7 +698,7 @@ function mount(root,bridge){
  componentsMode.setAttribute('aria-pressed','true');relayMode.setAttribute('aria-pressed','false');sharingSwitch.append(componentsMode,relayMode);
  relayTop.hidden=true;relayList.hidden=true;
  devicesBox.append(devicesSwitch,devicesTop,devicesList,computersTop,computersList);sharingBox.append(sharingSwitch,sharingTop,sharingList,relayTop,relayList);devicesBox.hidden=true;sharingBox.hidden=true;
- root.replaceChildren(bar,savedLine,statusLine,noticeBox,alertBox,dialog,componentsBox,devicesBox,sharingBox,footer,modal);
+ root.replaceChildren(bar,savedLine,statusLine,noticeBox,alertBox,dialog,staleLine,componentsBox,devicesBox,sharingBox,footer,modal);
 
  // Operations this page asked for and is waiting on, shown at once: the manager answers when they are done.
  let disposed=false,timer=null,rows=[],noticesShown=0;const asked=new Map();
@@ -680,7 +740,8 @@ function mount(root,bridge){
   * progress). */
  function stateText(row){
   if(row.operation)return t(OPERATIONS[row.operation.kind]||'Pending');
-  if(busy(row))return t(row.job.kind==='update'?'Update':'Install')+' · '+t('Pending');
+  if(busy(row))return [t(row.job.kind==='update'?'Update':'Install'),jobStep(row,t),
+   ...(Number.isFinite(row.job.seconds)?[t('{0} s',row.job.seconds)]:[])].join(' · ');
   let text=t(STATES[row.state]||row.state);
   if(row.state==='installing'&&row.progress&&row.progress.total)text+=' '+Math.floor(row.progress.received*100/row.progress.total)+'%';
   return text;
@@ -735,9 +796,37 @@ function mount(root,bridge){
   await load();
  }
  function schedule(){clearTimeout(timer);if(!disposed)timer=setTimeout(load,nextRefresh(rows));}
+ /* Whether the manager answers. The status reads waiting now (when each began), when it last
+  * answered, and whether it is silent: its last read failed, or one has waited NO_ANSWER_MS. While it is, the components
+  * stay as it last gave them, marked as earlier, and their buttons wait; Refresh while a read waits says the same rather
+  * than asking again behind it. */
+ const reading=new Set();let answeredAt=0,silent=false,staleTimer=null;
+ const waitingSince=()=>reading.size?Math.min(...reading):0;
+ const stale=()=>silent&&!!latest;
+ function tellStale(){
+  clearTimeout(staleTimer);staleTimer=null;if(disposed)return;
+  const since=waitingSince();
+  if(since&&!silent&&Date.now()-since>=NO_ANSWER_MS)markSilent(true);
+  const time=answeredAt?new Intl.DateTimeFormat(context.locale||'en',{timeStyle:'medium',timeZone:context.timezone}).format(answeredAt):'—';
+  const asking=since?' '+t('Asking it again… {0} s',Math.floor((Date.now()-since)/1000)):'';
+  staleLine.textContent=stale()?t('Retis MAS Manager is not answering. The list below is from {0}; its buttons wait until it answers.',time)+asking:'';
+  staleLine.hidden=!stale()||tab!=='components';
+  if(since)staleTimer=setTimeout(tellStale,1000);
+ }
+ function markSilent(on){
+  if(silent===on)return;silent=on;
+  componentsBox.dataset.stale=on?'true':'false';
+  fillComponent();
+ }
+ function refreshComponents(){
+  if(waitingSince()){tellStale();return;}
+  return load();
+ }
  async function load(){
+  const began=Date.now();reading.add(began);tellStale();
   try{
-   const words=lang,status=await call('mas_status',{language:words},!!latest);if(disposed)return;
+   const words=lang,status=await call('mas_status',{language:words},!!latest);reading.delete(began);if(disposed)return;
+   answeredAt=Date.now();markSilent(false);tellStale();
    latest=status;statusError='';if(rowsIn&&rowsIn!==words)renamed=true;rowsIn=words;
    rows=status.components||[];
    consulting=rows.some(row=>CONSULTANTS.has(row.id)&&row.state!=='not_installed');
@@ -746,7 +835,8 @@ function mount(root,bridge){
    const list=status.parts_list||{};
    if(list.error)say(list.error,true);else if(statusNote)say('');
    tellStatus(status);renderNotice(status.device?null:status.notice);render(rows);renderEvents();
-  }catch(error){if(!disposed){statusError=error.message;say(error.message,true);if(!latest)components.note(errorText(error.message),true);}}
+  }catch(error){reading.delete(began);if(!disposed){statusError=error.message;say(error.message,true);if(!latest)components.note(errorText(error.message),true);
+   markSilent(true);tellStale();}}
   schedule();
   // The components' names came in the page's new language: what shows them is told again.
   if(renamed)follow();
@@ -787,7 +877,7 @@ function mount(root,bridge){
  // person has begun something in it, which the page waits for.
  let modalNow=null;
  function openModal(title,content,footer,how={}){
-  const head=el('header','mm-modal-head');head.append(el('h3',null,title),iconButton('close','Close',closeModal));
+  const head=el('header','mm-modal-head');head.append(el('h3',null,title),iconButton('close','Close',leaveModal));
   const main=el('div','mm-modal-body');main.append(...content);
   const foot=el('footer','mm-modal-foot');foot.append(...footer);
   modalShown++;guideSteps=[];modalNow={again:how.again,holds:how.holds};
@@ -796,6 +886,20 @@ function mount(root,bridge){
   modal.setAttribute('data-page',how.page?'full':'popup');
   modalBox.setAttribute('aria-label',title);modalBox.replaceChildren(head,main,foot);modal.hidden=false;modalBox.focus?.();
   return foot;
+ }
+ /** Leaving the popup by its ✕, Escape or a click beside it: it closes at once, unless the person has begun something
+  * in it (its `holds`, such as a setting changed and not saved); then it asks inside the popup first, as Solve now asks
+  * (#820). Keep editing is the default. */
+ function leaveModal(){
+  if(modal.hidden)return;
+  if(!(modalNow&&modalNow.holds&&modalNow.holds()))return closeModal();
+  if(modalBox.querySelector('.mm-leave'))return;
+  const cover=el('div','mm-ask mm-leave'),box=el('section','mm-ask-box');box.setAttribute('role','alertdialog');
+  box.setAttribute('aria-label',t('Close without saving?'));
+  const keep=button('Keep editing',()=>{cover.remove();modalBox.focus?.();},'mm-primary');
+  const buttons=el('div','mm-ask-buttons');buttons.append(button('Discard changes',closeModal,'mm-danger'),keep);
+  box.append(el('h4',null,t('Close without saving?')),el('p',null,t('Your changes are lost.')),buttons);
+  cover.append(box);modalBox.append(cover);keep.focus?.();
  }
  function closeModal(){modalShown++;guideSteps=[];modalNow=null;modal.hidden=true;modal.setAttribute('data-page','popup');modalBox.replaceChildren();settingsOpen='';hiddenArrived=null;}
  /** Each term in full (a note's text in the viewer's language); for an install, also what it downloads and the licences. */
@@ -814,8 +918,22 @@ function mount(root,bridge){
    if(notices.length>5)list.append(el('li',null,t('and {0} more',notices.length-5)));
    parts.push(el('p',null,t('Install downloads these from the Python Package Index (PyPI):')),list);
   }
+  if(installing&&afterInstall(row))parts.push(el('p','mm-note',afterInstall(row)));
   if(notices.length)parts.push(button('Licences',()=>showNotices(row)));
   return parts;
+ }
+ /** The data sets a component downloads after it installs, by name (their names say how large), or ''. */
+ function afterInstall(row){
+  const names=(row.data||[]).filter(item=>Array.isArray(item.command)&&item.command.length)
+   .map(item=>item.names&&(item.names[lang]||item.names.en)||item.id);
+  return names.length?t('After it installs, Download data fetches: {0}',names.join(lang==='zh-Hant'?'、':', ')):'';
+ }
+ /** A data download under way: which data set, for how long, and how much its folder holds so far, in the viewer's
+  * language. The download's own last line (often English) stays in its log (#1183). */
+ function dataProgress(row,job){
+  const item=(row.data||[]).find(one=>one.id===job.data),name=item&&item.names&&(item.names[lang]||item.names.en)||job.data||'…';
+  const seconds=Number.isFinite(job.seconds)?job.seconds:0;
+  return row.data_bytes?t('Downloading {0} · {1} s · {2} so far',name,seconds,bytes(row.data_bytes)):t('Downloading {0} · {1} s',name,seconds);
  }
  function update(row,terms){
   const component=row.id;
@@ -1073,13 +1191,22 @@ function mount(root,bridge){
     panelOf(tabbed[0]).append(block);
     const pickTool=id=>{toolAt=id;chips.forEach(chip=>chip.node.setAttribute('aria-selected',String(chip.section.id===id)));tools.forEach(section=>{panelOf(section).hidden=section.id!==id;});};
     // Each agent says whether it's on, the default, or not installed, as its switches and the default menu say now.
+    // One the component says can't answer here says why, as the Default environment menu does ("Antigravity · 尚未支援":
+    // the words after its name, in the page's language), whatever its switch; a component that
+    // doesn't say: Not installed while it is off.
+    const cantAnswer=chip=>{
+     const listed=((details.options||{}).default_environment||[]).find(option=>option&&option.value===chip.section.id&&option.disabled===true);
+     if(!listed)return '';
+     const said=String((listed.names&&listed.names[lang])||listed.name||'').trim(),named=chip.section.name+' · ';
+     return said.startsWith(named)?said.slice(named.length):said;
+    };
     const sayTools=()=>{
      const chosen=controls.find(item=>item.field.id==='default_environment');
      chips.forEach(chip=>{
       const on=controls.find(item=>item.field.id===chip.section.id+'_on'),now=(details.sections||{})[chip.section.id];
-      const live=!!(on&&on.control.checked),word=now&&now.state==='unavailable'&&!live?'Not installed':!live?'Off'
+      const why=cantAnswer(chip),live=!why&&!!(on&&on.control.checked),word=now&&now.state==='unavailable'&&!live?'Not installed':!live?'Off'
        :chosen&&chosen.control.value===chip.section.id?'Default':'On';
-      chip.state.textContent=t(word);chip.dot.setAttribute('data-state',live?'running':'stopped');
+      chip.state.textContent=why||t(word);chip.dot.setAttribute('data-state',live?'running':'stopped');
      });
     };
     if(typeof form.addEventListener==='function')form.addEventListener('change',sayTools);
@@ -1217,6 +1344,8 @@ function mount(root,bridge){
    choose.textContent=t(item.value?'Change…':'Choose…');clear.hidden=!item.value;
   }
   function setFolder(item,value){
+   // A refusal of the folder saved before is gone with it, as when Clear takes it away (#915).
+   problem.hidden=true;
    item.value=value;if(item.entry)item.entry.values[item.field.id]=value;showFolder(item);checkRequired();
    if(item.changed)item.changed();
    // Choices listed from this folder (its project's branches) follow it.
@@ -1253,7 +1382,12 @@ function mount(root,bridge){
     title:entry=>{if(entry.fixed)return entry.name||t('Not listed now');const named=String(entry.values[field.title]||'').trim();
      if(named&&titled)return item.names[named]||t(item.named?'Not listed now':'Reading…');if(named)return named;
      const folder=field.fields.find(sub=>sub.type==='folder'&&entry.values[sub.id]);
-     return folder?String(entry.values[folder.id]).replace(/[\\/]+$/,'').split(/[\\/]/).pop()||t('New entry'):t('New entry');}};
+     return folder?String(entry.values[folder.id]).replace(/[\\/]+$/,'').split(/[\\/]/).pop()||t('New entry'):t('New entry');},
+    // Its folder under its name, where the name alone doesn't tell it apart: no name of its own, or another entry
+    // listed the same (#820: two projects listed as consultant-demo).
+    where:entry=>{const folder=field.fields.find(sub=>sub.type==='folder'&&entry.values[sub.id]);if(!folder||entry.fixed)return '';
+     const named=String(entry.values[field.title]||'').trim(),title=item.title(entry);
+     return !named||item.entries.some(other=>other!==entry&&item.title(other)===title)?String(entry.values[folder.id]):'';}};
    // A list grouped by one of its choices (forum sessions by app): a heading for each option, in the options' order.
    const grouping=field.group_by&&field.fields.find(sub=>sub.id===field.group_by&&sub.type==='choice');
    const group=grouping?entry=>{const value=String(entry.values[grouping.id]??''),options=grouping.options||[],
@@ -1262,7 +1396,8 @@ function mount(root,bridge){
    const before=was&&was.records[field.id];
    const ld=kit.mountListDetail(control,{name:'settings-'+field.id,label:field.name,locale:context.locale,filter:t('Filter'),
     ...(before?{start:before.list,sort:before.list.sort}:{}),
-    columns:[{key:'title',label:field.name,text:item.title}],key:entry=>entry.key,search:entry=>Object.values(entry.values).join(' '),group,
+    columns:[{key:'title',label:field.name,text:item.title},
+     ...(field.fields.some(sub=>sub.type==='folder')?[{key:'where',label:t('Folder'),text:item.where,below:true}]:[])],key:entry=>entry.key,search:entry=>Object.values(entry.values).join(' '),group,
     empty:t(listing===null?'They are listed while it runs.':field.listed?'None yet.':'None yet: Add one.'),none:t('Nothing matches.'),
     detail:(entry,pane)=>drawEntry(item,entry,pane)});
    const add=button('Add',()=>{
@@ -1469,7 +1604,7 @@ function mount(root,bridge){
    address.setAttribute('aria-label',t('Site address'));
    const go=button('Connect',()=>linkSite()),linkState=el('div','mm-share-row'),linkLine=el('div','mm-share-row');
    address.onkeydown=event=>{if(event.key==='Enter')go.click();};
-   linkLine.append(address,go);connect.append(linkLine,linkState);
+   linkLine.append(...usedSites(address),address,go);connect.append(linkLine,linkState);
    const withScheme=value=>/^[a-z][a-z0-9+.-]*:\/\//i.test(value)?value:'https://'+value;
    const linkFor=(view,site)=>((view&&view.plaza&&view.plaza.links)||[]).find(link=>siteKey(link.site)===siteKey(withScheme(site)))||null;
    async function linkSite(again=false){
@@ -1579,9 +1714,12 @@ function mount(root,bridge){
    const use=button('Use this folder',()=>{if(shown){setFolder(item,shown.path);done();}});
    const back=button('Back',done);
    browser.replaceChildren(el('h4',null,t('Choose a folder')+' · '+item.field.name),bar,where,list,note);
+   // Where the form was scrolled to, so it comes back there and not at its top (#1056).
+   const scrolledTo=['.mm-modal-body','.mm-section'].flatMap(selector=>[...root.querySelectorAll(selector)]).map(node=>[node,node.scrollTop]);
    form.hidden=true;needed.hidden=true;problem.hidden=true;browser.hidden=false;
    footer.replaceChildren(use,back);
-   function done(){reads++;clearTimeout(ticking);hiddenArrived=null;browser.hidden=true;browser.replaceChildren();form.hidden=false;footer.replaceChildren(save,cancel);checkRequired();}
+   function done(){reads++;clearTimeout(ticking);hiddenArrived=null;browser.hidden=true;browser.replaceChildren();form.hidden=false;footer.replaceChildren(save,cancel);checkRequired();
+    for(const [node,top] of scrolledTo)node.scrollTop=top;}
    function draw(){
     if(!shown)return;
     const rows=(shown.folders||[]).filter(entry=>!filter||entry.name.toLowerCase().includes(filter));
@@ -1628,6 +1766,21 @@ function mount(root,bridge){
   const stood=was&&was.fixing&&controls.find(item=>item.field.id===was.fixing.field);
   if(stood)askFix(stood,stood.entries.filter(entry=>entry.fix&&was.fixing.keys.includes(entry.fix.key)));
  }
+ /* A component's latest error (#916): its log's own line is English and often long, so the page says in the viewer's
+  * language that it logged one and when (the time its record gives), with the line itself behind Details. The line
+  * stays shown across the page's regular reads until Hide details, or until another error replaces it. */
+ const errorsShown=new Map();
+ function lastError(row){
+  const text=String(row.last_error),at=/^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)/.exec(text),name=current(row).name||row.id;
+  const line=el('p','mm-error mm-last-error');
+  const raw=el('code','mm-error-raw',text);raw.hidden=errorsShown.get(row.id)!==text;
+  const toggle=button(raw.hidden?'Details':'Hide details',()=>{
+   raw.hidden=!raw.hidden;if(raw.hidden)errorsShown.delete(row.id);else errorsShown.set(row.id,text);
+   toggle.textContent=t(raw.hidden?'Details':'Hide details');toggle.setAttribute('aria-expanded',String(!raw.hidden));},'mm-error-more');
+  toggle.setAttribute('aria-expanded',String(!raw.hidden));
+  line.append(el('span',null,at?t('{0} logged an error at {1}',name,at[1].replace('T',' ')):t('{0} logged an error',name)),' ',toggle,raw);
+  return line;
+ }
  const LABELS={install:'Install',update:'Update',start:'Start',stop:'Stop',restart:'Restart',rollback:'Roll back',logs:'Logs',remove:'Remove',licences:'Licences',settings:'Settings'};
  function render(list){
   for(const shown of list)if(pressed.has(shown.id)&&pressed.get(shown.id)!==jobMark(shown))pressed.delete(shown.id);
@@ -1668,10 +1821,12 @@ function mount(root,bridge){
   // What went wrong stays a line of its own over the buttons; the fields are in groups, label over value.
   const alerts=[];
   if(!row.available_here&&row.state==='not_installed')alerts.push(el('p','mm-note',t('Not offered for this computer')));
+  // What it still downloads once installed, said before Install is pressed (#1183: Local Voice's 480 MB model).
+  else if(row.state==='not_installed'&&afterInstall(row))alerts.push(el('p','mm-note',afterInstall(row)));
   if(row.job&&row.job.state==='failed')alerts.push(el('p','mm-error',t('{0} failed: {1}',t(row.job.kind==='update'?'Update':'Install'),row.job.error)));
-  else if(row.last_error)alerts.push(el('p','mm-error',t('Last error: {0}',row.last_error)));
+  else if(row.last_error)alerts.push(lastError(row));
   const job=row.data_job,why=row.operation?'':reason(row,t),e=kit.escapeHTML;
-  const download=job&&job.state==='running'?t('Downloading: {0}',job.last_line||'…'):job&&job.state==='failed'?t('Download failed'):job&&job.state==='done'?t('Download finished'):'';
+  const download=job&&job.state==='running'?dataProgress(row,job):job&&job.state==='failed'?t('Download failed'):job&&job.state==='done'?t('Download finished'):'';
   const dot=el('span','mm-dot');dot.setAttribute('data-state',row.operation?'changing':row.state);
   const line=[dot,el('span','mm-state',stateText(row))];
   if(row.version)line.push(el('span','mm-version',row.version));
@@ -1682,7 +1837,7 @@ function mount(root,bridge){
   const usage=el('div','mm-fields mm-usage'),fields=el('div','mm-fields');
   usage.innerHTML=kit.fieldsMarkup([
    {label:t('Resource usage'),fields:[{label:'CPU',value:row.resources?row.resources.cpu_percent+'%':''},{label:t('Memory'),value:row.resources?bytes(row.resources.memory_bytes):''},
-    {label:t('On disk'),value:row.disk_bytes?bytes(row.disk_bytes):''},{label:t('Data'),value:row.data_bytes?bytes(row.data_bytes):''}]}],{locale:context.locale});
+    {label:t('On disk'),value:row.disk_bytes?bytes(row.disk_bytes):''},{label:t('Settings and data'),value:row.data_bytes?bytes(row.data_bytes):''}]}],{locale:context.locale});
   fields.innerHTML=kit.fieldsMarkup([
    {label:t('Updates'),fields:[{label:t('Update'),value:row.update?t('Update to {0}',row.update):''},
     {label:t('Updates at next start'),value:row.pending||''},{label:t('Data download'),value:download}]}],{locale:context.locale});
@@ -1696,12 +1851,14 @@ function mount(root,bridge){
   for(const kind of actions(row).filter(kind=>allowedFor(device,row.id,kind))){
    const node=labelled(kind,LABELS[kind],()=>act(row,kind),kind==='remove'?'mm-danger':JOB_KINDS.has(kind)?'mm-primary':'');
    if(kind==='update'&&row.update)node.title=t('Update to {0}',row.update);
+   if(kind==='rollback'&&row.previous)node.title=t('Roll back to {0}',row.previous);
    // A pressed Install or Update waits until the manager's status shows it taken up.
    if(JOB_KINDS.has(kind)&&pressed.has(row.id))node.disabled=true;
    nodes.push(node);
   }
-  // While a start, stop, restart, removal or roll back is under way, its buttons stay where they are but wait.
-  if(row.operation)for(const node of nodes)node.disabled=true;
+  // While a start, stop, restart, removal or roll back is under way, its buttons stay where they are but wait; so do
+  // they all while the manager doesn't answer (#1067).
+  if(row.operation||stale())for(const node of nodes)node.disabled=true;
   chosen.buttons.replaceChildren(...nodes);
  }
  // Devices (pairing requests first, then the paired devices) and Sharing (each component, and what this computer's
@@ -1781,6 +1938,7 @@ function mount(root,bridge){
   tab=name;
   for(const [node,id] of [[componentsTab,'components'],[devicesTab,'devices'],[sharingTab,'sharing']])node.setAttribute('aria-pressed',String(name===id));
   componentsBox.hidden=name!=='components';devicesBox.hidden=name!=='devices';sharingBox.hidden=name!=='sharing';
+  staleLine.hidden=!stale()||name!=='components';
   clearTimeout(devicesTimer);clearTimeout(relayTimer);clearTimeout(computersTimer);
   if(name!=='components')loadDevices();
   if(name==='sharing'&&sharingMode==='relay')loadRelay();
@@ -1821,6 +1979,9 @@ function mount(root,bridge){
   catch(error){say(()=>spoken(error.message));}
   finally{stop();computersShown='';}
   await loadComputers();
+  // Drawn again even when the computer's row didn't change, as after a pairing that failed: its buttons come back
+  // (Pair used to stay grey until the panel was reloaded.)
+  if(!disposed)computers.redraw();
  }
  /** One of the owner's other computers: whether it is paired, how it is reached now (this network first, else through
   * Plaza), and until the owner confirms here the code and that computer's pin to compare with its page; Pair (again),
@@ -2075,6 +2236,17 @@ function mount(root,bridge){
   for(const link of plaza&&plaza.links||[]){const key=siteKey(link.site);rows.set(key,{site:link.site,current:false,authorized:false,...rows.get(key),link});}
   return [...rows.values()];
  }
+ /** The sites used before, from the Plazas this Terminal knows and this computer's links (which the MAS Manager keeps), as
+  * a dropdown beside an address box that fills it in. None while there are none. */
+ function usedSites(input){
+  const sites=[...new Set(plazaChoices(devicesView&&devicesView.plaza).map(choice=>choice.site).filter(Boolean))];
+  if(!sites.length)return [];
+  const menu=el('select','mm-used-sites');menu.setAttribute('aria-label',t('Used before'));
+  menu.append(...[['',t('Used before')],...sites.map(site=>[site,site.replace(/^https:\/\//,'')])].map(([value,name])=>{
+   const node=el('option',null,name);node.value=value;return node;}));
+  menu.onchange=()=>{if(!menu.value)return;input.value=menu.value;input.dispatchEvent(new Event('input'));menu.value='';input.focus();};
+  return [menu];
+ }
  function plazaRow(plaza){
   const mark=JSON.stringify([plaza||null,terminalPlazas]);
   if(mark===plazaShown&&plazaBox)return plazaBox;
@@ -2093,7 +2265,7 @@ function mount(root,bridge){
   other.value=plazaDraft.site??'';other.oninput=()=>{plazaDraft.site=other.value;};
   const add=button('Link',()=>{const site=other.value.trim();if(!site)return;plazaDraft.site=null;decide('mas_plaza_connect',{site});});
   other.onkeydown=event=>{if(event.key==='Enter')add.click();};
-  const otherLine=el('div','mm-share-row');otherLine.append(other,add);
+  const otherLine=el('div','mm-share-row');otherLine.append(...usedSites(other),other,add);
   const head=el('div','mm-share-row');head.append(el('strong',null,t('Plaza')));
   plazaBox.append(nameLine,head,list,otherLine);
   if(!list.children.length)plazaBox.append(el('small','mm-note',t('Connect to share the components you switch on with your other devices and the people you let use them.')));
@@ -2765,13 +2937,13 @@ function mount(root,bridge){
    if(!noticeBox.hidden)renderNotice('open-version',true);
    if(asks)confirmBox(asks);
    if(popup)popup.again();
-   say(saidNow,statusNote);
+   say(saidNow,statusNote);tellStale();
   }finally{retelling=false;}
   scrollBack(places);root.scrollTop=top;
  }
  relabel();settle=follow;
  load();
- return ()=>{disposed=true;clearTimeout(timer);clearTimeout(devicesTimer);clearTimeout(relayTimer);clearTimeout(computersTimer);clearTimeout(coming);document.removeEventListener('phemacast:context',onContext);
+ return ()=>{disposed=true;clearTimeout(timer);clearTimeout(staleTimer);clearTimeout(devicesTimer);clearTimeout(relayTimer);clearTimeout(computersTimer);clearTimeout(coming);document.removeEventListener('phemacast:context',onContext);
   leftField();if(typeof root.removeEventListener==='function')for(const [type,hear] of Object.entries(heard))root.removeEventListener(type,hear);
   for(const list of [components,devices,sharing,relay,computers])list.dispose();root.replaceChildren();};
 }

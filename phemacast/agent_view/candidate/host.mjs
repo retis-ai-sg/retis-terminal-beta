@@ -242,7 +242,7 @@ function sourceList(value){
  return Object.fromEntries(Object.entries(value).map(([schema,{agentId,name,from}])=>[schema,{agentId,name,from}]));
 }
 export function presentationContext(value={}){
- const keys=['locale','timezone','theme','density','colors','format','plazas','dataSources','showSource'];
+ const keys=['locale','timezone','theme','density','colors','format','plazas','dataSources','showSource','account'];
  if(!value||typeof value!=='object'||Object.keys(value).some(key=>!keys.includes(key)))throw Error('View context may contain presentation fields only');
  const context={locale:'en',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,theme:'light',density:'compact',colors:{},format:{},...value};
  if(typeof context.locale!=='string'||context.locale.length>35||typeof context.timezone!=='string'||context.timezone.length>80||typeof context.theme!=='string'||!/^[-a-z0-9]{1,40}$/i.test(context.theme)||!['compact','comfortable'].includes(context.density))throw Error('Invalid presentation context');
@@ -254,11 +254,14 @@ export function presentationContext(value={}){
  // One source per schema: the source the viewer chose for each schema the page declares, and whether sources show.
  if(context.dataSources!==undefined)context.dataSources=sourceList(context.dataSources);
  if(context.showSource!==undefined&&typeof context.showSource!=='boolean')throw Error('Invalid source display');
+ // The window's account as the container names it, its display name only (release 0.3.1, N7: Alvin, 2026-12-27, every
+ // view may learn it), so a view can say when it serves another account. Never an id or an e-mail address.
+ if(context.account!==undefined&&(typeof context.account!=='string'||!context.account||context.account.length>80))throw Error('Invalid account name');
  return structuredClone(context);
 }
 export async function sha256(value){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,'0')).join('');}
 const sdk=`(()=>{
- const decode=${decode};let port=null,sequence=0,context=null,unsaved=null,saver=null,keeps=null;const pending=new Map(),actions=new Map();
+ const decode=${decode};let port=null,sequence=0,context=null,unsaved=null,saver=null,keeps=null;const pending=new Map(),actions=new Map(),parameterHandlers=new Set();
  // A call with no answer in time says so in the viewer's language (confined/channel_words.mjs). LATE holds no words
  // when the view's own script names the English sentence, so a view keyed on that English gets it as written.
  const LATE=__LATE_WORDS__,late=()=>{const code=String(context&&context.locale||'en');
@@ -300,6 +303,8 @@ const sdk=`(()=>{
   schedule:value=>send('schedule',value),runs:()=>send('runs',{}),runNow:value=>send('run-now',value),stopRun:value=>send('stop-run',value),
   notify:Object.freeze({destinations:()=>send('notify-destinations',{})}),
   kept:Object.freeze({read:key=>send('kept-read',{key}),write:(key,value)=>send('kept-write',{key,value}),drop:key=>send('kept-drop',{key})}),
+  // The page's values as they change ({values}, as parameters() answers them); also the document's phemacast:parameters.
+  onParameters:fn=>{if(typeof fn!=='function')throw Error('Give onParameters a function');parameterHandlers.add(fn);return ()=>{parameterHandlers.delete(fn);};},
   actions:Object.freeze({handle:(name,fn)=>{if(typeof name!=='string'||!/^[a-z][a-z0-9_]{0,63}$/.test(name)||typeof fn!=='function')throw Error('Name the action and give it a function');actions.set(name,fn);}}),
   unsaved:Object.freeze({set:value=>{const what=value&&typeof value==='object'?String(value.what??'').replace(/\\s+/g,' ').trim().slice(0,120):'';unsaved=value&&what?what:null;tellUnsaved();},
    onSave:fn=>{if(fn!==null&&typeof fn!=='function')throw Error('Give onSave a function');saver=fn;if(unsaved)tellUnsaved();}}),
@@ -309,6 +314,7 @@ const sdk=`(()=>{
   port=event.ports[0];apply(event.data.context);
   port.onmessage=message=>{const data=message.data;if(data?.schema!=='${PROTOCOL}')return;if(data.type==='event'){dispatchEvent(new CustomEvent('phemacast:event',{detail:data.value}));return;}
    if(data.type==='context'){apply(data.context);document.dispatchEvent(new CustomEvent('phemacast:context',{detail:context}));return;}
+   if(data.type==='parameters'){for(const fn of [...parameterHandlers])try{fn(data.value);}catch{}document.dispatchEvent(new CustomEvent('phemacast:parameters',{detail:data.value}));return;}
    if(data.type==='action'){answer(data);return;}if(data.type==='save'){save(data);return;}const wait=pending.get(data.id);if(!wait)return;pending.delete(data.id);clearTimeout(wait.timer);data.ok?wait.resolve(data.value):wait.reject(Error(data.error||'Operation failed'));};port.start();
   if(unsaved)tellUnsaved();if(keeps)tellKeeps();dispatchEvent(new CustomEvent('phemacast:ready',{detail:context}));
   (0,eval)(decode('__OWNER_SCRIPT__'));
@@ -367,7 +373,7 @@ export class AgentView {
     if(data?.schema===PROTOCOL&&data.type==='save-reply'){if(this.frame===frame&&epoch===this.epoch)this.saveReply(data,frame);return;}
     // Where the view marked its call tiles, as the confined frame measured it; it answers nothing.
     if(data?.schema===PROTOCOL&&data.type==='call-surface'){if(this.frame===frame&&epoch===this.epoch&&spec.runtime)this.callSession?.place(data.value);return;}
-    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
+    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','call-effects','call-camera','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
     try{
@@ -528,6 +534,9 @@ export class AgentView {
     if(this.frame===frame&&epoch===this.epoch)this.port.postMessage(response);
    };this.port.start();frame.contentWindow.postMessage({schema:PROTOCOL,type:'connect',...(runtimeText?{spec}:{}),context:{...this.context,parameters:spec.parameters,sourceMode:spec.sourceMode,
     ...(this.compositionChannel?{operationTimeoutMs:this.compositionChannel.replyTimeoutMs}:{})}},'*',[channel.port2]);
+   // The view's own script has started and has its port: its container's loading line ends here (release 0.3.1, W15),
+   // not at the frame's load, when the script may still be starting.
+   this.onStatus('Connected');
   };
   addEventListener('message',connect);
   const started=setTimeout(()=>{if(this.frame===frame&&epoch===this.epoch&&!this.port)this.onStatus(START_FAILED);},this.startTimeoutMs);
@@ -631,6 +640,10 @@ export class AgentView {
   const locale=this.context?.locale;
   if(type==='call-leave'){if(!this.callSession?.room)throw Error(callWord('none',locale));this.callSession.leave('left');return this.callSession.state();}
   // Call speech (W1): only in this view's own call; listening starts only after the person's own press (frame.mjs).
+  // Background and noise (effects.mjs): the container's own panel, opened only from the person's own press (frame.mjs).
+  if(type==='call-effects'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));return this.callSession.effects(value,value?.pressed===true&&!this.running);}
+  // Cameras (call.mjs): the container's own list of this device's cameras, opened only from the person's own press.
+  if(type==='call-camera'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));return this.callSession.camera(value,value?.pressed===true&&!this.running);}
   if(type==='call-listen'||type==='call-say'||type==='call-caption'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));
    // Captions turn on only from the person's press (frame.mjs), never by an AI app's action. While one runs, the view may
    // still say who agreed and whether anybody reads: somebody who stopped sharing is never kept.
@@ -641,6 +654,7 @@ export class AgentView {
   if(!this.callAdapter||typeof this.callAdapter.client!=='function')throw Error(callWord('unavailable',locale));
   if(!this.callSession||this.callSession.frame!==frame){
    this.callSession=new CallSession({root:this.root,frame,client:this.callAdapter.client,...(this.callAdapter.consent?{consent:this.callAdapter.consent}:{}),...(this.callAdapter.speech?{speech:this.callAdapter.speech}:{}),
+    ...(this.callAdapter.effects?{effects:this.callAdapter.effects}:{}),
     // A sentence of captions for the view's own agent, through a reference its Phema declares, as the view's own call.
     ...(this.compositionChannel?{through:({reference,input})=>this.compositionChannel.invoke({compositionReference:reference,sourceMode:'parameters',input:{...input,request_key:Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('')}})}:{}),
     locale:()=>this.context?.locale||'en',title:()=>frame.title||spec.title||'',
@@ -653,6 +667,11 @@ export class AgentView {
  /** The open view's call, for its container: its state, or null when it has none. */
  call(){return this.callSession?this.callSession.state():null;}
  pushEvent(value){if(this.port&&JSON.stringify(value).length<=MAX&&value?.schema==='phemacast:agent-event/1')this.port.postMessage({schema:PROTOCOL,type:'event',value});}
+ /** The page's values changed (phemacast:parameters, release 0.3.1 H3): `{values}`, as the view's parameters() answers them. */
+ pushParameters(value){
+  const values=value?.values;if(!this.port||!values||typeof values!=='object'||Array.isArray(values)||JSON.stringify(values).length>MAX)return;
+  this.port.postMessage({schema:PROTOCOL,type:'parameters',value:{values:structuredClone(values)}});
+ }
  // A new theme (or other presentation field) reaches the open view without remounting it.
  updateContext(value){const context=presentationContext(value);this.context={...this.context,...context};this.port?.postMessage({schema:PROTOCOL,type:'context',context});}
  dispose(){this.endCall('closed');this.finishAction(null,Error(ACTION_WORDS.gone));this.endPreviews();this.endSaves();this.setUnsaved(null);this.setKeeps(null);this.spec=null;this.compositionChannel?.close();if(this.mountId)this.transport('close',{},this.mountId).catch(()=>{});this.epoch++;this.cleanup?.();this.port?.close();this.port=null;this.frame?.remove();this.frame=null;this.pending.clear();}

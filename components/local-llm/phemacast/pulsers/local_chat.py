@@ -107,13 +107,14 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import httpx
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from phemacast.core.data_requests import REQUEST, SUPPLIED, is_request
+from phemacast.llm_chat import chinese
 from phemacast.llm_chat import documents as docs
 from phemacast.llm_chat import importer
 from phemacast.llm_chat import memory as mem
@@ -205,6 +206,24 @@ LEARN_CHARS = 20_000
 REFUSED = object()  # a model server that would not take the learning request as asked
 
 
+def _reasons(value: Any) -> List[str]:
+    """A question's note of why memory kept nothing of it (#1157, #1158): the reasons the page names."""
+    found = _json(value or '', [])
+    return [reason for reason in found if reason in (mem.SECRET, mem.OTHERS)] if isinstance(found, list) else []
+
+
+_PAGE_MARK = re.compile(r'(?:\A|\n\n)\[p\. (\d+)\]\n')
+
+
+def _pages(text: str) -> List[Tuple[int, str]]:
+    """A whole document's text as it was kept (documents.whole_text): its pages, by the [p. N] line before each, or
+    the whole text as one part (page 0) when it has none."""
+    pieces = _PAGE_MARK.split(str(text or ''))
+    found = [(0, pieces[0])] if pieces[0].strip() else []
+    found += [(int(pieces[k]), pieces[k + 1]) for k in range(1, len(pieces) - 1, 2)]
+    return found or [(0, str(text or ''))]
+
+
 def computer_name(state_dir=None) -> str:
     """This computer's name, for the model picker's headings ("Office Mac · Ollama"): the one its owner gave it in Retis
     MAS Manager (prompits/components/computer.py, F5), else its host name."""
@@ -253,9 +272,41 @@ def _thinking_split(raw: str) -> tuple:
     return '', text
 
 
+# A tool call a model writes as text, which the server didn't take as a call (qwen3:1.7b's
+# `<tool_call>{"name": "resize_terminal_window", …}</tool_call>` stayed in the answer). The block is
+# left out of what the person reads, an unclosed one too, and a last piece that may yet open one waits.
+TOOL_CALL_OPEN = '<tool_call>'
+TOOL_CALL_BLOCK = re.compile(r'<tool_call>(.*?)(?:</tool_call>|\Z)', re.S)
+
+
+def _without_tool_calls(text: str) -> str:
+    out = TOOL_CALL_BLOCK.sub('', text) if TOOL_CALL_OPEN in text else text
+    for size in range(min(len(TOOL_CALL_OPEN) - 1, len(out)), 0, -1):
+        if out.endswith(TOOL_CALL_OPEN[:size]):
+            return out[:-size]
+    return out
+
+
+def text_calls(raw: str) -> List[Dict[str, str]]:
+    """The tool calls an answer's text writes as `<tool_call>{"name": …, "arguments": {…}}</tool_call>` blocks, as
+    the calls a server streams look (`_calls_of`); a block that names no tool is only left out."""
+    found = []
+    for block in TOOL_CALL_BLOCK.findall(_thinking_split(raw)[1]):
+        value = _json(block.strip(), {})
+        name = value.get('name') if isinstance(value.get('name'), str) else ''
+        if not name.strip():
+            continue
+        given = value.get('arguments', value.get('parameters', {}))
+        found.append({'id': '', 'name': name.strip()[:64],
+                      'arguments': given if isinstance(given, str) else json.dumps(given if isinstance(given, dict) else {},
+                                                                                   ensure_ascii=False)[:20_000]})
+    return found
+
+
 def visible(raw: str) -> str:
-    """What a person reads of an answer: a reasoning model's thinking at the start (THINKING_MARKS) is left out."""
-    return _thinking_split(raw)[1]
+    """What a person reads of an answer: a reasoning model's thinking at the start (THINKING_MARKS) and any tool call
+    it writes as text (TOOL_CALL_BLOCK) are left out."""
+    return _without_tool_calls(_thinking_split(raw)[1])
 
 
 def thinking_of(raw: str) -> str:
@@ -373,10 +424,13 @@ class Run:
         self.web = toolkit.OFF  # the `web_search` setting when it was asked
         self.remembered = False  # whether the model is told the person's memory (#5)
         self.learn = False  # whether the person's question may teach their memory once the answer is done (#5)
+        self.noted = False  # whether it asked for a note in so many words, kept already (#1159)
         self.spent = ''  # the model's text from rounds before this one, for estimates
         self.counted = 0  # tokens the server counted in rounds before this one
         self.unthinking = False  # asked not to think, since its thinking left no room for an answer
         self.told = 0  # tokens of what it reads of the documents, beside the question
+        self.language = ''  # the page's language when it asked (L3), for the rule on the answer's language
+        self.cannot_act = ''  # why it reads the Terminal but may change nothing there (toolkit.cannot_act, L4)
 
     @property
     def thinking(self) -> str:
@@ -479,7 +533,9 @@ ADDED = {
                       ('leaf', 'INTEGER'), ('tools_ok', 'INTEGER NOT NULL DEFAULT 0')),
     'messages': (('parent', 'INTEGER'), ('stats', "TEXT NOT NULL DEFAULT ''"), ('thinking', "TEXT NOT NULL DEFAULT ''"),
                  ('sources', "TEXT NOT NULL DEFAULT ''"), ('images', "TEXT NOT NULL DEFAULT ''"),
-                 ('tools', "TEXT NOT NULL DEFAULT ''")),
+                 ('tools', "TEXT NOT NULL DEFAULT ''"),
+                 # Release 0.3.1 (#1157, #1158): why memory kept nothing of a question, as reasons, never its words.
+                 ('unkept', "TEXT NOT NULL DEFAULT ''")),
     # Release 0.3 #10: a long note's text, whose title is `text`.
     'memory': (('body', "TEXT NOT NULL DEFAULT ''"),),
 }
@@ -497,6 +553,8 @@ class ChatStore:
         self.db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         os.chmod(self.path, 0o600)
         self.db.row_factory = sqlite3.Row
+        # A search reads Simplified and Traditional Chinese alike (#1126): `folded(m.content) LIKE ?`.
+        self.db.create_function('folded', 1, chinese.folded, deterministic=True)
         self.db.executescript(SCHEMA)
         self.migrate()
 
@@ -741,7 +799,7 @@ class LocalChat:
         if not conversation:
             return Tree([], None)
         rows = self.store.rows('SELECT id, parent, role, content, model, state, note, at, stats, thinking, sources, images, '
-                               'tools FROM messages WHERE conversation=? ORDER BY id', (conversation,))
+                               'tools, unkept FROM messages WHERE conversation=? ORDER BY id', (conversation,))
         return Tree(rows, leaf)
 
     def _sizes(self, conversation: Optional[str]) -> Dict[str, tuple]:
@@ -932,19 +990,31 @@ class LocalChat:
             # left after a quarter of the window (at most the answer's cap) is kept for the answer.
             system = self._system(row, who['key'])
             remembered, _ = self._memory_block(who['key'], window, page and not by_app)
-            system = '\n\n'.join(part for part in (system, remembered) if part)
+            # Memory (#5): whether the person's words may teach it. A question asking it to keep a secret is told so
+            # before it is answered, so the answer doesn't say it was kept (#1158).
+            learns = (page and not by_app and not regenerate and mem.learnable(question)
+                      and self._memory_on(who['key']))
+            withheld = learns and mem.keeps_secret(question)
+            system = '\n\n'.join(part for part in (system, remembered, mem.SECRET_TOLD if withheld else '') if part)
             preset = self._preset(str(row.get('preset') or ''))
             answer_cap = min(cap, int(preset['length'])) if preset and preset['length'] else cap
             pictured = sum(pics.tokens(entry['width'], entry['height']) for _, entry in held) + \
                 sum(pics.tokens(*sizes[i]) for i in kept)
-            asked = tokens(question) + TEMPLATE_TOKENS + (tokens(system) if system else 0) + pictured
+            # Every answer is told its language (L3, release 0.3.1 item 17): the person's, and Traditional Chinese as used
+            # in Taiwan when it writes Chinese. It goes to the model with the tools' rules (_wire), not into the history.
+            language = toolkit.language(parameters.get('language'))
+            asked = (tokens(question) + TEMPLATE_TOKENS + (tokens(system) if system else 0) + pictured
+                     + tokens(toolkit.language_rule(language)))
             if asked + LEAST_ANSWER > window:
                 raise HTTPException(422, TOO_LONG)
             # The tools it is offered take room too; a window too small for them and an answer gets none (phase 4).
             # One too small for the acting tools too still gets the others.
             offered, described = self._offered(conversation, abilities, page, model, bool(remembered)), 0
+            # Offered the Terminal's reads and none of its changes, it is told why, so it says so when asked to act (L4).
+            acting_on, may_act = self.setting(toolkit.ACTIONS_SETTING) == toolkit.ASK, self.may_act(model)
             for fewer in (offered, [name for name in offered if name not in toolkit.ACTING], []):
-                offered, described = fewer, self._described(fewer)
+                why = toolkit.cannot_act(fewer, acting_on, may_act)
+                offered, described = fewer, self._described(fewer, why)
                 if asked + described + 2 * LEAST_ANSWER <= window:
                     break
             asked += described
@@ -994,18 +1064,22 @@ class LocalChat:
                       messages=[], max_tokens=0, created=now)
             run.parent = question_id if question_id is not None else done[1][1]
             run.images, run.page, run.vision, run.tools = pictures, page, abilities.get('vision'), offered
+            run.language, run.cannot_act = language, why
             run.ask = str(self.setting(toolkit.SETTING) or toolkit.ON)
             run.web = str(self.setting(toolkit.WEB_SETTING) or toolkit.OFF)
             # Memory (#5): whether this question carries it, and whether the person's words may teach it.
             run.remembered = bool(remembered)
-            run.learn = (page and not by_app and not regenerate and mem.learnable(question)
-                         and self._memory_on(who['key']))
+            run.learn = learns
             run.system, run.history, run.plan = system, history, plan
             run.temperature = _number(preset['temperature']) if preset else None
             run.window, run.answer_cap = window, answer_cap
             run.base_used = asked + self._cost(history, sizes)
             run.unread = list(plan['unread'])
             self._messages(run, '')
+            if withheld:
+                self._unkept(run.parent, [mem.SECRET])
+            # "記住：…" is kept now, as the person wrote it, without waiting for a model (#1159).
+            run.noted = learns and self._keep_asked(run)
             with self.lock:
                 self.runs[run.id] = run
                 if mark:
@@ -1090,8 +1164,9 @@ class LocalChat:
                 parts = [pics.part(found[i]['kind'], found[i]['data']) for i in images if i in found]
                 out.append({'role': message['role'], 'content': [{'type': 'text', 'text': message['content']}, *parts]}
                            if parts else {'role': message['role'], 'content': message['content']})
-        # What a model is told about its tools goes with its system prompt, as long as it has any.
-        told = toolkit.rules(run.tools)
+        # What a model is told about its tools, and the language it answers in, go with its system prompt.
+        told = ' '.join(part for part in (toolkit.rules(run.tools, run.cannot_act), toolkit.language_rule(run.language))
+                        if part)
         if told and out and out[0]['role'] == 'system':
             out[0] = {**out[0], 'content': f"{out[0]['content']}\n\n{told}"}
         elif told:
@@ -1099,9 +1174,10 @@ class LocalChat:
         return out + [dict(message) for message in run.wire]
 
     @staticmethod
-    def _described(offered: Sequence[str]) -> int:
+    def _described(offered: Sequence[str], cannot_act: str = '') -> int:
         """The tokens these tools take: their descriptions, and what the model is told about them."""
-        return tokens(json.dumps(toolkit.specs(offered), ensure_ascii=False)) + tokens(toolkit.rules(offered)) if offered else 0
+        return (tokens(json.dumps(toolkit.specs(offered), ensure_ascii=False)) + tokens(toolkit.rules(offered, cannot_act))
+                if offered else 0)
 
     def _offered(self, conversation: Optional[str], abilities: Mapping[str, Any], page: bool, model: str = '',
                  remembered: bool = False) -> List[str]:
@@ -1242,6 +1318,9 @@ class LocalChat:
                 shown[key] = value
         if message.get('thinking'):
             shown['thinking'] = message['thinking']
+        unkept = _reasons(message.get('unkept'))
+        if unkept:
+            shown['unkept'] = unkept
         return shown
 
     def _context(self, row: Mapping[str, Any], tree: 'Tree', who: Mapping[str, str], model: str) -> Optional[Dict[str, Any]]:
@@ -1299,6 +1378,7 @@ class LocalChat:
             if message['id'] in marks:
                 message['remembered'] = marks[message['id']]
         answer['learning'] = self._learning(identity, who['key'])
+        answer['sorting'] = self._sorting(identity, who['key'])
         return answer
 
     def delete(self, parameters, caller) -> Dict[str, Any]:
@@ -1400,6 +1480,10 @@ class LocalChat:
                 label = toolkit.LABELS.get(step.get('tool'), (step.get('tool'), step.get('tool')))[1 if zh else 0]
                 lines += [f"> {label}" + (f": {step['input']}" if step.get('input') else ''), '']
             sources = _json(message.get('sources') or '', {}).get('sources') or []
+            listed = [s for s in sources if s.get('listed')]
+            if listed:
+                lines += [('> 附上的文件：' if zh else '> Attached documents: ') + '; '.join(str(s.get('name')) for s in listed), '']
+            sources = [s for s in sources if not s.get('listed')]
             if sources:
                 said = '; '.join(f"[{s.get('n')}] {s.get('name')}" + (f", p. {s['page']}" if s.get('page') else '') for s in sources)
                 lines += [('> 來源：' if zh else '> Sources: ') + said, '']
@@ -1639,6 +1723,10 @@ class LocalChat:
             answer['reading'] = True
         if state == 'writing' and (run.raw or run.reasoning) and not run.text:
             answer['thinking'] = True
+        # The question's pictures, before the model says its first word: on a computer without a graphics card the
+        # model reads them for minutes, and that is not yet writing (#1061).
+        if state == 'writing' and run.images and run.vision is not False and run.first_at is None:
+            answer['pictures'] = True
         if thought is not None:
             thinking = run.thinking
             given = thinking[thought:thought + READ_MOST] if thought <= len(thinking) else ''
@@ -1655,7 +1743,8 @@ class LocalChat:
             if run.text:
                 answer['stats'] = self._stats(run)
             if run.sources or run.unread:
-                answer['sources'] = {'sources': run.sources, 'unread': run.unread}
+                # As it will be kept, also in the moment before it is (#1059).
+                answer['sources'] = {'sources': toolkit.cited(run.text, run.sources), 'unread': run.unread}
         return answer
 
     def _stats(self, run: Run) -> Dict[str, Any]:
@@ -1812,11 +1901,15 @@ class LocalChat:
             marks = ','.join('?' * len(plan['whole']))
             rows = self.store.rows(f'SELECT id, name, text FROM documents WHERE id IN ({marks}) ORDER BY at', tuple(plan['whole']))
             parts = []
-            for number, row in enumerate(rows, 1):
-                parts.append(f"=== [{number}] {row['name']} ===\n{row['text']}")
-                sources.append({'n': number, 'name': row['name']})
+            # Each page of a PDF has its own number, so the answer's [n] names its page (#1059).
+            for row in rows:
+                for page, text in _pages(row['text']):
+                    number = len(sources) + 1
+                    parts.append(f"=== [{number}] {row['name']}" + (f', p. {page}' if page else '') + f" ===\n{text}")
+                    sources.append({'n': number, 'name': row['name'], **({'page': page} if page else {}),
+                                    'kind': toolkit.ATTACHED})
             if parts:
-                blocks.append('The person attached these documents. Answer from them when they help, and cite each one '
+                blocks.append('The person attached these documents. Answer from them when they help, and cite each part '
                               'you use by its number in brackets, like [1].\n\n' + '\n\n'.join(parts))
         if (plan.get('search') or plan.get('library')) and not run.cancel.is_set():
             names = [found['name'] for found in plan.get('search', [])] + list(plan.get('library', []))
@@ -1969,7 +2062,12 @@ class LocalChat:
                     if run.unthinking and response.status_code in (400, 422):
                         run.unthinking = False
                         return []
-                return self._stream(run, response, deadline)
+                calls = self._stream(run, response, deadline)
+                # A call the model wrote as text, while it was offered tools, runs as the server's own would: one that
+                # names a tool it wasn't offered is refused to it in `_call` (L5).
+                if calls == [] and tools and not run.cancel.is_set():
+                    return self._calls_of(dict(enumerate(text_calls(run.raw))))
+                return calls
         return None
 
     @staticmethod
@@ -2284,12 +2382,14 @@ class LocalChat:
         return self._numbered(run, hits) or 'No passage of the documents is near that.'
 
     def _search_conversations(self, run: Run, query: str) -> str:
-        """The person's own other conversations: messages holding every word of the query, the latest first."""
+        """The person's own other conversations: messages holding every word of the query, the latest first. Simplified
+        and Traditional Chinese count as the same words (#1126): a small model often writes 盤點 as 盘点."""
         words = toolkit.words_of(query)
         if not words:
             raise toolkit.ToolError('Give a word to look for.')
-        like = ' AND '.join(["m.content LIKE ? ESCAPE '\\'"] * len(words))
-        escaped = ['%' + w.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%' for w in words]
+        like = ' AND '.join(["folded(m.content) LIKE ? ESCAPE '\\'"] * len(words))
+        escaped = ['%' + chinese.folded(w).replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+                   for w in words]
         rows = self.store.rows(
             f'SELECT c.title, m.role, m.content, m.at FROM messages m JOIN conversations c ON c.id=m.conversation '
             f"WHERE c.person=? AND c.id != ? AND m.state='done' AND {like} ORDER BY m.at DESC LIMIT ?",
@@ -2371,7 +2471,7 @@ class LocalChat:
         # Not into a conversation deleted meanwhile (its person's, or the administrator's delete of a history).
         stats = json.dumps(self._stats(run)) if run.text else ''
         with self.lock:
-            run.sources = toolkit.cited(run.text, run.sources)  # a web result stays only when the answer cites it
+            run.sources = toolkit.cited(run.text, run.sources)  # what the answer cites (toolkit.cited)
         sources = json.dumps({'sources': run.sources, 'unread': run.unread}, ensure_ascii=False) if run.sources or run.unread else ''
         steps = json.dumps([{k: v for k, v in step.items() if k != 'at'} for step in run.steps], ensure_ascii=False) if run.steps else ''
         # It becomes what the conversation shows unless the person moved to another version meanwhile.
@@ -2395,10 +2495,12 @@ class LocalChat:
         except sqlite3.Error:
             LOG.exception('A Local Chat answer could not be kept.')
         with self.lock:
+            # Queued before readers see the answer ended, so the page that reads the conversation next finds it
+            # sorting its memory. An answer cut at the longest answer, or stopped, still teaches (#1159).
+            if run.learn and run.state in ('done', 'stopped'):
+                self._learn_later(run)
             run.kept = True
             self.lock.notify_all()
-        if run.learn and run.state == 'done':
-            self._learn_later(run)
 
     def sweep(self, force: bool = False):
         """Conversations past `history_days` and log entries past `log_days` go; so do people with nothing left."""
@@ -2458,6 +2560,43 @@ class LocalChat:
         with self.lock:
             return any(job['conversation'] == conversation and job['person'] == person for job in self.learning)
 
+    def _sorting(self, conversation: str, person: str) -> Dict[str, int]:
+        """The conversation's questions whose memory is still sorted, and for how many seconds now (#1159)."""
+        now = self.clock()
+        with self.lock:
+            return {str(job['message']): int(max(0.0, now - job['at'])) for job in self.learning
+                    if job['conversation'] == conversation and job['person'] == person}
+
+    def _unkept(self, message: Any, reasons: Sequence[str]):
+        """Note on a question why memory kept nothing of it (#1157, #1158): the reasons alone, never its words."""
+        if not message or not reasons:
+            return
+        found = self.store.rows('SELECT unkept FROM messages WHERE id=?', (message,))
+        if not found:
+            return
+        before = _json(found[0]['unkept'] or '', [])
+        after = list(dict.fromkeys([*(before if isinstance(before, list) else []), *reasons]))
+        if after != before:
+            self.store.change(('UPDATE messages SET unkept=? WHERE id=?', (json.dumps(after), message)))
+
+    def _keep_asked(self, run: Run) -> bool:
+        """A question opening "記住：…" (#1159): its words are kept as a note now, through the checks a model's proposal
+        passes, and the model later adds no note of its own for it. Whether it asked so."""
+        text = mem.asked_note(run.question)
+        if not text:
+            return False
+        person, refused = run.person, []
+        kept = self._facts(person)
+        undone = {row['digest'] for row in self.store.rows('SELECT digest FROM memory_undone WHERE person=?', (person,))}
+        found = mem.checked(self.kinds, run.question, [{'kind': mem.NOTE, 'text': text, 'quote': text}], kept, undone, refused)
+        if found and sum(1 for row in kept if not row['body']) < mem.FACTS_MOST:
+            now = self.clock()
+            self.store.change(('INSERT INTO memory(id, person, kind, text, origin, conversation, message, at, updated) '
+                               'VALUES(?,?,?,?,?,?,?,?,?)', (secrets.token_urlsafe(9), person, mem.NOTE, found[0]['text'],
+                                                             mem.LEARNED, run.conversation, run.parent, now, now)))
+        self._unkept(run.parent, refused)
+        return True
+
     def _server_busy(self, url: str) -> bool:
         """Whether a question is written or waits on this model server now (call with the lock held)."""
         return any(run.base_url == url and run.state in ACTIVE for run in self.runs.values())
@@ -2465,7 +2604,8 @@ class LocalChat:
     def _learn_later(self, run: Run):
         """The person's question teaches memory once nobody waits for its model server (`_learner`)."""
         job = {'person': run.person, 'conversation': run.conversation, 'message': run.parent, 'question': run.question,
-               'model': run.model, 'url': run.base_url, 'window': run.window, 'at': self.clock(), 'tries': 0}
+               'model': run.model, 'url': run.base_url, 'window': run.window, 'at': self.clock(), 'tries': 0,
+               'noted': run.noted}
         with self.lock:
             self.learning.append(job)
             if self.learner is None or not self.learner.is_alive():
@@ -2516,7 +2656,11 @@ class LocalChat:
         said = self._ask_quietly(job, messages)
         if said is None:
             return False
-        found = mem.checked(self.kinds, job['question'], mem.proposals(said), kept, undone)
+        # A note the person asked for in so many words was kept as they wrote it; the model adds none beside it (#1159).
+        proposed = [fact for fact in mem.proposals(said) if not (job.get('noted') and fact.get('kind') == mem.NOTE)]
+        refused: List[str] = []
+        found = mem.checked(self.kinds, job['question'], proposed, kept, undone, refused)
+        self._unkept(job['message'], refused)
         now, room, steps = self.clock(), mem.FACTS_MOST - sum(1 for row in kept if not row['body']), []
         for fact in found:
             if fact['replaces']:
@@ -2689,8 +2833,11 @@ class LocalChat:
         elif action == 'learned':
             conversation = _text(parameters.get('conversation'), 64)
             self._owned(conversation, who)
+            unkept = {str(row['id']): _reasons(row['unkept']) for row in self.store.rows("SELECT id, unkept FROM messages WHERE conversation=? AND unkept != ''",
+                                                 (conversation,))}
             return {'remembered': {str(key): value for key, value in self._remembered(conversation, person).items()},
-                    'learning': self._learning(conversation, person)}
+                    'learning': self._learning(conversation, person), 'sorting': self._sorting(conversation, person),
+                    'unkept': unkept}
         elif action != 'list':
             raise HTTPException(422, 'No such memory action.')
         return {**self._memory_list(person), 'imports': self.can_import(caller)}

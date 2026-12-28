@@ -91,6 +91,8 @@ LICENSE = here('LICENSE', 'packaging/retis-terminal-beta/LICENSE')
 # The Terminal's own folders in a package's runtime/, which the public repository keeps at its top level.
 RUNTIME = ('attas', 'phemacast', 'prompits', 'scripts')
 PUBLIC_REPOSITORY = 'retis-ai-sg/retis-terminal-beta'
+# The public guide's root, which the Terminal's Help button opens (release 0.3.1, S5; build_user_terminal_package.GUIDE).
+GUIDE = 'https://retis-ai-sg.github.io/retis-terminal-beta/'
 PUBLIC_VERSION = re.compile(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')
 # The enterprise relay's files, which never ship in the app (AGENTS.md, "The relay is an enterprise part"): a copy of
 # build_user_terminal_package.NEVER_SHIP, since this script also builds from the public repository, which has no
@@ -293,6 +295,7 @@ def build_payload(kit, *, tag, version, site, feed, tools=None, cache=None, held
     details = json.loads((kit / 'package-manifest.json').read_text(encoding='utf-8'))
     details.pop('files', None)
     details['prebuilt'] = True
+    details['docs'] = details.get('docs') or GUIDE
     details['groups'] = {**details.get('groups', {}), **shipped}
     check_relay(kit)
     builder.seal(kit, details)
@@ -392,7 +395,7 @@ def public_payload(kit, *, version, site, feed, tools=None, cache=None):
     desktop_lock(kit / 'requirements.lock')
     prebuild(kit, tools=tools or agent_view_tools(cache))
     details = {'package': 'retis-terminal', 'product': PRODUCT, 'version': version, 'profile': 'container',
-               'site': site, 'updateFeed': feed, 'repository': PUBLIC_REPOSITORY, 'prebuilt': True}
+               'site': site, 'updateFeed': feed, 'repository': PUBLIC_REPOSITORY, 'docs': GUIDE, 'prebuilt': True}
     seal(kit, details)
     return details
 
@@ -591,8 +594,9 @@ def pip_folder(key, target, cache):
 
 def notices(python, key, target, extra=(), kit=None):
     """THIRD_PARTY_NOTICES: each bundled library's name, version, license and license text (the Python's libraries,
-    then `extra` folders such as pip's); then Python's; then the call client's, which the kit's prebuilt host release
-    carries (phemacast/agent_view/host_releases.py, call-client-notices.txt)."""
+    then `extra` folders such as pip's); then Python's; then the call client's and the call effects', which the kit's
+    prebuilt host release carries (phemacast/agent_view/host_releases.py, call-client-notices.txt and
+    call-effects-notices.txt)."""
     sections = [f'{PRODUCT} includes the following third-party software, unmodified, under their own licenses.\n']
     for info in [*sorted(site_packages(python, key).glob('*.dist-info')), *(i for folder in extra for i in sorted(Path(folder).glob('*.dist-info')))]:
         meta = (info / 'METADATA').read_text(encoding='utf-8', errors='replace')
@@ -609,7 +613,7 @@ def notices(python, key, target, extra=(), kit=None):
                                      python / 'LICENSE.txt') if p.is_file()), None)
     sections.append('=' * 78 + '\nPython 3.13 (python-build-standalone) — PSF-2.0\n' +
                     (license_file.read_text(encoding='utf-8', errors='replace') if license_file else 'https://docs.python.org/3/license.html') + '\n')
-    for text in sorted(Path(kit).glob('prebuilt/**/call-client-notices.txt')) if kit else ():
+    for text in [*sorted(Path(kit).glob('prebuilt/**/call-client-notices.txt')), *sorted(Path(kit).glob('prebuilt/**/call-effects-notices.txt'))] if kit else ():
         sections.append('=' * 78 + '\n' + text.read_text(encoding='utf-8'))
     target.write_text('\n'.join(sections), encoding='utf-8', newline='\n')
     return target

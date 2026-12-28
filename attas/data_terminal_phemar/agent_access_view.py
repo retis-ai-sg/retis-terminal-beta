@@ -57,15 +57,47 @@ def _request_id(value) -> str:
 
 
 async def agents(network, user, *, show='all', query=''):
-    """The agents this account may see, narrowed by `show` and a name or type."""
+    """The agents this account may see, narrowed by `show` and a name or type, after this computer's own programs that
+    match it (`local_matches`)."""
     show = show if show in SHOWS else 'all'
+    local = await local_matches(network, user, query) if show in ('all', 'mine', 'use') else []
     response = await _plaza(network, user, 'GET', '/api/access/visible', params={'show': show, 'q': str(query or '')[:80]})
     if not _available(response):
-        return {'available': False, 'agents': [], 'more': False}
+        return {'available': False, 'agents': local, 'more': False}
     value = _ok(response)
     keys = ('agent_id', 'name', 'description', 'type', 'mine', 'site', 'can_use', 'manages', 'granted_by', 'requested', 'online')
-    return {'available': True, 'agents': [{**{k: row.get(k) for k in keys}, **_where(row)} for row in value.get('agents') or []],
+    return {'available': True, 'agents': local + [{**{k: row.get(k) for k in keys}, **_where(row)} for row in value.get('agents') or []],
             'more': bool(value.get('more'))}
+
+
+async def local_matches(network, user, query):
+    """This computer's own programs (Retis MAS Manager and the components it runs, never a paired or relayed one) whose
+    name, kind or names in Retis MAS Manager hold every word of `query`. They are the person's own and work at once, with
+    no access list (AGENTS.md, local resources), so each is listed as theirs to use (`local`), with its names in each
+    language and its state there (phema_library.resource_names)."""
+    words = [word for word in str(query or '').casefold().split() if word][:8]
+    clients = getattr(network, 'local_clients', None)
+    if not words or clients is None:
+        return []
+    try:
+        listed = [row for row in clients.discovery.resources()
+                  if isinstance(row, dict) and isinstance(row.get('id'), str) and not row.get('paired') and not row.get('relay')]
+    except Exception:  # noqa: BLE001 - discovery not ready: Plaza's agents still come
+        return []
+    if not listed:
+        return []
+    from .phema_library import program_names
+    names = await program_names(network, (user or {}).get('token'))
+    found = []
+    for row in listed:
+        named = names.get(row['id']) or {}
+        text = ' '.join([str(row.get('name') or ''), str(row.get('kind') or ''), *named.get('names', {}).values()]).casefold()
+        if all(word in text for word in words):
+            found.append({'agent_id': 'local-' + row['id'], 'name': str(row.get('name') or row['id'])[:80],
+                          'type': str(row.get('kind') or '')[:48], 'mine': True, 'can_use': True, 'local': True,
+                          **({'names': named['names']} if named.get('names') else {}),
+                          **({'state': named['state']} if named.get('state') else {})})
+    return found[:50]
 
 
 def _where(row):

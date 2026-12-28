@@ -88,6 +88,10 @@ PLATFORM = 'Retis MAS Manager'
 # Through Pipeline, the other door's id, name and pin, asked before pairing there (door.py `/pair/hello`).
 HELLO = '/pair/hello'
 STATES = ('pending', 'approved', 'denied', 'revoked')
+# A pairing that never reached that computer, on this network or through Plaza (a connection that timed out): said
+# plainly, never as the library's error (once the page said only "The source failed before
+# returning a verified result.").
+NOT_REACHED = "Couldn't reach that computer. Check this computer's network and try again in a moment."
 
 
 class ComputerError(ValueError):
@@ -296,6 +300,8 @@ class OtherComputers:
             return self._wait(self._ask_through_plaza(manager_id, name, pin=pin))
         except paired.PairingError as error:
             raise ComputerError(str(error)) from None
+        except httpx.HTTPError:
+            raise ComputerError(NOT_REACHED) from None
 
     def pair_back(self, manager_id: str, pin: str) -> dict:
         """Pair with a computer the owner approved here both ways (devices.Devices.approve): its Manager offered its id

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import copy
 import ipaddress
 import logging
 import os
@@ -39,6 +40,8 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, Request
 
+from .workspace_history import DEFAULTS as HISTORY_DEFAULTS
+
 LOG = logging.getLogger(__name__)
 SCOPE = 'terminal'
 PATH = '/mcp'
@@ -48,6 +51,10 @@ DECIDED_SECONDS = 300
 # is closed or asleep, and the AI app's waiting page stops naming it.
 WATCHING_SECONDS = 20
 MAX_WATCHING = 12  # the most window names the waiting page lists
+# An AI app's waiting page asks every 1.5 s (mcp-approve.js), and about once a minute in a background tab; a sign-in
+# whose page hasn't asked for this long was given up, and is withdrawn rather than answered.
+ABANDONED_SECONDS = 90
+ENDED = 'This request has ended.'
 MAX_ITEMS = 50
 DEVICE_AGENTS = 10  # plaza_devices reads the devices of at most this many agents, one Plaza read each
 # How long the page's long poll waits for a command, and how long a tool waits for the page to run one.
@@ -91,6 +98,9 @@ TARGET: 'contextvars.ContextVar[Optional[tuple]]' = contextvars.ContextVar('reti
 # An agent that uses this Terminal's MCP tools from inside its own run (Alvin, 2026-12-01: "use mcp interface"), such as
 # the Attas Consultant opening a Phema for the person: its name, which the window's cards and toasts show as `by`.
 AGENT_BY: 'contextvars.ContextVar[Optional[str]]' = contextvars.ContextVar('retis_mcp_agent', default=None)
+# True while an agent's open_phema runs after its page was looked up and its parameters checked, before its card
+# (release 0.3.1 T1, T2): the open doesn't look again.
+PAGE_LOOKED_UP: 'contextvars.ContextVar[bool]' = contextvars.ContextVar('retis_mcp_page_looked_up', default=False)
 # A call relayed from outside this computer (remote_link.py): its account, app and part, or None for an app here.
 REMOTE: 'contextvars.ContextVar[Optional[RemoteCall]]' = contextvars.ContextVar('retis_mcp_remote', default=None)
 # The person allows each agent once per account and Plaza, on the same card as an AI app; the Terminal keeps it.
@@ -125,6 +135,19 @@ AGENT_CHANGES = ('open_phema', 'set_parameters', 'arrange', 'choose_source', 'us
 SETTING_KEYS = ('uiLanguage', 'theme', 'displayTimezone', 'specifiedTimezone', 'displayFormat', 'marketAppearance',
                 'sessionName', 'phemaWindows', 'workspaceHistory')
 NOTICE_KEEP = 'noticeKeepDays'  # the notification centre's keeping time (notices.py), read and set beside them
+# What a window shows for a setting it never saved, so an AI app reads what the window shows (#602, release 0.3.1 N16).
+# Copies of the web app's own defaults: web/theme.js (`preference = 'dark'`, as window_sessions.preferences),
+# web/time-display.js (`preference='system'`, the browser's own zone), no specified zone (the form offers the
+# browser's), phemacast/web/value-format.js DEFAULT_DISPLAY_FORMAT, web/market-appearance.js MARKET_DEFAULTS,
+# web/session-name.js (''), web/phema-windows.js (normalizePhemaWindows of nothing), and workspace_history.DEFAULTS,
+# the same as web/workspace-history.js DEFAULTS. uiLanguage's is the installation's language, else English (`filled`).
+# tests/test_mcp_setting_defaults.py keeps the copies in step with the JS files.
+SETTING_DEFAULTS = {
+    'theme': 'dark', 'displayTimezone': 'system', 'specifiedTimezone': None,
+    'displayFormat': {'dateTime': 'compact', 'clock': '24h', 'decimals': 2, 'largeNumbers': 'abbreviated', 'signed': True},
+    'marketAppearance': {'upColor': '#f07178', 'downColor': '#4ec99b', 'colorChanges': True, 'flashEnabled': True,
+                         'flashColor': '#add8e6', 'flashDurationMs': 300},
+    'sessionName': '', 'phemaWindows': [], 'workspaceHistory': dict(HISTORY_DEFAULTS)}
 
 
 class RemoteCall:
@@ -275,6 +298,25 @@ class Hub:
         self.agent_requests: Dict[str, Dict[str, Any]] = {}
         # The windows checking for Allow cards now: window → {name, seen}. Only their names leave, to the waiting page.
         self.watching: Dict[str, Dict[str, Any]] = {}
+        # When each sign-in's waiting page last asked how it stands: request id → time (`abandoned`).
+        self.polled: Dict[str, float] = {}
+
+    def now(self) -> float:
+        """The sign-in's own clock, which dates each request (`created`)."""
+        return getattr(self.auth, 'clock', time.time)()
+
+    def abandoned(self, item) -> bool:
+        """Whether a waiting sign-in's page stopped asking ABANDONED_SECONDS ago (or never asked since then)."""
+        last = self.polled.get(item['id'], item.get('created') or 0)
+        return self.now() - last > ABANDONED_SECONDS
+
+    def withdraw(self, request_id) -> None:
+        """End an abandoned sign-in: refused as Deny refuses it, so a later Allow can't answer it."""
+        self.polled.pop(request_id, None)
+        try:
+            self.auth.deny(request_id)
+        except KeyError:
+            pass  # already ended
         # The part a window is connected to now ('' the Terminal's own; False when that part isn't open; None when this
         # Terminal has no Plaza connections), and a part's Plaza as its windows name it. The main install sets both.
         self.part_of = lambda window: None
@@ -451,6 +493,61 @@ def _brief_windows(answer):
     return answer
 
 
+def _phema_words(item, key, language='en'):
+    """A kept Phema's `key` text ('name' or 'description') as a window in `language` shows it, when that differs from its
+    own, and the text in every language it gives, from its own translations (`phemacast:ui`, phema_library.summary), so
+    an AI app finds and opens it by the words on screen (個股頁) as well as its own (release 0.3.1 N3)."""
+    own = item.get(key) if isinstance(item.get(key), str) else ''
+    bundle = (item.get('extensions') or {}).get('phemacast:ui') if isinstance(item.get('extensions'), dict) else None
+    given = ((bundle.get('messages') or {}).get(own) if isinstance(bundle, dict) and isinstance(bundle.get('messages'), dict) else None) or {}
+    given = {code: text.strip() for code, text in given.items() if isinstance(code, str) and isinstance(text, str) and text.strip()} \
+        if isinstance(given, dict) else {}
+    shown = given.get(language) or given.get(str(language).split('-')[0]) or ''
+    return (shown if shown != own else ''), [own, *given.values()]
+
+
+MOST_PARAMETERS = 40  # a page's parameters listed at most (as the page's parametersOf lists them)
+
+
+def _parameters_of(schema):
+    """A page's parameters as an AI app passes them, from its own schema (a library Phema's input_schema, as the page's
+    parametersOf reads a catalog item's parameterSchema; release 0.3.1 T2): each one it declares (a readOnly one too,
+    which a page is opened with, such as Risk Controller's organization), with its title, whether it takes several
+    values (`many`) and an example of its value, in the shape it takes. None when the schema declares no properties."""
+    import json as _json
+    properties = schema.get('properties') if isinstance(schema, dict) else None
+    if not isinstance(properties, dict):
+        return None
+    listed = []
+    for name, rule in properties.items():
+        rule = rule if isinstance(rule, dict) else {}
+        examples = rule.get('examples')
+        example = examples[0] if isinstance(examples, list) and examples else rule.get('default')
+        title = rule.get('title').strip()[:80] if isinstance(rule.get('title'), str) and rule.get('title').strip() else None
+        shown = _json.dumps(example, ensure_ascii=False, default=str) if example is not None else ''
+        listed.append({'name': str(name), **({'title': title} if title else {}),
+                       'many': rule.get('type') == 'array' and rule.get('maxItems') != 1,
+                       **({'example': example} if example is not None and len(shown) <= 200 else {})})
+    return listed[:MOST_PARAMETERS]
+
+
+def _takes_only(page, parameters, given):
+    """Refuse values for a parameter `page` doesn't take, and say which it takes (release 0.3.1 T2). `parameters` as
+    _parameters_of gives them; None when the page doesn't say, and then nothing is refused."""
+    import json as _json
+    from prompits.mcp.server import ToolFailure
+    if parameters is None or not isinstance(given, dict) or len(parameters) >= MOST_PARAMETERS:
+        return  # the page doesn't say, or says more than a list holds (parametersOf lists 40 at most)
+    taken = {row['name'] for row in parameters}
+    unknown = [str(name) for name in given if name not in taken]
+    if not unknown:
+        return
+    takes = '; '.join(row['name'] + (f" (such as {_json.dumps(row['example'], ensure_ascii=False, default=str)})"
+                                     if 'example' in row else '') for row in parameters)
+    raise ToolFailure(f"{str(page)[:80]} takes no {', '.join(unknown[:5])}. "
+                      + (f'It takes: {takes}.' if parameters else 'It takes no parameters.'))
+
+
 def _panel(path, result, terms, names, *, values=True) -> Dict[str, Any]:
     result = result if isinstance(result, dict) else {}
     provenance = result.get('provenance') if isinstance(result.get('provenance'), dict) else {}
@@ -609,7 +706,9 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         listed = []
         for request_id in list(auth.pending_ids()):
             item = auth.pending(request_id)
-            if item:
+            if item and hub.abandoned(item):
+                hub.withdraw(request_id)  # its page is gone: Allow would answer nobody (#1080)
+            elif item:
                 listed.append({'id': item['id'], 'clientName': item['client_name'], 'redirect': item['redirect'],
                                'created': item['created']})
         for request_id, item in list(hub.agent_requests.items()):
@@ -639,6 +738,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                           {'agentId': asked['agentId'], 'name': asked['name'], 'plaza': key, 'created': time.time(),
                            'via': user['terminalWindow']})
             return {'status': body['decision'] + 'ed'}
+        pending = auth.pending(request_id)
+        if pending and hub.abandoned(pending):
+            hub.withdraw(request_id)
+            raise HTTPException(404, ENDED)
         try:
             if body['decision'] == 'allow':
                 # One Allow covers every window of this account (Alvin, 2026-11-27); `via` is where it was given.
@@ -662,7 +765,11 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             return {'status': 'decided', 'redirect': decided.pop(request_id)[0]}
         item = auth.pending(request_id)
         if not item:
+            hub.polled.pop(request_id, None)
             return {'status': 'ended'}
+        hub.polled[request_id] = hub.now()
+        for asked in [key for key, when in hub.polled.items() if hub.now() - when > 2 * ABANDONED_SECONDS]:
+            hub.polled.pop(asked, None)  # pages long gone; their requests end at the next look
         # Several Terminals and windows may be open on this computer: the page names this Terminal's address and the
         # windows that show the Allow card now (Alvin, 2026-12-12). Window names only, never a window's id.
         now = time.time()
@@ -1113,16 +1220,34 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         terms, names = await source_terms(user, [results[arguments['panel']]])
         return _panel(arguments['panel'], results[arguments['panel']], terms, names)
 
+    def window_language(user):
+        """The language the window shows: its own setting, else the installation's, else English (source_keys.say)."""
+        from .window_sessions import preferences
+        for read in (lambda: preferences(store, user), lambda: store.get('_installation', 'ui-language', 'terminal')):
+            try:
+                language = (read() or {}).get('uiLanguage')
+            except Exception:  # noqa: BLE001 - no setting kept: the next one, else English
+                language = None
+            if isinstance(language, str) and language:
+                return language
+        return 'en'
+
     async def search_phemas(arguments):
         user = await caller()
         from .phema_library import summary
         words = [w for w in str(arguments.get('query') or '').lower().split() if w]
-        found = []
+        found, language = [], window_language(user)
         for row in store.list(user['id'], 'phema-definition'):
             item = summary(row)
-            text = ' '.join(str(item.get(k) or '') for k in ('name', 'description')).lower()
+            # Its own name and description and their translations: the window's names find it too (N3).
+            (shown, names), (_, described) = _phema_words(item, 'name', language), _phema_words(item, 'description', language)
+            text = ' '.join(str(part or '') for part in (*names, *described)).lower()
             if all(word in text for word in words):
-                found.append({**{k: item[k] for k in ('id', 'name', 'description', 'savedAt') if k in item}, 'library': 'Local'})
+                # The parameters it takes, as a catalog page lists them (T2).
+                parameters = _parameters_of((row.get('phema') or {}).get('input_schema') if isinstance(row.get('phema'), dict) else None)
+                found.append({**{k: item[k] for k in ('id', 'name', 'description', 'savedAt') if k in item},
+                              **({'shownName': shown} if shown else {}), 'library': 'Local',
+                              **({'parameters': parameters} if parameters is not None else {})})
         reply = {'phemas': found[:MAX_ITEMS]}
         # The agents' catalogs too, as the Phema chooser lists them: only the open window can ask them.
         if page_open(page_key(user)):
@@ -1133,11 +1258,16 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             else:
                 # In the chooser's order (Last opened, unless the person sorts by name), each with when it was saved
                 # and when this window last opened it (epoch seconds) where known.
-                listed = [{k: row.get(k) for k in ('name', 'description', 'library', 'savedAt', 'lastOpened') if row.get(k) is not None}
+                listed = [{k: row.get(k) for k in ('name', 'shownName', 'description', 'library', 'savedAt', 'lastOpened', 'parameters')
+                           if row.get(k) is not None}
                           for row in catalogs.get('found') or [] if isinstance(row, dict) and isinstance(row.get('name'), str)]
                 reply['phemas'] = (found + listed)[:MAX_ITEMS]
                 if catalogs.get('unanswered'):
-                    reply['note'] = 'Not searched (no answer): ' + ', '.join(map(str, catalogs['unanswered'][:10]))
+                    # Each with why it didn't answer, as the chooser says it (the site busy, an agent not answering).
+                    why = {str(row.get('library')): str(row.get('reason') or '')[:300] for row in catalogs.get('failures') or []
+                           if isinstance(row, dict)}
+                    reply['note'] = 'Not searched (no answer): ' + '; '.join(
+                        f'{name} ({why[name]})' if why.get(name) else name for name in map(str, catalogs['unanswered'][:10]))
         else:
             reply['note'] = 'Only the library was searched; open the Terminal window to search the agents\' catalogs too.'
         return reply
@@ -1344,29 +1474,45 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             note += ' Plaza listed only the first of your agents.'
         return {'allowance': listed.get('allowance') or {}, 'agents': shown[:MAX_ITEMS], 'note': note}
 
+    def filled(saved):
+        """Every setting an AI app may read: the saved value where there is one, else what the window shows for it
+        (SETTING_DEFAULTS; uiLanguage's is the installation's language, as runtime.py installation_language reads it,
+        else English), and the names of those on their defaults, saved or not, in SETTING_KEYS order."""
+        try:
+            language = store.get('_installation', 'ui-language', 'terminal').get('uiLanguage') or 'en'
+        except HTTPException:
+            language = 'en'
+        defaults = {'uiLanguage': language, **SETTING_DEFAULTS}
+        values = {key: saved[key] if key in saved else copy.deepcopy(defaults[key]) for key in SETTING_KEYS}
+        return values, [key for key in SETTING_KEYS if values[key] == defaults[key]]
+
+    def answered(saved, days):
+        """The settings answer: every key with noticeKeepDays, and `defaults`, which ends with noticeKeepDays at 30."""
+        from . import notices
+        values, defaults = filled({k: v for k, v in saved.items() if k in SETTING_KEYS})
+        return {'settings': {**values, NOTICE_KEEP: days},
+                'defaults': defaults + ([NOTICE_KEEP] if days == notices.DEFAULT_KEEP else [])}
+
     async def settings(arguments):
         """This window's settings an AI app may see, or a change to them that the window saves as Settings does."""
         user = await caller()
         from .window_sessions import preferences
         from . import notices
-        current = {k: v for k, v in preferences(store, user).items() if k in SETTING_KEYS}
-        current[NOTICE_KEEP] = notices.keep_days(store, user['id'])
+        current = preferences(store, user)
         values = dict(arguments.get('values') or {})
         if not values:
-            return {'settings': current}
-        kept = {}
+            return answered(current, notices.keep_days(store, user['id']))
         if NOTICE_KEEP in values:
             # The notification centre's keeping time, which the inbox keeps itself (notices.py), not window settings.
             try:
                 notices.set_keep_days(store, user['id'], values.pop(NOTICE_KEEP))
             except HTTPException as exc:
                 raise ToolFailure(str(exc.detail))
-            kept[NOTICE_KEEP] = notices.keep_days(store, user['id'])
         if not values:
-            return {'settings': {**current, **kept}}
+            return answered(current, notices.keep_days(store, user['id']))
         answer = await on_page(user, 'change_settings', {'values': values})
         saved = answer.get('settings') if isinstance(answer.get('settings'), dict) else {}
-        return {'settings': {**{k: v for k, v in saved.items() if k in SETTING_KEYS}, **kept},
+        return {**answered(saved, notices.keep_days(store, user['id'])),
                 **({'reload': 'The window shows the new language and formats once it reloads.'} if answer.get('reload') else {})}
 
     async def notices_tool(arguments):
@@ -1440,8 +1586,15 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
         user = await caller()
         args = {'phema': arguments['phema'], 'parameters': values_of(arguments.get('parameters') or {}),
                 'where': arguments.get('where') or 'newPanel'}
-        if arguments.get('library'):
-            args['library'] = arguments['library']
+        library = arguments.get('library')
+        # Values for a parameter the page doesn't take are refused before it opens (T2): the page is looked up for them,
+        # and opens from the library it was found in. An agent's was looked up before its card.
+        if args['parameters'] and not PAGE_LOOKED_UP.get():
+            found = await find_page(user, arguments)
+            _takes_only(found['item'].get('name') or arguments['phema'], found['parameters'], args['parameters'])
+            library = found['library'] if found['library'] != 'Local' else library
+        if library:
+            args['library'] = library
         return _brief_windows(await on_page(user, 'open_phema', args, CATALOG_SECONDS))
 
     async def settable(user, arguments):
@@ -2168,7 +2321,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                   'required': ['window', 'panel'], 'additionalProperties': False}, read_panel, read_only=True),
         ToolSpec('search_phemas', "Phemas whose name or description holds every word of `query` (all of them when it "
                  'is empty): this account\'s library (library Local) and, while the window is open, the agents\' catalogs '
-                 'as the Phema chooser lists them (each with its library\'s name).',
+                 'as the Phema chooser lists them (each with its library\'s name). A name the window shows in its own '
+                 'language finds it too; `shownName` is that name, where it differs: use it when talking to the person. '
+                 '`parameters` lists what each page takes: its name, title, whether it takes several values (`many`) '
+                 'and an example value, in the shape the page takes it.',
                  {'type': 'object', 'properties': {'query': {'type': 'string', 'maxLength': 200}},
                   'additionalProperties': False}, search_phemas, read_only=True),
         ToolSpec('describe_phema', "A library Phema's name, description, parameters and the agents and pulses it calls.",
@@ -2220,11 +2376,16 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                  'window a window of its own, and the screens), its workspace, its Browser windows (ids, titles, '
                  'parameters, which is in front, and each one\'s place: x, y, width and height in pixels on the window '
                  'canvas, whose size it gives, or for a window of its own whether it is open, its screen and its place '
-                 'inside that screen) and its other workspaces. Needs the window open.', empty, show_window,
+                 'inside that screen) and its other workspaces. Needs the window open. When talking to the person, '
+                 'call each Browser window by its `shownTitle` (the title as the window shows it in its language, '
+                 'given where it differs from `title`) and its `number` (01, 02…, as the sidebar numbers them), never '
+                 'by its id.', empty, show_window,
                  read_only=True),
         ToolSpec('open_phema', 'Open a Phema from this account\'s library or an agent\'s catalog (its id or name, as '
-                 'search_phemas lists it; `library` when several catalogs have one so named) in a new Browser window, '
-                 'with parameter values such as {"symbol": "2330.TW"}; `where` newWorkspace (library Phemas only) '
+                 'search_phemas lists it, or the name the window shows, its shownName; `library` when several catalogs '
+                 'have one so named) in a new Browser window, '
+                 'with values for the parameters search_phemas lists for it, each shaped like its example (a name it '
+                 'doesn\'t take is refused); `where` newWorkspace (library Phemas only) '
                  'opens it in a new workspace instead. It never moves the open windows: the new one takes a free spot '
                  'or cascades (use arrange tile only when the person asks).',
                  {'type': 'object', 'properties': {'phema': text, 'library': {'type': 'string', 'minLength': 1, 'maxLength': 150},
@@ -2259,7 +2420,9 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                  'them as Settings does: uiLanguage, theme, displayTimezone, specifiedTimezone, displayFormat, '
                  'marketAppearance, sessionName (the window name), phemaWindows, workspaceHistory, and noticeKeepDays (how '
                  'many days the notification centre keeps notices: 1, 7, 30 or 90). Never the points '
-                 'AI apps may spend. The theme changes at once; the language and formats when the window reloads.',
+                 'AI apps may spend. The theme changes at once; the language and formats when the window reloads. '
+                 'A setting this window never changed reads as the default the window shows; `defaults` names the '
+                 'settings on their defaults.',
                  {'type': 'object', 'properties': {'values': {'type': 'object', 'additionalProperties': False,
                                                               'properties': {**{k: {} for k in SETTING_KEYS},
                                                                              NOTICE_KEEP: {'enum': [1, 7, 30, 90]}}}},
@@ -2418,6 +2581,78 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
     from types import SimpleNamespace
     handlers = {spec.name: spec.handler for spec in tools}
 
+    def card_arguments(user, tool, arguments):
+        """An agent's arguments as its Allow card names them, in English and in Chinese: an open_phema of a library Phema
+        (by id, key, name or a name in another language, as search_phemas finds it) names the Phema as the window shows
+        it in each, so the card reads 開啟 台灣半導體觀察, not a name or id the person never sees (release 0.3.1 N14)."""
+        if tool != 'open_phema' or not isinstance(arguments.get('phema'), str):
+            return arguments, arguments
+        wanted = arguments['phema'].strip()
+        item, _ = kept_phema(user, wanted)
+        if item is not None:
+            own = item.get('name') or wanted
+            return {**arguments, 'phema': own}, {**arguments, 'phema': _phema_words(item, 'name', 'zh-Hant')[0] or own}
+        return arguments, arguments
+
+    def kept_phema(user, wanted):
+        """This account's own library Phema (Local) that `wanted` names, by id, key, name or a name in another language,
+        as search_phemas finds it: its summary and its row, or (None, None) when it keeps none so named."""
+        from .phema_library import summary
+        wanted = str(wanted or '').strip()
+        for row in store.list(user['id'], 'phema-definition'):
+            item = summary(row)
+            _, names = _phema_words(item, 'name')
+            if wanted in (item.get('id'), (item.get('source') or {}).get('key')) or \
+                    wanted.casefold() in {name.strip().casefold() for name in names if name}:
+                return item, row
+        return None, None
+
+    async def find_page(user, arguments):
+        """The page an agent's open_phema names, looked up before any card (release 0.3.1 T1): the library named first
+        (this account's own, Local, when it names none or Local), then the open window's catalogs, as the chooser lists
+        them. "Local" with no such page in the account's library takes the one catalog that has it, and only one. No
+        page, or several when no library is named: a ToolFailure, so the person is never asked to allow opening a page
+        that isn't there. Answers {'library', 'item', 'parameters'}: the library it is in ('Local' for the account's own),
+        its row and the parameters it takes (None when it doesn't say; T2)."""
+        wanted = str(arguments.get('phema') or '').strip()
+        named = str(arguments.get('library') or '').strip()
+        local = not named or named.casefold() == 'local'
+        if local:
+            item, row = kept_phema(user, wanted)
+            if item is not None:
+                phema = row.get('phema') if isinstance(row.get('phema'), dict) else {}
+                return {'library': 'Local', 'item': item, 'parameters': _parameters_of(phema.get('input_schema'))}
+        catalogs = await on_page(user, 'catalog_phemas', {'query': wanted, **({} if local else {'library': named})},
+                                 CATALOG_SECONDS)
+        key = wanted.casefold()
+
+        def names(row):
+            return {str(text).strip().casefold() for text in (row.get('name'), row.get('shownName'), *(row.get('names') or []))
+                    if isinstance(text, str)}
+        matches = [row for row in (catalogs.get('found') or []) if isinstance(row, dict) and isinstance(row.get('library'), str)
+                   and (local or row['library'].strip().casefold() == named.casefold()) and key in names(row)]
+        if len(matches) == 1:
+            parameters = matches[0].get('parameters')
+            return {'library': matches[0]['library'], 'item': matches[0],
+                    'parameters': [row for row in parameters if isinstance(row, dict) and isinstance(row.get('name'), str)]
+                    if isinstance(parameters, list) else None}
+        shown = wanted[:80]
+        if matches:
+            libraries = ', '.join(sorted({str(row['library']) for row in matches})[:10])
+            if named:
+                raise ToolFailure(f'No Phema in this account\'s library (Local) is named {shown}, and several agents\' '
+                                  f'catalogs have one: {libraries}. Name the library.')
+            raise ToolFailure(f'Several libraries have a Phema named {shown}: {libraries}. Name the library.')
+        where = f'{named}\'s catalog' if not local else ('this account\'s library (Local) or its agents\' catalogs' if named
+                                                          else 'this account\'s library or its agents\' catalogs')
+        reply = f'No Phema in {where} has the id or name {shown}; search_phemas lists the pages.'
+        if catalogs.get('unanswered'):
+            why = {str(row.get('library')): str(row.get('reason') or '')[:300] for row in catalogs.get('failures') or []
+                   if isinstance(row, dict)}
+            reply += ' Not searched (no answer): ' + '; '.join(
+                f'{name} ({why[name]})' if why.get(name) else name for name in map(str, catalogs['unanswered'][:10])) + '.'
+        raise ToolFailure(reply)
+
     async def agent_tool(user, agent, tool, arguments):
         """One of these MCP tools for an agent's own run (a data request's terminal-mcp item, data_requests.py), in the
         window the run comes from, under the MCP rules: the person allows the agent once, on the same card as an AI
@@ -2448,14 +2683,24 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                 raise ToolFailure(f'{name} is not allowed to use this Terminal window yet: allow it on the card in the '
                                   'window, then ask again.')
             mark, named = TARGET.set((key, user)), AGENT_BY.set(name)
+            looked = PAGE_LOOKED_UP.set(tool == 'open_phema')  # the open below doesn't look again (it runs after this)
             try:
+                if tool == 'open_phema':
+                    # The page is looked up before any card, and one found in a catalog opens from it (T1); values
+                    # for a parameter it doesn't take are refused before the card too (T2).
+                    found = await find_page(user, arguments)
+                    _takes_only(found['item'].get('name') or arguments.get('phema'), found['parameters'],
+                                arguments.get('parameters'))
+                    if found['library'] != 'Local':
+                        arguments = {**arguments, 'library': found['library']}
                 if agent_changes(tool, arguments):
                     if tool == 'set_parameters':
                         await settable(user, arguments)
                     # Both languages go, and the card shows its page's: the saved setting is empty while the page
-                    # follows the browser's language.
-                    answer = await on_page(user, 'confirm_action', {'what': change_words(tool, arguments),
-                                                                    'titles': {'zh': change_words(tool, arguments, 'zh')},
+                    # follows the browser's language. A library Phema is named as each language shows it (N14).
+                    en, zh = card_arguments(user, tool, arguments)
+                    answer = await on_page(user, 'confirm_action', {'what': change_words(tool, en),
+                                                                    'titles': {'zh': change_words(tool, zh, 'zh')},
                                                                     'input': {}, 'seconds': ANSWER_SECONDS}, CONFIRM_SECONDS)
                     if answer.get('allowed') is not True:
                         raise ToolFailure(unanswered() if answer.get('answered') is False else 'The person did not allow this.')
@@ -2463,6 +2708,7 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             finally:
                 TARGET.reset(mark)
                 AGENT_BY.reset(named)
+                PAGE_LOOKED_UP.reset(looked)
             if not isinstance(result, dict):
                 raise ToolFailure('That tool answers with something an agent cannot read.')
             try:
@@ -2576,7 +2822,10 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
             choices = sorted(found, key=lambda f: (f[0].page_open(f[1]['owner'], f[2]['window']), f[2]['lastUsed']),
                              reverse=True)[:5]
         for part, a, tab in choices:
-            user = await part.user_for(a['owner'], tab['window'])
+            try:
+                user = await part.user_for(a['owner'], tab['window'])
+            except HTTPException as exc:  # the site busy or Plaza unreachable: not signed out
+                raise ToolFailure(f'{exc.detail} The Terminal window is still signed in; try again in a moment.') from None
             if user is not None:
                 if remote_call is not None:
                     remote_call.window = str(tab.get('name') or '').strip()
@@ -2595,7 +2844,11 @@ def install(app, *, port, state_dir, store, engine, network, scheduled_runs, pri
                             key=lambda tab: tab['lastUsed'], reverse=True)[:10]
             signed_in = False
             for tab in recent:
-                if await part.user_for(a['owner'], tab['window']) is not None:
+                try:
+                    if await part.user_for(a['owner'], tab['window']) is not None:
+                        signed_in = True
+                        break
+                except HTTPException:  # busy, not signed out: its approval stays
                     signed_in = True
                     break
             if not signed_in:

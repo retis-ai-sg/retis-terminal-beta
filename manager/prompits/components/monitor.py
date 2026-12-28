@@ -190,7 +190,11 @@ class DataJobs:
             return None
         from prompits.components.logs import tail
         lines = tail(Path(job['log']), 1)
-        return {**job, 'last_line': lines[-1][:300] if lines else ''}
+        shown = {**job, 'last_line': lines[-1][:300] if lines else ''}
+        if job['state'] == 'running':
+            # How long it has run, counted here, for a page that says so beside it (#1183).
+            shown['seconds'] = max(0, int(self.clock() - job['started_at']))
+        return shown
 
 
 def alerts(rows: list[dict[str, Any]], *, now: float) -> list[dict[str, Any]]:

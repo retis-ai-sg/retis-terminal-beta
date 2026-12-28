@@ -28,6 +28,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
 from urllib.parse import urlencode, urlsplit
 
+from prompits.core.sqlite_connections import closing_connect
+
 ACCESS_SECONDS = 3600
 REFRESH_SECONDS = 30 * 86400
 CODE_SECONDS = 300
@@ -96,7 +98,8 @@ class LocalAuthorization:
             pass
 
     def _db(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=10)
+        # Closed when its `with` block ends, not when the garbage collector gets to it (core/sqlite_connections.py).
+        db = closing_connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         return db
 

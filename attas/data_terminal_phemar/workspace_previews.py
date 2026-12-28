@@ -103,6 +103,8 @@ def own_snapshot(store, user, snapshot):
 
 def table_rows(result):
     value = (result or {}).get('value')
+    # An agent view's read keeps its answer under `response` (the Watch's panels all read "—").
+    if isinstance(value, dict) and 'rows' not in value and isinstance(value.get('response'), dict): value = value['response']
     return len(value['rows']) if isinstance(value, dict) and isinstance(value.get('rows'), list) else None
 
 
@@ -197,7 +199,10 @@ def install_preview_routes(app, store, principal):
             raise HTTPException(409, 'A newer preview is already saved.')
         value = {**image, 'workspaceId': workspace, 'previewId': browser, 'capturedAt': captured,
                  'title': (saved.get('customLayout') or {}).get('name') or saved['command'], 'command': saved['command']}
-        value = remember_layout(store, user['id'], saved, value)
+        # Only the first good picture of a window opened with its layout's defaults becomes the layout's picture, which
+        # New Data Browser shows: what opening the layout gives, never a window someone drew on (#952).
+        if body.get('layoutPreview') is True:
+            value = remember_layout(store, user['id'], saved, value)
         record = store.put(user['id'], KIND, record_key, {'secret': store.encrypt(value)}, previous['revision'])
         # Deleted workspaces/browsers should not leave screenshots behind.
         valid = members(store, user['id'],state_key(user))

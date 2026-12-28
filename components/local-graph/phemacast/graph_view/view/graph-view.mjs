@@ -143,9 +143,10 @@ export function mountGraphView(root,{bridge,context={}}){
  }
 
  // ---- notes and waiting --------------------------------------------------------------------------------------------
- /** The note under the tabs: its text, or how it is said (said again in another language). */
- function note(text,error=false){
-  noted={text,error};const words=typeof text==='function'?text():text;
+ /** The note under the tabs: its text, or how it is said (said again in another language). `from`: the step that said
+ * it, when the next such step takes it back (a collapse's note). */
+ function note(text,error=false,from=''){
+  noted={text,error,from};const words=typeof text==='function'?text():text;
   noteLine.textContent=String(words||'');noteLine.hidden=!words;noteLine.classList.toggle('gvw-error',!!error);
  }
  /** An error in the view's own words, which `said` says in the language of the moment. */
@@ -275,7 +276,7 @@ export function mountGraphView(root,{bridge,context={}}){
  }
  function redrawAll(){
   drawStatus();drawLegend();drawInspector();drawEmpty();drawUndo();if(state.menu)drawMenu();if(state.styleFor)drawStyle();drawSettings();
-  if(noted)note(noted.text,noted.error);
+  if(noted)note(noted.text,noted.error,noted.from);
   state.tableDirty=true;state.textDirty=true;
   // The next table, drawn now or when its tab opens, starts as this one stands.
   if(table){held={...table.state(),rows:table.panes.rows.scrollTop,detail:table.panes.detail.scrollTop};table.dispose();table=null;}
@@ -311,8 +312,18 @@ export function mountGraphView(root,{bridge,context={}}){
  function collapse(id){
   const model=state.model,name=model.caption(model.nodes.get(id));
   remember(()=>fill(w.collapseWhat,name));
-  const hidden=model.collapse(id);changed();
-  return {collapsed:name,hidden:hidden.length};
+  const kept=[],hidden=model.collapse(id,kept);changed();
+  // A collapse that leaves some of what its expand showed says which stayed and why, so a count that doesn't change
+  // isn't taken for a collapse that did nothing.
+  const stayed=kept.map(item=>({name:model.caption(model.nodes.get(item.id)),why:item.why}));
+  if(stayed.length)note(()=>collapseNote(name,hidden.length,stayed),false,'collapse');else if(noted?.from==='collapse')note('');
+  return {collapsed:name,hidden:hidden.length,kept:stayed};
+ }
+ /** Why a collapse left nodes shown, in the language of the moment: names grouped by what holds them. */
+ function collapseNote(name,hidden,stayed){
+  const names=list=>list.length>3?fill(w.andMore,list.slice(0,3).join(w.nameJoin),list.length-3):list.join(w.nameJoin);
+  const reasons=['linked','pinned','chosen','expanded'].map(why=>stayed.filter(item=>item.why===why).map(item=>item.name)).map((list,at)=>list.length?fill(w.kept[at],names(list)):'').filter(Boolean);
+  return hidden?fill(w.collapsedSome,name,hidden,reasons.join(w.reasonJoin)):fill(w.collapsedNone,name,reasons.join(w.reasonJoin));
  }
  async function expand(id){
   const model=state.model;
@@ -325,7 +336,7 @@ export function mountGraphView(root,{bridge,context={}}){
    }finally{stop();}
   }
   const name=model.caption(model.nodes.get(id));remember(()=>fill(w.expandWhat,name));
-  const added=model.expand(id,state.limits.expand);changed({legend:true});
+  const added=model.expand(id,state.limits.expand);changed({legend:true});if(noted?.from==='collapse')note('');
   return {expanded:name,added:added.length};
  }
 
@@ -343,7 +354,7 @@ export function mountGraphView(root,{bridge,context={}}){
   const step=state.undo,model=state.model;if(!step||!model)return null;
   state.undo=null;model.restore(step.snapshot);
   if(step.limits){state.limits={...step.limits};keep();drawSettings();}
-  changed();drawUndo();
+  changed();drawUndo();if(noted?.from==='collapse')note('');
   return {undone:step.what()};
  }
 
@@ -390,7 +401,7 @@ ${opaque(r.id)?'':fieldsMarkup([{label:w.identity,fields:[{label:w.id,value:r.id
   if(kind==='collapse'){collapse(id);return;}
   if(kind==='pin'||kind==='unpin'){canvas.pin(id,kind==='pin');drawInspector();return;}
   if(kind==='center'){canvas.center(id);return;}
-  if(kind==='hide'){const name=model.caption(model.nodes.get(id));remember(()=>fill(w.hideWhat,name));model.hide(id);changed();}
+  if(kind==='hide'){const name=model.caption(model.nodes.get(id));remember(()=>fill(w.hideWhat,name));model.hide(id);changed();if(noted?.from==='collapse')note('');}
  }
  function hideRelationship(id){
   const model=state.model,r=model?.relationships.get(id);if(!r||!model.isShown('relationship',id))return;

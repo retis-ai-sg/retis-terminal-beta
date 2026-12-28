@@ -19,6 +19,11 @@ from .trust import trusted_interface_approval
 
 
 MISSING_LOCAL='The program on this computer that shows this view is not answering.'
+# A publisher nobody lists just now (release 0.3.1, H11): it is asked for once more after PUBLISHER_RETRY_SECONDS, since a
+# reload found it again each time it was seen, and then the view says so in words people read (the host's word table).
+MISSING_PUBLISHER='The agent that shows this view is not answering just now. Reload the view in a moment.'
+PUBLISHER_RETRY_SECONDS=3
+UNLISTED=MISSING_PUBLISHER
 # The meta sections a view's publisher is read with: the views it advertises, and the owner its card names.
 VIEW_KEYS=('phemacast_agent_views','owner_user_id')
 
@@ -88,9 +93,11 @@ async def plaza_hold(network,token,agent_id,hold):
     return {key:answer.get(key) for key in ('id','points','until','status')}
 
 
-def mount_container(app,*,principal,network,config_path,state_dir,window_context,missing_local=None):
+def mount_container(app,*,principal,network,config_path,state_dir,window_context,missing_local=None,unlisted=None):
     """`missing_local(publisher_agent_id)`, from the host, says what to do when a program on this computer that shows a
-    view is not answering; without it the container says only that."""
+    view is not answering; without it the container says only that. `unlisted(publisher_agent_id)`, from the host, may
+    say what to do about any other publisher nobody lists now, such as a placeholder the host knows; None keeps the
+    container's own words."""
     hosts=HostReleases(config_path)
     current={};records={}
     advertisement={'schema':'capability-advertisement/1','capabilities':[CONFINED_CAPABILITY]}
@@ -126,7 +133,13 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
         if not peer and str(value['publisherAgentId']).startswith('local-'):
             # A program on this computer that discovery does not list now: Plaza never lists one, so say what to do.
             raise PermissionError(missing_local(value['publisherAgentId']) if missing_local else MISSING_LOCAL)
-        if not peer:raise PermissionError('Current publisher registration is unavailable.')
+        # A placeholder the host knows says what to do at once; waiting never brings it.
+        advice=(unlisted(value['publisherAgentId']) if unlisted and not peer else None)
+        if not peer and advice:raise PermissionError(advice)
+        if not peer:
+            await asyncio.sleep(PUBLISHER_RETRY_SECONDS)
+            peer=await current_publisher(network,context['user']['token'],value['publisherAgentId'])
+        if not peer:raise PermissionError(MISSING_PUBLISHER)
         await network.require_trusted(peer, context['user']['token'])
         declared=peer.get('meta',{}).get('phemacast_agent_views',{}).get('views',[])
         if value['manifestDigest']=='current':
@@ -237,6 +250,16 @@ def mount_container(app,*,principal,network,config_path,state_dir,window_context
         try:text=hosts.call_client(identity,'call-client-notices.txt')
         except (PermissionError,ValueError,KeyError,OSError) as exc:raise HTTPException(404,'Approved call client notices unavailable.') from exc
         return Response(text,media_type='text/plain; charset=utf-8',headers={'Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff'})
+    # A call's background and noise effects (call-effects.mjs, its notices and the files it reads), each only as captured;
+    # host.mjs loads them only when the person turns an effect on.
+    @app.get('/api/agent-view-host-releases/{identity}/call-effects/{name}')
+    async def host_call_effects(identity:str,name:str):
+        try:data=hosts.call_effects(identity,name)
+        except (PermissionError,ValueError,KeyError,OSError) as exc:raise HTTPException(404,'Approved call effects unavailable.') from exc
+        kind={'.mjs':'text/javascript','.js':'text/javascript','.wasm':'application/wasm','.svg':'image/svg+xml','.txt':'text/plain; charset=utf-8'}
+        return Response(data,media_type=kind.get(Path(name).suffix,'application/octet-stream'),
+            headers={'Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff',
+                     **({'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'"} if name.endswith('.svg') else {})})
     @app.get('/api/agent-view-host-releases/{identity}/{name}.css')
     async def host_style(identity:str,name:str):
         try:style=hosts.style(identity,name+'.css')

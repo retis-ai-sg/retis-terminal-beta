@@ -20,6 +20,8 @@ export function noticeBellHTML(){
  return uiHTML`<button class="icon-button notice-bell" data-notices-open aria-haspopup="dialog" ${unread?attribute('aria-label','Notifications, {0} unread',unread):attribute('aria-label','Notifications')} ${attribute('title','Notifications')}>${BELL}<span class="notice-count" data-notice-count ${unread?'':'hidden'}>${esc(countText())}</span></button>`;
 }
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/** How many notices are unread, as a badge: on the narrow top bar's More button. */
+export function unreadBadgeHTML(){return `<span class="notice-count" data-more-count ${unread?'':'hidden'}>${esc(countText())}</span>`;}
 
 function setUnread(count){
  if(!Number.isFinite(count)||count<0)return;
@@ -28,6 +30,7 @@ function setUnread(count){
   if(unread)setUIAttribute(bell,'aria-label','Notifications, {0} unread',unread);else setUIAttribute(bell,'aria-label','Notifications');
   const badge=bell.querySelector('[data-notice-count]');if(badge){badge.textContent=countText();badge.hidden=!unread;}
  }
+ for(const badge of document.querySelectorAll('[data-more-count]')){badge.textContent=countText();badge.hidden=!unread;}
 }
 
 /** Keep one of the Terminal's own notices (what a short pop-up just said), with its detail when it has one. It was on
@@ -80,12 +83,14 @@ export async function openNotices(){
  try{kit=await loadKit();}catch{say(t('This Terminal could not load its list. Reload the page.'));return dialog;}
  if(closed)return dialog;
 
- const sourceName=row=>row.source==='terminal'?t('Retis Terminal'):row.sourceName||t('Agent');
+ // A program on this computer is named as its Retis MAS Manager names it in the window's language (sourceNames);
+ // a notice kept before it said its names, or from an agent that gives none, keeps the name it came with.
+ const sourceName=row=>row.source==='terminal'?t('Retis Terminal'):row.sourceNames?.[currentLocale()]||row.sourceName||t('Agent');
  const mount=()=>{
   list?.dispose();
   // A filter by source: all, unread, then each source a kept notice came from.
   const shows=[{id:'',label:t('All'),test:()=>true},{id:'unread',label:t('Unread'),test:row=>!row.read},
-   ...sources.map(source=>({id:'source:'+source.id,label:source.id==='terminal'?t('Retis Terminal'):source.name||t('Agent'),test:row=>row.source===source.id}))];
+   ...sources.map(source=>({id:'source:'+source.id,label:source.id==='terminal'?t('Retis Terminal'):source.names?.[currentLocale()]||source.name||t('Agent'),test:row=>row.source===source.id}))];
   list=kit.mountListDetail(body,{name:'notices',label:t('Notifications'),locale:currentLocale(),kept,filter:t('Filter notifications'),minList:240,minDetail:300,
    columns:[{key:'title',label:t('Notification'),value:row=>said(row).title},
     {key:'received',label:t('Received'),align:'end',sort:'time',value:row=>row.received*1000,text:row=>when(row.received)},
@@ -140,16 +145,21 @@ export async function openNotices(){
   line.append(button(row.read?'Mark unread':'Mark read',()=>send('/api/notices/mark',{ids:[row.id],read:!row.read})),
    button('Delete',()=>send('/api/notices/delete',{ids:[row.id]}),'subtle danger'));
   pane.append(line);
+  shown=row;
   // Only a notice the person opens is read: the list choosing its first row by itself (on opening, or after a filter
   // change) leaves it unread.
   const opened=picked;picked=false;
   if(!row.read&&opened)send('/api/notices/mark',{ids:[row.id],read:true}).catch(()=>{});
  }
- let picked=false;
+ // `shown`: the notice the detail shows now, which the list may have opened by itself.
+ let picked=false,shown=null;
  body.addEventListener('pointerdown',event=>{if(event.target.closest('.ld-row'))picked=true;},true);
  body.addEventListener('keydown',event=>{if(/^(Arrow(Up|Down)|Page(Up|Down)|Home|End)$/.test(event.key)&&event.target.closest('.ld-rows,.ld-row,[role="listbox"]'))picked=true;},true);
- // A click or key that chose nothing new (the row already open) doesn't carry over to the list's next choice.
- body.addEventListener('click',()=>{picked=false;});body.addEventListener('keydown',()=>{picked=false;});
+ // A click on the row already open chooses nothing new, so the list draws no detail (the kit's choose() returns at
+ // once): that click is the person opening it, and reads it. Enter or Space on the list does the
+ // same. Either way the press doesn't carry over to the list's next choice.
+ body.addEventListener('click',event=>{if(picked&&shown&&!shown.read&&event.target.closest?.('.ld-row'))send('/api/notices/mark',{ids:[shown.id],read:true}).catch(()=>{});picked=false;});
+ body.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&shown&&!shown.read&&event.target.closest?.('.ld-rows'))send('/api/notices/mark',{ids:[shown.id],read:true}).catch(()=>{});picked=false;});
 
  $('[data-notices-all-read]').onclick=()=>send('/api/notices/mark',{all:true,read:true});
  $('[data-notices-clear]').onclick=()=>{

@@ -263,6 +263,9 @@ function mountForm(host,value,context){
    // As NumericUpDown does, a typed value is held to the minimum and maximum, then to the decimal places.
    let next=parsed.value;
    if(next!==null){if(typeof doc.minimum==='number')next=Math.max(doc.minimum,next);if(typeof doc.maximum==='number')next=Math.min(doc.maximum,next);if(Number.isInteger(doc.decimalPlaces))next=Number(next.toFixed(doc.decimalPlaces));}
+   // The box shows the number used (release 0.3.1, H6, #1112): a bound box is drawn again only when its value changes,
+   // so 400 typed against a maximum of 180 stayed in it while 180 was used.
+   if(next!==null){const shown=String(shownNumber(next,doc.decimalPlaces));if(input.value!==shown)input.value=shown;}
    commit(entry,'value',next,[['valueChanged',{}]]);}
   else if(kind==='comboBox'){
    if(doc.dropDownStyle==='dropDown'){const hit=items.find(item=>item.text===input.value);commit(entry,'selectedValue',hit?hit.value:input.value,[['selectedValueChanged',{}],['selectionChangeCommitted',{}]]);}

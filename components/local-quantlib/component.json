@@ -1,7 +1,7 @@
 {
   "entry": "scripts/run_local_quantlib.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "2e4e85fd5a338a3be968db0d91d8772b32ffa2c42a6123fc387c8f3f8d75b14a",
+    "THIRD_PARTY_NOTICES.txt": "5d561d8af4704673bf7d28a0085252811f3fd0cdd113248a6e9305dd4fc94cc9",
     "attas/quantlib_calculator/__init__.py": "7d40b549cc9539c05080dd43346a12270954ad6e9bb5fba9cdfc1e9a17deb4c8",
     "attas/quantlib_calculator/contracts.py": "78e6ade676c5e160a7fa17b5905f1189f30771f7a65bc05826bf4eb9a85c1d25",
     "attas/quantlib_calculator/local/__init__.py": "ef548492322ec2b7859868f5648a2db6a1bb58e7b72f3406d0fababab48c9a6b",
@@ -53,6 +53,8 @@
     "prompits/core/record_schema.py": "b029cfc9a589dad98aaa3e07eb9ecde738d4c80969a3a7624c25c6e439ebfa95",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
+    "requirements-macos-x86_64-source.lock": "a08fd5960a17478cfea500a2c32e6e5524a1d6e0ed51224683b8da08da04aab2",
+    "requirements-macos-x86_64.lock": "5ef05b8c3859798e23a20a36dff595a179ff000aa0b040d55c93e848b61ca04c",
     "requirements.lock": "747d2fc20794f41ab9f7eeca102465fce5bc3ec820ea9e5d0895c9ad0e08e600",
     "scripts/run_local_quantlib.py": "030f5711766d26599c2ca45080e235eceb13c32365c87bca09ab80a656068040",
     "start.py": "ad77ed3c970f1e7ba57dc0968f8c305c7f769d78df82f5b0ddd1e8ced82351e0"
@@ -122,6 +124,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://github.com/fastapi/fastapi",
@@ -278,6 +286,7 @@
     "pages": [],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -309,7 +318,7 @@
         "default": "",
         "descriptions": {
           "en": "How this computer's Terminal lists it, such as \"QuantLib on the studio Mac\". Empty: Local QuantLib.",
-          "zh-Hant": "這台電腦的 Terminal 列出它時用的名稱，例如「工作室 Mac 上的 QuantLib」。留空則為「本機 QuantLib」（Local QuantLib）。"
+          "zh-Hant": "這台電腦的 Terminal 列出這個服務時用的名字，例如「工作室 Mac 上的 QuantLib」。留空就用「本機 QuantLib」。"
         },
         "id": "name",
         "max_length": 60,
@@ -321,7 +330,7 @@
         "type": "text"
       }
     ],
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

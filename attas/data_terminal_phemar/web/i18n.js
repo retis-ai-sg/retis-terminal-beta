@@ -9,6 +9,20 @@ const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 const normalize=v=>String(v).replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
 let locale='en',storageKey='phemacast.ui-language.v1',savePreference=null,pendingSave=Promise.resolve();
 export function validLocale(value){return Object.hasOwn(LANGUAGES,value);}
+/** The browser's (or the app's system) language among the Terminal's: the first of its languages the Terminal has,
+ * Chinese by script or region as both desktop apps map it (plain zh is Traditional), else English (A2). */
+export function browserLocale(list=globalThis.navigator?.languages||[globalThis.navigator?.language]){
+ for(const tag of list||[]){
+  const value=String(tag||'').toLowerCase().replace(/_/g,'-');
+  if(/^zh-(hans|cn|sg)(-|$)/.test(value))return 'zh-Hans';
+  if(/^zh(-|$)/.test(value))return 'zh-Hant';
+  const base=value.split('-')[0];
+  if(['en','ja','es','fr'].includes(base))return base;
+ }
+ return 'en';
+}
+/** The language this browser chose for the current scope (configureLocale), or null. */
+export function savedLocale(){try{const value=localStorage.getItem(storageKey);return validLocale(value)?value:null;}catch{return null;}}
 export function currentLocale(){return locale;}
 export function translate(language,key,...args){const message=MESSAGES[key]?.[language]||PHEMA_MESSAGES[key]?.[language]||key;return message.replace(/\{(\d+)\}/g,(m,i)=>nested(args[i])?translate(language,args[i].uiMessage,...args[i].args):args[i]??m);}
 export function message(key,...args){return {uiMessage:key,args};}
@@ -101,7 +115,7 @@ export function setLocale(value,{persist=true}={}){
 export function configureLocale({scope='device',saved,onSave=null}={}){
  storageKey='phemacast.ui-language.v1:'+scope;savePreference=onSave;
  let local;try{local=localStorage.getItem(storageKey);}catch{}
- setLocale(validLocale(saved)?saved:validLocale(local)?local:'en',{persist:false});
+ setLocale(validLocale(saved)?saved:validLocale(local)?local:browserLocale(),{persist:false});
 }
 export function languageSettingsHTML(){return ui`<section class="ui-language-setting"><label>${label('UI language')}<select data-ui-language aria-label="UI language">${Object.entries(LANGUAGES).map(([code,name])=>`<option value="${code}" ${locale===code?'selected':''}>${name}</option>`).join('')}</select></label><small>${label('UI labels only. Data, news, reports and analyst content stay in their original language.')}</small><small data-ui-language-feedback role="status"></small></section>`;}
 if(typeof document!=='undefined'){

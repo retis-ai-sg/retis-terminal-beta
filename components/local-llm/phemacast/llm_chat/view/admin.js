@@ -59,7 +59,7 @@ function mount(box,ctx){
  const everyModel=btn('Offer every model','',()=>run(()=>pending([everyModel],models.panes.extra,async()=>{
   await fresh();
   if(!overview.allowed.length)return note(t('Every model was already offered.'));
-  overview=await call('llm_admin_set_models',{allowed:[],language:ctx.locale()});draw();note(t('Saved'));})));
+  overview=await call('llm_admin_set_models',{allowed:[],language:ctx.locale()});draw();told();note(t('Saved'));})));
  const offeredNote=el('p','lc-status');
  models.panes.extra.append(everyModel,offeredNote);
  function modelRows(){
@@ -82,7 +82,7 @@ function mount(box,ctx){
    const now=await freshModel(m);
    if(now.isDefault)return note(t('It was already the default.'));
    overview=await call('llm_admin_set_models',{default:now.model,...(now.allowed?{}:{allowed:[...allowedNow(),now.model]}),language:ctx.locale()});
-   draw();note(t('Saved'));}))));
+   draw();told();note(t('Saved'));}))));
   // Whether it may act in the person's Terminal (release 0.3 #4): none may until chosen here.
   const acts=!m.acts;
   if(m.tools!==false||m.acts)steps.append(btn(m.acts?'Stop letting it act':'Let it act in the Terminal','',()=>run(()=>pending(stepsOf(steps),detail,async()=>{
@@ -91,7 +91,7 @@ function mount(box,ctx){
    // Its name may be kept with or without Ollama's :latest.
    const plain=name=>name.replace(/:latest$/,'');
    const list=(overview.acting||[]).filter(name=>plain(name)!==plain(now.model));if(acts)list.push(now.model);
-   overview=await call('llm_admin_set_models',{acting:list,language:ctx.locale()});draw();note(t('Saved'));}))));
+   overview=await call('llm_admin_set_models',{acting:list,language:ctx.locale()});draw();told();note(t('Saved'));}))));
   detail.append(steps,el('p','lc-status',t('A model that may act can open pages, set parameters and use controls in the person’s Terminal; they allow each change on a card there.')));
   return drawn(stepsOf(steps));
  }
@@ -110,7 +110,7 @@ function mount(box,ctx){
   if(!list.length)throw Error(t('Offer at least one model.'));
   const all=modelRows().map(r=>r.model);
   if(all.every(name=>list.includes(name)))list=[];  // every model found: no narrower list
-  overview=await call('llm_admin_set_models',{allowed:list,language:ctx.locale()});draw();note(t('Saved'));
+  overview=await call('llm_admin_set_models',{allowed:list,language:ctx.locale()});draw();told();note(t('Saved'));
  }
 
  // ---- now: answers writing and waiting ------------------------------------------------------------------------------
@@ -323,7 +323,14 @@ function mount(box,ctx){
  }
  async function setting(values){overview=await call('llm_admin_settings',{values,language:ctx.locale()});draw();note(t('Saved'));told();}
  // The chat page's log notice follows what Local LLM says (F3).
- const told=()=>{if(typeof overview?.log?.on==='boolean')ctx.logChanged?.(overview.log.on);};
+ // So does its model picker, when the models found or offered changed (#1095).
+ let modelsSaid=null;
+ const told=()=>{
+  if(typeof overview?.log?.on==='boolean')ctx.logChanged?.(overview.log.on);
+  const said=JSON.stringify([overview?.servers?.map(s=>[s.id,s.models.map(m=>[m.model,m.allowed])]),overview?.default]);
+  if(modelsSaid!==null&&said!==modelsSaid)ctx.modelsChanged?.();
+  modelsSaid=said;
+ };
 
  // ---- loading and drawing -------------------------------------------------------------------------------------------
  const iso=seconds=>seconds?new Date(seconds*1000).toISOString():null;

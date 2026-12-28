@@ -79,11 +79,11 @@ class TerminalNetwork(Network):
 
 
 RPC_SECONDS=120
-REFERENCE_SECONDS=240  # the longest a page may allow one reference (phemacast.core.composition)
+REFERENCE_SECONDS=600  # the longest a page may allow one reference (phemacast.core.composition)
 
 
 def reference_seconds(reference):
-    """How long to wait for one reference: as long as its page allows (`timeoutSeconds`, 240 s at most), and a little
+    """How long to wait for one reference: as long as its page allows (`timeoutSeconds`, 600 s at most), and a little
     more; never less than any other call."""
     allowed=reference.get('timeoutSeconds') if isinstance(reference,dict) else None
     return max(RPC_SECONDS,min(REFERENCE_SECONDS,allowed)+5) if type(allowed) in (int,float) else RPC_SECONDS

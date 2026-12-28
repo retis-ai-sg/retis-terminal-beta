@@ -164,6 +164,7 @@ body>main{height:100%}
 .lc-remembered[hidden]{display:none}
 .lc-mark{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:0 2px 0 8px}
 .lc-mark button{padding:0 6px;font-size:11px}
+.lc-remembered .lc-note,.lc-remembered .ld-wait{flex-basis:100%;margin:0;font-size:11px}
 /* Release 0.3 #10: a file's parts on the import page, and the bar that keeps the chosen ones, in view below them. */
 .lc-fill[hidden]{display:none}
 .lc-page{gap:6px}
@@ -178,3 +179,4 @@ body>main{height:100%}
 .lc-part .lc-steps{align-items:center}
 .lc-parts-foot{position:sticky;bottom:-2px;background:var(--surface);border-top:1px solid var(--line);padding:4px 0}
 .lc-parts-foot .lc-steps{align-items:center;margin:0}
+.lc-md .lc-md-math{white-space:pre-wrap}

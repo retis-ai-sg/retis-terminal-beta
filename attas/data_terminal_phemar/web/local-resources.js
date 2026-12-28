@@ -1,5 +1,5 @@
 import {terminalHeaders} from './terminal-session.js';
-import {setUIAttribute,setUIText,ui as uiHTML,attribute} from './i18n.js';
+import {setUIAttribute,setUIText,ui as uiHTML,attribute,currentLocale} from './i18n.js';
 import {announced} from './manager-entry.js';
 // Programs on this computer (Retis MAS Manager and the components it runs): found from their records, used at once, no
 // pairing (phemacast/network/records.py).
@@ -13,6 +13,12 @@ export function localResourcesHTML(){
  return uiHTML`<section data-local-resources><div class="connected-heading"><h3>This device</h3>${info('device')}</div><div class="connected-guide" data-local-guide="device" hidden><p>Retis components running on this device are found automatically and work at once: no sign-in or pairing.</p><ol><li>On a computer, install and start them in Retis MAS Manager.</li><li>If one doesn't appear within a few seconds, choose Discover.</li><li>Another device can use them only after you approve it in Retis MAS Manager and share them with it.</li></ol></div><div class="connected-actions"><button type="button" data-local-scan>Discover</button><button type="button" data-open-manager hidden>Open Retis MAS Manager</button></div><div data-local-list></div><p data-local-status role="status"></p><div data-paired-computers hidden><div class="connected-heading"><h3>Local computers</h3>${info('computers')}</div><div class="connected-guide" data-local-guide="computers" hidden><p>Computers on this network whose Retis MAS Manager shares its components with this device. Their components join your agents, named for where they run.</p><ol><li>On that computer, keep Retis MAS Manager running.</li><li>Here, choose Pair beside that computer and give this device a name.</li><li>Check that the code matches the one its Retis MAS Manager shows.</li><li>Its owner approves this device there, gives it a role and switches on the components it may use.</li></ol><p>Away from this network, it is reached through Plaza instead, when its Retis MAS Manager is linked to your Plaza.</p></div><div data-paired-list></div><p data-paired-status role="status"></p></div></section>`;
 }
 const REFRESH_MS=15000;
+// A program's state as its Retis MAS Manager gives it (local_resources.named), in the words its page uses; Running for
+// one no MAS Manager names (prompits/components/manager.py states).
+const STATES={running:'Running',stopped:'Stopped',starting:'Starting',needs_settings:'Needs settings',unhealthy:'Unhealthy',restarting:'Restarting'};
+const stateOf=row=>Object.hasOwn(STATES,row.state)?row.state:'running';
+// A program by the name its Retis MAS Manager gives it in the window's language, else the one it announces.
+const nameOf=row=>row.names?.[currentLocale()]||row.name;
 const el=(tag,text,translate=false)=>{const node=document.createElement(tag);if(text!==undefined){if(translate)setUIText(node,text);else node.textContent=text;}return node;};
 async function api(path,body){const response=await fetch('/api/local-resources'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:terminalHeaders({'Content-Type':'application/json'}),body:body===undefined?undefined:JSON.stringify(body)});const value=await response.json().catch(()=>({}));if(!response.ok)throw Error(value.detail||'Local resource unavailable.');return value;}
 async function refresh(root,scan=false){
@@ -27,10 +33,12 @@ async function refresh(root,scan=false){
   // are listed with the agents, named for where they run (LLM@AlvinMini1) (Alvin, 2026-12-01).
   value.resources=value.resources.filter(row=>!row.relay&&!row.paired);
   const manager=root.querySelector('[data-open-manager]');if(manager)manager.hidden=!announced(value.resources);
-  for(const row of value.resources){
-   const state=el('small');state.dataset.localState='running';state.append(row.kind,' · ',el('span','Running',true));
+  // By the name shown, so the list keeps its order from one look to the next.
+  const collator=new Intl.Collator(currentLocale(),{numeric:true,sensitivity:'base'});
+  for(const row of [...value.resources].sort((a,b)=>collator.compare(nameOf(a),nameOf(b)))){
+   const shown=stateOf(row),state=el('small');state.dataset.localState=shown;state.append(row.kind,' · ',el('span',STATES[shown],true));
    if(row.computer)state.append(' · ',row.computer);
-   const line=el('div');line.className='setting-row';const label=el('span');label.append(el('strong',row.name),state);line.append(label);list.append(line);
+   const line=el('div');line.className='setting-row';const label=el('span');label.append(el('strong',nameOf(row)),state);line.append(label);list.append(line);
   }
   if(!value.resources.length)setUIText(status,value.status==='unavailable'?'Bonjour is unavailable on this computer.':'Nothing runs on this computer yet. Start components in Retis MAS Manager.');
  }catch(error){root.dataset.loaded='true';setUIText(status,error.message);const manager=root.querySelector('[data-open-manager]');if(manager)manager.hidden=true;}

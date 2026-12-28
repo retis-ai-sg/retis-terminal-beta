@@ -7,9 +7,9 @@ Things the beta doesn't do yet, or does differently from what you might expect. 
 - **Installing Local yfinance needs PyPI.** Install downloads its libraries from PyPI; behind a proxy that blocks it, or offline, Install fails.
 - **Yahoo may limit or change access.** Local yfinance can stop working when Yahoo changes its site. A fix comes with a new Retis Terminal version.
 - **Street maps need Local OpenStreetMap or a key.** Globe View's street and topographic maps come from [Local OpenStreetMap](local-openstreetmap.md) on your computer (Macs with Apple silicon and Windows), or from a map tile provider you add your own key for. Its free tile servers ask for light use: moving around the globe very quickly can pause new tiles for a moment.
-- **Long backtests may not finish.** A 12-month pairs backtest can stay on "Fetching history and replaying calculations…". Start with six months or less.
+- **A pair's first signal needs about seven months of daily prices.** With the default settings a pair fits its hedge ratio over 120 days and its z-score over 20 spreads, so its first signal comes on the 139th day in a row on which both stocks have a price. A six-month backtest gives no trades: backtest a year, shorten **Fit window (bars)**, or set **Hedge ratio method** to **Fixed ratio**.
 - **Download report saves no file.** Expand the content under the report and copy it instead.
-- **Both stocks need a price at the same time.** Markets with different trading hours (for example a Taiwan stock paired with a US stock) may give no spread.
+- **Both stocks need a price at the same time.** Markets with different trading hours (for example a Taiwan stock paired with a US stock) may give no spread. With the default **Rolling regression**, a day without a price in either stock leaves the next 120 days without a hedge ratio; choose **Fixed ratio** for such pairs.
 - **Data may be delayed or incomplete.** tw-001 is a test site: data may be delayed, missing, or reset after notice.
 - **Notes on stories and Analyst Sentiment records stay on your computer.** They need [Local AssetStorage](local-components.md#local-assetstorage). Strategy Builder strategies and chart indicator sets can be kept there or in this site's AssetStorage.
 - **Your designs stay yours until you share them.** **Permissions** beside one of your Phemas in **New Data Browser** sets who may see, open and change it, and the Marketplace lists one for others. A page or block of yours kept in the App Consultant is removed when nobody has opened it for 7 days; keep it in **This Terminal** to keep it longer.
@@ -19,7 +19,8 @@ Things the beta doesn't do yet, or does differently from what you might expect. 
 - **Alerts on a phone aren't offered yet.** Local Alerts & Briefings shows them on the computer it runs on, and can [email you](local-components.md#send-an-alert-to-your-email).
 - **Alerts and briefings need the computer on.** They run with Retis Terminal closed, but not while the computer is off or asleep.
 - **Snapshots aren't in My Files.** Open a snapshot from **New Data Browser** in **Snapshot** source mode.
-- **Separate windows in a browser need pop-ups.** Allow pop-ups for the Terminal's address. The Windows app doesn't ask about unsaved work when you close the browser; the browser's own leave-page box does.
+- **Separate windows in a browser need pop-ups.** With **Open in Browser**, allow pop-ups for the Terminal's address. Closing the browser doesn't ask about unsaved work there; only the browser's own leave-page box does. Retis Terminal's own windows ask.
+- **A reopened window may sit a little high.** In Chrome with **Separate windows**, a page reopened from **Recently closed** can open somewhat higher and taller than it was. Drag it back; nothing in the page changes.
 - **An AI app can lose its approval.** While Plaza is slow or restarting, your Terminal can end an AI app's approval by mistake. [Connect the app](mcp.md) again and choose **Allow**.
 - **"The site is busy" is in English.** When the site refuses a request because it is busy, the message names the limit and the seconds to wait, in English.
 - **Standard encryption only.** This version uses standard encryption between Retis's own parts. Post-quantum connections are a [Retis Enterprise feature](enterprise.md), which is not open source.

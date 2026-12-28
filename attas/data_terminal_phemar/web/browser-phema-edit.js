@@ -33,7 +33,11 @@ const RESTORED=['fieldBindings','refreshOverrides','contentOverrides','instrumen
 function endUndo(b){if(removal?.b!==b)return;removal.card?.remove();removal=null;}
 export async function removeBlock(b,id,run=apply){
  const before=working(b),title=before.design.layout.children.find(n=>n.id===id)?.title,saved=browserSettings(b);
- await run(b,deleteComponent(before,id));
+ // The block goes at once, with a note while the page saves; it comes back if the save fails (#1142).
+ const section=[...document.querySelectorAll('[data-phema-handles]')].find(n=>n.dataset.phemaHandles===id&&n.dataset.phemaBrowser===b.id)?.closest('[data-panel-id]');
+ if(section)section.hidden=true;feedback(b,'Removing {0}…',message(title||'Block'));
+ try{await run(b,deleteComponent(before,id));}catch(error){if(section?.isConnected)section.hidden=false;feedback(b);throw error;}
+ feedback(b);
  const offer={b};
  undoToast({text:label('Removed {0}.',message(title||'Block')),onUndo:async()=>{
   if(removal!==offer||controls?.find(b.id)!==b)return;removal=null;
@@ -70,15 +74,15 @@ async function addData(b){
  const displays=p=>(p?.templates||[]).filter(k=>!['discussion','pulse-chat'].includes(k));
  let searched=0,chosen=0,timer;
  const templates=async()=>{
-  const id=f.pulse.value,mine=++chosen;f.template.innerHTML='';if(!id)return;
-  let pulse;try{[pulse]=await loadPulses([id]);}catch(error){if(mine===chosen)note.textContent=error.message;return;}
+  const id=f.pulse.value,mine=++chosen;delete note.dataset.error;f.template.innerHTML='';if(!id)return;
+  let pulse;try{[pulse]=await loadPulses([id]);}catch(error){if(mine===chosen){note.dataset.error='';note.textContent=error.message;}return;}
   if(mine!==chosen||!d.isConnected)return;
   f.template.innerHTML=displays(pulse).map(k=>html`<option value="${esc(k)}">${label(TEMPLATE_LABELS[k]||k)}</option>`).join('');
   if(!pulse)setUIText(note,'This pulse could not be read from Plaza. Search again.');else if(!displays(pulse).length)setUIText(note,'This pulse offers no display for a data block.');
   applyUI(d);
  };
  const search=async()=>{
-  const text=f.search.value.trim(),mine=++searched;chosen++;
+  const text=f.search.value.trim(),mine=++searched;chosen++;delete note.dataset.error;
   if(!text){f.pulse.innerHTML='';f.template.innerHTML='';setUIText(note,'Type a pulse or publisher name to search Plaza.');applyUI(d);return;}
   const started=Date.now(),tick=()=>{setUIText(note,'Searching… {0} s',Math.floor((Date.now()-started)/1000));applyUI(d);};tick();const waiting=setInterval(tick,1000);
   try{
@@ -89,7 +93,7 @@ async function addData(b){
    else if(result.truncated)setUIText(note,'More publishers matched than one search shows; narrow your search.');
    else setUIText(note,'{0} matching pulses',result.pulses.length);
    applyUI(d);await templates();
-  }catch(error){if(mine===searched)note.textContent=error.message;}
+  }catch(error){if(mine===searched){note.dataset.error='';note.textContent=error.message;}}
   finally{clearInterval(waiting);}
  };
  f.search.oninput=()=>{clearTimeout(timer);timer=setTimeout(search,300);};f.pulse.onchange=templates;search();
@@ -101,9 +105,10 @@ const reading=new Set();
 function feedback(b,key,...args){const node=[...document.querySelectorAll('.phema-edit-toolbar')].find(n=>n.dataset.phemaBrowser===b.id)?.querySelector('[data-edit-feedback]');if(!node)return;if(key)setUIText(node,key,...args);else node.textContent='';applyUI(node);}
 async function savePhema(b){
  if(reading.has(b.id))return;reading.add(b.id);
- // This Terminal's list may wait a few seconds for this computer's programs: the seconds show beside the button.
- const started=Date.now(),tick=()=>feedback(b,'Loading Phemas… {0} s',Math.floor((Date.now()-started)/1000));tick();const waiting=setInterval(tick,1000);let listed;
- try{listed=await api('/api/kept-phemas');}finally{clearInterval(waiting);reading.delete(b.id);feedback(b);}
+ // Only the copies saved from Phema Edit are read (#1142), so the dialog doesn't wait on this computer's programs; the
+ // seconds show beside the button while it reads.
+ const started=Date.now(),tick=()=>feedback(b,'Preparing to save… {0} s',Math.floor((Date.now()-started)/1000));tick();const waiting=setInterval(tick,1000);let listed;
+ try{listed=await api('/api/kept-phemas?kind=edited');}finally{clearInterval(waiting);reading.delete(b.id);feedback(b);}
  const mine=(listed?.phemas||[]).filter(r=>r.source?.kind==='edited'),entry=working(b);
  const own=mine.find(r=>r.source.key===b.selectionKey),name=own?.name||resolveUIMessage([uiBundle(entry)],b.uiLanguage||currentLocale(),entry.name);
  const d=dialog(b,'Save Phema',html`<div class="phema-edit-fields"><label>${label('Name')}<input name="name" value="${esc(name)}" maxlength="80" required></label>${mine.length?html`<label>${label('Save as')}<select name="record"><option value="">${label('New copy')}</option>${mine.map(r=>html`<option value="${esc(r.id)}" ${r===own?'selected':''}>${label('Replace {0}',r.name)}</option>`).join('')}</select></label>`:''}</div><small>${label('Kept in this Terminal for your account, with the sources and values you chose. Open it with Change layout.')}</small>`,'Save'),f=d.querySelector('form').elements;
@@ -113,6 +118,8 @@ async function savePhema(b){
   next.name=f.name.value.trim();if(!next.name)throw new Error('Enter a Phema name.');next.design.title=next.name;
   if(!row)next.id='custom-browser-'+crypto.randomUUID();
   const kept=await api('/api/kept-phemas',{method:'POST',body:{phema:entryToPhema(next),name:next.name,settings:keptSettings(b),...(row?{replaces:{id:row.id,revision:row.source.revision}}:{})}});
+  // The window becomes the saved copy, with its name, title and id, and its views remount on it (#1142).
+  await apply(b,next);
   b.selectionKey=kept.source.key;
   feedback(b,'Saved in this Terminal');
  });
@@ -150,7 +157,14 @@ export function installPhemaEdit(options){
   else{p.column=Math.max(1,Math.min(13-p.columnSpan,round(p.column+(event.clientX-g.startX)/g.dx)));p.row=Math.max(1,Math.min(25-p.rowSpan,round(p.row+(event.clientY-g.startY)/g.dy)));}
   const next=setTemplatePosition(g.entry,g.id,p),candidate=next.design.layout.children.find(n=>n.id===g.id)||next.design.layout.tabbedView;g.next=next;g.tile.style.cssText=templateStyle(candidate,g.scope);
  });
- async function finish(event,cancel=false){if(!gesture)return;const g=gesture;gesture=null;try{if(!cancel&&g.next&&JSON.stringify(g.next)!==JSON.stringify(g.entry))await apply(g.b,g.next);else controls.render(g.b);}catch(error){controls.render(g.b);errorDialog(g.b,error);}}
+ async function finish(event,cancel=false){if(!gesture)return;const g=gesture;gesture=null;
+  // A move while the last edit is still saving puts the block back and says so beside the toolbar, with no dialog (#1142).
+  if(!cancel&&busy.has(g.b.id)&&g.next&&JSON.stringify(g.next)!==JSON.stringify(g.entry)){controls.render(g.b);feedback(g.b,'An edit is being saved. Try again shortly.');return;}
+  try{if(!cancel&&g.next&&JSON.stringify(g.next)!==JSON.stringify(g.entry))await apply(g.b,g.next);else controls.render(g.b);}catch(error){controls.render(g.b);errorDialog(g.b,error);}}
  document.addEventListener('pointerup',event=>finish(event));document.addEventListener('pointercancel',event=>finish(event,true));
- document.addEventListener('keydown',async event=>{const btn=event.target.closest('[data-phema-drag],[data-phema-resize]');if(!btn||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();event.stopPropagation();const b=controls.find(btn.closest('[data-phema-browser]').dataset.phemaBrowser),entry=working(b),id=btn.dataset.phemaDrag||btn.dataset.phemaResize,node=entry.design.layout.children.find(n=>n.id===id)||entry.design.layout.tabbedView,p={...node.position};const resize=event.shiftKey||!!btn.dataset.phemaResize,key=['ArrowLeft','ArrowRight'].includes(event.key)?resize?'columnSpan':'column':resize?'rowSpan':'row';p[key]+= ['ArrowRight','ArrowDown'].includes(event.key)?1:-1;try{await apply(b,setTemplatePosition(entry,id,p));document.querySelector('[data-phema-browser="'+b.id+'"] [data-phema-'+(btn.dataset.phemaResize?'resize':'drag')+'="'+id+'"]')?.focus();}catch(error){errorDialog(b,error);}});
+ document.addEventListener('keydown',async event=>{const btn=event.target.closest('[data-phema-drag],[data-phema-resize]');if(!btn||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();event.stopPropagation();const b=controls.find(btn.closest('[data-phema-browser]').dataset.phemaBrowser),entry=working(b),id=btn.dataset.phemaDrag||btn.dataset.phemaResize,node=entry.design.layout.children.find(n=>n.id===id)||entry.design.layout.tabbedView,p={...node.position};const resize=event.shiftKey||!!btn.dataset.phemaResize,key=['ArrowLeft','ArrowRight'].includes(event.key)?resize?'columnSpan':'column':resize?'rowSpan':'row';p[key]+= ['ArrowRight','ArrowDown'].includes(event.key)?1:-1;
+  // A press while the last edit saves is left out, and a place that is taken is said, each beside the toolbar (#1142).
+  if(busy.has(b.id)){feedback(b,'An edit is being saved. Try again shortly.');return;}
+  const next=setTemplatePosition(entry,id,p);if(next===entry){feedback(b,'Component overlaps another block or is outside the grid.');return;}
+  try{await apply(b,next);document.querySelector('[data-phema-browser="'+b.id+'"] [data-phema-'+(btn.dataset.phemaResize?'resize':'drag')+'="'+id+'"]')?.focus();}catch(error){errorDialog(b,error);}});
 }

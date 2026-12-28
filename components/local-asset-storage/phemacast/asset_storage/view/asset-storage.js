@@ -18,7 +18,7 @@ const REF='asset-console',PAGE=500,MOST=1000,ROWS=50;
 const KINDS=['files','media','database','vectors','graph'];
 const KIND_NAME={files:'Files',media:'Media',database:'Tables',vectors:'Vectors',graph:'Graphs'};
 const ZH={'Asset Storage':'資產儲存','Assets':'資產','Stores':'儲存空間','Refresh':'重新整理','How to Use':'使用說明','All':'全部',
- 'Files':'檔案','Media':'媒體','Tables':'資料表','Vectors':'向量','Graphs':'圖','Loading…':'載入中…','Name':'名稱','Kind':'類型',
+ 'Files':'檔案','Media':'媒體','Tables':'資料表','Vectors':'向量','Graphs':'圖','Loading… {0} s':'載入中… {0} 秒','Name':'名稱','Kind':'類型',
  'Size':'大小','Updated':'更新','Search assets':'搜尋資產','Search stores':'搜尋儲存空間','No assets here yet.':'這裡還沒有資產。',
  'No assets match.':'沒有符合的資產。','Type':'格式','Store':'儲存空間','Revision':'版本','Visibility':'可見度','Tags':'標籤',
  'Description':'說明','Delete':'刪除','Confirm delete':'確認刪除','Cancel':'取消','Deleted':'已刪除','private':'私人',
@@ -35,13 +35,25 @@ const ZH={'Asset Storage':'資產儲存','Assets':'資產','Stores':'儲存空�
  'used of':'已使用，上限','assets':'個資產','Store limit':'儲存上限','keeps free':'保留可用空間','Store added':'已新增儲存空間',
  'Store removed':'已移除儲存空間','Saved':'已儲存','Connection':'連線','Assets in it':'資產數','Showing the newest':'僅顯示最新的',
  'Search the rows':'搜尋列','Search':'搜尋','Clear':'清除','Yes':'是','No':'否','About':'概要','History':'紀錄',
- 'Description and tags':'說明與標籤','Structure':'結構','Contents':'內容','Metric':'距離','Place':'位置','Built-in store':'內建儲存空間',
+ 'Description and tags':'說明與標籤','Structure':'結構','Contents':'內容','Metric':'距離','Origin':'來源','Built-in store':'內建儲存空間',
+ 'File store':'檔案系統',
  'This file is too large to show as fields.':'這個檔案太大，無法以欄位顯示。','Show the original':'顯示原始內容','Hide the original':'隱藏原始內容'};
 const SAID_ZH={'No such asset.':'找不到這個資產。','Only the owner deletes an asset.':'只有擁有者可以刪除資產。',
  'This store holds assets; delete them first.':'這個儲存空間仍有資產，請先刪除它們。','A built-in store stays.':'內建的儲存空間無法移除。',
  'Another store has that name.':'已有同名的儲存空間。',"Only this AssetStorage's owner changes its stores.":'只有這個 AssetStorage 的擁有者可以變更儲存空間。',
  'This would go over your storage quota.':'這會超過您的儲存配額。','The asset store is full.':'資產儲存空間已滿。',
  'The disk is too full to keep this asset.':'磁碟空間不足，無法保存。'};
+// A JSON file's common keys, named in Chinese when its content reads as fields: JSON Schema's
+// keywords and the fields Phemas and components often carry. Any other key reads as the file names it.
+const FIELD_ZH=Object.assign(Object.create(null),{type:'類型',properties:'屬性',required:'必填',items:'項目',additionalProperties:'其他屬性',uniqueItems:'項目不可重複',
+ minLength:'最短長度',maxLength:'最長長度',minimum:'最小值',maximum:'最大值',exclusiveMinimum:'下限（不含）',exclusiveMaximum:'上限（不含）',
+ minItems:'最少項目數',maxItems:'最多項目數',enum:'可選的值',const:'固定值',default:'預設值',description:'說明',title:'標題',format:'格式',
+ pattern:'格式規則',$schema:'結構描述',schema:'結構描述',oneOf:'其中之一',anyOf:'任一',allOf:'全部符合',$ref:'參照',examples:'範例',
+ id:'識別碼',name:'名稱',version:'版本',kind:'種類',label:'標籤',value:'值',values:'值',address:'位址',inputSchema:'輸入結構',
+ outputSchema:'輸出結構',panelSources:'面板來源',parameters:'參數',params:'參數',layout:'版面',children:'子項目',columns:'欄位',
+ rows:'列',source:'來源',target:'目標',owner:'擁有者',created_at:'建立時間',createdAt:'建立時間',updated_at:'更新時間',updatedAt:'更新時間',
+ references:'參照',extensions:'擴充',design:'設計',position:'位置',renderer:'繪製器',settings:'設定',status:'狀態',url:'網址',path:'路徑',
+ capabilities:'功能',permissions:'權限',messages:'訊息',locale:'語言',media:'媒體',data:'資料'});
 const HELP={en:['Assets: filter by name, kind, type, store or tag, sort by a column, and choose an asset; its details and contents show beside it. Drag the bar between them to resize.',
   'Tables: click a column to sort and pick a column to search in. Vectors: Find similar lists the nearest ones. Graphs: open a node to see its neighbors, and find a path between two nodes.',
   'Stores: where each kind is kept, on which backend. Add a store, make it the default of its kind, or remove an empty one.'],
@@ -88,7 +100,7 @@ const note=(text,error=false)=>{noted=[text,error];status.textContent=text?t(say
 // Every call shows that it is waiting, with the seconds counted, where its answer goes.
 function waiting(place){
  if(!place)return ()=>{};
- const line=kit.waitingLine(place,t('Loading…')+' {0} s',locale);
+ const line=kit.waitingLine(place,t('Loading… {0} s'),locale);
  return ()=>line.stop();
 }
 const requestKey=()=>{try{return String(bridge.requestKey());}catch{return 'r'+Date.now().toString(36)+Math.floor(Math.random()*1e12).toString(36);}};
@@ -109,7 +121,12 @@ function run(fn,raise=false){
  const next=queue.then(async()=>{if(disposed)throw Error('The view closed.');note('');try{return await fn();}catch(error){note(error.message,true);if(raise)throw error;}});
  queue=next.catch(()=>{});return counted(next);
 }
-const storeName=id=>(state.overview?.stores||[]).find(s=>s.id===id)?.name||id;
+// A built-in store is named after what it keeps, in the page's language; one a person added keeps the name it was given
+// (AssetStorage names the built-in ones in English: Files, Media, Database, Vectors, Graph).
+const storeTitle=s=>s.builtin&&zh()&&KIND_NAME[s.kind]?t(KIND_NAME[s.kind]):s.name;
+const storeName=id=>{const found=(state.overview?.stores||[]).find(s=>s.id===id);return found?storeTitle(found):id;};
+// A backend's name in the page's language (a product's own name, such as SQLite, reads alike).
+const backendName=name=>t(String(name||''));
 const sizeText=a=>a.items!==undefined?a.items+' '+t('items')+' · '+bytes(a.size):bytes(a.size);
 
 // ---- the assets: list and detail -------------------------------------------------------------------------------------
@@ -135,14 +152,14 @@ const drawAssets=was=>kit.mountListDetail(assetsBox,{name:'assets',label:t('Asse
  load:a=>readAsset(a),detail:(a,pane,{data})=>{drawAsset(pane,data);if(place)scrollBack(pane,place);return ()=>{openContents=null;dropImages();};}});
 let assets=drawAssets();
 const drawStores=was=>kit.mountListDetail(storesBox,{name:'stores',label:t('Stores'),locale,kept:keptOf(was),start:was,filter:t('Search stores'),
- columns:[{key:'name',label:t('Name')},
+ columns:[{key:'name',label:t('Name'),value:s=>storeTitle(s)},
   {key:'state',label:t('State'),align:'end',value:s=>t(s.state||'')},
   {key:'assets',label:t('Assets in it'),sort:'number',hidden:true,value:s=>s.assets??null},
   {key:'bytes',label:t('Size'),sort:'number',hidden:true,value:s=>s.bytes??null,text:s=>s.bytes===undefined?'':bytes(s.bytes)}],
  key:s=>s.id,itemName:s=>s.name,state:s=>s.state==='ready'?'':'stopped',sort:{key:'name',descending:false},
  // The detail redraws when the chosen store changes too: Make default turns its Default to Yes at once (before, it read
  // 「預設 否」 until another store was chosen).
- search:s=>[s.name,t(KIND_NAME[s.kind]||s.kind),s.backend_name,s.location,s.connection].join(' '),
+ search:s=>[s.name,storeTitle(s),t(KIND_NAME[s.kind]||s.kind),s.backend_name,backendName(s.backend_name),s.location,s.connection].join(' '),
  detail:(s,pane)=>{state.adding=false;drawStore(s,pane);}});
 let storesList=drawStores();
 const addButton=btn('Add a store','as-chip',()=>{state.adding=true;drawAdd(storesList.panes.detail);});
@@ -153,8 +170,8 @@ const limitsNote=el('p','as-note');
 const dressStores=()=>{addButton.textContent=t('Add a store');storesList.panes.extra.append(addButton,limitsNote);storesBox.append(storesNote);};
 dressStores();storesNote.hidden=true;
 
-async function loadList(){
- const stop=assets.wait(t('Loading…')+' {0} s');
+async function loadList(waits=true){
+ const stop=waits?assets.wait(t('Loading… {0} s')):()=>{};
  try{
   let rows=[],cursor=null;
   do{const page=await call('list',{limit:PAGE,...(cursor?{cursor}:{})});rows=rows.concat(page.assets);cursor=page.next_cursor;}
@@ -164,10 +181,20 @@ async function loadList(){
  }finally{stop();}
 }
 const noteMore=()=>{if(state.more)assets.note(t('Showing the newest')+' '+assets.rows().length);};
+// The list waits, its seconds counted, from the first call on: with no rows yet it would otherwise say it holds nothing
+// while the overview is read. The page's first read starts its wait as the page is drawn (starting).
+let starting=null;
 async function reload(){
- state.overview=await call('overview');
- drawBar();drawStoresTab();
- await loadList();
+ const stop=starting||assets.wait(t('Loading… {0} s'));starting=null;
+ try{
+  state.overview=await call('overview');
+  drawBar();drawStoresTab();
+  await loadList(false);
+ }catch(error){
+  // A list that could not be read is not an empty one: it says nothing.
+  if(state.more===undefined)assets.update([],{empty:''});
+  throw error;
+ }finally{stop();}
 }
 function drawBar(){
  title.textContent=t('Asset Storage');assetsTab.textContent=t('Assets');storesTab.textContent=t('Stores');
@@ -246,7 +273,7 @@ function drawContents(contents,detail){
   // A JSON file reads as fields; its original text shows only on request.
   let value;if(!p.truncated){try{value=JSON.parse(p.text);}catch{value=undefined;}}
   contents.replaceChildren();
-  if(value!==undefined){const drawn=kit.drawContent(contents,{value,text:p.text,locale});if(place?.original)drawn.showOriginal(true);return;}
+  if(value!==undefined){const drawn=kit.drawContent(contents,{value,text:p.text,locale,...(zh()?{labels:FIELD_ZH}:{})});if(place?.original)drawn.showOriginal(true);return;}
   const original=el('pre','as-text',p.text);original.hidden=!place?.original;
   const toggle=btn(original.hidden?'Show the original':'Hide the original','as-ghost',()=>{original.hidden=!original.hidden;toggle.textContent=t(original.hidden?'Show the original':'Hide the original');});
   contents.append(el('p','as-note',t('This file is too large to show as fields.')),toggle,original);
@@ -384,18 +411,19 @@ function drawStoresTab(){
  const box=storesBox.querySelector('.ld-box');if(box)box.hidden=off;
  if(off)return;
  const parts=[];
- if(o.limits?.max_total_bytes)parts.push(t('Store limit')+' '+bytes(o.limits.max_total_bytes)+' · '+t('keeps free')+' '+bytes(o.limits.min_free_bytes)+'.');
- if(o.settings_place==='manager')parts.push(zh()?'儲存上限、保留空間與檔案位置請在 Retis MAS Manager →「Local AssetStorage」→「設定」中變更。':
+ // Each sentence ends as its language ends one: 「。」 in Chinese, with no space before the next.
+ if(o.limits?.max_total_bytes)parts.push(t('Store limit')+' '+bytes(o.limits.max_total_bytes)+' · '+t('keeps free')+' '+bytes(o.limits.min_free_bytes)+(zh()?'。':'.'));
+ if(o.settings_place==='manager')parts.push(zh()?'儲存上限、保留空間與檔案位置請在 Retis MAS 管理員 →「本機檔案庫」→「設定」中變更。':
   'Change the store limit, the free space it keeps and where its files are in Retis MAS Manager → Local AssetStorage → Settings.');
- limitsNote.textContent=parts.join(' ');addButton.textContent=t('Add a store');
+ limitsNote.textContent=parts.join(zh()?'':' ');addButton.textContent=t('Add a store');
  storesList.update(o.stores||[],{detail:!state.adding});
  if(state.adding)drawAdd(storesList.panes.detail);
 }
 function drawStore(s,pane){
  const actions=el('div','as-actions'),head=el('div','as-detail-head');
  const facts=fields([
-  {label:t('Store'),fields:[named('Keeps',t(KIND_NAME[s.kind]||s.kind)),named('Kept in',s.backend_name),
-   named('Where',s.connection?t('Connection')+' '+s.connection:s.location),s.builtin?named('Place',t('Built-in store')):null]},
+  {label:t('Store'),fields:[named('Keeps',t(KIND_NAME[s.kind]||s.kind)),named('Kept in',backendName(s.backend_name)),
+   named('Where',s.connection?t('Connection')+' '+s.connection:s.location),s.builtin?named('Origin',t('Built-in store')):null]},
   {label:t('State'),fields:[named('State',t(s.state||'')+(s.reason?' · '+say(s.reason):'')),named('Default',s.default?t('Yes'):t('No'))]},
   {label:t('Contents'),fields:[named('Assets in it',s.assets),named('Size',s.bytes===undefined?'':bytes(s.bytes))]}]);
  if(!s.default)actions.append(btn('Make default','as-chip',()=>run(async()=>{await call('store_change',{store_id:s.id,fields:{default:true}});note('Saved');await reload();})));
@@ -404,7 +432,7 @@ function drawStore(s,pane){
    btn('Cancel','as-ghost',()=>{state.confirm=null;drawStore(s,pane);}));
   else actions.append(btn('Remove','as-chip',()=>{state.confirm='store:'+s.id;drawStore(s,pane);}));
  }
- head.append(el('h3','',s.name),actions);
+ head.append(el('h3','',storeTitle(s)),actions);
  pane.replaceChildren(head,facts);
 }
 function newStoreName(kind,place){
@@ -674,6 +702,7 @@ function retell(){
 document.addEventListener('phemacast:context',event=>applyContext(event.detail||{}));
 root.dataset.theme=context.theme==='light'?'light':'dark';
 showTab('assets');drawHelp();
+starting=assets.wait(t('Loading… {0} s'));
 run(()=>reload());
 globalThis.disposeAssetStorage=()=>{disposed=true;clearTimeout(timer);dropImages();assets.dispose();storesList.dispose();
 };

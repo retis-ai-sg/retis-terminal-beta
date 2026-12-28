@@ -1,11 +1,13 @@
 // Terminal settings → Scheduled runs. A view may ask this Terminal to call one of its
 // declared references on a timer, as you, even with no view open. This list shows
 // this window's runs and stops any of them; it reads nothing a run computes.
-import {ui as html,label} from './i18n.js';
+import {ui as html,label,currentLocale} from './i18n.js';
+import {displayTimezone} from './time-display.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let api,onChange,signedIn=()=>true,rows=[],loaded=false,pending=null,warning='',timer=null;
 
-const time=value=>value?new Date(value*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
+// In the window's language and the Terminal's time zone, as every other time (「12月23日 21:01」).
+const time=value=>value?new Intl.DateTimeFormat(currentLocale(),{timeZone:displayTimezone(),month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value*1000)):'—';
 function every(seconds){return seconds%3600===0?label('Every {0} h',seconds/3600):label('Every {0} min',Math.round(seconds/60));}
 function state(run){
  if(run.status==='running')return label('Running');

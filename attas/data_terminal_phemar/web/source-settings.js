@@ -26,6 +26,17 @@ function keyNote(source){
  return text?`<small class="source-key-note">${esc(text)}</small>`:'';
 }
 
+// What the source says it gives, in the Terminal's language where the source publishes it, else as it wrote it
+// (release 0.3.1 N9). zh-TW and zh-Hant are one language here, as zh-CN and zh-Hans are.
+const SAME={'zh-tw':'zh-hant','zh-hk':'zh-hant','zh-mo':'zh-hant','zh-cn':'zh-hans','zh-sg':'zh-hans'};
+function described(source){
+ const all=source.descriptionTranslations&&typeof source.descriptionTranslations==='object'?source.descriptionTranslations:{};
+ const one=tag=>{const lower=String(tag||'').toLowerCase();return SAME[lower]||lower;};
+ const locale=one(document.documentElement.lang),tags=Object.keys(all);
+ const tag=tags.find(tag=>one(tag)===locale)||(locale.startsWith('zh')?null:tags.find(tag=>one(tag).split('-')[0]===locale.split('-')[0]));
+ return (tag&&all[tag])||source.description||'';
+}
+
 // A device source takes no key: this Terminal fetches it from the vendor itself, from this device.
 function deviceFields(source){
  if(!source.deviceFetching)return html`<p>${label('Fetched by Retis Terminal on iPhone or iPad, from the device itself.')}</p>`;
@@ -44,7 +55,7 @@ function keyFields(source){
 function row(source){
  const id=source.sourceId;
  const choice=source.sourceKeySupported?html`<label>Credential choice<select name="mode"><option value="own" ${source.mode==='own'?'selected':''}>Use my key</option><option value="source" ${source.mode==='source'?'selected':''}>Use source key</option></select></label>`:html`<input type="hidden" name="mode" value="own">`;
- return html`<details class="source-config-row" data-source-row="${esc(id)}" data-source-search="${esc((source.name+' '+id).toLowerCase())}"><summary><span class="source-config-name"><strong>${esc(source.name)}</strong><small>${esc(id)}</small></span><span>${source.ownKeySupported||source.sourceKeySupported?label(source.mode==='source'?'Use source key':'Use my key'):''}</span><span class="source-access-status ${source.accessible?'available':'unavailable'}" ${source.reason?attribute('title',source.reason):''}>${label(status(source))}</span><span class="source-config-icon" aria-label="Configure source" title="Configure source">⚙</span></summary><form data-source-config="${esc(id)}">${choice}<div class="source-key-config" ${source.mode==='source'?'hidden':''}>${keyFields(source)}</div><div class="source-owned-status" ${source.mode==='source'?'':'hidden'}>${label('The source operator’s own key serves the data it owns.')}</div><p class="source-config-reason">${source.reason?label(source.reason):''}</p>${source.ownKeySupported||source.sourceKeySupported?html`<button class="button" type="submit" ${saving.has(id)?'disabled':''}>Save source</button>`:''}<p data-source-feedback role="status">${noteHTML(id)}</p></form></details>`;
+ return html`<details class="source-config-row" data-source-row="${esc(id)}" data-source-search="${esc((source.name+' '+id+' '+described(source)).toLowerCase())}"><summary><span class="source-config-name" style="min-width:0"><strong>${esc(source.name)}</strong><small title="${esc(described(source)||id)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(described(source)||id)}</small></span><span>${source.ownKeySupported||source.sourceKeySupported?label(source.mode==='source'?'Use source key':'Use my key'):''}</span><span class="source-access-status ${source.accessible?'available':'unavailable'}" ${source.reason?attribute('title',source.reason):''}>${label(status(source))}</span><span class="source-config-icon" aria-label="Configure source" title="Configure source">⚙</span></summary><form data-source-config="${esc(id)}">${choice}<div class="source-key-config" ${source.mode==='source'?'hidden':''}>${keyFields(source)}</div><div class="source-owned-status" ${source.mode==='source'?'':'hidden'}>${label('The source operator’s own key serves the data it owns.')}</div><p class="source-config-reason">${source.reason?label(source.reason):''}</p>${source.ownKeySupported||source.sourceKeySupported?html`<button class="button" type="submit" ${saving.has(id)?'disabled':''}>Save source</button>`:''}<p data-source-feedback role="status">${noteHTML(id)}</p></form></details>`;
 }
 
 function showMode(form){
@@ -134,7 +145,7 @@ export function sourceSettingsHTML(){
  const drafts=capture();
  if(!document.querySelector('[data-terminal-sources]'))notes.clear();  // Settings opened afresh
  queueMicrotask(()=>{restore(drafts);load();});
- return html`<section data-terminal-sources><div class="source-list-toolbar"><label>Filter by name<input type="search" data-source-filter autocomplete="off" aria-label="Filter by name"></label><span data-source-count>${rows?label('{0} sources',rows.length):label('Loading sources…')}</span><button type="button" class="button" data-refresh-sources>Refresh</button></div><details class="source-list-help"><summary>How to Use</summary><p>Your keys stay in this Terminal and are sent only to vendor APIs. Agents never receive them.</p><p>Each row names the vendor hosts that receive your key. If a source later names another host, save your key again to allow it.</p><p>Sources with third-party data use your own key. Use source key appears only for data the source’s operator owns.</p></details><div data-source-list>${listHTML()}</div><p data-source-warning role="status">${esc(warning)}</p></section>`;
+ return html`<section data-terminal-sources><div class="source-list-toolbar"><label>Filter by name<input type="search" data-source-filter autocomplete="off" aria-label="Filter by name"></label><span data-source-count>${rows?label('{0} sources',rows.length):label('Loading sources…')}</span><button type="button" class="button" data-refresh-sources>Refresh</button></div><details class="source-list-help"><summary>How to Use</summary><p>To see prices, use a source that gives price history. Each row says what its source gives and whether it needs your own key; sources on this computer are installed and started in Retis MAS Manager.</p><p>Your keys stay in this Terminal and are sent only to vendor APIs. Agents never receive them.</p><p>Each row names the vendor hosts that receive your key. If a source later names another host, save your key again to allow it.</p><p>Sources with third-party data use your own key. Use source key appears only for data the source’s operator owns.</p></details><div data-source-list>${listHTML()}</div><p data-source-warning role="status">${esc(warning)}</p></section>`;
 }
 
 export function installSourceSettings(deps){

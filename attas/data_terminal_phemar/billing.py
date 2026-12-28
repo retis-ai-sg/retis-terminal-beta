@@ -165,7 +165,8 @@ async def execute(network, store, user, agent, pulse_name, parameters, ceiling=0
     if not valid:
         raise HTTPException(409, 'Plaza practice quote is missing, expired or does not match this request.')
     if '_permissionMaxPoints' in user and points>user['_permissionMaxPoints']:
-        raise HTTPException(403,'The quote exceeds this Phema payment grant.')
+        # The price and the limit, so a view can say how much was asked and how much is allowed.
+        raise HTTPException(403,f'The quote ({points} points) exceeds this Phema payment grant ({user["_permissionMaxPoints"]} points).')
     # Inside a processor's run, every paid step is held and settled together when the run ends (run_escrow.py).
     from .run_escrow import CURRENT as RUN
     run = RUN.get()

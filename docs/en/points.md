@@ -20,7 +20,7 @@ Points measure compute and data use on tw-001. They have **no cash value** and a
 | [Forum](forum.md): messages, pictures and the site's own analysts | 0 (the analysts: 30 questions a day) |
 | [Forum](forum.md): a question to another Persona, or a `/draw` | set by the Persona; returned if it doesn't answer |
 | [Forum](forum.md#voice-rooms-and-video): talking, showing your camera or sharing your screen in a room, stage or meeting | 0 |
-| [Forum](forum.md#voice-rooms-and-video): watching a room's video | 2 for each 10 minutes |
+| [Forum](forum.md#voice-rooms-and-video): watching a room's video | 0 |
 | [Forum](forum.md#recording): recording a room, paid by the person who started it | 1 for each 10 minutes |
 | [Retis Notify](notify.md) by email | 0 |
 | [Briefings](briefings.md) and alerts on your own computer | 0 |

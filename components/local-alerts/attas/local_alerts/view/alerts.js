@@ -51,7 +51,7 @@ const KIND_EN={compare:'Prices and indicators',news:'News',sentiment_above:'Sent
 const BRIEFINGS=globalThis.localAlertsBriefings;
 // A quote's time with its offset, as contracts.py QUOTE_TIME_TEXT takes it (also +0800, any digits of a second).
 const QUOTE_TIME_TEXT=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
-const ZH={...BRIEFINGS.ZH,'Local Alerts & Briefings':'本機警示與定時摘要','Alerts':'警示','Fired':'已觸發','Add alert':'新增警示',
+const ZH={...BRIEFINGS.ZH,'Local Alerts & Briefings':'本機警示與定時摘要','Alerts':'警示','Fired':'已觸發','Fired ({0})':'已觸發（{0} 則未讀）','Add alert':'新增警示',
  'New':'新增','New alert':'新警示','Change':'修改','Price change':'漲跌幅','Saved':'已儲存','Nothing changed.':'沒有變更。',
  'Changes to {0} were not saved.':'{0} 的修改沒有儲存。','Up by %':'上漲 %','Down by %':'下跌 %','Moves by %':'漲跌 %',
  'Indicator crosses above':'指標向上穿越','Indicator crosses below':'指標向下穿越','Indicator at or above':'指標達到或高於',
@@ -79,8 +79,11 @@ const ZH={...BRIEFINGS.ZH,'Local Alerts & Briefings':'本機警示與定時摘�
  'Retis MAS Manager didn\'t answer in time. The notification may have been shown.':'Retis MAS Manager 沒有及時回應。通知可能已經顯示。',
  'Not sent: Retis MAS Manager didn\'t answer.':'未傳送：Retis MAS Manager 沒有回應。',
  'Retis MAS Manager refused the notification: {0}':'Retis MAS Manager 拒絕了這則通知：{0}','Retis MAS Manager refused the notification.':'Retis MAS Manager 拒絕了這則通知。','Not shown':'未顯示','Waiting':'等待中',
+ 'It counts only prices newer than this alert. The newest is from {0}; it is checked when the next one comes, such as at the next open.':'此警示只採用比它更新的報價。目前最新的報價時間是 {0}；下一筆報價進來時（例如下次開盤）才會檢查。',
+ 'Not shown: {0}':'未顯示：{0}','Not sent to this computer':'未傳送到這台電腦','this computer can\'t show them':'這台電腦無法顯示',
+ 'Send to can also send it to a paired phone, LINE or email.':'可以在「傳送到」改送到已配對的手機、LINE 或電子郵件。',
  'Price source':'報價來源','No price source on this computer':'這台電腦沒有報價來源','automatic':'自動','Notifications':'通知',
- 'Retis MAS Manager shows them':'由 Retis MAS Manager 顯示','Retis MAS Manager is not running':'Retis MAS Manager 未執行',
+ 'Retis MAS Manager shows them':'由 Retis MAS Manager 在這台電腦上顯示','Retis MAS Manager is not running':'Retis MAS Manager 未執行',
  'No alerts yet.':'尚無警示。','No alerts match.':'沒有符合的警示。',
  'Nothing has fired yet.':'尚未觸發任何警示。','Nothing matches.':'沒有符合的項目。','Search alerts':'搜尋警示','Search':'搜尋',
  'Loading alerts… {0} s':'載入警示… {0} 秒','Adding… {0} s':'新增中… {0} 秒','Working… {0} s':'處理中… {0} 秒',
@@ -109,17 +112,20 @@ const ZH={...BRIEFINGS.ZH,'Local Alerts & Briefings':'本機警示與定時摘�
  'RSS':'RSS 訂閱','Announcements':'公告','News Monitor':'新聞監測',
  'Sentiment at or above':'情緒達到或高於','Sentiment at or below':'情緒達到或低於','Analyst tag or words':'分析師標記或關鍵字','Tag':'標記',
  'Window':'期間','Sentiment now':'目前情緒','Sentiment level':'情緒門檻','Newest opinion':'最新看法','{0} opinions':'{0} 則','Average':'平均','Opinions':'則數','Min confidence':'最低信心','Analyst':'分析師',
- 'No opinions in this window yet':'這段期間還沒有評分','{0} h':'{0} 小時','Local Analyst':'Local Analyst',
+ 'No opinions in this window yet':'這段期間還沒有評分','{0} h':'{0} 小時','Local Analyst':'本機分析師',
  'Type a sentiment level from -100 to 100.':'請輸入 -100 到 100 的情緒分數。',
  'Type a tag or words.':'請輸入標記或關鍵字。','or':'或','Tagged':'標記時間',
  'Tags and sentiment come from Local Analyst on this computer: its news sources, analysts and AssetStorage, set in its Analyst Sentiment page.':
   '標記與情緒來自這台電腦的 Local Analyst：它的新聞來源、分析師與檔案庫，在「分析師情緒」頁設定。',
- 'Prices and indicators':'價格與指標','Condition {0}':'條件 {0}','Add condition':'新增條件','Match':'符合','All conditions':'全部條件',
+ 'Prices and indicators':'價格與指標','Condition {0}':'條件 {0}','Add condition':'再加一個條件',
+ 'Crosses above: only when it moves from below to above. At or above: whenever it is there.':'向上穿越：由下往上越過時才通知；達到或高於：只要在這個價位以上就通知。','Match':'符合','All conditions':'全部條件',
  'Any condition':'任一條件','Margin':'容差','and':'且','Number':'數值','Add a condition.':'請至少加入一個條件。',
  'Choose the left side of condition {0}.':'請選擇條件 {0} 的左邊。','Choose the comparison of condition {0}.':'請選擇條件 {0} 的比較方式。',
  'Choose the right side of condition {0}.':'請選擇條件 {0} 的右邊。','Type the number of condition {0}.':'請輸入條件 {0} 的數值。',
  'Type a number for {0} in condition {1}.':'請在條件 {1} 的「{0}」輸入數字。',
  'The margin of condition {0} is a number of 0 or more.':'條件 {0} 的容差需為 0 或以上的數字。'};
+// The MAS Manager's words when this computer has nothing to show a notification with (attas/mas_manager/agent.py).
+const NO_NOTIFIER='This computer has no notifier the Manager can use.';
 // What Local Alerts says (store.py, contracts.py), in a Chinese viewer's words; one this view doesn't know stays as it came.
 const SAID_ZH={...BRIEFINGS.SAID_ZH,'This alert is no longer here; it may have been removed.':'這個警示已不在，可能已被移除。',
  // Why Retis MAS Manager refused a notification (attas/mas_manager/agent.py notify), as the Test notification shows it.
@@ -200,6 +206,9 @@ function mount(root,bridge,context,before=null){
  const placesOf=rows=>Object.fromEntries(rows.map(d=>[d.id,(t(PLACE[d.kind]||'Linked destination')+' · '+(d.label||'')).slice(0,80)]));
  const activeOf=rows=>rows.filter(d=>d.state==='active');
  let destinations=before?.destinations||[],places=placesOf(destinations),linked=activeOf(destinations);
+ // How many paired phones take the pushes, as Local Alerts last said (null: not said), and whether the forms' Paired phone
+ // was unticked for it once since the page opened.
+ let phones=before?.phones??null,phonesUnticked=!!before?.phonesUnticked;
  const placeName=key=>PLACE[key]?t(PLACE[key]):places[key]||t('Linked destination');
  const sentFields=e=>Object.entries(e.sent||{}).filter(([key])=>key!=='desktop').map(([key,state])=>({label:placeName(key),value:t(SENT_STATE[state]||'Not sent')}));
  function sendToGroup(a,styles=STYLE){
@@ -414,7 +423,7 @@ function mount(root,bridge,context,before=null){
  // The bar's words for it: how many are unread, and what watches prices.
  function tellFeed(value){
   const unread=Number(value.unread)||0;
-  firedTab.textContent=t('Fired')+(unread?' ('+unread+')':'');readAll.disabled=!unread;
+  firedTab.textContent=unread?f(t('Fired ({0})'),unread):t('Fired');  // in Chinese, how many are unread (#1178)readAll.disabled=!unread;
   const streams=value.feed?.streams||[],sources=value.feed?.sources||[];
   const plain=streams.filter(s=>!String(s.resource).startsWith('keyed:'));
   const stopped=alerts().filter(a=>a.prices_stopped);
@@ -425,8 +434,12 @@ function mount(root,bridge,context,before=null){
    sourceChip.dataset.state=stopped.length?'none':liveOne?'live':'';}
   noPrices.hidden=!stopped.length;
   noPrices.textContent=stopped.length?[stopped.length===1?t('1 alert gets no new prices now, so it can\'t fire.'):f(t('{0} alerts get no new prices now, so they can\'t fire.'),stopped.length),...new Set([named?.state==='retrying'?named.reason:'',...stopped.map(a=>a.price_reason)].filter(Boolean).map(say))].join(zh?'':' '):'';
-  managerChip.textContent=t('Notifications')+': '+t(value.manager?'Retis MAS Manager shows them':'Retis MAS Manager is not running');
-  managerChip.dataset.state=value.manager?'live':'none';
+  // The MAS Manager runs but found nothing to show a notification with here (a computer with no notifier, such as
+  // Linux without notify-send): said here too, not only on each firing (#1166).
+  const unable=value.manager&&value.notifier;
+  managerChip.textContent=t('Notifications')+': '+t(unable?'this computer can\'t show them':value.manager?'Retis MAS Manager shows them':'Retis MAS Manager is not running');
+  managerChip.title=unable?say(value.notifier):'';
+  managerChip.dataset.state=value.manager&&!unable?'live':'none';
   // With the owner's own key (set in Retis MAS Manager, with the source it is for): its stream's state, and why it
   // isn't streaming. No vendor is named here: the source's own name is.
   const keyed=value.feed?.keyed,keyStream=keyed&&streams.find(s=>String(s.resource).startsWith('keyed:'));
@@ -456,11 +469,24 @@ function mount(root,bridge,context,before=null){
   const answer=typeof bridge.parameters==='function'?await bridge.parameters():null;
   return {...BLANK,...(answer?.values||context.parameters||{})};
  });
- // A gesture's values go to the Terminal, which keeps them with the window.
+ // A gesture's values go to the Terminal, which keeps them with the window. `changes` counts them and `saving` those on
+ // their way, so a read of the page values that began before a change never puts the older values back (#706: the
+ // condition chosen a moment ago turned back into the one before, and the alert was saved with it).
+ let changes=0,saving=0;
  const setValues=counted(async set=>{
-  Object.assign(draft,set);
-  if(!snapshot&&typeof bridge.setParameters==='function')await bridge.setParameters(set);
+  changes++;saving++;
+  try{
+   Object.assign(draft,set);
+   if(!snapshot&&typeof bridge.setParameters==='function')await bridge.setParameters(set);
+  }finally{saving--;}
  });
+ // The page values as the Terminal keeps them, or null when the form changed while they were read (what the form holds
+ // is newer).
+ async function freshValues(){
+  if(saving)return null;
+  const at=changes,v=await formValues();
+  return at===changes&&!saving?v:null;
+ }
  // A new condition, Repeat or Send to changes the fields the form shows, so it is drawn again; other values already
  // show what was typed. The controls kit keeps a typed number within its field's limits but leaves the typed text in the
  // box, so a number that lands on a limit is drawn again too: the box shows what is kept. A sentiment level has no
@@ -495,8 +521,11 @@ function mount(root,bridge,context,before=null){
     page.conditions=next;
    }
    for(const [key,value] of Object.entries(page))if(key!=='conditions')scope[key]=value;
-   await setValues(page);
+   // The draft holds the change at once, so the form is drawn with it now, not once the Terminal has kept it (#703: Add
+   // condition and ✕ showed nothing for 2.5-3 s).
+   const saved=setValues(page);
    if(redraw)drawForm();
+   await saved;
   }catch(error){noteError(error);}
  }
  // Whether the person is typing in the form (controls-entry.mjs keeps it: the confined frame has no activeElement). The
@@ -636,6 +665,9 @@ function mount(root,bridge,context,before=null){
   const rows=(Array.isArray(v.conditions)&&v.conditions.length?v.conditions:[FIRST_RULE]).slice(0,MAX_RULES);
   return [
    ...rows.flatMap((r,i)=>[{type:'label',name:'rule'+i+'_label',text:f(t('Condition {0}'),i+1)},ruleControls(r,i,rows.length)]),
+   // A crossing and a level read alike, so a row that crosses says how they differ (#1178).
+   ...(rows.some(r=>String(r?.op||'').startsWith('crosses'))?[{type:'label',name:'ops_note_label',text:''},{type:'panel',name:'ops_note',
+    controls:[{type:'label',name:'ops_note_text',text:t('Crosses above: only when it moves from below to above. At or above: whenever it is there.')}]}]:[]),
    ...(rows.length>1?choice('match','Match',[{value:'all',text:t('All conditions')},{value:'any',text:t('Any condition')}]):[]),
    ...(rows.length<MAX_RULES?[{type:'label',name:'add_rule_label',text:''},
     {type:'button',name:'add_rule',text:'Add condition',events:{click:[{action:'setParameter',name:'add_rule',value:true}]}}]:[])];
@@ -689,8 +721,10 @@ function mount(root,bridge,context,before=null){
   pane.replaceChildren();
   const head=el('div','al-head');head.append(el('h3','',t('New alert')));
   const actions=el('div','al-actions'),add=btn('Add alert','al-primary');
-  // What the form shows is checked at once; what is sent is what the Terminal keeps, once the last field is saved.
-  press(add,()=>serial(async()=>{live();fromForm(draft);return addNow(fromForm(await formValues()));},'Adding… {0} s'));
+  // What the form shows is checked at once; what is sent is what the Terminal keeps, once the last field is saved. A
+  // form that isn't whole yet may only be behind the Terminal (an AI app set the page values a moment ago), so it is
+  // the Terminal's values that are refused.
+  press(add,()=>serial(async()=>{live();try{fromForm(draft);}catch{}return addNow(fromForm(await formValues()),afresh);},'Adding… {0} s'));
   actions.append(add);
   pane.append(head);drawForm(pane,null);pane.append(actions);
  }
@@ -774,7 +808,9 @@ function mount(root,bridge,context,before=null){
  // The destinations linked in Retis Notify, for Send to, each named by its kind and label.
  async function loadPlaces(){
   if(snapshot||disposed)return;
-  let rows;try{rows=(await call('alerts_destinations',{})).destinations||[];}catch{return;}
+  let rows;try{const answer=await call('alerts_destinations',{});rows=answer.destinations||[];
+   phones=Number.isInteger(answer.phones)?answer.phones:null;}catch{return;}
+  await untickPhones();
   const named=placesOf(rows),active=activeOf(rows);
   const changed=JSON.stringify(named)!==JSON.stringify(places)||JSON.stringify(active)!==JSON.stringify(linked);destinations=rows;places=named;linked=active;
   if(!changed)return;
@@ -783,13 +819,35 @@ function mount(root,bridge,context,before=null){
   drawFormSoon();
   briefings.drawForm();
  }
- async function addNow(alert){
+ // With no paired phone taking the pushes, the New alert and New briefing forms leave Paired phone unticked (#703,
+ // #1169: it was ticked on every new alert); once as the page opens, so a phone the person ticks then stays ticked.
+ // A MAS Manager from before release 0.3.1 doesn't say, and nothing changes.
+ async function untickPhones(){
+  if(phones!==0||phonesUnticked||snapshot)return;
+  phonesUnticked=true;
+  // From the values the Terminal keeps, not the draft, which may not hold them yet as the page opens.
+  let v;try{v=await formValues();}catch{return;}
+  const off=list=>Array.isArray(list)&&list.includes('phone')?list.filter(x=>x!=='phone'):null,set={};
+  const deliver=editing?null:off(v.deliver),briefing=briefings.editing()?null:off(v.briefing_deliver);
+  if(deliver)set.deliver=deliver;
+  if(briefing)set.briefing_deliver=briefing;
+  if(Object.keys(set).length){await setValues(set).catch(()=>null);drawFormSoon();briefings.drawForm();}
+ }
+ async function addNow(alert,then=null){
   const answer=await call('alerts_add',alert);
+  if(then)await then();
   await reload();alertsList.select(answer.alert.id);
   note(w=>w.t('Added')+': '+w.alertName(answer.alert));
   return answer.alert;
  }
  const addAlert=(alert,raise=false)=>serial(()=>addNow(alert),'Adding… {0} s',raise);
+ // Once the form's alert is added, the next New alert starts empty (#706, #1103: it kept the last symbol, number and
+ // note); where it goes and its source stay as the person chose them.
+ const FRESH=['symbol','kind','conditions','match','value','hours','tag','words','repeat','cooldown_minutes','note'];
+ async function afresh(){
+  await setValues(JSON.parse(JSON.stringify(Object.fromEntries(FRESH.map(key=>[key,key==='conditions'?[newRule()]:BLANK[key]])))));
+  if(form&&!form.alert)drawForm();
+ }
  // Change: the alert's values in the form, in its own detail, until Save changes or Cancel puts the New alert form back.
  const startEditing=a=>serial(async()=>{
   live();
@@ -801,11 +859,24 @@ function mount(root,bridge,context,before=null){
   const was=editing;editing=null;
   if(was)await setValues(was.before);
  }
- // What Save changes sends: only what the form changed (a changed condition starts watching afresh).
+ // A level alert changed in the form stays a level alert (#1152): the form shows a level as one row, the price against
+ // a number, and saves rows as a price-and-indicator condition, which a chart no longer draws as its ⏰ line. While the
+ // alert was a level kind, one such row with no margin saves back as one: ≥ as 達到或高於, ≤ as 達到或低於, a crossing as
+ // itself. Any other row, or more than one, stays rows.
+ const LEVEL_OF_OP={ge:'above',le:'below',crosses_above:'crosses_above',crosses_below:'crosses_below',crosses:'crosses'};
+ function asLevel(condition,was){
+  if(!LEVEL.includes(was?.kind)||condition?.kind!=='compare'||!Array.isArray(condition.rules)||condition.rules.length!==1)return condition;
+  const [rule]=condition.rules,kind=LEVEL_OF_OP[rule?.op],only=(o,key)=>!!o&&Object.keys(o).length===1&&key in o;
+  if(!kind||!only(rule.left,'field')||rule.left.field!=='price'||!only(rule.right,'number')||'margin' in rule)return condition;
+  const level=Number(rule.right.number);
+  return Number.isFinite(level)&&level>0&&level<=LIMIT?{kind,level}:condition;
+ }
+ // What Save changes sends: only what the form changed (a changed condition starts watching afresh). A level alert's
+ // condition before and after are both read as a level (asLevel), so one left as it was isn't sent.
  function changesOf(a,v){
   const was=formOf(a),fields={},same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
   if(formKind(a.condition)){
-   const now=conditionFrom(v);let before=null;try{before=conditionFrom(was);}catch{}
+   const now=asLevel(conditionFrom(v),a.condition);let before=null;try{before=asLevel(conditionFrom(was),a.condition);}catch{}
    if(!same(now,before))fields.condition=now;
   }
   const repeat=v.repeat==='every'?'every':'once';
@@ -879,7 +950,7 @@ function mount(root,bridge,context,before=null){
    ||(String(quote.source||'').startsWith('keyed:')?t('Your key')+(listing?.feed?.keyed?.name?' · '+listing.feed.keyed.name:''):''):'';
   const analyst=listing?.analyst||{};
   const analystKind=c.kind==='tag'||SENT.includes(c.kind);
-  const nowFields=analystKind?[{label:t('Checked by'),value:analyst.state==='no-analyst'?say(analyst.reason):(analyst.source||t('Local Analyst'))},
+  const nowFields=analystKind?[{label:t('Checked by'),value:analyst.state==='no-analyst'?say(analyst.reason):t(analyst.source||'Local Analyst')},
    {label:t('Watching'),value:t('Checks every 3 minutes')},
    ...(SENT.includes(c.kind)?[a.sentiment&&a.sentiment.opinions?{label:t('Sentiment now'),value:score(a.sentiment.average)+' · '+f(t('{0} opinions'),a.sentiment.opinions)}
     :{label:t('Sentiment now'),value:t('No opinions in this window yet')}]:[])]
@@ -889,6 +960,9 @@ function mount(root,bridge,context,before=null){
   const stream=a.prices_stopped&&(listing?.feed?.streams||[]).find(s=>s.state==='retrying'&&s.reason&&(!a.source?.resource||s.resource===a.source.resource));
   if(stream)nowFields.push({label:t('Price stream'),value:say(stream.reason)});
   if(a.price_reason&&!analystKind&&c.kind!=='news')nowFields.push({label:t('Latest price'),value:say(a.price_reason)});
+  // It counts only a price newer than itself (D11), and the newest is older, as while the market is closed (#1177).
+  if(a.waits_newer&&!analystKind)nowFields.push({label:t('Waiting'),value:f(t('It counts only prices newer than this alert. The newest is from {0}; it is checked when the next one comes, such as at the next open.'),
+   kit.timeText(a.waits_newer,{locale:context.locale,timezone:context.timezone,format:context.format}))});
   const origin={view:'this window',chart:'a chart',ai:'an AI app'}[a.origin?.kind]||'';
   // The values of a compare alert's calculations now, from the Calculator, or why there is none yet.
   for(const row of a.calculations||[])nowFields.push({label:operandName(row.calculation),
@@ -933,14 +1007,12 @@ function mount(root,bridge,context,before=null){
   const said=el('p','al-said',firedText(e)),actions=el('div','al-actions');
   if(!e.read&&!snapshot){const mark=btn('Mark read');mark.addEventListener('click',()=>markRead([e.event]));actions.append(mark);}
   const d=e.detail||{};
-  const shown=e.delivered==='shown'?'Shown':e.delivered==='no-manager'?'Not shown: Retis MAS Manager is not running':
-   e.delivered==='no-answer'?'Retis MAS Manager didn\'t answer in time. The notification may have been shown.':
-   e.delivered==='not-sent'?'Not sent: Retis MAS Manager didn\'t answer.':e.delivered==='pending'?'Waiting':'Not shown';
+  const shown=notifiedText(e.delivered,e.sent);
   if(SENT.includes(d.kind)){
    const facts=el('div');facts.innerHTML=kit.fieldsMarkup([{label:t('Fired'),fields:[{label:t('Time'),value:e.at,kind:'datetime'},
     {label:t('Symbol'),value:e.symbol},{label:t('Average'),value:score(d.average)},{label:t('Opinions'),value:Number(d.opinions)||0},
     {label:t('Window'),value:f(t('{0} h'),d.hours||6)},{label:t('Sentiment level'),value:score(d.level)},
-    d.latestAt?{label:t('Newest opinion'),value:d.latestAt,kind:'datetime'}:null,{label:t('Notification'),value:t(shown)},...sentFields(e)]}],
+    d.latestAt?{label:t('Newest opinion'),value:d.latestAt,kind:'datetime'}:null,{label:t('Notification'),value:shown},...sentFields(e)]}],
     {locale:context.locale,timezone:context.timezone,format:context.format});
    pane.append(head,said,actions,facts);return;
   }
@@ -948,7 +1020,7 @@ function mount(root,bridge,context,before=null){
    const stories=(d.stories||[]).map(s=>({label:when(s.taggedAt||s.publishedAt)+(s.analyst?' · '+s.analyst:s.source?' · '+s.source:''),value:s.title}));
    const facts=el('div');facts.innerHTML=kit.fieldsMarkup([{label:t('Fired'),fields:[{label:t('Time'),value:e.at,kind:'datetime'},
     {label:t('Symbol'),value:e.symbol||t('Every stock')},{label:t('New stories'),value:Number(d.count)||stories.length},
-    {label:t('Notification'),value:t(shown)},...sentFields(e)]},{label:t('Stories'),fields:stories}],{locale:context.locale,timezone:context.timezone,format:context.format});
+    {label:t('Notification'),value:shown},...sentFields(e)]},{label:t('Stories'),fields:stories}],{locale:context.locale,timezone:context.timezone,format:context.format});
    const first=(d.stories||[])[0];
    if(first?.url&&typeof bridge.openLink==='function'){const open=btn('Story');open.addEventListener('click',()=>bridge.openLink(first.url));actions.append(open);}
    pane.append(head,said,actions,facts);return;
@@ -958,7 +1030,7 @@ function mount(root,bridge,context,before=null){
    d.moved!=null?{label:t('Price change'),value:percent(d.moved)}:null,
    // A compare alert's rows with their two sides then; a side not known yet shows as a dash.
    ...(d.kind==='compare'?(d.rules||[]).map((r,i)=>({label:f(t('Condition {0}'),i+1),value:sideNow(r.left)+' '+opName(r.op)+' '+sideNow(r.right)})):[]),
-   {label:t('Observed'),value:d.observedAt,kind:'datetime'},{label:t('Notification'),value:t(shown)},...sentFields(e)];
+   {label:t('Observed'),value:d.observedAt,kind:'datetime'},{label:t('Notification'),value:shown},...sentFields(e)];
   const facts=el('div');facts.innerHTML=kit.fieldsMarkup([{label:t('Fired'),fields}],{locale:context.locale,timezone:context.timezone,format:context.format});
   pane.append(head,said,actions,facts);
  }
@@ -977,22 +1049,31 @@ function mount(root,bridge,context,before=null){
  });
  // Why the test notification wasn't shown (notify.py): the MAS Manager's own reason when it refused, in the viewer's
  // language where there are words for it, else that it refused.
- function notShown(delivered){
+ const notShown=delivered=>delivered==='no-manager'?t('Retis MAS Manager is not running'):delivered==='passed-on'?t('Not shown'):notifiedText(delivered);
+ // What became of a notice on this computer (notify.py), as its Notification field says it for a firing, a briefing's
+ // run and the test: the MAS Manager's own reason when it refused, in the viewer's words where there are words for it.
+ // `sent`: each destination's state, whose desktop says when it went elsewhere but couldn't show here (#1166).
+ function notifiedText(delivered,sent){
   const status=String(delivered||'');
-  if(status==='no-manager')return t('Retis MAS Manager is not running');
+  if(status==='shown')return t('Shown');
+  if(status==='pending')return t('Waiting');
+  if(status==='no-manager')return t('Not shown: Retis MAS Manager is not running');
   if(status==='no-answer')return t('Retis MAS Manager didn\'t answer in time. The notification may have been shown.');
   if(status==='not-sent')return t('Not sent: Retis MAS Manager didn\'t answer.');
+  if(status==='passed-on')return sent?.desktop==='failed'?noNotifier():t('Not sent to this computer');
   if(!status.startsWith('refused'))return t('Not shown');
   const why=status.replace(/^refused:?\s*/,'');
+  if(why===NO_NOTIFIER)return noNotifier();
   return why&&(!zh||Object.hasOwn(SAID_ZH,why))?f(t('Retis MAS Manager refused the notification: {0}'),say(why)):t('Retis MAS Manager refused the notification.');
  }
+ const noNotifier=()=>f(t('Not shown: {0}'),say(NO_NOTIFIER))+(zh?'':' ')+t('Send to can also send it to a paired phone, LINE or email.');
  refreshButton.addEventListener('click',()=>{if(!busy)serial(async()=>{await reload();if(tab==='fired')await loadFired();await loadPlaces();if(tab==='briefings')await briefings.refresh();},null);});
 
- Object.assign(wording,{words,alertName,notShown});
+ Object.assign(wording,{words,alertName,notShown,notifiedText});
 
  // --- tabs ---------------------------------------------------------------------------------------------------------
  // The briefing form shares the alert form's controls, page values and Send to.
- const briefings=BRIEFINGS.mount({box:briefingsBox,bridge,context,kit,t,f,el,btn,zh,snapshot,note,noteError,clear,clearOnRow,refusal,errorText,wording,serial,call,live,say,placeName,sendToOf,sendToGroup,sentFields,
+ const briefings=BRIEFINGS.mount({box:briefingsBox,bridge,context,kit,t,f,el,btn,zh,snapshot,note,noteError,clear,clearOnRow,refusal,errorText,wording,serial,call,live,say,placeName,sendToOf,sendToGroup,sentFields,notifiedText,
   formValues,setValues,values:()=>draft,press,controls,pair,bound,choice,sendItems,offComputer,NEW,linked:()=>linked,open:()=>{if(tab!=='briefings')show('briefings');},before:before?.briefings,keptOf});
  chips.append(...briefings.chips);
  const byTab={alerts:[alertsTab,alertsBox],fired:[firedTab,firedBox],briefings:[briefingsTab,briefingsBox]};
@@ -1032,7 +1113,8 @@ function mount(root,bridge,context,before=null){
   ...(a.source?.resource?{source:sourceOfAlert(a)}:{}),
   fired_count:Number(a.fired_count)||0,...(a.last_fired_at?{last_fired_at:a.last_fired_at}:{}),
   ...(a.quote?{price:a.quote.price,change_percent:a.quote.changePercent,observed_at:a.quote.observedAt,...(a.quote.checkedAt?{checked_at:a.quote.checkedAt}:{})}:{}),
-  ...(a.price_reason?{price_reason:a.price_reason}:{}),...(a.prices_stopped?{prices_stopped:true}:{})});
+  ...(a.price_reason?{price_reason:a.price_reason}:{}),...(a.prices_stopped?{prices_stopped:true}:{}),
+  ...(a.waits_newer?{waits_for_a_price_newer_than_itself:true,newest_price_at:a.waits_newer}:{})});
  function conditionOf(input){
   const kind=input.condition;
   if(MOVE.includes(kind)){if(!(input.percent>0))throw Error('Give a percent above 0.');return {kind,percent:input.percent,basis:input.basis||'previous_close'};}
@@ -1125,7 +1207,7 @@ function mount(root,bridge,context,before=null){
  const onParameters=async()=>{
   if(document.hidden||disposed)return;
   try{
-   const v=await formValues();if(JSON.stringify(v)===JSON.stringify(draft))return;
+   const v=await freshValues();if(!v||JSON.stringify(v)===JSON.stringify(draft))return;
    refill(v);drawFormSoon();briefings.drawForm();
   }catch{}
  };
@@ -1142,7 +1224,7 @@ function mount(root,bridge,context,before=null){
   schedule();
  }
  // New alert is there at once, the alerts once they are read.
- else{alertsList.update(rowsOf());formValues().then(refill).catch(()=>null).then(()=>{if(disposed)return;drawForm();briefings.drawForm();});
+ else{alertsList.update(rowsOf());freshValues().then(v=>{if(v)refill(v);}).catch(()=>null).then(()=>{if(disposed)return;drawForm();briefings.drawForm();});
   reload(true).then(loadPlaces).finally(()=>schedule());}
  // A tab drawn again before its first answer came is read now, as opening it does.
  if(before&&(tab==='fired'&&!firedLoaded||tab==='briefings'&&!briefings.loaded()))readTab();
@@ -1152,7 +1234,7 @@ function mount(root,bridge,context,before=null){
   /** Takes the page away; answers what it held, for the page that takes its place. */
   dispose(){
    noteScroll();
-   const held={tab,listing,events,firedLoaded,firedError,lastUnread,destinations,draft,editing,removing,noted,scrolls,help:!helpPanel.hidden,
+   const held={tab,listing,events,firedLoaded,firedError,lastUnread,destinations,phones,phonesUnticked,draft,editing,removing,noted,scrolls,help:!helpPanel.hidden,
     alertsList:alertsList.state(),firedList:firedList.state()};
    disposed=true;clearTimeout(timer);clearTimeout(parametersTimer);alertsList.dispose();firedList.dispose();held.briefings=briefings.dispose();
    return held;

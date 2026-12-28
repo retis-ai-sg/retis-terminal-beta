@@ -17,7 +17,7 @@ It watches two stocks that usually move together, such as TSMC (2330.TW) and UMC
 
 - **New strategy:** pick a template, two stocks and a price source, then **Create**. The price source is usually [Local yfinance](local-yfinance.md), which runs on your computer (free); with a Fugle key you can pick Fugle instead, which also covers index and stock futures such as TAIFEX contracts (a stock-versus-futures pair defaults the price field to close; keep it; [Fugle MarketData API plans](https://developer.fugle.tw/docs/pricing/?utm_source=attas&utm_medium=docs&utm_campaign=attas_pricing&utm_content=strategy_monitor_en), partner link).
 - **Refresh:** latest prices and signals (free).
-- **Backtest:** replay past prices; start with six months or less.
+- **Backtest:** replay past prices. Give a pair with the default settings at least a year: its first signal needs 139 days of prices ([Known limits](known-limits.md)).
 - **Delete:** pick a strategy you no longer need in the strategy list and choose **Delete strategy**; for a saved backtest, pick it in the Backtest tab and choose **Delete saved backtest** next to **Download report**. Both ask first and can't be undone. Each Strategy Monitor keeps about 40 to 50 strategies with their backtests, and up to 20 saved backtests per strategy; a note appears when it's nearly full.
 - **Start (paper trading):** updates automatically, 1 point a step, about every 2 minutes by default (about 30 points an hour). **Stop** when you aren't watching (free).
 - **Paper orders:** while the ticker is stopped, choose **Manual orders** or **Automatic orders** beside **Paper orders**. Manual orders wait for you. Automatic orders are placed and squared as the In and Out signals fire.

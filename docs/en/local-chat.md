@@ -52,7 +52,7 @@ Open **Local Chat** from **New Data Browser** (search `Local Chat`, marked **Loc
 
 - **Attach** a PDF, Word (.docx), text, Markdown or CSV file of up to 10 MB, up to 20 in a conversation.
 - With an **Embedding model** set, Local Chat finds the parts of the documents that answer the question, and the answer names them, such as **Sources: [1] report.pdf p. 3**. Without one, a document can only be read whole (**Read whole only**).
-- The **Office library folder** holds PDF, Word and text files everyone may ask about. Each folder in it is a collection. Its contents are kept in Local AssetStorage.
+- The **Office library folder** holds PDF, Word and text files everyone may ask about. Each folder in it is a collection. Choose it with **Choose…** beside the field, which opens a folder browser; a folder can't be typed. Its contents are kept in Local AssetStorage.
 
 **Pictures**
 

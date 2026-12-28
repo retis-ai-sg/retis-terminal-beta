@@ -89,3 +89,22 @@ export function confirmRemove(items,{locale=currentLocale(),root=document.body}=
     root.append(dialog);dialog.showModal();dialog.querySelector('[data-cancel]').focus();
   });
 }
+
+/**
+ * Ask before closing a Phema that is open in Phema Edit (Alvin, 2026-12-27, #1048): each edit is applied at once, so the
+ * close loses no edit, but it takes the page away. Cancel is in front, so a stray Enter keeps the page. Answers true when
+ * the close may go on.
+ */
+export function confirmEditing(name,{locale=currentLocale(),root=document.body}={}){
+  const t=(key,...args)=>translate(locale,key,...args);
+  return new Promise(resolve=>{
+    const dialog=shell({className:'editing-dialog',id:'editing-title',heading:t('Close {0}?',name||t('Phema')),
+      body:`<p>${esc(t('This page is open in Phema Edit.'))} ${esc(t('It goes to Recently closed, where you can reopen it as it was for 7 days.'))}</p>`,
+      buttons:`<button type="button" data-cancel>${esc(t('Cancel'))}</button><button type="button" class="button primary" data-close>${esc(t('Close'))}</button>`});
+    const finish=value=>{dialog.close();dialog.remove();resolve(value);};
+    dialog.querySelector('[data-cancel]').onclick=()=>finish(false);
+    dialog.querySelector('[data-close]').onclick=()=>finish(true);
+    dialog.addEventListener('cancel',event=>{event.preventDefault();finish(false);});
+    root.append(dialog);dialog.showModal();dialog.querySelector('[data-cancel]').focus();
+  });
+}

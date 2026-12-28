@@ -41,3 +41,5 @@ html:lang(zh-Hans){--sans:"Retis Sans","Retis CJK SC","Retis CJK","PingFang SC",
 
 /* A window that is not signed in: New Data Browser stays pressable but looks unavailable and says why */
 [data-action="new"][aria-disabled="true"]{opacity:.5}.signin-first-note,.empty-workspace .signin-first-note{color:var(--accent)}.settings-panel>.signin-first-note{margin:0 0 12px}
+/* The starter workspace could not open: Try again and Choose a Phema side by side. */
+.empty-workspace-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}

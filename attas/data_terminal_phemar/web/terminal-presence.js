@@ -1,11 +1,16 @@
-// Whether this tab's Terminal still answers. A request that cannot reach the Terminal at all means its process
-// stopped: the tab says so, and asks /health every few seconds. Once the Terminal answers again, `restarted()`
-// decides whether it is a new process (this tab's panels and sign-in belonged to the old one, so it offers a
-// reload) or the same one after a short gap (the tab carries on).
+// Whether this tab's Terminal still answers. A request that cannot reach the Terminal at all means it is busy or its
+// process stopped: the tab says it isn't answering, and asks /health every few seconds; once STOPPED_AFTER checks in a
+// row got no answer, it says the Terminal stopped (a Terminal out of open files, still running).
+// Once the Terminal answers again, `restarted()` decides whether it is a new process (this tab's panels and sign-in
+// belonged to the old one, so it offers a reload) or the same one after a short gap (the tab carries on).
 import {t} from './i18n.js';
 
-const PROBE_MS=5000;
+const PROBE_MS=5000,STOPPED_AFTER=3;
 let state='up',probe=0,restarted=async()=>true;
+// Checks in a row that got no answer at all since this tab last saw the Terminal answer.
+let misses=0;
+// A request that got no answer asks /health once before the tab says the Terminal stopped (terminalStopped).
+let confirming=null;
 const listeners=new Set();
 // The Terminal process this tab was opened with, as its /health names it (a new value at each start); null for a
 // Terminal that does not say, which is then told apart by asking for one of this tab's panels (`restarted`).
@@ -23,6 +28,8 @@ async function replaced(process){
 
 /** 'up', 'stopped', 'restarted', or 'moved' once this tab gave its window to a new tab (final). */
 export function terminalPresence(){return state;}
+/** Whether a stopped Terminal missed STOPPED_AFTER checks in a row: until then the tab says it isn't answering. */
+export function stoppedConfirmed(){return state==='stopped'&&misses>=STOPPED_AFTER;}
 export function onTerminalPresence(listener){listeners.add(listener);return ()=>listeners.delete(listener);}
 /** How the tab tells a restarted Terminal from the same one coming back (connected.js asks for one of its panels). */
 export function decideRestart(check){restarted=check;}
@@ -52,7 +59,10 @@ export function windowMoved({reason='',back=null}={}){
 
 function set(next){
  if(state===next||state==='moved')return;
- state=next;
+ state=next;misses=0;
+ tell();
+}
+function tell(){
  for(const listener of listeners){try{listener(state);}catch{}}
  notice();
 }
@@ -62,7 +72,10 @@ export function unreachable(error){return error instanceof TypeError||error?.nam
 
 /** The error a request reports when the Terminal did not answer; it also marks the Terminal stopped. */
 export function terminalStopped(cause){
- if(state==='up')set('stopped');
+ // A browser's fetch can fail while the Terminal still runs (a reset connection, no free sockets):
+ // the tab says it stopped only once /health doesn't answer either.
+ if(state==='up')confirming??=health().then(process=>process!==null,()=>false)
+  .then(up=>{if(!up&&state==='up'){set('stopped');watch();}}).finally(()=>{confirming=null;});
  if(state==='stopped')watch();
  const error=new Error(t('This Terminal is not responding. It may have stopped.'));
  error.status=0;error.terminalUnreachable=true;error.cause=cause;
@@ -79,7 +92,7 @@ function watch(){
    // A check that cannot reach the Terminal either keeps it stopped (that request started a new probe).
    try{restart=await replaced(process);}catch(error){if(error?.terminalUnreachable)return;restart=true;}
    set(restart?'restarted':'up');
-  }catch{}
+  }catch{if(state==='stopped'&&++misses===STOPPED_AFTER)tell();}  // the top bar and the notice now say it stopped
  },PROBE_MS);
 }
 
@@ -90,11 +103,22 @@ export function browserPlatform(nav=globalThis.navigator){
  return /mac/i.test(name)?'mac':/win/i.test(name)?'windows':'';
 }
 
+/** The sentence the tab shows while its Terminal doesn't answer, before it counts as stopped. */
+export function notAnsweringText(){return t("This Terminal isn't answering right now. This tab checks again every 5 seconds and carries on once it answers.");}
+/** What the tab says while its Terminal doesn't answer: not answering at first, stopped after STOPPED_AFTER checks. */
+export function unansweredText(launcherApp,platform=browserPlatform()){return misses>=STOPPED_AFTER?stoppedText(launcherApp,platform):notAnsweringText();}
+
+/** Whether this page is in the Retis Terminal app's own window (its retisHost, as app.js detects the app), not a tab. */
+const inApp=()=>{try{return !!globalThis.retisHost;}catch{return false;}};
+
 /** The sentence the tab shows while its Terminal is stopped, naming how this Terminal is started. After Quit the app's
  * icon is gone, so the app is opened again where the computer keeps its apps; it then opens the Terminal in a new tab,
- * which takes this window over. The kit's `up` opens no tab, so this tab is reloaded. */
+ * which takes this window over. The kit's `up` opens no tab, so this tab is reloaded. The app's own window (0.3) is no
+ * tab and opening the app brings it forward without reloading it, so it is reloaded (#162). */
 export function stoppedText(launcherApp,platform=browserPlatform()){
  if(!launcherApp)return t('This Terminal has stopped. Start it again with "python3 terminal.py up", then reload this tab.');
+ if(inApp()&&platform==='mac')return t('This Terminal has stopped. Open {0} again from Applications, then reload this window.',launcherApp);
+ if(inApp()&&platform==='windows')return t('This Terminal has stopped. Open {0} again from the Start menu, then reload this window.',launcherApp);
  return platform==='mac'?t('This Terminal has stopped. Open {0} again from Applications. It opens the Terminal in a new tab.',launcherApp)
   :platform==='windows'?t('This Terminal has stopped. Open {0} again from the Start menu. It opens the Terminal in a new tab.',launcherApp)
   :t('This Terminal has stopped. Open {0} again. It opens the Terminal in a new tab.',launcherApp);
@@ -117,6 +141,7 @@ export function movedText(launcherApp,why){return t(...movedMessage(launcherApp,
  * sentence names both at once, instead of asking for a reload and then, a moment later, to close this tab. The kit's
  * `up` opens no tab: this tab is reloaded. */
 export function restartedMessage(launcherApp){
+ if(launcherApp&&inApp())return ['{0} restarted. Reload this window to continue.',launcherApp];
  return launcherApp?['{0} restarted. If it opened a new tab, this window moves there in a moment; otherwise reload this tab.',launcherApp]
   :['This Terminal restarted. Reload this tab to continue.'];
 }
@@ -137,11 +162,11 @@ function notice(){
  }
  node.dataset.terminalPresence=state;
  const text=document.createElement('span');
- text.textContent=state==='stopped'?stoppedText(launcher):state==='moved'?movedText(launcher)
+ text.textContent=state==='stopped'?unansweredText(launcher):state==='moved'?movedText(launcher)
   :restartedText(launcher);
  node.replaceChildren(text);
  if(state==='restarted'){
-  const reload=document.createElement('button');reload.type='button';reload.textContent=t('Reload this tab');
+  const reload=document.createElement('button');reload.type='button';reload.textContent=launcher&&inApp()?t('Reload this window'):t('Reload this tab');
   reload.onclick=()=>location.reload();node.append(reload);
  }
  // Handed to its small toolbar: one click takes the window back here (the toolbar closes, this tab reloads into it).

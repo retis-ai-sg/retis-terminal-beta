@@ -32,6 +32,14 @@ export function layoutFetchStatus(state,requirements){
  return {text,key,args,detail,busy:waiting.length>0};
 }
 
+/** A window's status while its content resolves, with the seconds since that status began (#733): `since` is when the
+ * window's status key last changed (app.js keeps it on the Browser, in memory). Every other status is as it was. */
+export function countedStatus(value,since,now=Date.now()){
+ if(value?.key!=='Resolving content'||!Number.isFinite(since))return value;
+ const seconds=String(Math.max(0,Math.floor((now-since)/1000)));
+ return {...value,key:'Resolving content… {0} s',args:[seconds],text:t('Resolving content… {0} s',seconds)};
+}
+
 const APPROVE='Approve this layout in Phema permissions to load its panels.';
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // A window waiting for approval says so with a button that opens its Phema permissions, where it is approved.

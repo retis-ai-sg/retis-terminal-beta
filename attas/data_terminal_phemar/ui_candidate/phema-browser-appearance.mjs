@@ -7,8 +7,9 @@ import {agentChoices,choicePulses} from './agent-choices.js';
 import {MEDIA_TYPES,mediaHTML,mountScenes,mountMedia} from './composition-media.js';
 import {ui as uiHTML,label,applyUI,translate,currentLocale,resolvedLocale,scopedTranslate,setUIText,attribute} from './i18n.js';
 import {valueFormatter,currentDisplayFormat} from './display-format.js';
+import {snapshotTables} from './snapshot-content.js';
 import {displayTimezone,displayTime,displayDateTime,displayTimeTitle} from './time-display.js';
-import {failureMessage,failureText,notAnsweringNote,NOT_ANSWERING} from './failure-messages.js';
+import {failureMessage,failureText,notAnsweringNote,NOT_ANSWERING,requestFailure} from './failure-messages.js';
 // A panel whose program on this computer is not answering says so in the window's language, with what to do.
 // The note names a component in its window's language from the names it carries (failure-messages.notAnsweringNote),
 // also after that window's language changes.
@@ -81,6 +82,30 @@ function controlValue(panel,browser,state,result){
  // What it may read from other panels: its link group's values, the open Phemas, the panels it opened.
  return {control:panel.media||{},parameters:{...defaults,...(browser.parameterValues||{})},results,own:panel.referenceId||null,fieldFormats:panel.fieldFormats||{},...linkScope(browser),agents:agentChoices(choicePulses(panel.media||{}))};
 }
+// A block waiting for its data counts its seconds (Alvin, 2026-12-27: "Make it"). When each block
+// began waiting, by its Browser and reference: set at the first draw that waits, deleted at the first that doesn't. One
+// clock for the module redraws the words of every waiting block on the page once a second, and stops when none waits.
+// The status says nothing aloud as it counts (aria-live off), so a screen reader isn't told each second.
+const waitingSince=new Map();
+let waitingClock=0,waitingDrawn=0;
+// Rounded, so blocks that began waiting in the same moment show the same second when the clock ticks.
+const waitedSeconds=key=>String(Math.max(0,Math.round((Date.now()-(waitingSince.get(key)??Date.now()))/1000)));
+function countWaiting(){
+ const shown=typeof document==='undefined'?[]:[...document.querySelectorAll('.content-loading[data-waiting]')];
+ if(!shown.length&&Date.now()-waitingDrawn>2000){clearInterval(waitingClock);waitingClock=0;return;}
+ for(const node of shown){
+  const key=node.dataset.waiting,words=node.querySelector(':scope>[data-ui-key]');
+  if(!words||!waitingSince.has(key))continue;
+  const args=JSON.stringify([waitedSeconds(key)]);
+  if(words.dataset.uiArgs!==args){words.dataset.uiArgs=args;applyUI(words);}
+ }
+}
+function waitingFor(key){
+ if(!waitingSince.has(key))waitingSince.set(key,Date.now());
+ waitingDrawn=Date.now();
+ if(!waitingClock&&typeof setInterval==='function'){waitingClock=setInterval(countWaiting,1000);waitingClock?.unref?.();}
+ return waitedSeconds(key);
+}
 export function contentPanel(panel,browser,state,style){
  if(!MEDIA_TYPES.includes(panel.type)&&panel.type!=='custom')return null;
  const sourceMode=state.sourceMode||browser.sourceMode||'parameters';
@@ -99,7 +124,8 @@ export function contentPanel(panel,browser,state,style){
  const referenceStatus=result?.status||(panel.referenceId?(state.error?'unavailable':'pending'):null);
  const waiting=panel.referenceId&&!value&&['pending','resolving'].includes(referenceStatus);
  const missing=panel.referenceId&&!value&&['unavailable','failed'].includes(referenceStatus);
- const body=referenceStatus==='unavailable'&&result?.reason===NOT_ANSWERING?uiHTML`${notAnsweringPanelNote(result.message,result.names)}${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}`:referenceStatus==='blocked'&&result?.reason==='trust-unconfirmed'?uiHTML`<div class="panel-approval" role="status"><strong>Can’t confirm trust, retrying…</strong><p>Plaza hasn’t confirmed this layout’s agents yet. It reloads by itself in a few seconds.</p></div>`:referenceStatus==='blocked'?uiHTML`<div class="panel-approval" role="note"><strong>Approval required</strong><p>Approve this layout in Phema permissions to load its panels.</p><button type="button" class="button" data-phema-permissions="${esc(browser.id)}">Approve</button>${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}</div>`:unavailable&&result?.reason==='manual'?uiHTML`<p class="panel-note">Refresh content</p>`:unavailable&&panel.fallback?mediaHTML('text',panel.fallback):waiting?uiHTML`<div class="content-loading" role="status" aria-live="polite"><span class="content-loading-spinner" aria-hidden="true"></span><span>Loading data…</span></div>`:missing?failureMessage(result?.reason||state.error)?uiHTML`<p class="panel-note">${label(failureMessage(result?.reason||state.error))}</p>`:result?.reason||state.error?mediaHTML('text',{text:result?.reason||state.error}):uiHTML`<p class="panel-note">Data unavailable. Refresh to try again.</p>`:custom?customBody||uiHTML`<p class="panel-note">Renderer unavailable</p>`:mediaHTML(panel.type,value,{label:key=>translate(browser.uiLanguage||currentLocale(),key),uiLabel:label,uiAttribute:attribute,resourcePolicy:state.security});
+ const waitKey=browser.id+'/'+(panel.referenceId||''),waited=waiting?waitingFor(waitKey):(waitingSince.delete(waitKey),'0');
+ const body=referenceStatus==='unavailable'&&result?.reason===NOT_ANSWERING?uiHTML`${notAnsweringPanelNote(result.message,result.names)}${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}`:referenceStatus==='blocked'&&result?.reason==='trust-unconfirmed'?uiHTML`<div class="panel-approval" role="status"><strong>Can’t confirm trust, retrying…</strong><p>Plaza hasn’t confirmed this layout’s agents yet. It reloads by itself in a few seconds.</p></div>`:referenceStatus==='blocked'?uiHTML`<div class="panel-approval" role="note"><strong>Approval required</strong><p>Approve this layout in Phema permissions to load its panels.</p><button type="button" class="button" data-phema-permissions="${esc(browser.id)}">Approve</button>${state.security?.componentUpdate?.key?uiHTML`<button type="button" class="button" data-component-update="${esc(state.security.componentUpdate.key)}">Update to the current version</button>`:''}</div>`:unavailable&&result?.reason==='manual'?uiHTML`<p class="panel-note">Refresh content</p>`:unavailable&&panel.fallback?mediaHTML('text',panel.fallback):waiting?uiHTML`<div class="content-loading" role="status" aria-live="off" data-waiting="${esc(waitKey)}"><span class="content-loading-spinner" aria-hidden="true"></span>${label('Loading data… {0} s',waited)}</div>`:missing?failureMessage(result?.reason||state.error)?uiHTML`<p class="panel-note">${label(failureMessage(result?.reason||state.error))}</p>`:result?.reason||state.error?mediaHTML('text',{text:requestFailure(result?.reason||state.error)}):uiHTML`<p class="panel-note">Data unavailable. Refresh to try again.</p>`:custom?customBody||uiHTML`<p class="panel-note">Renderer unavailable</p>`:mediaHTML(panel.type,value,{label:key=>translate(browser.uiLanguage||currentLocale(),key),uiLabel:label,uiAttribute:attribute,resourcePolicy:state.security});
  // A panel showing a result kept from an earlier fetch says when it was fetched, until ↻ fetches it anew.
  const keptAt=sourceMode!=='snapshot'&&result?.status==='ready'&&result.kept===true&&result.resolvedAt?result.resolvedAt:null;
  // A not-answering panel draws again when what it says or offers changes (its message, the current page's key).
@@ -107,18 +133,22 @@ export function contentPanel(panel,browser,state,style){
  // A page an agent draws refreshes itself: its heading has no ↻ or status, and it learns its sources by schema here.
  const agentView=panel.type==='custom'&&panel.capability?.id==='phemacast:agent-view';
  // Its view is mounted on all of the page's content overrides (its composition channel's scope), so a source chosen
- // for any block draws it anew; kept, it lost its Phema connection at its next read.
- const renderKey=JSON.stringify([panel,value,referenceStatus,result?.reason,result?.reason===NOT_ANSWERING?[result.message,state.security?.componentUpdate?.key||null]:null,state.error,browser.editMode,style,sourceMode,currentDisplayFormat(),displayTimezone(),keptAt,block?browser.panelSources?.[block]:null,browser.panelSources?.[PHEMA]||null,agentView?browser.contentOverrides||{}:null]);
+ // for any block draws it anew; kept, it lost its Phema connection at its next read. Each Phema Edit edit counts too
+ // (`phemaRevision`, connected.js), so its views remount on the edited Phema.
+ const renderKey=JSON.stringify([panel,value,referenceStatus,result?.reason,result?.reason===NOT_ANSWERING?[result.message,state.security?.componentUpdate?.key||null]:null,state.error,browser.editMode,style,sourceMode,currentDisplayFormat(),displayTimezone(),keptAt,block?browser.panelSources?.[block]:null,browser.panelSources?.[PHEMA]||null,agentView?browser.contentOverrides||{}:null,agentView?browser.phemaRevision||0:null]);
  const viewSources=agentView&&block?JSON.stringify({sources:panelSourceChoices(browser.panelSources?.[block]),showSource:!!browser.panelSources?.[PHEMA]?.showSource}):'';
  return uiHTML`<section data-panel-id="${esc(panel.id)}" data-content-render="${esc(renderKey)}" data-content-interaction="${esc(browser.id+'/'+(panel.referenceId||''))}" ${viewSources?uiHTML`data-view-sources="${esc(viewSources)}"`:''} class="template-panel composition-content ${esc(appearanceClass(appearance))} panel-${esc(panel.type)}" style="${esc(style)}"><div class="panel-heading">${uiHTML`<h3>${label(panel.title)}</h3>`}${panel.referenceId&&!agentView?uiHTML`<button type="button" class="block-refresh-button" data-content-refresh="${esc(browser.id+'/'+panel.referenceId)}" title="Refresh content" aria-label="Refresh content" ${sourceMode==='snapshot'||result?.status==='resolving'?'disabled':''}>↻</button>`:''}${sourceMenu(panel,browser,sourceMode)}${browser.editMode?uiHTML`<button type="button" class="block-refresh-button" data-content-config="${esc(browser.id+'/'+(panel.referenceId||''))}" title="Configure component" aria-label="Phema content">⚙</button>`:''}${agentView&&panel.referenceId?'':uiHTML`<span class="muted" title="${esc(keptAt?displayTimeTitle(keptAt):failureText(result?.reason,result?.message,result?.names))}">${keptAt?label('Updated {0}',keptTime(keptAt)):label(sourceMode==='snapshot'?'Snapshot':({pending:'Pending',resolving:'Resolving',ready:'Ready',stale:'Stale',unavailable:'Unavailable',failed:'Failed'})[referenceStatus]||'Static content')}</span>`}</div>${body}${unavailable&&panel.fallback?uiHTML`<small class="panel-note">Fallback content</small>`:''}</section>`;
 }
 export function mountContent(root=document){mountScenes(root);mountMedia(root);mountCustom(root);}
 const SNAPSHOT_STATUS={ready:'Ready',partial:'Partial',completed:'Complete',loading:'Loading',waiting:'Waiting',unavailable:'Unavailable'};
-export async function openContentSnapshots(id,request,onSaved=null,onSources=null,page='',title='',shows=null){
- const dialog=document.createElement('dialog');dialog.className='config-dialog';
- dialog.innerHTML=uiHTML`<div class="config-dialog-header"><h2>Phema content</h2><button type="button" data-close aria-label="Close">×</button></div><div class="config-dialog-body"><fieldset class="default-sources" data-source-choice hidden><legend>Default sources</legend><div class="default-source-rows"></div><small>Each list holds only sources that have that data. Blocks follow these unless they choose their own.</small><label class="default-source-show"><input type="checkbox" name="show-source"> Show source on blocks</label></fieldset><label>Source mode<select name="mode"><option value="parameters">Parameters</option><option value="snapshot">Snapshot</option></select></label><label>Snapshot<select name="snapshot"></select></label><div class="phema-snapshot-actions"><button type="button" data-view>View Content</button><button type="button" data-save>Save snapshot</button><button type="button" data-use>Apply</button></div><p role="status"></p><p class="muted" data-list-note aria-live="polite" hidden></p><pre hidden></pre></div>`;
+// `bundle`: the page's own words (its Phema's phemacast:ui catalog), so View Content names its panels as the page does.
+export async function openContentSnapshots(id,request,onSaved=null,onSources=null,page='',title='',shows=null,bundle=null){
+ // Its own compact look (connected.css), as Workspace history's: browser.html loads no config-dialog.css, whose
+ // look is the large settings one.
+ const dialog=document.createElement('dialog');dialog.className='config-dialog phema-snapshots-dialog';
+ dialog.innerHTML=uiHTML`<div class="config-dialog-header"><h2>Phema content</h2><button type="button" data-close aria-label="Close">×</button></div><div class="config-dialog-body"><fieldset class="default-sources" data-source-choice hidden><legend>Default sources</legend><div class="default-source-rows"></div><small>Each list holds only sources that have that data. Blocks follow these unless they choose their own.</small><label class="default-source-show"><input type="checkbox" name="show-source"> Show source on blocks</label></fieldset><label>Source mode<select name="mode"><option value="parameters">Parameters</option><option value="snapshot">Snapshot</option></select></label><label>Snapshot<select name="snapshot"></select></label><div class="phema-snapshot-actions"><button type="button" data-view>View Content</button><button type="button" data-save>Save snapshot</button><button type="button" data-use>Apply</button></div><p role="status"></p><p class="muted" data-list-note aria-live="polite" hidden></p><div class="snapshot-content" data-snapshot-content hidden></div></div>`;
  document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.showModal();
- const route='/api/instances/'+id+'/content',sources=dialog.querySelector('[data-source-choice]'),mode=dialog.querySelector('[name=mode]'),select=dialog.querySelector('[name=snapshot]'),status=dialog.querySelector('[role=status]'),note=dialog.querySelector('[data-list-note]'),preview=dialog.querySelector('pre');
+ const route='/api/instances/'+id+'/content',sources=dialog.querySelector('[data-source-choice]'),mode=dialog.querySelector('[name=mode]'),select=dialog.querySelector('[name=snapshot]'),status=dialog.querySelector('[role=status]'),note=dialog.querySelector('[data-list-note]'),preview=dialog.querySelector('[data-snapshot-content]');
  // Each saved snapshot reads as the page's name, when it was saved and its state: 「個股頁 · 2026-12-14 15:43:12 · 部分資料」.
  // `page` is the window's Phema name in the window's language, as its title bar shows it; saved
  // times read like Find layouts' list, in the Terminal's time zone, and the state in the interface language.
@@ -198,7 +228,14 @@ export async function openContentSnapshots(id,request,onSaved=null,onSources=nul
  const shown=action.matches('[data-save]')?shows?.()??null:null;
  busy=true;controls().forEach(c=>{c.disabled=true;});dialog.setAttribute('aria-busy','true');
   try{
-   if(action.matches('[data-view]')){say('Loading…');const data=await request(route,{method:'POST',body:{operation:'view',snapshotId:select.value}});preview.textContent=JSON.stringify(data,null,2);preview.hidden=false;status.textContent='';}
+   // What the chosen snapshot holds, as New Data Browser's View Content shows it: tables, never its JSON.
+   if(action.matches('[data-view]')){say('Loading…');const data=await request('/api/phema-snapshots/'+encodeURIComponent(select.value));
+    const words=(tag,key)=>{const node=document.createElement(tag);setUIText(node,key);return node;};
+    const named=(node,name,key)=>{node.setAttribute(name,translate(resolvedLocale(),key));node.setAttribute('data-ui-attr-'+name,JSON.stringify({key,args:[]}));};
+    preview.replaceChildren(...snapshotTables(data,{label:words,attribute:named,when:seconds=>seconds?displayDateTime(new Date(seconds*1000).toISOString()):''}));
+    // Each panel by its name in the page's own words where the page has one (觀察清單, not Watchlist), else the Terminal's.
+    if(bundle)preview.dataset.phemaUi=JSON.stringify(bundle);else delete preview.dataset.phemaUi;applyUI(preview);
+    preview.hidden=false;status.textContent='';}
    if(action.matches('[data-save]')){say('Saving snapshot…');const saved=await request(route,{method:'POST',body:{operation:'capture'}});
     // Saved once the Terminal answers: the dialog says so and unlocks now, and the picture and the
     // list's new row follow.

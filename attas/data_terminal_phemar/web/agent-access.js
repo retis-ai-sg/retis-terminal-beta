@@ -1,7 +1,7 @@
 // The agents this account may see and use, the See and Use lists of the agents it manages, and the requests to use
 // an agent, as Plaza decides them (prompits/core/agent_access.py), opened from Settings, Connections (Alvin,
 // 2026-12-01). The Terminal shows Plaza's answers and keeps none of them; owners stay unnamed.
-import {ui as uiHTML,label,setUIText,t,attribute} from './i18n.js';
+import {ui as uiHTML,label,setUIText,t,attribute,currentLocale} from './i18n.js';
 import {displayDateTime} from './time-display.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -31,6 +31,10 @@ function waitIn(node){
  return ()=>clearInterval(timer);
 }
 
+// A program on this computer by the name its Retis MAS Manager gives it in the window's language (agent_access_view
+// local_matches); every other agent by the name Plaza gives.
+const nameOf=row=>row.names?.[currentLocale()]||row.name||t('Agent');
+
 export function rowStatus(row){
  const status=row.mine?t('Yours'):row.requested?t('Asked for'):row.can_use?t('Can use'):t('Can see');
  // An agent that isn't running now says so, so two of the same name can be told apart (Alvin, 2026-12-01).
@@ -41,6 +45,8 @@ export function rowStatus(row){
 // each location and computer an owner named in its Retis MAS Manager, then agents that say nothing of where they run.
 // A Terminal names only its computer; it takes the location your Manager on that computer gives it.
 export function placeOf(row,locations={}){
+ // This computer's own programs come first: they work at once, with no access list.
+ if(row.local)return {order:-1,label:t('This computer')};
  if(row.site)return {order:0,label:t('This Plaza')};
  const computer=row.computer?.name||'';
  if(!computer)return {order:3,label:t('Elsewhere')};
@@ -60,7 +66,7 @@ function listHTML(grouped,chosen){
  let last=grouped.length&&grouped.every(item=>item.place.label===grouped[0].place.label)?grouped[0].place.label:null;
  return grouped.map(({row,place})=>{
   const head=place.label!==last?`<li role="presentation" class="agent-access-group">${esc(place.label)}</li>`:'';last=place.label;
-  return head+`<li role="option" tabindex="-1" data-access-agent="${esc(row.agent_id)}"${row.agent_id===chosen?' aria-selected="true"':''}><span class="agent-access-name">${esc(row.name||t('Agent'))}</span><small>${esc(rowStatus(row))}</small></li>`;
+  return head+`<li role="option" tabindex="-1" data-access-agent="${esc(row.agent_id)}"${row.agent_id===chosen?' aria-selected="true"':''}><span class="agent-access-name">${esc(nameOf(row))}</span><small>${esc(rowStatus(row))}</small></li>`;
  }).join('');
 }
 
@@ -74,6 +80,8 @@ function listsEditorHTML(item,roles){
 
 function detailHTML(row,managed,roles,place){
  if(!row)return '';
+ // A program on this computer has no Plaza lists to ask or keep: the Terminal uses it at once (AGENTS.md).
+ if(row.local)return uiHTML`<h3>${esc(nameOf(row))}</h3><dl class="agent-access-fields"><dt>Type</dt><dd>${esc(row.type||'—')}</dd><dt>Where</dt><dd>${esc(place?.label||t('This computer'))}</dd></dl><p>This program runs on this computer. This Terminal uses it at once, with no access list.</p>`;
  const state=row.mine?uiHTML`<p>Yours.</p>`:row.can_use?(row.granted_by?.length?uiHTML`<p>${label('You may use it through {0}.',row.granted_by.join(', '))}</p>`:uiHTML`<p>You may use it.</p>`)
   :row.requested?uiHTML`<p>You asked to use it. Its owner has not answered yet.</p>`:uiHTML`<p>You may see it. Ask its owner to let you use it.</p>`;
  const ask=!row.mine&&!row.can_use&&!row.requested?uiHTML`<form class="agent-access-ask" data-access-ask="${esc(row.agent_id)}"><label>Note to its owner<textarea name="note" maxlength="300" rows="3"></textarea></label><button type="submit" class="button">Ask to use</button><span role="status" data-access-asked></span></form>`:'';
@@ -144,9 +152,9 @@ export function openAgentAccess(request=api){
    const value=await request('/api/agent-access/agents?show=all&q='+encodeURIComponent(query));
    if(mine!==asked)return;
    stop();rows=value.agents||[];
-   if(rows.some(r=>r.manages))await loadManaged();
+   if(rows.some(r=>r.manages&&!r.local))await loadManaged();
    if(!rows.some(r=>r.agent_id===chosen))chosen=null;
-   statusNode.innerHTML=value.available===false?label('This Plaza does not keep agent lists yet.'):!rows.length?label('No agents match this filter.'):value.more?label('Showing the first 200; narrow the filter.'):'';
+   statusNode.innerHTML=value.available===false&&!rows.length?label('This Plaza does not keep agent lists yet.'):!rows.length?label('No agents match this filter.'):value.more?label('Showing the first 200; narrow the filter.'):'';
    draw();
   }catch(error){if(mine===asked){stop();statusNode.textContent=error.message;}}
   finally{stop();}
@@ -165,7 +173,8 @@ export function openAgentAccess(request=api){
  function choose(id){chosen=chosen===id?null:id;draw();rowsNode.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});}
  dialog.addEventListener('close',()=>{clearTimeout(timer);dialog.remove();},{once:true});
  form.addEventListener('submit',event=>{event.preventDefault();clearTimeout(timer);find();});
- form.q.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(find,300);});
+ // Typing clears the old answer at once: it was for other words.
+ form.q.addEventListener('input',()=>{clearTimeout(timer);++asked;rows=[];chosen=null;draw();timer=setTimeout(find,300);});
  rowsNode.addEventListener('keydown',event=>{
   if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
   event.preventDefault();

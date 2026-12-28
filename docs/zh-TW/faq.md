@@ -12,9 +12,9 @@ Mac 版 Retis Terminal 由 Retis AI Pte Ltd 簽章，並通過 Apple 檢查，�
 
 請看垃圾郵件匣。幾分鐘後仍沒收到，在 Retis Terminal 的登入畫面按 **重新寄送確認信**。
 
-## 瀏覽器分頁關掉了怎麼辦？
+## Retis Terminal 的視窗關掉了怎麼辦？
 
-點選單列（Mac）或系統匣（Windows）的 Retis Terminal 圖示 → **開啟**。
+點選單列（Mac）或系統匣（Windows）的 Retis Terminal 圖示 → **開啟**；Mac 也可以按 Dock 的圖示。在瀏覽器中使用（**在瀏覽器開啟**）時，關掉分頁後也用同一個選單再開啟。
 
 ## 分頁顯示「這個 Terminal 已停止。」
 

@@ -1,5 +1,16 @@
 import {normalizeDocument,STORAGE_KEY,readWorkspaceStore} from './workspace-storage.js';
 import {mergeWorkspaceDocuments} from './workspace-merge.js';
+/** The Terminal didn't answer, or failed itself (it ran out of open files): worth asking again. */
+export const terminalBusy=error=>!error?.windowMoved&&(error?.status===0||error?.status>=500);
+/** The account's saved workspaces, asked for again while the Terminal is busy before the window starts without them.
+ * A client that could not load saves nothing (`available`), so they are never written over. */
+export async function loadSavedWorkspaces(client,{retries=3,wait=2000}={}){
+ for(let attempt=0;;attempt++){
+  try{return await client.load();}
+  catch(error){if(attempt>=retries||!terminalBusy(error))throw error;}
+  await new Promise(resolve=>setTimeout(resolve,wait));
+ }
+}
 /** Server state is canonical. Local state is read once as an explicit migration. */
 export class WorkspaceClient{
  constructor(request,storage){this.request=request;this.storage=storage;this.revision=0;this.queue=Promise.resolve();this.available=false;this.last=null;this.base=null;this.local=null;this.conflicted=false;}

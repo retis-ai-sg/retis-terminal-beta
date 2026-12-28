@@ -21,10 +21,11 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from prompits.core.open_file_limit import open_file_use
 
 from .host_descriptor import feature, plaza_card, portable_host_content, attas_host_content
 from .contracts import WEB, identifier, layout_operation, public_descriptor
-from .launch_settings import terminal_channel, terminal_product, terminal_version
+from .launch_settings import terminal_channel, terminal_docs, terminal_product, terminal_version
 from .network import Network
 from .store import Store
 
@@ -34,10 +35,11 @@ VERSION = os.environ.get('ATTAS_RELEASE_VERSION') or terminal_version()
 # Which line of builds it belongs to (public for the desktop app, dev for a checkout), and the package's product name.
 CHANNEL = os.environ.get('ATTAS_RELEASE_CHANNEL') or terminal_channel()
 PRODUCT = terminal_product()
+DOCS = terminal_docs()  # the public guide's root, for the Help button; None hides it
 UI_LANGUAGES = ('en', 'zh-Hant', 'zh-Hans', 'ja', 'es', 'fr')
 # A window login is renewed this many seconds before its Plaza access token lapses: longer than a view's longest call
-# (the composition channel waits up to 255 s), so no call carries a token that lapses midway.
-WINDOW_RENEW_BEFORE = 300
+# (the composition channel waits up to 615 s), so no call carries a token that lapses midway.
+WINDOW_RENEW_BEFORE = 660
 
 
 def expired_session(response):
@@ -82,6 +84,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     from .local_access import LocalAccess, launcher_app, message as local_access_message
     LOCAL_ACCESS_MESSAGE, LAUNCHER_APP = local_access_message(), launcher_app()
     local_access = LocalAccess(store, terminal_scope, cookie, COOKIE, port)
+    # A Terminal served at a site's own address (the hosted Terminal, behind its gateway) is everyone's: no visitor
+    # chooses its installation's language, though the gateway reaches it on 127.0.0.1 (A2).
+    hosted = urlsplit(os.environ.get('ATTAS_PUBLIC_ORIGIN', '')).hostname not in (None, '', '127.0.0.1', 'localhost', '::1')
     extra_pulses = [{'name':'pulse_catalog','pulse_name':'pulse_catalog','description':'Authorized Plaza publication metadata.','cost':0,'input_schema':{'type':'object'}}]
 
     for pulse in extra_pulses:
@@ -564,9 +569,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                                remote_accounts=lambda: accounts_of_installation(accounts))
     if kind=='data-terminal' and os.environ.get('ATTAS_AGENT_VIEW_CONFIGURATION'):
         from phemacast.agent_view.container import mount_container
-        from .local_resources import not_answering
+        from .local_resources import not_answering, unlisted
         mount_container(app,principal=principal,network=network,config_path=os.environ['ATTAS_AGENT_VIEW_CONFIGURATION'],
-            state_dir=state_dir,window_context=window_context,missing_local=lambda publisher:not_answering(network,publisher))
+            state_dir=state_dir,window_context=window_context,missing_local=lambda publisher:not_answering(network,publisher),
+            unlisted=unlisted)
     if kind == "data-terminal" and os.environ.get("ATTAS_NATIVE_OPERATION_FORMS") == "1":
         # Native operation forms resolve owner contracts through Plaza: a Terminal without Plaza has none to open.
         if not local_only:
@@ -696,7 +702,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # Delegated sign-in frames are restricted to the configured Plaza.
         auth_origin=urlsplit(os.environ.get('ATTAS_PLAZA_AUTH_ORIGIN') or plaza_url)
         auth_origin=auth_origin.scheme+'://'+auth_origin.netloc
-        response.headers.setdefault('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: http: wss: ws://127.0.0.1:*; frame-src 'self' https: "+auth_origin+"; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
+        # 'wasm-unsafe-eval': a call's background and noise effects run WebAssembly from the host release's own files
+        # (phemacast/agent_view/candidate/call-effects.mjs); the page loads no script from anywhere else.
+        response.headers.setdefault('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: http: wss: ws://127.0.0.1:*; frame-src 'self' https: "+auth_origin+"; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
         response.headers['X-Frame-Options']='SAMEORIGIN'
         # Calls (phemacast/agent_view/candidate/call.mjs): the Terminal's own page may ask for the microphone, camera and
         # screen, after its own consent card; an agent view's confined frame, which has no allow= attribute, never may.
@@ -714,7 +722,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
 
     @app.get('/health')
     async def health():
-        return {'status': 'ok', 'kind': kind, 'agentId': agent_id, 'version': VERSION, 'channel': CHANNEL, 'plazaRegistered': registration.registered, 'plazaState': registration.state, 'instances': len(engine.instances), 'process': process}
+        return {'status': 'ok', 'kind': kind, 'agentId': agent_id, 'version': VERSION, 'channel': CHANNEL, 'plazaRegistered': registration.registered, 'plazaState': registration.state, 'instances': len(engine.instances), 'process': process,
+                # `terminal.py doctor` reads the limit here: macOS tells no other program.
+                'openFiles': open_file_use()}
 
     @app.get('/api/phemar/feature')
     async def descriptor():
@@ -819,6 +829,24 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         try:return store.get('_installation', 'ui-language', 'terminal').get('uiLanguage')
         except HTTPException:return None
 
+    def remember_language(value):
+        """Tell the desktop app the Terminal's language: its tray and update windows speak it too (A3, Alvin's D17
+        "Follow Terminal"). The app names the file (ATTAS_UI_LANGUAGE_FILE, in its Terminal folder) and reads it; a
+        Terminal the app didn't start, the hosted one included, has no such file and writes nothing."""
+        target = os.environ.get('ATTAS_UI_LANGUAGE_FILE')
+        if not target or value not in UI_LANGUAGES:
+            return
+        path = Path(target)
+        content = json.dumps({'uiLanguage': value}) + '\n'
+        try:
+            if path.exists() and path.read_text(encoding='utf-8') == content:
+                return
+            temporary = path.with_name(path.name + '.tmp')
+            temporary.write_text(content, encoding='utf-8', newline='\n')
+            temporary.replace(path)
+        except OSError:
+            pass
+
     @app.put('/api/installation-language')
     async def set_installation_language(request: Request):
         # Asked once on a new installation, before anyone signs in, so only the Terminal's own page may set it.
@@ -830,6 +858,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if not isinstance(body, dict) or set(body) != {'uiLanguage'} or body['uiLanguage'] not in UI_LANGUAGES:
             raise HTTPException(422, 'Unsupported UI language.')
         store.put('_installation', 'ui-language', 'terminal', {'uiLanguage': body['uiLanguage']})
+        remember_language(body['uiLanguage'])
         return {'uiLanguage': body['uiLanguage']}
 
     def unreachable_window(request):
@@ -870,7 +899,9 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         consultant_cards, terminal_origins = directory['consultants'], directory['terminalOrigins']
         # A window signed in to another account reports that account's own approval and registration (account_access.py).
         own = (accounts.current(user['id']) if other else None) or registration
-        return {'kind': kind, 'agentId': agent_id, 'name': name, 'version': VERSION, 'channel': CHANNEL, 'product': PRODUCT, 'terminalOrigin': origin if kind=='data-terminal' else os.environ.get('ATTAS_B028_TERMINAL', 'http://127.0.0.1:28400'), 'terminalOrigins':terminal_origins, 'terminalSession':{'singleLogin':kind=='data-terminal','windowScoped':bool(window_context(request)), 'windowId':window_context(request), 'inUse':bool(store.terminal_login(window_scope(terminal_scope,window_context(request)))) if kind=='data-terminal' else False}, 'plaza': {'url': public_connection['publicOrigin'] if public_connection else plaza_url, 'canChangeAddress':kind=='data-terminal' and request.url.hostname in ('127.0.0.1','localhost','::1') and request.url.port==port, 'registered': own.registered, 'state': own.state, 'connectionMode':'local-only' if local_only else 'direct-https' if public_connection else 'configured', 'trusted':not public_connection or (accounts.approved(user['id']) if other else bool(store.installation_owner(terminal_scope))), 'delegatedLogin':bool(public_connection), 'localOnly':local_only, 'localDiscovery':bool(network.local_clients), 'pairedComputers':network.pairings is not None}, 'user': {k: v for k, v in user.items() if k != 'token'} if user else None, 'permissions': access_for(user), 'consultants': consultant_cards, 'installationLanguage': {'value': installation_language(), 'canChoose': kind=='data-terminal' and request.url.hostname in ('127.0.0.1','localhost','::1') and request.url.port==port}, 'localAccess': local_access.status(request), 'launcherApp': LAUNCHER_APP, 'plazaUnreachable': unreachable}
+        if not user:
+            remember_language(installation_language())  # nobody signed in: the installation's language (A2/A3)
+        return {'kind': kind, 'agentId': agent_id, 'name': name, 'version': VERSION, 'channel': CHANNEL, 'product': PRODUCT, 'docs': DOCS, 'terminalOrigin': origin if kind=='data-terminal' else os.environ.get('ATTAS_B028_TERMINAL', 'http://127.0.0.1:28400'), 'terminalOrigins':terminal_origins, 'terminalSession':{'singleLogin':kind=='data-terminal','windowScoped':bool(window_context(request)), 'windowId':window_context(request), 'inUse':bool(store.terminal_login(window_scope(terminal_scope,window_context(request)))) if kind=='data-terminal' else False}, 'plaza': {'url': public_connection['publicOrigin'] if public_connection else plaza_url, 'canChangeAddress':kind=='data-terminal' and request.url.hostname in ('127.0.0.1','localhost','::1') and request.url.port==port, 'registered': own.registered, 'state': own.state, 'connectionMode':'local-only' if local_only else 'direct-https' if public_connection else 'configured', 'trusted':not public_connection or (accounts.approved(user['id']) if other else bool(store.installation_owner(terminal_scope))), 'delegatedLogin':bool(public_connection), 'localOnly':local_only, 'localDiscovery':bool(network.local_clients), 'pairedComputers':network.pairings is not None}, 'user': {k: v for k, v in user.items() if k != 'token'} if user else None, 'permissions': access_for(user), 'consultants': consultant_cards, 'installationLanguage': {'value': installation_language(), 'canChoose': kind=='data-terminal' and not hosted and request.url.hostname in ('127.0.0.1','localhost','::1') and request.url.port==port}, 'localAccess': local_access.status(request), 'launcherApp': LAUNCHER_APP, 'plazaUnreachable': unreachable}
 
     @app.post('/api/auth/signin')
     async def signin(request: Request):
@@ -1247,8 +1278,11 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     @app.get('/api/settings')
     async def settings(request: Request):
         user = await principal(request)
-        shown = {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','aiPointsPerDay','workspaceHistory','layoutMode'}
+        shown = {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','phemaSources','aiPointsPerDay','workspaceHistory','layoutMode'}
         preferences = {k:v for k,v in window_preferences(store,user).items() if k in shown}
+        # An install from before gets the file at its next page load, also one whose language was chosen only for the
+        # installation, while signed out, and never saved to the account (A2/A3's install language, Alvin, 2026-12-27).
+        remember_language(preferences.get('uiLanguage') or installation_language())
         from .billing import history
         billing = history(store, user['id'])
         # Settings shows the latest few; the whole history opens on request.
@@ -1512,7 +1546,7 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
     async def update_settings(request: Request):
         user = await configuration_owner(request)
         body = await request.json()
-        allowed = {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','aiPointsPerDay','workspaceHistory','layoutMode'}
+        allowed = {'uiLanguage','displayTimezone','specifiedTimezone','marketAppearance','theme','customTheme','sessionName','displayFormat','phemaChooser','phemaWindows','phemaSources','aiPointsPerDay','workspaceHistory','layoutMode'}
         if not isinstance(body, dict) or set(body) - allowed:
             raise HTTPException(422, 'Application settings belong to the owning agent workspace.')
         from .market_appearance import validate_market_appearance, validate_display_timezone
@@ -1536,6 +1570,10 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         if 'phemaWindows' in body:
             from .window_appearance import phema_windows
             body['phemaWindows'] = phema_windows(body['phemaWindows'])
+        if 'phemaSources' in body:
+            # The sources chosen for each Phema, so they come back when it opens again in this window (D8).
+            from .window_appearance import phema_sources
+            body['phemaSources'] = phema_sources(body['phemaSources'])
         if 'layoutMode' in body:
             # One window, or a Retis Terminal toolbar with each Phema in a window of its own (window-bus.js).
             from .window_appearance import layout_mode
@@ -1554,6 +1592,8 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         # migration; the container cannot interpret or update those fields.
         saved = store.put(user['id'], 'settings', state_key(user) if user.get('terminalWindow') else 'preferences',
             {k:v for k,v in {**old,**body}.items() if k not in ('id','revision','updatedAt')})
+        if 'uiLanguage' in body:
+            remember_language(body['uiLanguage'])
         if 'layoutMode' in body and user.get('terminalWindow'):
             # A new Terminal window starts in the layout chosen last (Alvin, 2026-12-01: "I open a new window it still
             # single window"): new windows copy the account's defaults once; windows already open keep their own.

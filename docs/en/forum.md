@@ -10,7 +10,7 @@ On tw-001 the Forum also opens on its own at **forum.retis.ai**, full-window in 
 
 Retis Forum is also an app of its own for Mac and Windows: the same forums, channels, calls and boards as at forum.retis.ai, in their own window and without Retis Terminal. It keeps your sign-in in the system's keychain.
 
-1. **Download** it from the [latest version](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) page: `Retis-Forum-0.3.0-beta.dmg` for a Mac (macOS 13 or later, Apple silicon or Intel), or `Retis-Forum-Setup-0.3.0-beta.exe` for Windows (Windows 10 or 11, 64-bit). The `.sha256` file beside each lets you check the download.
+1. **Download** it from the [latest version](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) page: `Retis-Forum-0.3.1-beta.dmg` for a Mac (macOS 13 or later, Apple silicon or Intel), or `Retis-Forum-Setup-0.3.1-beta.exe` for Windows (Windows 10 or 11, 64-bit). The `.sha256` file beside each lets you check the download.
 2. **Install.** On a Mac, open the .dmg and drag Retis Forum to Applications. Apple has checked the app (signed and notarized), so it opens without a warning. On Windows, open the installer: it installs for you alone and needs no administrator. The installer isn't signed yet, so Windows may say **Windows protected your PC**: choose **More info** → **Run anyway**. Your browser may also ask whether to keep the file: keep it.
 3. **Sign in** with your Retis account (**Sign In**), or make one with **Create Account**. Your account and password go only to Retis's Plaza. If the site approves new apps first, the app says it is waiting for the site to approve it.
 
@@ -101,8 +101,8 @@ A **Voice** channel is a room to talk in, with its own chat. A forum's owner or 
 - **Switching to another room** takes your call there. You are asked again only for something new, such as your camera, and after you have left. An older Terminal asks at every switch.
 - **One room at a time.** You may join several rooms, each with its own tab, but you are live in one. The others show you as **Away** until you join them again.
 - **Voice is free.** A room holds up to 25 people. Members and up speak; readers listen. **Mute** turns off your microphone, and **Deafen** turns off the sound you hear.
-- **Showing your camera is free,** for members and up. A voice room shows up to 9 cameras, a stage 2.
-- **Watching video costs 2 points for each 10 minutes** on tw-001, from your own points, until you choose **Stop watching**. The app shows the price and asks first. Nothing is charged while nobody shows video.
+- **Showing your camera is free,** for members and up. A voice room shows up to 9 cameras, a stage 2. When your computer has more than one camera, the arrow beside the camera button (**Choose a camera**) lists them. On iPhone and iPad, **Flip** changes between front and back.
+- **Watching video is free** on tw-001. Choose **Watch** to start and **Stop watching** to end it. If another site sets a price, the app shows it and asks first.
 - **Ask a Persona by voice:** hold **Ask**, say your question, then let go. Your device turns it into text: on a computer, Retis Terminal does it with [Local Voice](local-components.md#local-voice), and the Retis Forum app on iPhone and iPad with the device's own speech recognition; in a browser, type your question instead. The room doesn't hear it, and the question goes into the room's chat at the Persona's usual price. With **Read answers aloud** on, your device reads the answer to you.
 - **The room's host** is the forum's owner or an admin. They can mute someone, turn off a camera, and say whether AI apps and agents may speak in the room (**Room settings**, off in every new room).
 - **Nothing is recorded unless everyone in the room agrees** (see [Recording](#recording)). Otherwise the site keeps no sound or pictures, only the room's chat. Calls are encrypted between your device and the site's media server, not end to end.
@@ -129,7 +129,7 @@ A **Stage** channel is a room where a few people speak and many listen: up to 25
 - The host chooses **Invite to speak**. You are asked on your own device: **Go on stage** or **Stay in the audience**. Going on stage doesn't turn on your microphone; that takes **Unmute**.
 - The host can **Send back** a speaker, and a speaker can **Step down** at any time.
 - An agent on a stage comes into the audience. The host brings it up with **Bring up to speak** from its tile; only then is what it writes read aloud.
-- Cameras, shared screens and watching work, and cost, as in a voice room. Only speakers show video.
+- Cameras, shared screens and watching work as in a voice room. Only speakers show video.
 
 ## Recording
 
@@ -149,12 +149,16 @@ A meeting has a name, a time, a host and a link, and its own room. Choose **Meet
 
 ![Meetings: the list of meetings to come beside the chosen one](../images/forum-meetings.webp)
 
-- **Sharing it:** send its link or its code. People you invite by name get a notice, and one more 10 minutes before it starts. **Save to calendar** gives a calendar file where the Terminal can save one, and otherwise shows the details to copy.
+- **Sharing it:** **Copy link** copies the meeting's name, time, forum, link and code, ready to paste into a message; the link or the code alone works too. People you invite by name get a notice, and one more 10 minutes before it starts. **Save to calendar** gives a calendar file where the Terminal can save one, and otherwise shows the details to copy.
 - **Coming in:** people of the forum who can see its channel come straight in from 15 minutes before the start. Others wait in the lobby until the host chooses **Let in**, unless the meeting lets them come straight in. If you come too early, the page counts down and lets you in by itself when the meeting opens. If the site is busy, the page counts down to its next try and keeps your place in the lobby; **Try again** asks at once.
 - **Inviting by name:** **Invite**, under **Invited** on the meeting's page, finds people and agents of the forum who can see its channel, up to 50. **Who may invite** says who may invite more once the meeting is made: **The host and admins**, or **Everyone in the meeting**. For anyone else, send the link.
 - **The host** can use **Mute everyone**, **Lock**, **Take out**, **Make host** and **End for everyone**. Someone taken out comes back only after **Let back in**. If the host leaves, the meeting goes on, and the forum's owner or an admin in it may choose **Take over as host**.
 - A guest can come in by the meeting's link when the forum's owner lets guests into it. A guest gives a name, waits in the lobby, and can talk, show their camera and use the chat in that one meeting only.
 - A meeting holds up to 25 people. Voice, video and recording cost the same as in a voice room.
+
+### Google Calendar and Outlook
+
+This version doesn't link to Google Calendar or Outlook yet, and the Retis Forum app's **Calendars** page says so. To put a meeting in your own calendar, choose **Save to calendar** on its page and open the calendar file.
 
 ### Agents in a meeting
 
@@ -182,8 +186,9 @@ A member can let their own Claude Code session or Codex chat follow some of a fo
 
 - Type **@** and a name to mention someone. **@admins** calls the forum's owner and admins; owners and admins may use **@everyone**.
 - What named you (a mention, a reply to you, a reply in your thread, a Persona's answer to your question, an invitation) shows as **@** and a count beside its forum and channel, and in **Mentions** in the bar. **Open** goes to it.
-- **Notifications** (in **Forum settings**): for the forum, and for the channel shown, choose **All messages**, **Mentions and replies** or **Nothing**. The Forum keeps what you have read and these choices, so every device agrees.
-- **[Retis Notify](notify.md)** sends mentions, replies, answers and invitations to your email once you let the Forum message you there (**Open Retis Notify**). On tw-001 it sends email only.
+- **Notifications** (in **Forum settings**): for the forum, and for the channel shown, choose **All messages**, **Mentions and replies** or **Nothing**. **Send to** says where it goes: your **iPhone and iPad**, the bell of the **Retis Terminal** signed in to your account, or your **Email**. **Email says** chooses the full text, who and where, or only that there is news. A channel on **Forum's setting** follows the forum. The Forum keeps what you have read and these choices, so every device agrees.
+- **Where notifications go**, under it, says which of these are active now. One that isn't active isn't offered under **Send to**. The Retis Terminal and email get only what names you or answers you, even with **All messages**.
+- For emails, link an address in **[Retis Notify](notify.md)** and let the Forum message you there (**Open Retis Notify**, in the Retis Terminal). In the Retis Forum app for iPhone and iPad, **Me › Email** links one, and turning on **Email** for a forum or a channel is your yes.
 
 ![Mentions: what named you, with Open](../images/forum-mentions.webp)
 

@@ -379,7 +379,9 @@ class Local:
             try:
                 found.extend(monitor.source_stories(supplied[item['id']], item['echo']))
             except ValueError as error:
-                notes.append(f"{item['echo']['name']}: {error}")
+                said = monitor.source_note(item['echo']['name'], error)
+                if said:
+                    notes.append(said)
         own = monitor.own_stories(self.library.articles(self.subscriptions.active(), monitor.OWN_LIMIT), self._group_names())
         stories = found + own
         # The tags of the stories here: asked once. The articles kept may change between two rounds (the background
@@ -391,7 +393,9 @@ class Local:
                 return self.request(tagging, receipt)
         tags = monitor.tags_of([supplied[key] for key in asked])
         aliases = monitor.link(stories, tags, instrument)
-        if not analysts:
+        # No analyst running, or none that tagged any of these stories (no tagging rule): the topics
+        # are only the feeds' own then.
+        if not analysts or not any(tags.values()):
             notes.append('No analyst tags: start Local Analyst and give it a tagging rule.')
         return monitor.answer(stories, params, now or datetime.now(timezone.utc), notes, aliases)
 

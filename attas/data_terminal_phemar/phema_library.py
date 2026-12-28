@@ -330,11 +330,17 @@ def _names(row):
     return names
 
 
+def _port(row):
+    """The port a running component's program was given (its `--port`), as its MAS Manager row says; None otherwise."""
+    port = (row.get('ports') if isinstance(row.get('ports'), dict) else {}).get('--port')
+    return port if isinstance(port, int) and not isinstance(port, bool) and 1024 <= port <= 65535 else None
+
+
 def _components(answer):
-    """The components a MAS Manager's `mas_status` lists: [{'id', 'state', 'available', 'names', 'pages'}], `pages` the
-    ids of the pages the component's program serves, or None where its row doesn't say (a component installed before
-    rows named them, or a parts list from before). None for a MAS Manager whose rows name no pages (one from before) or
-    that lists no component."""
+    """The components a MAS Manager's `mas_status` lists: [{'id', 'state', 'available', 'names', 'pages', 'port'}],
+    `pages` the ids of the pages the component's program serves, or None where its row doesn't say (a component installed
+    before rows named them, or a parts list from before); `port` where its program listens while it runs. None for a MAS
+    Manager whose rows name no pages (one from before) or that lists no component."""
     response = answer.get('response') if isinstance(answer, dict) and isinstance(answer.get('response'), dict) else answer
     rows = response.get('components') if isinstance(response, dict) else None
     if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) and 'pages' in row for row in rows):
@@ -342,7 +348,7 @@ def _components(answer):
     return [{'id': str(row.get('id') or ''), 'state': str(row.get('state') or ''),
              'available': row.get('available_here') is not False, 'names': _names(row),
              'pages': frozenset(page for page in row['pages'] if isinstance(page, str))
-             if isinstance(row['pages'], list) else None} for row in rows]
+             if isinstance(row['pages'], list) else None, 'port': _port(row)} for row in rows]
 
 
 async def _ask_manager(network, clients, manager, token, state):
@@ -403,6 +409,64 @@ async def manager_components(network, token):
     if state['rows'] is None or time.monotonic() - state['at'] > STATUS_STALE:
         return None
     return state['rows']
+
+
+def _port_of(url):
+    """The port of a program's address on this computer (http://127.0.0.1:<port>), or None."""
+    from urllib.parse import urlsplit
+    try:
+        return urlsplit(url).port if isinstance(url, str) else None
+    except ValueError:
+        return None
+
+
+async def resource_names(network, token):
+    """This computer's own programs as its Retis MAS Manager names them: {resource id: {'names', 'state'}}, `names` in
+    each language its entry gives (`_names`) and `state` the MAS Manager's word (running, stopped, starting…). A program
+    Bonjour lists is its component when it listens at the port the MAS Manager gave that component's start: the port it
+    gives now, or the one it gave while this Terminal last saw it running, since a stopped component's row gives none and
+    Bonjour keeps listing a stopped program for a while. Empty when no MAS Manager answers for this Terminal
+    (`manager_components`); a program it doesn't run (the MAS Manager itself, one started by hand) isn't named.
+    Notices' sources (notices.py), This device's list (local_resources.py) and Find an agent (agent_access_view.py) read
+    it, so a program keeps one name in the window's language everywhere."""
+    components = await manager_components(network, token)
+    if not components:
+        return {}
+    seen = getattr(network, 'component_ports', None)
+    if not isinstance(seen, dict):
+        seen = network.component_ports = {}
+    for row in components:
+        if row['port'] is not None:
+            seen[row['port']] = row['id']  # in memory only: the last component seen listening there
+    while len(seen) > 256:
+        seen.pop(next(iter(seen)))
+    by_id = {row['id']: row for row in components}
+    by_port = {row['port']: row for row in components if row['port'] is not None}
+    clients = getattr(network, 'local_clients', None)
+    try:
+        listed = clients.discovery.resources() if clients is not None else []
+    except Exception:  # noqa: BLE001 - nothing listed now: nothing named
+        return {}
+    named = {}
+    for resource in listed:
+        if not isinstance(resource, dict) or resource.get('paired') or resource.get('relay') or resource.get('kind') == 'manager':
+            continue
+        port = _port_of(resource.get('url'))
+        row = by_port.get(port) or by_id.get(seen.get(port))
+        if row is not None and isinstance(resource.get('id'), str):
+            named[resource['id']] = {'names': dict(row['names']), 'state': row['state']}
+    return named
+
+
+async def program_names(network, token):
+    """`resource_names`, or {} when that can't be told now: names are a nicety, and what asks for them goes on without.
+    The MAS Manager is asked at most every STATUS_KEPT seconds and waited for at most STATUS_WAIT."""
+    if network is None or getattr(network, 'local_clients', None) is None:
+        return {}
+    try:
+        return await resource_names(network, token or '')
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _mark(page, components):
@@ -558,6 +622,10 @@ def install_phema_library_routes(app, store, principal, folder: Path = SEEDS, ne
     @app.get('/api/kept-phemas')
     async def library(request: Request):
         user = await principal(request)
+        # Phema Edit's Save Phema needs only the copies saved from Phema Edit: read from the store alone, with no local
+        # discovery, MAS Manager or page marks, so its dialog opens at once (#1142).
+        if request.query_params.get('kind') == EDITED:
+            return {'phemas': [summary(row) for row in store.list(user['id'], KIND) if (row.get('source') or {}).get('kind') == EDITED]}
         kept = {row['id'] for row in store.list(user['id'], KIND)}
         removed = {row['id'] for row in store.list(user['id'], REMOVED)}
         try:

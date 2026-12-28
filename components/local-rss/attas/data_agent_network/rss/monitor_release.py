@@ -27,7 +27,8 @@ PACKAGE = Path(__file__).resolve().parent
 RENDERER = {'id': CAPABILITY['id'], 'version': CAPABILITY['version']}
 CONTROL_PANEL = {'id': 'phemacast:control.panel', 'version': '1.0.0'}
 # A Terminal takes a new copy of the Phema only when this goes up; a test pins each revision's digest.
-PHEMA_REVISION = 3  # 2: its settings' choices in Chinese. 3: the stock also goes to linked pages as a list of one
+PHEMA_REVISION = 4  # 2: its settings' choices in Chinese. 3: the stock also goes to linked pages as a list of one.
+# 4: one source chosen with its chip is kept as `outlet`, beside the kind in `source`
 TITLE = 'News Monitor'
 DESCRIPTION = ('One list of news for a stock, a topic or a source: your RSS subscriptions, news and TWSE/TPEx announcements '
                'from your sources, with the tags your analysts gave them. Follows the stock of linked pages.')
@@ -40,11 +41,14 @@ MESSAGES = {TITLE: '新聞監測', 'today': '今天',
             'e.g. 2330.TW': '例如 2330.TW', 'An analyst tag': '分析師標記', 'Any time': '不限', 'Today': '今天',
             'Last 24 hours': '最近 24 小時', 'Last 3 days': '最近 3 天', 'Last 7 days': '最近 7 天', 'Last 30 days': '最近 30 天',
             'All sources': '所有來源', 'RSS subscriptions': 'RSS 訂閱', 'Source news': '來源新聞', 'Announcements': '重大訊息',
-            'Stories': '新聞', 'Selected': '已選取'}
+            'Stories': '新聞', 'Selected': '已選取', 'One source': '單一來源'}
 PARAMETERS = {
     'instrument': {**deepcopy(MONITOR_QUERY['instrument']), 'title': 'Stock', 'default': ''},
     'topic': {**deepcopy(MONITOR_QUERY['topic']), 'title': 'Topic', 'default': ''},
     'source': {**deepcopy(MONITOR_QUERY['source']), 'title': 'Source', 'default': ''},
+    # One source chosen with its chip (rss:<group>, news:<source>), of the kind `source` names; the Source menu lists only
+    # the kinds, so it shows the kind meanwhile rather than going blank. The view keeps it.
+    'outlet': {**deepcopy(MONITOR_QUERY['source']), 'title': 'One source', 'default': ''},
     'words': {**deepcopy(MONITOR_QUERY['words']), 'title': 'Words', 'default': ''},
     'when': {'enum': list(MONITOR_WHEN), 'title': 'Since', 'default': '3d'},
     # The stock as a list of one, for linked pages that take a list (the Stock page); the view keeps it.
@@ -57,7 +61,7 @@ PORTS = {'publishes': [{'name': 'instrument', 'type': 'instrument', 'title': {'e
                         'from': {'$param': '/selected'}}],
          'subscribes': [{'name': 'instrument', 'type': 'instrument', 'title': {'en': 'Stock', 'zh-Hant': '個股'},
                          'to': '/instrument'}],
-         'share': {'instrument': 'readWrite', 'topic': 'read', 'source': 'read', 'words': 'read', 'when': 'read',
+         'share': {'instrument': 'readWrite', 'topic': 'read', 'source': 'read', 'outlet': 'read', 'words': 'read', 'when': 'read',
                    'selected': 'read'}}
 
 

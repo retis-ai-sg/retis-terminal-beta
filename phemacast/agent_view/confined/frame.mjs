@@ -9,7 +9,7 @@ import {playSound,dropSound} from './play_sound.mjs';
 import {pickTextFile,pickDocument,readDocument,dropDocument,dropDocuments,newFile,writeFile,finishFile} from './text_file.mjs';
 import {takePicture,dropPictures} from './picture_file.mjs';
 import {paintPreview,previewState} from './preview.mjs';
-import {TIMED_OUT,channelText} from './channel_words.mjs';
+import {TIMED_OUT,UNAVAILABLE,channelText} from './channel_words.mjs';
 const PROTOCOL='phemacast:agent-view-message/1';
 // Two calls wait for the person's answer in the container's own dialog: holding points, and naming an agent on a
 // resource's lists. They wait PERSON_WAIT_MS, longer than the dialog, which answers Cancel by itself first (host.mjs
@@ -124,7 +124,7 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
  const actionReplies=new Map();
  bind('__actionReply',(id,json)=>{const settle=actionReplies.get(id);if(settle){actionReplies.delete(id);settle(json);}return vm.undefined;});
  bind('__operation',(type,json)=>{
-  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','new-file','write-file','play-sound','save-file','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','notify-destinations','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','call-place','copy-text'].includes(type)||json.length>300000||pending.size>=16)throw Error('Operation is unavailable');
+  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','new-file','write-file','play-sound','save-file','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','notify-destinations','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','call-effects','call-camera','call-place','copy-text'].includes(type)||json.length>300000||pending.size>=16)throw Error(channelText(UNAVAILABLE,context.locale,script));
   // A page opens only right after the person's own click or key press in the view, as a link's new tab does.
   if((type==='open-phema'||type==='open-place')&&!navigator.userActivation?.isActive)throw Error('Open a page from your own click in the view.');
   // A call starts, and a microphone, camera or screen turns on, only right after the person's own click or key press.
@@ -137,7 +137,7 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
   const promise=vm.newPromise();pending.add(promise);
   // A picture is decoded here, in the frame: nothing leaves it (raster.mjs).
   // A document the person chose stays in the frame; the view reads it in bounded parts (text_file.mjs).
-  const action=type==='copy-text'?copyText(JSON.parse(json).text):type==='play-sound'?playSound(JSON.parse(json),pressed):type==='call-caption'?Promise.resolve().then(()=>invoke(type,{...JSON.parse(json),pressed})):type==='call-place'?placeCall(JSON.parse(json)):type==='image-put'?surface.images.put(JSON.parse(json)):type==='pick-image'?pickImage(root,JSON.parse(json)):type==='read-image'?readImage(JSON.parse(json)):type==='pick-text-file'?pickTextFile(root)
+  const action=type==='copy-text'?copyText(JSON.parse(json).text):type==='play-sound'?playSound(JSON.parse(json),pressed):type==='call-caption'||type==='call-effects'||type==='call-camera'?Promise.resolve().then(()=>invoke(type,{...JSON.parse(json),pressed})):type==='call-place'?placeCall(JSON.parse(json)):type==='image-put'?surface.images.put(JSON.parse(json)):type==='pick-image'?pickImage(root,JSON.parse(json)):type==='read-image'?readImage(JSON.parse(json)):type==='pick-text-file'?pickTextFile(root)
    :type==='pick-document'?pickDocument(root,JSON.parse(json)):type==='read-document'?readDocument(JSON.parse(json)):type==='drop-document'?dropDocument(JSON.parse(json))
    // A file the view hands the person is written here in parts, then given whole to the container, which asks the person.
    :type==='new-file'?newFile(JSON.parse(json)):type==='write-file'?writeFile(JSON.parse(json))
@@ -160,6 +160,8 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
    updateContext(value){if(closed)return;context={...context,...value};appearance(context);deliver('__deliverContext',[value]);},
    // An agent event the container pushes (rows it keeps current for the view's references): the view's onEvent handlers.
    agentEvent(value){if(closed)return;deliver('__deliverAgentEvent',[value]);},
+   // The page's values changed ({values}): the view's onParameters handlers, then phemacast:parameters on its document.
+   parametersChanged(value){if(closed)return;deliver('__deliverParameters',[value]);},
    // The call's state the container pushes (who is in, who speaks, what is on): the view's call.onState handlers.
    callState(value){if(closed)return;deliver('__deliverCall',[value]);},
    // An action the container asks for: the view's handler (actions.handle) runs it; resolves with its answer.
@@ -230,6 +232,7 @@ if(typeof window!=='undefined'){
    // A context change can arrive while the view is still starting; it is applied once the view exists.
    if(data?.schema===PROTOCOL&&data.type==='context'){if(typeof data.context?.locale==='string')locale=data.context.locale;if(view)view.updateContext(data.context);else update={...update,...data.context};return;}
    if(data?.schema===PROTOCOL&&data.type==='event'){if(view&&data.value?.schema==='phemacast:agent-event/1')view.agentEvent(data.value);return;}
+   if(data?.schema===PROTOCOL&&data.type==='parameters'){if(view&&data.value?.values&&typeof data.value.values==='object')view.parametersChanged({values:data.value.values});return;}
    if(data?.schema===PROTOCOL&&data.type==='call'){if(view&&data.value&&typeof data.value==='object')view.callState(data.value);return;}
    if(data?.schema===PROTOCOL&&data.type==='action'){answer(data);return;}
    if(data?.schema===PROTOCOL&&data.type==='preview'){preview(data);return;}
@@ -237,7 +240,7 @@ if(typeof window!=='undefined'){
    const request=pending.get(data?.id);if(!request)return;pending.delete(data.id);clearTimeout(request.timer);if(data.ok)faulted=false;data.ok?request.resolve(data.value):request.reject(Error(said(data.error)));};port.start();
   const spec=event.data.spec,context=event.data.context;
   if(typeof context?.locale==='string')locale=context.locale;if(typeof spec?.assets?.script?.text==='string')script=spec.assets.script.text;
-  if(Number.isInteger(context.operationTimeoutMs)&&context.operationTimeoutMs>=1000&&context.operationTimeoutMs<=270000)operationTimeoutMs=context.operationTimeoutMs;
+  if(Number.isInteger(context.operationTimeoutMs)&&context.operationTimeoutMs>=1000&&context.operationTimeoutMs<=630000)operationTimeoutMs=context.operationTimeoutMs;
   try{view=await createConfinedRuntime(document.querySelector('main'),{script:spec.assets.script.text,style:spec.assets.style?.text||'',html:spec.html,context,invoke,post:(type,value)=>port.postMessage({schema:PROTOCOL,type,value}),onError:error=>{faulted=true;const status=document.querySelector('[role=status]');if(status)status.textContent=error.message;}});if(update)view.updateContext(update);}
   catch(error){failed=true;document.querySelector('main').textContent=error.message;}
  };

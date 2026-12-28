@@ -1,7 +1,7 @@
 /** Opt-in generic Phemacast script host, with no application adapters. */
 import {installAgentViewRenderer} from './agent-view-renderer-adapter.js';
 import {registerRenderer} from './composition-renderers.js';
-import {api,apiLines,runtime,compositionViewInstance,setCompositionViewParameters,viewRequest} from './connected.js';
+import {api,apiLines,runtime,accountName,compositionViewInstance,setCompositionViewParameters,viewRequest,watchCompositionViewValues} from './connected.js';
 import {otherPanelsFor} from './link-groups.js';
 import {currentDisplayFormat} from './display-format.js';
 import {resolvedLocale} from './i18n.js';
@@ -73,11 +73,15 @@ function speechMissing(){const locale=resolvedLocale(document.documentElement);
 installAgentViewRenderer({register:registerRenderer,speech:{transcribe},openPhema:openViewPage,places:viewPlaces,openPlace:openViewPlace,placeInstance:viewPlaceInstance,request:(path,body)=>api(path,{method:'POST',headers:{'X-Phemacast-View-Request':'1'},body}),
  compositionContext:(root,reference)=>({request:viewRequest,lines:apiLines,prefix:compositionViewInstance(root).prefix,instance:()=>compositionViewInstance(root).instance,
   parameters:values=>setCompositionViewParameters(root,values),
+  // The page's values as they change: the view hears them as phemacast:parameters (release 0.3.1, H3).
+  values:listener=>watchCompositionViewValues(root,listener),
   // The other open Phemas, once the viewer allows this Phema to see them (its permission review, ♧).
   panels:{...otherPanelsFor(root.closest('[data-browser]')?.dataset.browser||''),
    access:async()=>{const id=compositionViewInstance(root).instance?.remoteId;if(!id)throw Error('This view is not open in a Browser.');return (await api('/api/instances/'+encodeURIComponent(id)+'/permissions'))?.panelAccess||{declared:null,allowed:false};}}}),
- presentation:(root,context,reference)=>{const plazas=plazasFor(reference),sources=viewSources(root);
-  return {locale:root.isConnected?resolvedLocale(root):context.locale||resolvedLocale(root),timezone:timezone(),theme:document.documentElement.dataset.theme||'dark',colors:hostColors(),density:'compact',format:currentDisplayFormat(),...(plazas?{plazas}:{}),...sources};}});
+ // Every view also learns the window's account display name, as the window's bar names it (release 0.3.1, N7: Alvin,
+ // 2026-12-27, choice (b)); a signed-out window gives none, and never the account's id or e-mail address.
+ presentation:(root,context,reference)=>{const plazas=plazasFor(reference),sources=viewSources(root),account=accountName(runtime.user).slice(0,80);
+  return {locale:root.isConnected?resolvedLocale(root):context.locale||resolvedLocale(root),timezone:timezone(),theme:document.documentElement.dataset.theme||'dark',colors:hostColors(),density:'compact',format:currentDisplayFormat(),...(plazas?{plazas}:{}),...sources,...(account?{account}:{})};}});
 // One source per schema: the source the viewer chose for each schema the page declares ({dataSources: {schema: {agentId,
 // name, from}}}, from the block's choice or the Phema default; a schema not named reads automatically), and whether the
 // Phema shows sources on its blocks. The Browser writes them on the page's block; choosing again draws the block anew.

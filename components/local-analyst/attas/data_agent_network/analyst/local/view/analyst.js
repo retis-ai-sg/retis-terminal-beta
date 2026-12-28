@@ -72,6 +72,11 @@ const SAID_ZH_PATTERNS=[[/^Nothing was saved, so this run is refunded: (.+)$/s,(
  [/^(.+?) gave no news: (.+)$/s,(m,said)=>said(m[1])+' 沒有提供新聞：'+said(m[2])]];
 const HELP_EN='Named lists say who or what news can be about: a static list you type (one per line: code, name, other names), or a dynamic list read from public URLs every hour, day or week, such as all Taiwan stocks; presets add Taiwan stocks, currencies and industries. A tagging rule has one analyst read the news from a source and tag every new item with the tags you list (for example Taiwan Stock, FX) and with the members of the lists you tick: names found in the text are confirmed by the analyst, and an item with a member also gets the list\'s name as a tag. A sentiment rule has one analyst score the news of one tag, one record per period (for example every 6 hours): a comment and a score from -100 to +100. A period with no tagged news gets no record. A stock rule has one analyst score each tagged news item for each member of one list it names (for example 2330.TW), from -100 to +100 with a confidence; the sentiment strategy templates in Strategy Monitor read these scores. Choose the kind of rule and its analyst, then Add rule; each rule has its own analyst. Analysts are the analyst personas this Terminal can use: on this computer, on a Plaza, or behind Pipeline. Tick Run automatically to run a rule on its own schedule while this Terminal window is signed in, even with this panel closed; Run now runs it once. Each analyst call costs that analyst\'s points. Records stay in the AssetStorage you choose; select a row to read its comment and articles. The named lists, the rules and the AssetStorage you chose are kept in this window: closing it removes them, so the Terminal asks first. An Analyst Sentiment you closed is in Recently closed for 7 days, and in Workspace history. Rules that run automatically keep running after it closes; stop them in Terminal settings → Scheduled runs.';
 const HELP_ZH='具名清單說明新聞可能涉及的對象：您輸入的固定清單（每行一項：代碼、名稱、其他名稱），或每小時、每天或每週從公開網址讀取的動態清單，例如全部台股；範本可加入台股、外匯幣別與產業別。標記規則讓一位分析師讀取某個來源的新聞，為每則新新聞加上您列出的標籤（例如 Taiwan Stock、FX）及您勾選清單中的項目：文中找到的名稱由分析師確認，含有清單項目的新聞也會加上該清單名稱作為標籤。情緒規則讓一位分析師為某個標籤的新聞評分，每個時段（例如每 6 小時）一筆：評論與 -100 到 +100 的分數；沒有標記新聞的時段不產生紀錄。個股情緒規則讓一位分析師為每則已標記新聞中、某個清單的每個項目（例如 2330.TW）評分，-100 到 +100 並附信心程度；策略監看的新聞情緒策略範本會讀取這些分數。選擇規則種類與分析師，再按「新增規則」；每條規則都有自己的分析師。分析師是此終端可用的分析師角色：在這台電腦、Plaza 上，或透過 Pipeline。勾選「自動執行」可在此終端視窗保持登入時依排程執行規則，即使關閉此面板；「立即執行」只執行一次。每次詢問分析師都會扣該分析師的點數。紀錄保存在您選擇的檔案庫；選取一列可閱讀評論與文章。具名清單、規則與您選擇的檔案庫保存在這個視窗中：關閉視窗會移除它們，因此終端會先詢問。已關閉的分析師情緒可在「最近關閉」中找回（保留 7 天），也可在「工作區歷史」中找到。自動執行的規則在關閉後仍會繼續執行；請在「終端設定 → 排程執行」停止。';
+// Retis MAS Manager's own names for its components in a Chinese viewer's words (scripts/build_components.py), and the
+// site's AssetStorage, which says where it is by its name alone.
+const COMPONENTS_ZH={'Local AssetStorage':'本機檔案庫','Local RSS':'本機 RSS','AssetStorage':'檔案庫'};
+// A Persona registers as "Name (Persona)"; people know an analyst by its name.
+const personName=name=>String(name??'').replace(/ \(Persona\)$/,'');
 const languageOf=locale=>/^zh/i.test(locale||'')?'zh':'en';
 function mount(root,bridge){
  const context=bridge.context||{};let locale=context.locale||'',language=languageOf(locale);
@@ -131,7 +136,9 @@ function mount(root,bridge){
  root.replaceChildren(bar,status,helpPanel,rulesPanel,recent,table,detail);
  // What the status line and the detail show, each as the function that words it, so a new language can say it again.
  let noted=()=>'',opened=()=>{};
- const note=(text,error=false)=>{noted=typeof text==='function'?text:()=>text;status.textContent=noted();status.className='la-status'+(error?' la-error':'');};
+ // `missing`: the line says what the choices lack (no analyst, news source or AssetStorage), which Refresh reads again.
+ let missingSaid=false;
+ const note=(text,error=false,missing=false)=>{noted=typeof text==='function'?text:()=>text;status.textContent=noted();status.className='la-status'+(error?' la-error':'');missingSaid=missing;};
  // An error in the viewer's words, which keeps the words it came in for `why`.
  const problem=as=>Object.assign(Error(said(as)),{as}),why=error=>said(error.as??error.message);
  const stop=()=>{clearTimeout(later);if(saidKeeps){saidKeeps='';try{bridge.keeps.set(null);}catch{}}disposed=true;document.removeEventListener('phemacast:context',onContext);};
@@ -146,7 +153,9 @@ function mount(root,bridge){
  const keep=(choice,fields)=>Object.fromEntries(fields.filter(k=>choice&&choice[k]!==undefined&&choice[k]!=='').map(k=>[k,choice[k]]));
  // What the Terminal tells: an analyst's name and whether it runs on this computer.
  const where=a=>a.local?' · '+t('this computer'):'';
- const analystLabel=a=>(a.name||a.agentId)+where(a);
+ const analystLabel=a=>(personName(a.name)||a.agentId)+where(a);
+ // A store or news source: a component of this computer by the name Retis MAS Manager gives it, any other as told.
+ const placeName=s=>{const own=language==='zh'&&(s.local||!/^Local /.test(s.name||''))&&COMPONENTS_ZH[s.name];return own||(s.name||s.agentId)+where(s);};
  const language2=()=>language==='zh'?'zh-Hant':'en';
  const listComplete=l=>!!(l&&TAG.test(l.name||'')&&(l.kind==='static'?(l.entries||[]).length>0:(l.sources||[]).length>0&&l.sources.every(s=>/^https:\/\/./.test(s.url||'')&&s.name)));
  const keptLists=()=>(values.named_lists||[]).filter(listComplete).map(clean);
@@ -201,7 +210,7 @@ function mount(root,bridge){
  }
  function tagRow(rule,index,number){
   const c=choices||{analysts:[],news:[]},row=el('div','la-rule');
-  const who=select('Analyst',c.analysts,rule.analyst,analystLabel,a=>a.agentId),news=select('News source',c.news,rule.news,s=>s.name+where(s),s=>s.agentId);
+  const who=select('Analyst',c.analysts,rule.analyst,analystLabel,a=>a.agentId),news=select('News source',c.news,rule.news,placeName,s=>s.agentId);
   const tags=typed(el('input'),'Rule '+number,'tags:'+rule.id);tags.type='text';tags.maxLength=400;tags.placeholder=t('Taiwan Stock, FX');tags.value=(rule.tags||[]).join(', ');
   const every=el('select');for(const [v,label] of EVERY)every.append(option(t(label),v));every.value=String(rule.every_minutes||60);
   const auto=el('input');auto.type='checkbox';auto.checked=!!rule.enabled;
@@ -346,9 +355,12 @@ function mount(root,bridge){
   else{out.refresh_hours=l.refresh_hours||24;out.sources=(l.sources||[]).filter(s=>s.url).map(s=>Object.fromEntries(Object.entries(s).filter(([,v])=>v!==''&&v!=null&&!(Array.isArray(v)&&!v.length))));}
   return out;}
  addList.onclick=()=>{const l={id:newId(),name:'',kind:'static',entries:[]};values.named_lists=[...(values.named_lists||[]),l];editing.add(l.id);renderRules();};
+ // A preset's list, named in the viewer's language (lists.py PRESETS), and whether it is kept already by any of its names.
+ const presetList=p=>({...JSON.parse(JSON.stringify(p.list)),name:p.name?.[language]||p.list.name});
+ const presetKept=p=>(values.named_lists||[]).some(l=>[p.list.name,...Object.values(p.name||{})].includes(l.name));
  presets.onchange=async()=>{const p=(choices?.presets||[]).find(x=>x.id===presets.value);presets.value='';if(!p)return;
-  const taken=new Set((values.named_lists||[]).map(l=>l.name));if(taken.has(p.list.name)){note(p.list.name+' ✓');return;}
-  const l={...JSON.parse(JSON.stringify(p.list)),id:newId()};values.named_lists=[...(values.named_lists||[]),l];
+  if(presetKept(p)){note(presetList(p).name+' ✓');return;}
+  const l={...presetList(p),id:newId()};values.named_lists=[...(values.named_lists||[]),l];
   await changeList(values.named_lists.length-1,{});await checkList(l);};
  function renderRules(){
   typing.clear();fields.clear();refused.clear();  // the fields drawn before are gone
@@ -360,7 +372,7 @@ function mount(root,bridge){
   newAnalyst.replaceChildren(option(t('Choose…'),''),...(choices?.analysts||[]).map(a=>option(analystLabel(a),a.agentId)));
   newAnalyst.value=(choices?.analysts||[]).some(a=>a.agentId===picked)?picked:'';limitKind();
   const c=choices||{stores:[]},kept=values.store,listed=[...c.stores,...(kept&&!c.stores.some(s=>s.agentId===kept.agentId)?[kept]:[])];
-  store.replaceChildren(option(t('Choose…'),''),...listed.map(s=>option(s.name+where(s),s.agentId)));
+  store.replaceChildren(option(t('Choose…'),''),...listed.map(s=>option(placeName(s),s.agentId)));
   store.value=kept?kept.agentId:'';
   tellKeeps();
  }
@@ -408,7 +420,10 @@ function mount(root,bridge){
   if(result.points)parts.push(result.points+' '+t('points used'));const bad=(result.results||[]).find(r=>r.reason);
   return result.tag+': '+parts.join(' · ')+(bad?' — '+said(bad.reason):'');
  }
- async function runOnce(kind,rule,button,raise=false){
+ async function runOnce(kind,given,button,raise=false){
+  // The rule as it stands now, not as its row was drawn: a click right after the last change takes that change, though
+  // the rules are drawn again only once it is saved.
+  const rule=(values[FIELD[kind]]||[]).find(r=>r.id===given.id)||given;
   if(!ready(kind,rule)){note(()=>t(kind==='tag'?'Choose an analyst, news and tags or lists, and an AssetStorage.':kind==='stock'?'Choose an analyst and a list, and an AssetStorage.':'Choose an analyst and a tag, and an AssetStorage.'),true);if(raise)throw Error(status.textContent);return null;}
   const key=runKey(kind,rule);if(button){running.add(key);button.disabled=true;}note(t('Running…'));
   try{const result=await call(OPERATION[kind],runInput(kind,rule).parameters);if(!disposed){note(()=>summary(kind,result));await history();}return result;}
@@ -427,7 +442,7 @@ function mount(root,bridge){
   const head=el('div','la-tr la-th');for(const name of ['Period','Tag','Analyst','Score','Comment'])head.append(el('span','',t(name)));
   const body=rows.map(r=>{const line=el('button','la-tr');line.type='button';line.setAttribute('aria-pressed',String(r.asset_id===selected));
    const score=el('span','la-score '+tone(r.score),r.score==null?'—':(r.score>0?'+':'')+r.score);score.title=t(r.label||'unknown');
-   line.append(el('span','',fmt(r.window_start)+(r.hours?' · '+t('{0} h',r.hours):'')),el('span','la-ticker',r.tag),el('span','la-who',r.analyst),score,el('span','la-comment',r.comment||''));
+   line.append(el('span','',fmt(r.window_start)+(r.hours?' · '+t('{0} h',r.hours):'')),el('span','la-ticker',r.tag),el('span','la-who',personName(r.analyst)),score,el('span','la-comment',r.comment||''));
    line.onclick=()=>open(r);return line;});
   table.replaceChildren(head,...body);
  }
@@ -437,7 +452,7 @@ function mount(root,bridge){
    const close=btn('Close');close.onclick=()=>{selected='';detail.hidden=true;renderTable();};
    if(String(found.schema||'').startsWith('attas.analyst.stock-sentiments')){
     const items=found.items||[],list=el('ol','la-articles'),head=el('div','la-detail-head');
-    head.append(el('strong','',t('Scored news')+' · '+(found.list||'')+' · '+(found.analyst?.name||'')+' · '+t('{0} items',items.length)),close);
+    head.append(el('strong','',t('Scored news')+' · '+(found.list||'')+' · '+personName(found.analyst?.name)+' · '+t('{0} items',items.length)),close);
     for(const a of items){const li=el('li','',[fmt(a.published_at),a.publisher,a.title].filter(Boolean).join(' · '));
      const views=(a.opinions||[]).map(o=>(o.name||o.code)+' ('+o.code+') '+(o.score>0?'+':'')+o.score+(o.confidence==null?'':' · '+o.confidence));
      li.append(el('div','la-tags',views.length?views.join(' · '):t('no view')));list.append(li);}
@@ -445,7 +460,7 @@ function mount(root,bridge){
    }
    if(String(found.schema||'').startsWith('attas.analyst.news-tags')){
     const items=found.items||[],list=el('ol','la-articles'),head=el('div','la-detail-head');
-    head.append(el('strong','',t('Tagged news')+' · '+(found.analyst?.name||'')+' · '+t('{0} items',items.length)),close);
+    head.append(el('strong','',t('Tagged news')+' · '+personName(found.analyst?.name)+' · '+t('{0} items',items.length)),close);
     for(const a of items){const li=el('li','',[fmt(a.published_at),a.publisher,a.title].filter(Boolean).join(' · '));
      const found2=[...(a.tags||[]),...(a.entities||[]).map(m=>m.name+(m.code&&m.code!==m.name?' ('+m.code+')':''))];
      li.append(el('div','la-tags',found2.length?found2.join(' · '):t('(none)')));list.append(li);}
@@ -454,7 +469,7 @@ function mount(root,bridge){
    const head=el('div','la-detail-head');head.append(el('strong','',found.tag+' · '+fmt(found.window.start)+' – '+fmt(found.window.end)),close);
    const sentiment=found.sentiment||{},list=el('ol','la-articles');
    for(const a of found.items||[])list.append(el('li','',[fmt(a.published_at),a.publisher,a.title].filter(Boolean).join(' · ')));
-   detail.replaceChildren(head,el('p','la-meta',[found.analyst?.name,t(sentiment.label||'unknown'),sentiment.score==null?'—':String(sentiment.score)].filter(Boolean).join(' · ')),
+   detail.replaceChildren(head,el('p','la-meta',[personName(found.analyst?.name),t(sentiment.label||'unknown'),sentiment.score==null?'—':String(sentiment.score)].filter(Boolean).join(' · ')),
     el('p','la-body',found.comment||''),el('h4','',t('Articles')+' ('+(found.items||[]).length+')'),list);
    return found;
   };
@@ -471,7 +486,22 @@ function mount(root,bridge){
   catch(error){note(()=>why(error),true);if(raise){if(!disposed)renderTable();throw error;}}
   if(!disposed)renderTable();
  }
- refresh.onclick=()=>history();
+ // What the analysts, news sources and AssetStorages lack, said on the status line; once nothing is, the line it left goes.
+ function sayMissing(){
+  if(choices?.failed||outdated)return;
+  const missing=[!choices.analysts.length&&'No analyst is available to this Terminal.',!choices.news.length&&'No news source offers a news feed.',
+   !choices.stores.length&&'No AssetStorage is available. Install Local AssetStorage in Retis MAS Manager, or use the site\'s.'].filter(Boolean);
+  if(missing.length)note(()=>missing.map(m=>t(m)).join(' '),true,true);else if(missingSaid)note('');
+ }
+ // Refresh reads the analysts, news sources and AssetStorages again, so one started since shows,
+ // then the records.
+ async function reread(raise=false){
+  // A field being typed in keeps its text: the menus take the new choices at the next drawing.
+  try{const found=await call('analyst_choices',{});if(disposed)return;choices=found;sayMissing();if(!typing.size)renderRules();}
+  catch(error){if(!disposed)note(()=>why(error),true);}
+  if(!disposed)await history(raise);
+ }
+ refresh.onclick=()=>reread();
  async function start(){
   try{const saved=typeof bridge.parameters==='function'?(await bridge.parameters())?.values||{}:context.parameters||{};
    outdated=!('tagging_rules' in saved)&&('tickers' in saved||'analysts' in saved);
@@ -483,9 +513,7 @@ function mount(root,bridge){
   rulesPanel.hidden=values.sentiment_rules.length>0||values.stock_rules.length>0;renderRules();renderTable();if(!outdated)note(t('Loading…'));
   try{choices=await call('analyst_choices',{});if(!outdated)note('');}catch(error){choices={analysts:[],news:[],stores:[],failed:true};note(()=>why(error),true);}
   if(disposed)return;
-  if(!choices.failed&&!outdated){const missing=[!choices.analysts.length&&'No analyst is available to this Terminal.',!choices.news.length&&'No news source offers a news feed.',
-   !choices.stores.length&&'No AssetStorage is available. Install Local AssetStorage in Retis MAS Manager, or use the site\'s.'].filter(Boolean);
-   if(missing.length)note(()=>missing.map(m=>t(m)).join(' '),true);}
+  sayMissing();
   if(typeof bridge.runs==='function'){try{runs=((await bridge.runs())?.runs||[]).filter(r=>/^(tag|sent|stock)-/.test(r.key||''));}catch{runs=[];}}
   renderRules();await history();
  }
@@ -649,7 +677,7 @@ function mount(root,bridge){
    await starting;
    if(!values.store)throw fail('No AssetStorage is chosen; set_store chooses one.');
    // As Refresh does.
-   await history(true);
+   await reread(true);
    return {store:values.store.name,records:rows.length,tagging:tagging.length,stock_scoring:scored.length};
   },
   async set_store({store:name}){
@@ -668,9 +696,10 @@ function mount(root,bridge){
    if((values.named_lists||[]).length>=MAX_LISTS)throw fail('Keep up to '+MAX_LISTS+' named lists.');
    if(preset!==undefined){
     if([name,entries,sources,refresh_hours].some(v=>v!==undefined))throw fail('Give a preset alone, or a list of your own without one.');
-    const p=named(choices?.presets||[],preset,'preset',presetLabels);checkName(p.list.name);
+    const p=named(choices?.presets||[],preset,'preset',presetLabels);checkName(presetList(p).name);
+    if(presetKept(p))throw fail('A list named '+quoted(presetList(p).name)+' is already kept.');
     // As Add from preset does: the preset's list is kept, then checked.
-    const l={...JSON.parse(JSON.stringify(p.list)),id:newId()};values.named_lists=[...(values.named_lists||[]),l];
+    const l={...presetList(p),id:newId()};values.named_lists=[...(values.named_lists||[]),l];
     if(!await changeList(values.named_lists.length-1,{}))throw unsaved();
     await checkList(clean(kept(l.id)));
     return {list:listFacts(kept(l.id)),undo:'parameters'};

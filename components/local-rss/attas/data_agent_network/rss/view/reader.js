@@ -36,7 +36,7 @@ const ZH={'About':'概要','Language':'語言','Topics':'主題','Source':'來�
  'Open article':'開啟原文','Translate':'翻譯','Translating…':'翻譯中…','Show original':'顯示原文','Show translation':'顯示譯文',
  'Translated with':'譯文 · 模型','Model':'模型','Loading models…':'載入模型…','No model found':'找不到可用的模型','Translate to':'翻譯成',
  'This computer':'本機','Your key':'自有金鑰','Plaza (points)':'Plaza（點數）','points':'點','usually up to':'每段通常最多','My note':'我的筆記','Note store':'筆記儲存位置',
- 'Choose a store…':'選擇儲存空間…','No AssetStorage found':'找不到 AssetStorage','Write a note…':'寫下筆記…','Save note':'儲存筆記',
+ 'Choose a store…':'選擇儲存空間…','No Local AssetStorage: install it in Retis MAS Manager':'沒有本機檔案庫：請在 Retis MAS 管理員安裝','Write a note…':'寫下筆記…','Save note':'儲存筆記',
  'Saved':'已儲存','Note removed':'已刪除筆記','Any time':'不限時間','Today':'今天','Last 24 hours':'24 小時內','Last 3 days':'3 天內',
  'Last 7 days':'7 天內','Last 30 days':'30 天內','Newest first':'最新優先','Oldest first':'最舊優先','Date':'日期','Sort':'排序','Resize':'調整寬度',
  'Smaller text':'縮小文字','Larger text':'放大文字','Collapse note':'收合筆記','Show note':'展開筆記','Note':'筆記',
@@ -64,14 +64,19 @@ const SAID_ZH={'Paste OPML or choose an OPML file.':'請貼上 OPML，或選擇 
  'The model answered with no text.':'模型沒有回傳文字。','No answer came back.':'沒有收到回應。','That note could not be read.':'無法讀取這則筆記。',
  'This Terminal cannot list agents.':'這個 Terminal 無法列出代理。','Send an http or https link.':'只能開啟 http 或 https 連結。',
  'The quote exceeds this Phema payment grant.':'這個模型每次的收費超過 RSS Viewer 允許的點數（每次 40 點），或此 Phema 尚未在 ♧ 權限中允許付費。請改用本機模型，或在 ♧ 允許後再試。'};
-const SAID_ZH_PATTERNS=[[/^The feed returned HTTP (\d{3})\.$/,m=>'這個訂閱回應 HTTP '+m[1]+'。'],
+// The components' names in Chinese, as Retis MAS Manager shows them (scripts/build_components.py).
+const COMPONENTS_ZH={'Local AssetStorage':'本機檔案庫','Local RSS':'本機 RSS','AssetStorage':'檔案庫'};
+// The Terminal's payment grant refusal names the price and the limit.
+const GRANT_REFUSED=/^The quote \((\d+(?:\.\d+)?) points\) exceeds this Phema payment grant \((\d+(?:\.\d+)?) points\)\.$/;
+const SAID_ZH_PATTERNS=[[GRANT_REFUSED,m=>'這個模型這次收費 '+m[1]+' 點，超過此 Phema 允許的 '+m[2]+' 點（RSS Viewer 每次最多 40 點；0 點表示 ♧ 權限中尚未允許付費）。請改用本機模型，或在 ♧ 允許後再試。'],
+ [/^The feed returned HTTP (\d{3})\.$/,m=>'這個訂閱回應 HTTP '+m[1]+'。'],
  [/^Keep up to (\d+) feeds\.$/,m=>'最多可保留 '+m[1]+' 個訂閱。'],[/^Keep up to (\d+) groups\.$/,m=>'最多可保留 '+m[1]+' 個群組。'],
  [/^That RSS source lists no group (.+)\.$/,m=>'該 RSS 來源沒有群組 '+m[1]+'。'],
  [/^Choose a frequency of ([\d, ]+) seconds\.$/,m=>'請選擇更新頻率（秒）：'+m[1]+'。'],
  [/^Invalid .+ request: text may not contain control characters\.$/,()=>'文字不可包含控制字元。'],
  [/^A note is at most (\d+) characters/,m=>'筆記最多 '+m[1]+' 個字，且不可包含換行與 Tab 以外的控制字元。']];
 const HELP_EN='Local RSS keeps your subscriptions on this computer and reads them in the background. Articles lists what it has read; select one to read the text its feed supplies (often an excerpt). Subscriptions: choose a group on the left to switch it or its feeds on or off, set the group\'s default frequency or a feed\'s own, rename or remove it. A followed group stays in sync with its directory: new feeds are added, dropped ones removed, your choices kept. Browse groups lists the directory of the RSS source picked above (any RSS source you can reach, on this computer or on Plaza); choose a group to see its feeds, and Follow adds it. Add your own feeds by URL or Import OPML; Export OPML shows yours to copy. Refresh reads now, through the picked source. With a story open: Open article opens its page in your browser; pick a model and a language, then Translate (a model on this computer is free, your own key is billed by its vendor, a Plaza model costs points; before a story first goes to an outside AI provider, the reader asks you); My note keeps your note on the story in the AssetStorage you pick. Every list has a filter box and a sort; drag the bars between the panes to resize them, and fold the note away with ».';
-const HELP_ZH='Local RSS 在這台電腦保存您的訂閱，並在背景讀取。「文章」列出已讀取的內容，選取後顯示訂閱提供的文字（多為摘要）。「訂閱」中在左側選擇群組，即可開關群組或單一訂閱、設定群組預設更新頻率或單一訂閱的頻率，並重新命名或移除。已追蹤的群組會與目錄同步：新增的訂閱會加入、移除的會刪除，您的設定保留。「瀏覽群組」列出上方所選 RSS 來源（本機或 Plaza 上您可使用的任何 RSS 來源）的目錄，選擇群組可查看其訂閱，按「追蹤」加入。也可用網址新增自己的訂閱或匯入 OPML；「匯出 OPML」顯示您的清單供複製。「更新」會經由所選來源立即讀取。開啟文章後：「開啟原文」在瀏覽器開啟原始網頁；選擇模型與語言後按「翻譯」（本機模型免費，自有金鑰由供應商計費，Plaza 模型使用點數；新聞第一次傳給外部 AI 服務商前，閱讀器會先徵求您同意）；「我的筆記」將筆記存放在您選擇的 AssetStorage。每個清單都可篩選與排序；拖曳窗格之間的分隔線可調整寬度，按 » 可收起筆記。';
+const HELP_ZH='Local RSS 在這台電腦保存您的訂閱，並在背景讀取。「文章」列出已讀取的內容，選取後顯示訂閱提供的文字（多為摘要）。「訂閱」中在左側選擇群組，即可開關群組或單一訂閱、設定群組預設更新頻率或單一訂閱的頻率，並重新命名或移除。已追蹤的群組會與目錄同步：新增的訂閱會加入、移除的會刪除，您的設定保留。「瀏覽群組」列出上方所選 RSS 來源（本機或 Plaza 上您可使用的任何 RSS 來源）的目錄，選擇群組可查看其訂閱，按「追蹤」加入。也可用網址新增自己的訂閱或匯入 OPML；「匯出 OPML」顯示您的清單供複製。「更新」會經由所選來源立即讀取。開啟文章後：「開啟原文」在瀏覽器開啟原始網頁；選擇模型與語言後按「翻譯」（本機模型免費，自有金鑰由供應商計費，Plaza 模型使用點數；新聞第一次傳給外部 AI 服務商前，閱讀器會先徵求您同意）；「我的筆記」將筆記存放在您選擇的檔案庫。每個清單都可篩選與排序；拖曳窗格之間的分隔線可調整寬度，按 » 可收起筆記。';
 const chinese=context=>/^zh/i.test(context.locale||'');
 // The language the page is drawn in. Outside mount, so what the status line says (`note`) can be told again in another.
 let zh=false;
@@ -82,7 +87,8 @@ function mount(root,bridge,context,held=null){
  const t=key=>zh?(ZH[key]||key):key;
  // A message from Local RSS or a feed, in the viewer's language; one this viewer doesn't know stays as it came.
  const PAID_EN={'The quote exceeds this Phema payment grant.':'This model costs more per call than the RSS Viewer may spend (40 points), or paying isn\'t allowed yet in the Phema\'s permissions (♧). Pick a model on this computer, or allow it in ♧ and try again.'};
- const say=message=>{const text=String(message||'');if(!zh)return PAID_EN[text]||text;if(Object.hasOwn(SAID_ZH,text))return SAID_ZH[text];
+ const paidEn=text=>{const m=GRANT_REFUSED.exec(text);return m?'This model asks '+m[1]+' points for this call, more than this Phema allows ('+m[2]+' points; the RSS Viewer may spend up to 40, and 0 means paying isn\'t allowed yet in ♧). Pick a model on this computer, or allow it in ♧ and try again.':PAID_EN[text]||text;};
+ const say=message=>{const text=String(message||'');if(!zh)return paidEn(text);if(Object.hasOwn(SAID_ZH,text))return SAID_ZH[text];
   for(const [pattern,words] of SAID_ZH_PATTERNS){const m=pattern.exec(text);if(m)return words(m);}return text;};
  // A refusal this page words itself: it keeps how to say it again (`told`), so the status line can change language.
  const refuse=key=>Object.assign(Error(t(key)),{told:()=>t(key)});
@@ -94,6 +100,9 @@ function mount(root,bridge,context,held=null){
   for(const [v,label] of FREQUENCIES)n.append(option(t(label),v));n.value=value==null?'':String(value);return n;};
  const topicLabel=value=>zh?(TOPICS_ZH[value]||value):value;
  const groupName=group=>(zh?group.name?.['zh-Hant']:group.name?.en)||group.name?.en||group.id;
+ // A store or source in a menu: a component by its name in the viewer's language, as Retis MAS Manager names it, without
+ // "· this computer" when that name already says so ("Local AssetStorage · 本機").
+ const placeName=s=>{const own=zh&&COMPONENTS_ZH[s.name];return own?(s.local?own:own+' · Plaza'):s.name+(s.local?' · '+t('this computer'):' · Plaza');};
  let disposed=false,timer=null,busy=false,asking=0,loaded=false,noted=null,tab='articles',subs=null,sources=[],source='',articles=[],selected='',listing=null,texts=new Map(),self='';
  // One story's tools (story.py): the model and language to translate with, the AssetStorage notes go to, the list's date
  // filter and each panel's text size, kept as this viewer's choices in the Terminal. The lists keep their own places and
@@ -540,8 +549,8 @@ function mount(root,bridge,context,held=null){
   const pick=el('select','rsr-store'),text=el('textarea','rsr-note-text'),row=el('div','rsr-note-actions');
   const save=btn('Save note','rss-primary'),said=el('small','rsr-note-said');
   pick.setAttribute('aria-label',t('Note store'));text.setAttribute('aria-label',t('My note'));text.rows=4;text.maxLength=20000;text.placeholder=t('Write a note…');
-  pick.append(option(stores===null?t('Loading…'):stores.length?t('Choose a store…'):t('No AssetStorage found'),''));
-  for(const s of stores||[])pick.append(option(s.name+(s.local?' · '+t('this computer'):' · Plaza'),s.agentId));
+  pick.append(option(stores===null?t('Loading…'):stores.length?t('Choose a store…'):t('No Local AssetStorage: install it in Retis MAS Manager'),''));
+  for(const s of stores||[])pick.append(option(placeName(s),s.agentId));
   pick.value=(stores||[]).some(s=>s.agentId===prefs.store)?prefs.store:'';
   const noteKey=pick.value+'|'+key,held=notes.get(noteKey);
   text.value=drafts.has(key)?drafts.get(key):held?.text||'';
@@ -612,7 +621,7 @@ function mount(root,bridge,context,held=null){
  subsTab.onclick=()=>show('subscriptions');
  browseTab.onclick=action(async()=>{show('browse');if(!listing)await loadDirectory();});
  function renderSources(){sourcePick.replaceChildren();
-  for(const s of sources)sourcePick.append(option(s.name+(s.local?' · '+t('this computer'):' · Plaza'),s.agentId));
+  for(const s of sources)sourcePick.append(option(placeName(s),s.agentId));
   if(sources.some(s=>s.agentId===source))sourcePick.value=source;}
  async function chooseSource(value){source=value;if(typeof bridge.setParameters==='function')await bridge.setParameters({source_agent:source});topicsListed=false;listing=null;directoryList.update([]);if(tab==='browse')await loadDirectory();}
  sourcePick.onchange=action(()=>chooseSource(sourcePick.value));

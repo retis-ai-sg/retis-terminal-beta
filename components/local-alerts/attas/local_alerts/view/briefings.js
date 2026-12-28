@@ -38,10 +38,11 @@ const ZH={'Briefings':'定時摘要','Create briefing':'建立定時摘要','Rea
  'the last {0} h':'過去 {0} 小時','Written by':'撰寫','Local LLM, from the scores':'Local LLM，依分數撰寫',
  'A plain list of the scores':'分數清單','A plain list for now: Local LLM is not running':'目前為分數清單：Local LLM 未執行','Language':'語言',
  'English':'英文','Traditional Chinese':'繁體中文','this computer is now in {0}':'這台電腦目前在 {0}',
- 'Trading days':'交易日','Known until':'已知至','Fetched':'取得時間','Days off ahead':'接下來的休市日',
+ 'Trading days':'交易日','Known from':'已知自','Made from: {0}':'原始描述：{0}','Known until':'已知至','Fetched':'取得時間','Days off ahead':'接下來的休市日',
  'The market\'s schedule doesn\'t cover {0}, so these count as weekdays and may be days off.':'市場的開休市日期未涵蓋 {0}，這幾天以平日計算，可能是休市日。',
+ 'The market\'s schedule covers only {1} to {2}, not {0}, so these count as weekdays and may be days off.':'市場的開休市日期只涵蓋 {1} 至 {2}，未涵蓋 {0}，這幾天以平日計算，可能是休市日。',
  'Not known yet: it runs on weekdays, and its message says so.':'尚不清楚：以平日送出，訊息中會註明。',
- 'Last run':'最近一次','Earlier runs':'較早的紀錄','Due':'應送出','Message':'內容','Scores':'分數','Model':'模型',
+ 'Last run':'最近一次','Earlier runs':'較早的紀錄','Due':'應送出','Message':'內容','Scores':'分數','Scores: average (opinions)':'分數：平均（評分筆數）','Model':'模型',
  'On time':'準時','Late':'遲送','Sent on request':'手動送出','Missed':'未送出','none':'無評分',
  'No runs yet.':'尚未送出過。','Why a plain list':'為何是清單','Local LLM was not running':'Local LLM 未執行','Local LLM took too long':'Local LLM 逾時',
  'Local LLM gave no summary':'Local LLM 沒有產生摘要','Draft':'草稿','Read by Local LLM':'由 Local LLM 讀取','Discard draft':'捨棄草稿',
@@ -78,7 +79,8 @@ const SAID_ZH_PATTERNS=[[/^You have (\d+) briefings, the most/,m=>'已有 '+m[1]
  [/^The trading days could not be read: ?(.*)$/,m=>'無法讀取交易日：'+m[1]]];
 const HELP_EN='A briefing is a message at set times, sent from this computer while the Terminal is closed too. Choose New briefing at the top of the list '
  +'and write it in Say it, such as "every trading day at 08:30, sentiment on 2330 and 2454, send it to my email", and press Read my words: '
- +'the form fills in and a draft shows what was understood with the next three runs. Or fill the form yourself. Nothing is made until you press '
+ +'the form fills in and a draft shows what was understood with the next three runs. Or fill the form yourself. Send to offers LINE and email '
+ +'once they are linked in Retis Notify; until then the draft says which is not linked. Nothing is made until you press '
  +'Create briefing. A briefing\'s Change opens the same form in its detail; Save changes keeps what you changed. '
  +'At each time it reads the scores Local Analyst already keeps for your stocks over the Window; it never starts scoring and spends no points. '
  +'Local LLM writes a short summary from the scores alone, or the plain list is sent when Local LLM is not running or AI summary is off. '
@@ -86,7 +88,7 @@ const HELP_EN='A briefing is a message at set times, sent from this computer whi
  +'Each briefing keeps its own time zone. Trading days come from TWSE\'s market schedule, which your Terminal brings when this tab opens; '
  +'for a day it does not cover, weekdays are used and the message says so. Messages off this computer carry the summary and scores, never a headline.';
 const HELP_ZH='定時摘要會在設定的時間從這台電腦送出訊息，Terminal 關閉時也一樣。選擇清單最上方的「新定時摘要」，在「用一句話描述」寫下需求，例如「每個交易日早上 8:30，給我 2330 和 2454 的情緒摘要，寄到我的電子郵件」，'
- +'再按「讀取文字」：表單會自動填好，並顯示草稿，包含讀到的內容與接下來三次送出時間。也可以自己填表單。按下「建立定時摘要」之前不會建立任何內容。'
+ +'再按「讀取文字」：表單會自動填好，並顯示草稿，包含讀到的內容與接下來三次送出時間。也可以自己填表單。LINE 與電子郵件要先在 Retis Notify 連結，「傳送到」才會列出；尚未連結時，草稿會說明哪一個沒有連結。按下「建立定時摘要」之前不會建立任何內容。'
  +'定時摘要的「修改」會在它的詳細資料中開啟同一份表單，按「儲存變更」保存修改。'
  +'每到時間，它會讀取本機分析師在期間內為這些股票保存的分數；它不會啟動評分，也不花點數。Local LLM 只依分數撰寫簡短摘要；Local LLM 未執行或關閉 AI 摘要時，改送分數清單。'
  +'電腦休眠後，最近一次若未超過 12 小時會遲送，更早的列為未送出。每個定時摘要保留自己的時區。交易日來自證交所的開休市日期，由你的 Terminal 在開啟此分頁時取得；'
@@ -94,7 +96,7 @@ const HELP_ZH='定時摘要會在設定的時間從這台電腦送出訊息，Te
 
 function mount(api){
  // before: what the tab held when the page was drawn again in another language (its `dispose`).
- const {box,bridge,context,kit,t,f,el,btn,zh,snapshot,note,noteError,clear,clearOnRow,refusal,errorText,wording,serial,call,live,say,placeName,sendToOf,sendToGroup,sentFields,
+ const {box,bridge,context,kit,t,f,el,btn,zh,snapshot,note,noteError,clear,clearOnRow,refusal,errorText,wording,serial,call,live,say,placeName,sendToOf,sendToGroup,sentFields,notifiedText,
   formValues,setValues,values,press,controls,pair,bound,choice,sendItems,offComputer,NEW,linked,before,keptOf}=api;
  const language=context.locale||'en',sep=zh?'、':', ';
  // draft: what Read my words (or an AI app) understood, shown in New briefing's detail. editing: the briefing whose detail
@@ -113,8 +115,18 @@ function mount(api){
   let day='';try{day=new Intl.DateTimeFormat(zh?'zh-TW':'en',{weekday:'short',timeZone:zone}).format(Date.parse(value))+' ';}catch{}
   return day+when(value,zone);
  }
- // The next runs on days the kept schedule doesn't cover, as a field under them: they count as weekdays.
- const guessedField=(runs,zone)=>runs?.length?{label:t('Trading days'),value:f(t('The market\'s schedule doesn\'t cover {0}, so these count as weekdays and may be days off.'),runs.map(x=>runTime(x,zone)).join(sep)),wide:true}:null;
+ const day=value=>value?kit.timeText(value,{...options,kind:'date'}):'';
+ // The next runs on days the kept schedule doesn't cover, as a field under them: they count as weekdays. It says which
+ // days the schedule does cover: late in the year a market's schedule names only the next year, so it starts after them,
+ // and its end alone reads as if they were known (#1167, #1102).
+ function guessedField(runs,zone){
+  if(!runs?.length)return null;
+  const kept=listing?.calendars?.[MARKET]||{},days=runs.map(x=>runTime(x,zone)).join(sep);
+  const value=kept.covered_from&&kept.covered_until
+   ?f(t('The market\'s schedule covers only {1} to {2}, not {0}, so these count as weekdays and may be days off.'),days,day(kept.covered_from),day(kept.covered_until))
+   :f(t('The market\'s schedule doesn\'t cover {0}, so these count as weekdays and may be days off.'),days);
+  return {label:t('Trading days'),value,wide:true};
+ }
  function daysText(w){
   if(w.days==='days_of_week')return WEEK.filter(d=>(w.weekdays||[]).includes(d)).map(d=>t(WEEK_EN[d])).join(sep);
   if(w.days==='dates')return (w.dates||[]).join(sep);
@@ -392,14 +404,18 @@ function mount(api){
   if(made.when.days==='trading_days')calendar().catch(()=>{});
  },'Saving… {0} s');
  const cancelEditing=b=>serial(async()=>{await endEditing();list.update(rowsOf(),{detail:true});list.redraw();note(w=>w.f(w.t('Changes to {0} were not saved.'),w.briefingName(b)));});
+ // Its seconds count from the press, where the run will show (#1169: nothing showed for 15 s until Local Alerts had
+ // taken the run).
  function runNow(b){
   if(pending?.id===b.id)return;  // it is being written already
+  if(pending){pending.line.stop();clearTimeout(pending.timer);}
+  writing.replaceChildren();writing.hidden=false;
+  const line=kit.waitingLine(writing,t('Writing the briefing… {0} s'),context.locale),mine=()=>pending?.line===line;
+  pending={id:b.id,last:b.last?.run||0,at:Date.now(),timer:null,line};
   serial(async()=>{
-   await call('alerts_briefing_run',{id:b.id});
-   if(pending){pending.line.stop();clearTimeout(pending.timer);}
-   writing.replaceChildren();writing.hidden=false;
-   pending={id:b.id,last:b.last?.run||0,at:Date.now(),timer:null,line:kit.waitingLine(writing,t('Writing the briefing… {0} s'),context.locale)};
-   pending.timer=setTimeout(()=>reload(),1200);
+   try{await call('alerts_briefing_run',{id:b.id});}
+   catch(error){if(mine()){line.stop();clearTimeout(pending.timer);pending=null;writing.hidden=true;}throw error;}
+   if(mine()){clearTimeout(pending.timer);pending.timer=setTimeout(()=>reload(),1200);}
   },null);
  }
 
@@ -447,7 +463,7 @@ function mount(api){
     {label:t('Written by'),value:t(what.ai===false?'A plain list of the scores':listing?.llm?'Local LLM, from the scores':'A plain list for now: Local LLM is not running')},
     what.min_confidence!=null?{label:t('Min confidence'),value:String(what.min_confidence)}:null,
     {label:t('Language'),value:t(/^zh/i.test(b.language||'')?'Traditional Chinese':'English')}]},sendToGroup(b,{full:'Summary and scores',short:'Summary and scores',none:'Content-free'})];
-  if(w.days==='trading_days')groups.push({label:t('Trading days'),fields:kept.fetched_at?[{label:t('Source'),value:kept.source},{label:t('Known until'),value:kept.covered_until,kind:'date'},
+  if(w.days==='trading_days')groups.push({label:t('Trading days'),fields:kept.fetched_at?[{label:t('Source'),value:kept.source},{label:t('Known from'),value:kept.covered_from,kind:'date'},{label:t('Known until'),value:kept.covered_until,kind:'date'},
     {label:t('Fetched'),value:kept.fetched_at,kind:'datetime'},{label:t('Days off ahead'),value:(kept.days_off||[]).slice(0,8),wide:true}]
    :[{label:t('Trading days'),value:t('Not known yet: it runs on weekdays, and its message says so.')}]});
   const cached=runs.get(b.id),had=cached?.rows||(b.last?[b.last]:[]),last=had[0];
@@ -456,17 +472,16 @@ function mount(api){
    const why=last.detail?.llm;
    groups.unshift({label:t('Last run'),fields:[{label:t('State'),value:t(RUN_STATE[last.state]||'Not sent')},{label:t('Due'),value:when(last.due,w.zone)},
     last.state==='missed'?null:{label:t('Sent'),value:when(last.ran,w.zone)},{label:t('Message'),value:runText(last),wide:true},
-    last.detail?.scores?.length?{label:t('Scores'),value:scoresOf(last),wide:true}:null,last.detail?.model?{label:t('Model'),value:last.detail.model}:null,
+    last.detail?.scores?.length?{label:t('Scores: average (opinions)'),value:scoresOf(last),wide:true}:null,last.detail?.model?{label:t('Model'),value:last.detail.model}:null,
     why?{label:t('Why a plain list'),value:t(why==='no-llm'?'Local LLM was not running':why==='slow'?'Local LLM took too long':'Local LLM gave no summary')}:null,
-    last.state==='missed'?null:{label:t('Notification'),value:t({shown:'Shown','no-manager':'Not shown: Retis MAS Manager is not running',
-     'no-answer':'Retis MAS Manager didn\'t answer in time. The notification may have been shown.',
-     'not-sent':'Not sent: Retis MAS Manager didn\'t answer.',pending:'Waiting'}[last.delivered]||'Not shown')},
+    last.state==='missed'?null:{label:t('Notification'),value:notifiedText(last.delivered,last.sent)},
     ...(last.state==='missed'?[]:sentFields(last))]});
   }else groups.push({label:t('Last run'),fields:[{label:t('State'),value:t('No runs yet.')}]});
   // Each earlier run as a labelled field, its time and state over what it said (not a list of items to choose from).
   if(had.length>1)groups.push({label:t('Earlier runs'),fields:had.slice(1).map(r=>({label:when(r.due,w.zone)+' · '+t(RUN_STATE[r.state]||'Not sent'),value:runText(r),wide:true}))});
   const facts=el('div');facts.innerHTML=kit.fieldsMarkup(groups,{...options,timezone:context.timezone});
-  pane.append(head,...(b.said?[el('p','al-said',(zh?'「':'“')+b.said+(zh?'」':'”'))]:[]),actions,facts);
+  // The words it was made from, said as such: its times or days may have changed since (#1169).
+  pane.append(head,...(b.said?[el('p','al-said',f(t('Made from: {0}'),(zh?'「':'“')+b.said+(zh?'」':'”')))]:[]),actions,facts);
   if(b.last&&cached?.key!==b.last.run&&!snapshot){if(!cached)runsLine=kit.waitingLine(pane,t('Loading runs… {0} s'),context.locale);loadRuns(b);}
   else if(cached?.error)pane.append(el('p','al-error',errorText(cached.error)));
  }
@@ -519,11 +534,11 @@ function mount(api){
  if(listing)tellChips(listing);
  if(before?.calendarTold){calendarSaid=before.calendarSaid;if(calendarSaid)calendarError=calendarSaid(wording);
   calendarLine.textContent=t('Trading days')+(zh?'：':': ')+say(calendarError);calendarLine.hidden=false;}
- return {chips:[analystChip,llmChip],panes:list.panes,loaded:()=>loaded,busy:()=>!!pending,reload,redraw:redrawSoon,drawForm:formSoon,
+ return {chips:[analystChip,llmChip],panes:list.panes,loaded:()=>loaded,busy:()=>!!pending,editing:()=>!!editing,reload,redraw:redrawSoon,drawForm:formSoon,
   opened:()=>reload(!loaded).then(()=>calendar()),refresh:async()=>{await reload();await calendar(usesTradingDays());},
   describe:async()=>{if(!snapshot)await reload();const kept=listing?.calendars?.[MARKET]||{},v=values();
    return {briefings:rows().map(summary),local_analyst:listing?.analyst?'running':'not running',local_llm:listing?.llm?'running':'not running',time_zone:listing?.zone||'',
-    trading_days:kept.fetched_at?{source:kept.source,known_until:kept.covered_until}:{known_until:null},briefing_limits:limits(),
+    trading_days:kept.fetched_at?{source:kept.source,known_from:kept.covered_from,known_until:kept.covered_until}:{known_from:null,known_until:null},briefing_limits:limits(),
     // The briefing form's values (New briefing, or the briefing being changed), as the page values hold them.
     briefing_form:{text:v.briefing_text||'',stocks:v.briefing_symbols||'',times:v.briefing_times||'',days:v.briefing_days||'',weekdays:v.briefing_weekdays||[],
      dates:v.briefing_dates||'',until:v.briefing_until||null,zone:v.briefing_zone||listing?.zone||'',hours:v.briefing_hours??null,ai_summary:v.briefing_ai!==false,

@@ -12,9 +12,9 @@ Choose **More info** → **Run anyway**. Only the first time.
 
 Check your spam folder. If it still hasn't arrived after a few minutes, choose **Send the confirmation email again** on Retis Terminal's sign-in screen.
 
-## I closed the browser tab
+## I closed the Retis Terminal window
 
-Choose **Open** from the Retis Terminal icon in the menu bar (Mac) or system tray (Windows).
+Choose **Open** from the Retis Terminal icon in the menu bar (Mac) or system tray (Windows); on a Mac the Dock icon opens it too. If you use it in a browser (**Open in Browser**), the same menu opens it again after you close the tab.
 
 ## A tab says "This Terminal has stopped."
 

@@ -1,7 +1,7 @@
 {
   "entry": "scripts/run_local_openstreetmap.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "094a9046231385d8d7265a9997adabb7bc9f08c39e232c285a1efcbd289627dd",
+    "THIRD_PARTY_NOTICES.txt": "7cae3fc9a42ca3dc8f6828d254b32b0d5de3aced2929ca4d7814437c594836b2",
     "attas/data_agent_network/__init__.py": "fc30bdb4ab7e06929ad5bc6dcdc6f9d3106f2fb0a56edcf889f6a0d26b491d30",
     "attas/data_agent_network/catalogs/openstreetmap/manifest.json": "21c620f1d343f5e3f01d1806853c52bf9dea9d678da32eb26f2855e649f0eba5",
     "attas/data_agent_network/catalogs/openstreetmap/snapshots/20261114T0000000000-e0586d221216.json": "6109f2140923d78e2e699bbac2b20517fd14cf1acc184caf41f4e71c1f5a4447",
@@ -75,6 +75,8 @@
     "prompits/core/resource_registry.py": "25e93370c1ea79a286fe57654ebce02b99fd3d2e1f28410bfd68f82e8983ab85",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
+    "requirements-macos-x86_64-source.lock": "ce7201d13b43c7764d05dfd04a07e8e8213d2202ca052289557e636628877f09",
+    "requirements-macos-x86_64.lock": "36d77f17baf46d2103fb9902b909b619cc852ffa4bf8f46808aa2b4d6fb89b99",
     "requirements.lock": "8bf2739aa7341ddb440ee7bb894ad563b6559fdbb0b4899f3d305d279055e6b8",
     "scripts/run_local_openstreetmap.py": "bf8280ab6e05beb61b4a9e3bc8247f5837593257208e088f636cd69d7862c12a",
     "start.py": "9e17d018e2eff9e4088655ccc829f923a3528e5b570e668600f55f2ce9d96d6b"
@@ -144,6 +146,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://github.com/fastapi/fastapi",
@@ -294,6 +302,7 @@
     "pages": [],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -334,7 +343,7 @@
         "version": "2026-11-18"
       }
     ],
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

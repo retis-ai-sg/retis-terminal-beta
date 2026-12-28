@@ -10,12 +10,12 @@ import copy
 import re
 import json
 import logging
-import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from .schema_security import validate_async
 from prompits.core.capabilities import canonical, digest
+from prompits.core.sqlite_connections import closing_connect
 from .composition import validate_composition, composition, content_hash, dependencies, component_parameters, reference_paths
 
 
@@ -143,7 +143,8 @@ class ResolutionStore:
                 db.execute('ALTER TABLE composition_snapshots ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0')
         self.path.chmod(0o600)
 
-    def connect(self): return sqlite3.connect(self.path, timeout=15)
+    # Closed when its `with` block ends, not when the garbage collector gets to it (prompits/core/sqlite_connections.py).
+    def connect(self): return closing_connect(self.path, timeout=15)
 
     def forget_owner(self, owner):
         """Remove every kept result and cached answer of one account; the number of rows removed."""
@@ -182,7 +183,8 @@ class ResolutionStore:
 
 
 def reference_contract(ref):
-    return digest({k:v for k,v in ref.items() if k not in {'refresh','maxAgeSeconds','timeoutSeconds','onFailure','required'}})
+    # How it runs, and the name it shows people (`title`), are not what it asks: changing them keeps its earlier answer.
+    return digest({k:v for k,v in ref.items() if k not in {'refresh','maxAgeSeconds','timeoutSeconds','onFailure','required','title'}})
 
 
 def bound_request(ref, parameters, results):

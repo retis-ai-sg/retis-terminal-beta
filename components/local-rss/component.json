@@ -1,7 +1,7 @@
 {
   "entry": "scripts/run_local_rss.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "dd58cebdee384b3346d96ac3cc4b2659b993c856598015c270f9f0d6ca20a93d",
+    "THIRD_PARTY_NOTICES.txt": "b56c022e009d9b16ff6e22c0be7cf156db31713b8c61ef1b7a7a795b7ad7a289",
     "attas/data_agent_network/__init__.py": "fc30bdb4ab7e06929ad5bc6dcdc6f9d3106f2fb0a56edcf889f6a0d26b491d30",
     "attas/data_agent_network/catalogs/rss/manifest.json": "93fcb3df892608a78e8f876490102cb28c723228cbfb18d56ec91bcf7d0cc928",
     "attas/data_agent_network/catalogs/rss/models.json": "7982951bf259164ab9d45ea5e8134cdca8d3a1cb5221ba3dbb02a0a032b90fe7",
@@ -13,21 +13,21 @@
     "attas/data_agent_network/rss/feeds.py": "2e2da98243e9be810971c185622d97afccc0cfd842635b49e9bfb178104b8fdb",
     "attas/data_agent_network/rss/groups.py": "0f0289d8c10297d786b60b12fc573b81dc281a290e71d308f0e45ef3a56d5cfb",
     "attas/data_agent_network/rss/library.py": "b1587f36c72ecebbc5762059b5b1c6ff6b2f1c43daec5dcdaf0c208ac2f3ff26",
-    "attas/data_agent_network/rss/local.py": "e033929952dae4aacc1efdb5aa0e22b4b905a6b5aaaaf24eb6b917f666c7b949",
+    "attas/data_agent_network/rss/local.py": "d73d43e219da1c369f880c3649896a4b51b6ce54f8ee7bc7211929dd92605ce8",
     "attas/data_agent_network/rss/local_source.py": "146fd36dc222e6ca90fc53697c89f9c8b74398a4f792ae2f4d82e43b6184cc8c",
     "attas/data_agent_network/rss/mcp_tools.py": "1b2503b2f8adb8b09691d4ba48917db2aa9099893b74bfaf4e878a61c8baca93",
-    "attas/data_agent_network/rss/monitor.py": "a5a948777937895cbf3c17a20d0aec9d822a54ca1a0d49ed4f419a7424d18127",
-    "attas/data_agent_network/rss/monitor_release.py": "74215c66be5f398694f226eb43b33eaf167e576bc1182d5e43c3ad63bf0a9fe7",
-    "attas/data_agent_network/rss/news.py": "f6ffe28285af5c9db06274198d9c59bcc37ead21fab4b333ed69cd8a9692b781",
+    "attas/data_agent_network/rss/monitor.py": "e80d57ee7c5c1954c39613b47f7c243e2ff952d13575f15fb26683f465565b91",
+    "attas/data_agent_network/rss/monitor_release.py": "8d939199a742bc70ccbdb43004df41c39b3f38d44c6e2d481283d910a9918275",
+    "attas/data_agent_network/rss/news.py": "540cff44e4444290fd476d95147dd8a33d88c2a94c4f82ca3752f44395babee7",
     "attas/data_agent_network/rss/previews/news-monitor.webp": "2ffbc57ad5cc3a2ac28252d3dfa7f69d1dd7aa7e384786be0dacbfc2882f7f38",
     "attas/data_agent_network/rss/release.py": "0a09f903fc0831c17883c83fc5a1265336060027a19e5b9603ae2d6ff65c8768",
     "attas/data_agent_network/rss/story.py": "ded3f515435c892492d20a3c3b2a3a33b3de530f2c8a8dcfcd5b1d540cf797b9",
     "attas/data_agent_network/rss/subscriptions.py": "defb8928d00a54df6752db686ae59194545423d5103d014aceb65b92533ac686",
     "attas/data_agent_network/rss/view/monitor.css": "908c15aec9a447b710e7823ee5c2aca53135f5caf178374f88de0c87584bc7d2",
-    "attas/data_agent_network/rss/view/monitor.js": "12bb2f9d2654bf3a548c23e4abee945babaa88add354b155655b28d5f60f724a",
+    "attas/data_agent_network/rss/view/monitor.js": "d80fbf5af6538dcbb827fef824de26495aca4d96bd1619c30ccae248b14abc8d",
     "attas/data_agent_network/rss/view/opml.js": "8c8b50fff1a1b7b97c6cc96adc93919b67cdc5c6d67670198258e8459929557c",
     "attas/data_agent_network/rss/view/reader.css": "cd98b8f22ff75537d3a949544051a806b9df17410adbd2bd819b47964f747b4a",
-    "attas/data_agent_network/rss/view/reader.js": "4b5e55cbebd4373a51a12eec4391823b6185d77cc36f30aaf338b7c15cd477d9",
+    "attas/data_agent_network/rss/view/reader.js": "10c6a385d2219f05e8d000ca51f35cc71f7ed618baa8ae29af2d5e9dcb98b62d",
     "attas/data_agent_network/rss/view/viewer.css": "0f759c6046f65d34f5c90e4d95f79ca3b2a06fff0f1959701a66b9d2d492f0c8",
     "attas/data_agent_network/rss/view/viewer.js": "c9492f694676cd04a6c7040f28db478b463e974ae3016c0eed1342202bf8922d",
     "attas/data_agent_network/scaffold/__init__.py": "3fe346367d5927b37a97515dd864c1d4ef4ccb46aa6929b0aa68e7d5b5d0cd94",
@@ -38,7 +38,7 @@
     "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
     "phemacast/agent_view/__init__.py": "d0c47edc60c40b030ba4e18f23f2f3425a47036c2da1dacd57c7d6b165e29dde",
     "phemacast/agent_view/ai_consent.py": "79de8ba16075ca4c915f116c1a782ff3d99bf938f68a6d3c7d12c97b9c2888dd",
-    "phemacast/agent_view/broker.py": "a220a7d8b749be70876e3219a7c161f476f4bfb4a19ca8e502f8ad4f8b0446c9",
+    "phemacast/agent_view/broker.py": "970f800e8ddc23685e3d1868f938fa482f0281bcb1ce89c417ac284485adad40",
     "phemacast/agent_view/contracts.py": "0862c22e8f592a888d9a84515e6b1d96fe08b24953ed6707955f4afe30ca9161",
     "phemacast/agent_view/kit/ai-consent.mjs": "1cf1895b0d52f7851636670b011e5c897b5bb9e1c5691d3aaa4312c565c76197",
     "phemacast/agent_view/kit/list-detail.css": "787f7e1041dc5beed8057db69c893dda7090e894be4be407e25a8e1fa46fbf26",
@@ -51,7 +51,7 @@
     "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
     "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
     "phemacast/core/ai_consent.py": "1b6955a1c4871928385b69a3eb5b7685bdf7ac95a7aa6d965ddd0e51e25d59e5",
-    "phemacast/core/composition.py": "45bea885911947fcbc6419d6079c14adf8b73973daa056023ce3720c6e0f3a57",
+    "phemacast/core/composition.py": "f25495bd39a8a6a287d116cd27aeee7c520974e4b9f4704e9aa3473647144dc7",
     "phemacast/core/composition_contracts.py": "db8d6b34490c1417f0c4ff9ff8b0e15aad389c05f7ce716f726987bcd6c84f44",
     "phemacast/core/composition_media.py": "4f291cc64cfd97a61a8ec3995d4d8bd2d50b37259106d37406e144581847d579",
     "phemacast/core/composition_permissions.py": "33c925d7e62485cbc6dfe61ed1823a3c388f3076d70421070f8ed34d6365d684",
@@ -64,7 +64,7 @@
     "phemacast/core/llm_content.py": "130e7b11f2d1d3348189f9da964ce43cc50cd16535b661d924e4a326d2cb4531",
     "phemacast/core/model_plans.py": "127953f38bfa93a16f68817d2a37eaebb1548f133d9be68e2f896addea2ada30",
     "phemacast/core/phema.py": "c828f156426cc76ab82fba8c6059128be08a0fcda732c6ff64b234cf7ab0bf82",
-    "phemacast/core/phema_picture.py": "8a0d280147f53a463ef938eeaa96f4b4b6d4cb041e5a7b58f04f8f41dcae955b",
+    "phemacast/core/phema_picture.py": "bc0bf146694b05515fcbc8afed70c7ae430bec810ebd38009ae5f02ff96559b4",
     "phemacast/core/ports.py": "802ebbcc222445af518f79c868b7e0ab9133290ba707b0d93e0f7a5f2e6bffdc",
     "phemacast/core/pulse_observability.py": "e277d3b53987c66bfbab701a151f4202d40604d3e953111ffcb40101d3b2be92",
     "phemacast/core/pulse_runtime.py": "fe291b40b8789889720ea09b7a9cfef7560eb944dc1baa45a93f912e988ad609",
@@ -137,10 +137,13 @@
     "prompits/core/pulse_schemas.py": "d7c1084b6ff0fb3788aaa6383d7904c718fb89173cbc45850f1c699c0f54293f",
     "prompits/core/resource_registry.py": "25e93370c1ea79a286fe57654ebce02b99fd3d2e1f28410bfd68f82e8983ab85",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
+    "prompits/core/sqlite_connections.py": "adb388191ae91e8d5b5a33e5fe49b8cac70bb5394908c525bd902482f86aa5ac",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
     "prompits/mcp/__init__.py": "36eb36e96806a755d1e39433f6269a967bdb30f9c1f674852568d610cfb95131",
     "prompits/mcp/client.py": "3ed5ee3e0e49a5e0aed538fa3b10f7d8198019612bcbe5083d0b17dbc7f6bb72",
     "prompits/mcp/server.py": "0a700b55e8b2b4297e34d3b98bb343a6dfcd89faaf86dc309c3e5440093655ed",
+    "requirements-macos-x86_64-source.lock": "90e7d05393133bf4d7f8f2ca003f74c141b466573da39bd87f841f8b7cbc44ed",
+    "requirements-macos-x86_64.lock": "c401b988bedc944ddbd371ec248e0aae4f2a3a5860f09d354de3a85a90dcc5eb",
     "requirements.lock": "53d9dd95d20c2fc9529d6f51b9d0610942b379adda871b7eaaad9872621c7109",
     "scripts/run_local_rss.py": "1ff2f4ff04a47a57d70f6862e854acc73329719528038ae55be564a1a103910f",
     "start.py": "c52123fd574c984aeeef2a8a009f473be0b1d3b07d819d43c8cc2ecae618e8f2"
@@ -210,6 +213,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://github.com/fastapi/fastapi",
@@ -423,6 +432,7 @@
     ],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -449,7 +459,7 @@
       "health_path": "/health",
       "port": 28521
     },
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

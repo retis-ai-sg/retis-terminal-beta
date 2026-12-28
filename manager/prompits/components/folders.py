@@ -25,12 +25,29 @@ MAX_BRANCHES = 200
 GIT_SECONDS = 5
 
 
+# Under WSL (Windows Subsystem for Linux) Windows' drives are mounted here, one folder for each letter (#915).
+WSL_MOUNTS = Path('/mnt')
+
+
 class FolderError(ValueError):
     """The folder can't be shown: not a folder, gone, or not readable."""
 
 
+def wsl() -> bool:
+    """Whether this Linux runs under WSL, where the owner's files are mostly on Windows' drives."""
+    if not sys.platform.startswith('linux'):
+        return False
+    if os.environ.get('WSL_DISTRO_NAME') or os.path.exists('/proc/sys/fs/binfmt_misc/WSLInterop'):
+        return True
+    try:
+        return 'microsoft' in os.uname().release.lower()
+    except AttributeError:
+        return False
+
+
 def places(home: Path | None = None) -> list[dict[str, str]]:
-    """Where a browser starts: home, then the drives (mounted volumes on macOS, drive letters on Windows)."""
+    """Where a browser starts: home, then the drives (mounted volumes on macOS, drive letters on Windows, and under WSL
+    Windows' drives as /mnt/<letter> before the root)."""
     home = Path(home or Path.home())
     rows = [{'name': home.name or str(home), 'path': str(home), 'kind': 'home'}]
     if sys.platform == 'darwin':
@@ -48,6 +65,14 @@ def places(home: Path | None = None) -> list[dict[str, str]]:
             if root.exists():
                 rows.append({'name': letter + ':', 'path': str(root), 'kind': 'drive'})
     else:
+        if wsl():
+            for letter in string.ascii_lowercase:
+                root = WSL_MOUNTS / letter
+                try:
+                    if root.is_dir():
+                        rows.append({'name': letter.upper() + ':', 'path': str(root), 'kind': 'drive'})
+                except OSError:
+                    pass
         rows.append({'name': '/', 'path': '/', 'kind': 'drive'})
     return rows
 

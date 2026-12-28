@@ -810,12 +810,14 @@
   },
   "treasury_fiscal_data": {
     "contract_version": "source-symbology/1",
-    "status": "not_applicable",
+    "status": "supported",
     "input_types": [],
-    "output_types": [],
-    "notes": "Uses source-specific series, dataset, entity or spatial parameters; no instrument symbology is declared.",
+    "output_types": [
+      "CUSIP"
+    ],
+    "notes": "Auction results name each security by its CUSIP; no route takes an instrument parameter (a filter on cusip keeps one security's rows).",
     "evidence": [
-      "attas/data_agent_network/catalogs/treasury_fiscal_data/manifest.json"
+      "https://fiscaldata.treasury.gov/datasets/treasury-securities-auctions-data/"
     ]
   },
   "twelve_data": {

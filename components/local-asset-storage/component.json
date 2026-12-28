@@ -1,10 +1,10 @@
 {
   "entry": "scripts/run_local_asset_storage.py",
   "files": {
-    "THIRD_PARTY_NOTICES.txt": "e69d34af7e53a39f4a348a24ef96e6b362e901cd7598201c9828549ad6b04a1a",
+    "THIRD_PARTY_NOTICES.txt": "e1b1801b8bf2070104ff7f135640b44e0e664730b025590ffdf6bb4bcd30dee2",
     "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
     "phemacast/agent_view/__init__.py": "d0c47edc60c40b030ba4e18f23f2f3425a47036c2da1dacd57c7d6b165e29dde",
-    "phemacast/agent_view/broker.py": "a220a7d8b749be70876e3219a7c161f476f4bfb4a19ca8e502f8ad4f8b0446c9",
+    "phemacast/agent_view/broker.py": "970f800e8ddc23685e3d1868f938fa482f0281bcb1ce89c417ac284485adad40",
     "phemacast/agent_view/contracts.py": "0862c22e8f592a888d9a84515e6b1d96fe08b24953ed6707955f4afe30ca9161",
     "phemacast/agent_view/kit/list-detail.css": "787f7e1041dc5beed8057db69c893dda7090e894be4be407e25a8e1fa46fbf26",
     "phemacast/agent_view/kit/list-detail.mjs": "ddacfaf33d047df68c45b6612d7aa1fd07231b8727812188ca692b3d4ac22ab2",
@@ -18,9 +18,9 @@
     "phemacast/asset_storage/previews/asset-storage.webp": "6ab74135838197685279bebd0e32ec9039b11d89d0b414cc466b905d9eb53edd",
     "phemacast/asset_storage/release.py": "f831dfbaee7de10712f21f7827cece239673374e53e8cc4cbfe9d69dc9eb1cd1",
     "phemacast/asset_storage/view/asset-storage.css": "8536ccfc16c77b0f6c7670c1041e2472afbd870cf91eaf7281e5204c0d4149c0",
-    "phemacast/asset_storage/view/asset-storage.js": "8faa4eb59b63503c75c24ef6853563c78ed764aebd72513c9e13b502acd3f49e",
+    "phemacast/asset_storage/view/asset-storage.js": "b63bd5a20d687a67dcf6036412c8af1bb3f071b9cbb29daac263d728a80db574",
     "phemacast/configs/asset_storage.pulser": "5861e7c501bf497648e3af0c9e9c5700fa040beb4f9f6aa8dc92e640ea44675f",
-    "phemacast/core/composition.py": "45bea885911947fcbc6419d6079c14adf8b73973daa056023ce3720c6e0f3a57",
+    "phemacast/core/composition.py": "f25495bd39a8a6a287d116cd27aeee7c520974e4b9f4704e9aa3473647144dc7",
     "phemacast/core/composition_contracts.py": "db8d6b34490c1417f0c4ff9ff8b0e15aad389c05f7ce716f726987bcd6c84f44",
     "phemacast/core/composition_media.py": "4f291cc64cfd97a61a8ec3995d4d8bd2d50b37259106d37406e144581847d579",
     "phemacast/core/composition_permissions.py": "33c925d7e62485cbc6dfe61ed1823a3c388f3076d70421070f8ed34d6365d684",
@@ -28,7 +28,7 @@
     "phemacast/core/display_format.py": "df986cc0c9656415215877e5a9ac5fee9441c30cb61b346881973534f2352480",
     "phemacast/core/layout.py": "8ccfbdf6b9529ff24c506ff6ca9431ca122003813b73a1e40938b5a7f0db9f7f",
     "phemacast/core/phema.py": "c828f156426cc76ab82fba8c6059128be08a0fcda732c6ff64b234cf7ab0bf82",
-    "phemacast/core/phema_picture.py": "8a0d280147f53a463ef938eeaa96f4b4b6d4cb041e5a7b58f04f8f41dcae955b",
+    "phemacast/core/phema_picture.py": "bc0bf146694b05515fcbc8afed70c7ae430bec810ebd38009ae5f02ff96559b4",
     "phemacast/core/pulse_observability.py": "e277d3b53987c66bfbab701a151f4202d40604d3e953111ffcb40101d3b2be92",
     "phemacast/core/pulse_runtime.py": "fe291b40b8789889720ea09b7a9cfef7560eb944dc1baa45a93f912e988ad609",
     "phemacast/core/schema_security.py": "7cbe1c591de71cf8fe0ea994eb3202386c6a277ce3882d52fb30341ceefebb97",
@@ -82,11 +82,14 @@
     "prompits/core/practice.py": "f2c78c398a502b17c5618cbc65768ce7814083a0dd0be1d0843e1ccf551fc9c7",
     "prompits/core/resource_registry.py": "25e93370c1ea79a286fe57654ebce02b99fd3d2e1f28410bfd68f82e8983ab85",
     "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
+    "prompits/core/sqlite_connections.py": "adb388191ae91e8d5b5a33e5fe49b8cac70bb5394908c525bd902482f86aa5ac",
     "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
     "prompits/pools/__init__.py": "1e4f008ce53154c0a02fc2d5221f67a8567b327a703eca4b15789f9ee8cdd79d",
     "prompits/pools/filesystem.py": "ec960c9fbb53038ab197b966df7cc288f6980abdf40ff2fe8062db46347633c0",
     "prompits/pools/sql_collections.py": "53c9f1f0989e4d2869929b4dbfa79c720bb15c874dfc22422df716a93bc6c0ba",
     "prompits/pools/sqlite.py": "b874799b80c945f81cdcce5f0ba680349ede1584ccd8fd014b910ff872a5d96f",
+    "requirements-macos-x86_64-source.lock": "47814692d6886cac1f609895b01228f4f23383b2cb0d9c6fd646577a3c8a03d0",
+    "requirements-macos-x86_64.lock": "9b89d40d5d43fe583754784ab89ef1149c645a2adac13b1a76857af8e1336727",
     "requirements.lock": "29d9aa0a65c70905bf200eb30d6c0f84ae3174aa340765c144b8daaf3f7a8931",
     "scripts/run_local_asset_storage.py": "99079fb68e5a81abe100f40ae2efaf69f18d573d026faaf820c31fa310cdc18f",
     "start.py": "41ee36fce67d2bd2bb628df080284777874dd49364cb7615b87ca2e0846ecf63"
@@ -156,6 +159,12 @@
         "license": "Apache-2.0 OR BSD-3-Clause",
         "name": "cryptography",
         "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
       },
       {
         "homepage": "https://github.com/fastapi/fastapi",
@@ -308,6 +317,7 @@
     ],
     "platforms": [
       "macos-arm64",
+      "macos-x86_64",
       "windows-x86_64",
       "linux-x86_64",
       "linux-arm64"
@@ -380,7 +390,7 @@
         "type": "number"
       }
     ],
-    "version": "0.3.0-beta"
+    "version": "0.3.1-beta"
   },
-  "version": "0.3.0-beta"
+  "version": "0.3.1-beta"
 }

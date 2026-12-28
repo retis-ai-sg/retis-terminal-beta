@@ -11,6 +11,7 @@ import hashlib
 import os
 import time
 import json
+import logging
 import re
 import secrets
 
@@ -52,6 +53,8 @@ SEARCH_TTL = 15   # seconds a directory search's answer is kept for its viewer
 FORCED_TTL = 10   # a forced read takes an answer at most this old
 SEARCH_CACHE = 256
 SEARCH_LIMIT = 50  # Plaza answers at most 50 agents a search, and looks up at most 50 ids at once
+SEARCH_FAILED_EVERY = 60  # a failed Plaza search is written to terminal.log at most once a minute
+LOG = logging.getLogger(__name__)
 PLAZA_ONLY = ('owner', 'address', 'role', 'practice', 'party')  # what only Plaza's records say, never a local program's
 # An agent id as Plaza holds one (prompits.core.directory_search): any other id names no agent on Plaza.
 AGENT_ID = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9._:@-]{0,126}[A-Za-z0-9])?$')
@@ -198,6 +201,13 @@ def catalog_listing(agents, *, only=None, summary=False, keep=None):
                             'templates': record.get('templates', [])})
             pulses.append(row)
     return publishers, pulses
+
+
+def search_failure(error):
+    """What failed, for terminal.log: Plaza's HTTP status, else the error's kind (such as a timeout); never the address,
+    an id or a token, which the error's own text may carry."""
+    response = error.response if isinstance(error, httpx.HTTPStatusError) else None
+    return f'HTTP {response.status_code}' if response is not None else type(error).__name__
 
 
 def local_match(entry, narrowing):
@@ -388,7 +398,9 @@ class Network:
                               if plaza_ids is not None else [None]):
                     asked = {**narrowing, **({'id': chunk} if chunk is not None else {})}
                     listed.extend(await self.looked_up(token, force, view, key, keys, also, asked))
-            except httpx.HTTPError:
+            except httpx.HTTPError as error:
+                # Release 0.3.1 (H11): the failure was dropped with no trace, and a view said its agent wasn't there.
+                self.note_search_failure(error, view, key)
                 # Plaza is down or the site gateway refused the search: this computer's own resources still work.
                 if not (partial and local and self.local_clients and self.local_clients.discovery.resources()):
                     raise
@@ -396,6 +408,17 @@ class Network:
         if local and self.local_clients:
             listed.extend(entry for entry in await self.local_entries(token) if local_match(entry, narrowing))
         return listed
+
+    search_failed_at = None
+
+    def note_search_failure(self, error, view, key):
+        """One line in terminal.log, at most once a minute, when a Plaza directory search fails: what failed and the view
+        it searched, with no ids, tokens or addresses."""
+        now = time.monotonic()
+        if self.search_failed_at is not None and now - self.search_failed_at < SEARCH_FAILED_EVERY:
+            return
+        self.search_failed_at = now
+        LOG.warning('Plaza directory search failed: %s (view %s%s).', search_failure(error), view, f', {key}' if key else '')
 
     async def looked_up(self, token, force, view, key, keys, also, narrowing):
         """One search, then the other views and meta sections of exactly the agents it found, by their ids."""

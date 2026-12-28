@@ -23,6 +23,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -33,39 +34,45 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace Retis
 {
-    /// The words of the windows, the questions and the page's dialogs, in the tray's language (Words.T).
+    /// The words of the windows, the questions and the page's dialogs, in the tray's language (Words.T): read each time,
+    /// so they follow the Terminal's language when it changes (A3).
     static class WindowWords
     {
-        public static readonly string Ok = Words.T("確定", "确定", "OK");
-        public static readonly string Cancel = Words.T("取消", "取消", "Cancel");
-        public static readonly string Save = Words.T("儲存", "保存", "Save");
-        public static readonly string DontSave = Words.T("不儲存", "不保存", "Don't Save");
-        public static readonly string TryAgain = Words.T("再試一次", "再试一次", "Try Again");
-        public static readonly string Show = Words.T("顯示", "显示", "Show");
-        public static readonly string Close = Words.T("關閉", "关闭", "Close");
-        public static readonly string SaveBeforeClosing = Words.T("關閉前要儲存變更嗎？", "关闭前要保存更改吗？", "Save changes before closing?");
-        public static readonly string SaveBeforeQuitting = Words.T("結束前要儲存變更嗎？", "退出前要保存更改吗？", "Save changes before quitting?");
-        public static readonly string NotSavedTitle = Words.T("有些變更無法儲存", "有些更改无法保存", "Some changes couldn't be saved");
-        public static readonly string OpenToSave = Words.T("請開啟它再儲存", "请打开它再保存", "open it to save");
-        public static readonly string Workspace = Words.T("工作區", "工作区", "Workspace");
-        public static readonly string StillSaving = Words.T("仍在儲存", "仍在保存", "still saving");
-        public static readonly string NotApplied = Words.T("變更尚未套用", "更改尚未应用", "changes not applied");
-        public static readonly string Dialog = Words.T("對話框", "对话框", "Dialog");
-        public static readonly string CloseThese = Words.T("要關閉這些 Phema 嗎？", "要关闭这些 Phema 吗？", "Close these Phemas?");
-        public static readonly string ClosingRemoves = Words.T("關閉會移除它保存的內容：", "关闭会移除它保存的内容：", "Closing removes what it keeps:");
-        public static readonly string GoesToRecent = Words.T("它會移到「最近關閉」，7 天內可原樣重新開啟。", "它会移到“最近关闭”，7 天内可原样重新打开。",
-                                                             "It goes to Recently closed, where you can reopen it as it was for 7 days.");
-        public static readonly string LeavePage = Words.T("要離開這個頁面嗎？您所做的變更可能不會儲存。", "要离开此页面吗？您所做的更改可能不会保存。",
-                                                          "Leave this page? Changes you made may not be saved.");
-        public static readonly string Leave = Words.T("離開", "离开", "Leave");
-        public static readonly string Stay = Words.T("留下", "留下", "Stay");
-        public static readonly string Downloaded = Words.T("已下載到「下載」資料夾：", "已下载到“下载”文件夹：", "Downloaded to Downloads: ");
-        public static readonly string NoWebView = Words.T(
+        public static string Ok { get { return Words.T("確定", "确定", "OK"); } }
+        public static string Cancel { get { return Words.T("取消", "取消", "Cancel"); } }
+        public static string Save { get { return Words.T("儲存", "保存", "Save"); } }
+        public static string DontSave { get { return Words.T("不儲存", "不保存", "Don't Save"); } }
+        public static string TryAgain { get { return Words.T("再試一次", "再试一次", "Try Again"); } }
+        public static string Show { get { return Words.T("顯示", "显示", "Show"); } }
+        public static string Close { get { return Words.T("關閉", "关闭", "Close"); } }
+        public static string SaveBeforeClosing { get { return Words.T("關閉前要儲存變更嗎？", "关闭前要保存更改吗？", "Save changes before closing?"); } }
+        public static string SaveBeforeQuitting { get { return Words.T("結束前要儲存變更嗎？", "退出前要保存更改吗？", "Save changes before quitting?"); } }
+        public static string NotSavedTitle { get { return Words.T("有些變更無法儲存", "有些更改无法保存", "Some changes couldn't be saved"); } }
+        public static string OpenToSave { get { return Words.T("請開啟它再儲存", "请打开它再保存", "open it to save"); } }
+        public static string Workspace { get { return Words.T("工作區", "工作区", "Workspace"); } }
+        public static string StillSaving { get { return Words.T("仍在儲存", "仍在保存", "still saving"); } }
+        public static string NotApplied { get { return Words.T("變更尚未套用", "更改尚未应用", "changes not applied"); } }
+        public static string Dialog { get { return Words.T("對話框", "对话框", "Dialog"); } }
+        public static string CloseThese { get { return Words.T("要關閉這些 Phema 嗎？", "要关闭这些 Phema 吗？", "Close these Phemas?"); } }
+        public static string ClosingRemoves { get { return Words.T("關閉會移除它保存的內容：", "关闭会移除它保存的内容：", "Closing removes what it keeps:"); } }
+        public static string GoesToRecent { get { return Words.T("它會移到「最近關閉」，7 天內可原樣重新開啟。", "它会移到“最近关闭”，7 天内可原样重新打开。",
+                                                             "It goes to Recently closed, where you can reopen it as it was for 7 days."); } }
+        public static string LeavePage { get { return Words.T("要離開這個頁面嗎？您所做的變更可能不會儲存。", "要离开此页面吗？您所做的更改可能不会保存。",
+                                                          "Leave this page? Changes you made may not be saved."); } }
+        public static string Leave { get { return Words.T("離開", "离开", "Leave"); } }
+        public static string Stay { get { return Words.T("留下", "留下", "Stay"); } }
+        public static string Downloaded { get { return Words.T("已下載到「下載」資料夾：", "已下载到“下载”文件夹：", "Downloaded to Downloads: "); } }
+        public static string NoWebView { get { return Words.T(
             "這台電腦缺少 Microsoft Edge WebView2 執行階段，Retis Terminal 改在瀏覽器中開啟。可從 Microsoft 網站安裝 WebView2 後再開啟。",
             "这台电脑缺少 Microsoft Edge WebView2 运行时，Retis Terminal 改在浏览器中打开。可从 Microsoft 网站安装 WebView2 后再打开。",
-            "This PC has no Microsoft Edge WebView2 Runtime, so Retis Terminal opens in the browser instead. Install WebView2 from Microsoft's site, then open it again.");
+            "This PC has no Microsoft Edge WebView2 Runtime, so Retis Terminal opens in the browser instead. Install WebView2 from Microsoft's site, then open it again."); } }
+        /// The starting page's two lines (#720); {0} is where its script counts the seconds.
+        public static string StartingSeconds { get { return Words.T("正在啟動 Retis Terminal… {0} 秒", "正在启动 Retis Terminal… {0} 秒", "Starting Retis Terminal… {0} s"); } }
+        public static string FirstStart { get { return Words.T("安裝或更新後第一次啟動，可能需要約一分鐘。", "安装或更新后第一次启动，可能需要约一分钟。",
+                                                           "The first start after installing or updating can take about a minute."); } }
         public static string ClosePhema(string name) { return Words.T("要關閉 " + name + " 嗎？", "要关闭 " + name + " 吗？", "Close " + name + "?"); }
         public static string Saving(int seconds) { return Words.T("儲存中… " + seconds + " 秒", "保存中… " + seconds + " 秒", "Saving… " + seconds + " s"); }
+        public static string Checking(int seconds) { return Words.T("正在檢查更新… " + seconds + " 秒", "正在检查更新… " + seconds + " 秒", "Checking for updates… " + seconds + " s"); }
         public static string CouldntSave(string reason)
         {
             return string.IsNullOrEmpty(reason) ? Words.T("無法儲存", "无法保存", "couldn't save")
@@ -404,36 +411,143 @@ namespace Retis
 
         // ── Opening ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-        /// Show the Terminal at this address: its window comes forward when it is open, else opens and loads it.
+        /// Show the Terminal at this address: its window comes forward when it is open, else opens and loads it. The
+        /// starting window (ShowStarting) loads it in place.
         public async void Open(string address)
         {
-            if (terminal != null && !terminal.IsDisposed)
+            HostForm waiting = starting;
+            Task waitingReady = startingReady;
+            starting = null;
+            startingReady = null;
+            if (waiting != null && (waiting.IsDisposed || waiting != terminal)) waiting = null;
+            if (waiting == null && terminal != null && !terminal.IsDisposed)
             {
                 Raise(terminal);
                 return;
             }
             Uri url = new Uri(address);
             origin = new Uri(url.GetLeftPart(UriPartial.Authority) + "/");
-            HostForm window = MakeWindow(HostForm.Roles.Terminal, SavedFrame("terminal") ?? DefaultTerminalFrame());
+            HostForm window = waiting ?? MakeWindow(HostForm.Roles.Terminal, SavedFrame("terminal") ?? DefaultTerminalFrame());
             terminal = window;
             try
             {
-                await Prepare(window);
+                if (waiting == null) await Prepare(window, true);
+                else
+                {
+                    // Prepared without the retisHost, which names the Terminal's origin: known only now.
+                    await waitingReady;
+                    await window.Web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(HostScript());
+                }
             }
             catch (Exception error)
             {
                 // No WebView2 Runtime (Windows 10 without Edge's runtime): the Terminal opens in the browser, as before.
                 Record("nowebview", "message", error.Message);
-                terminal = null;
+                if (terminal == window) terminal = null;
                 window.CloseAnswered = true;
                 window.Close();
                 MessageBox.Show(WindowWords.NoWebView, "Retis Terminal", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 Fallback(address);
                 return;
             }
+            if (window.IsDisposed) return;
+            window.CloseAnswered = false;  // the Terminal's page answers for its unsaved work from now on
             window.Web.CoreWebView2.Navigate(address);
             ShowWindow(window);
             Record("opened", "role", "terminal");
+        }
+
+        /// The Terminal window while the Terminal starts (#720): it opens at once with a page that counts the seconds,
+        /// instead of the browser's "can't reach this site" page or nothing for a minute, and Open loads the Terminal in
+        /// it once the Terminal answers. Nothing of the Terminal's is in it yet, so closing it asks nothing.
+        HostForm starting;
+        Task startingReady;
+
+        public async void ShowStarting()
+        {
+            if (terminal != null && !terminal.IsDisposed)
+            {
+                Raise(terminal);
+                return;
+            }
+            HostForm window = MakeWindow(HostForm.Roles.Terminal, SavedFrame("terminal") ?? DefaultTerminalFrame());
+            window.CloseAnswered = true;
+            terminal = window;
+            starting = window;
+            Task ready = Prepare(window, false);
+            startingReady = ready;
+            try
+            {
+                await ready;
+            }
+            catch (Exception error)
+            {
+                // No WebView2 Runtime: Open says so and opens the browser once the Terminal answers.
+                Record("nowebview", "message", error.Message);
+                if (starting == window) { starting = null; startingReady = null; }
+                if (terminal == window) terminal = null;
+                window.Close();
+                return;
+            }
+            if (window.IsDisposed || starting != window) return;  // the Terminal answered first, or the start failed
+            window.Web.CoreWebView2.NavigateToString(StartingPage());
+            ShowWindow(window);
+            Record("starting");
+        }
+
+        /// The start failed: the starting window goes before the tray says why.
+        public void CloseStarting()
+        {
+            HostForm window = starting;
+            starting = null;
+            startingReady = null;
+            if (window == null || window.IsDisposed) return;
+            window.CloseAnswered = true;
+            window.Close();
+            if (terminal == window) terminal = null;
+        }
+
+        /// The starting page, the same as the Mac app's (RetisTerminal.swift startingTemplate): its two lines in the
+        /// tray's language, dark or light as Windows is, and one script that counts the seconds since it opened.
+        const string StartingTemplate = @"<!DOCTYPE html>
+<html lang='%LANG%'>
+<head>
+<meta charset='utf-8'>
+<meta name='color-scheme' content='dark light'>
+<title>Retis Terminal</title>
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;align-items:center;justify-content:center;background:#10151c;color:#e7ecf2;font:15px/1.5 'Segoe UI','Microsoft JhengHei UI','Microsoft YaHei UI','PingFang TC',-apple-system,system-ui,sans-serif}
+main{display:flex;flex-direction:column;align-items:center;gap:10px;padding:24px;text-align:center}
+.spinner{width:28px;height:28px;box-sizing:border-box;border-radius:50%;border:3px solid rgba(231,236,242,.16);border-top-color:#e0b577;animation:spin 1s linear infinite}
+h1{margin:6px 0 0;font-size:17px;font-weight:600}
+p{margin:0;color:#8a98aa;font-size:13px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-color-scheme: light){body{background:#f6f7f9;color:#24394b}.spinner{border-color:rgba(36,57,75,.14);border-top-color:#87541b}p{color:#50697e}}
+@media (prefers-reduced-motion: reduce){.spinner{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<div class='spinner' aria-hidden='true'></div>
+<h1>%BEFORE%<span id='seconds'>0</span>%AFTER%</h1>
+<p>%NOTE%</p>
+</main>
+<script>
+const began = Date.now(), seconds = document.getElementById('seconds');
+setInterval(() => { seconds.textContent = String(Math.floor((Date.now() - began) / 1000)); }, 1000);
+</script>
+</body>
+</html>
+";
+
+        static string StartingPage()
+        {
+            string[] line = WindowWords.StartingSeconds.Split(new[] { "{0}" }, 2, StringSplitOptions.None);
+            return StartingTemplate.Replace("%LANG%", Words.Current)
+                .Replace("%BEFORE%", WebUtility.HtmlEncode(line[0]))
+                .Replace("%AFTER%", WebUtility.HtmlEncode(line.Length > 1 ? line[1] : ""))
+                .Replace("%NOTE%", WebUtility.HtmlEncode(WindowWords.FirstStart));
         }
 
         /// The Terminal's windows close; the Terminal page reopens its Phemas' windows next time (decision 3). Only after
@@ -465,8 +579,9 @@ namespace Retis
             return window;
         }
 
-        /// The window's WebView2: settings as the Mac app's WKWebView has them, and this app's retisHost.
-        async Task Prepare(HostForm window)
+        /// The window's WebView2: settings as the Mac app's WKWebView has them, and this app's retisHost (not yet in the
+        /// starting window, before the Terminal's origin is known: Open adds it).
+        async Task Prepare(HostForm window, bool withHost)
         {
             CoreWebView2Environment env = await Environment2();
             await window.Web.EnsureCoreWebView2Async(env);
@@ -482,7 +597,7 @@ namespace Retis
             settings.IsPasswordAutosaveEnabled = false;
             settings.IsNonClientRegionSupportEnabled = true;  // the page's bar (CSS app-region) is the window's caption
             settings.UserAgent = settings.UserAgent + " RetisTerminal";
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(HostScript());
+            if (withHost) await core.AddScriptToExecuteOnDocumentCreatedAsync(HostScript());
             core.WebMessageReceived += (s, e) => Received(window, e);
             core.NewWindowRequested += (s, e) => NewWindow(window, e);
             // The page closes its own window (a Retis Window whose Phema went back to the canvas): no question, as on the Mac.
@@ -875,7 +990,7 @@ namespace Retis
                 frame = BelowToolbar(Screens.OnScreen(frame));
                 HostForm window = MakeWindow(role, frame);
                 others.Add(window);
-                await Prepare(window);
+                await Prepare(window, true);
                 e.NewWindow = window.Web.CoreWebView2;
                 e.Handled = true;
                 ShowWindow(window);
@@ -1007,6 +1122,7 @@ namespace Retis
         void Closed(HostForm window)
         {
             Record("closed", "role", window.Role.ToString().ToLowerInvariant());
+            if (window == starting) { starting = null; startingReady = null; }
             if (window == terminal)
             {
                 SaveFrame(window.ToolbarMode == "grown" ? (window.BeforeGrow ?? window.Bounds)
@@ -1042,6 +1158,7 @@ namespace Retis
                 else foreach (HostForm other in others) targets.Add(new KeyValuePair<HostForm, string>(other, "self"));
             }
             else targets.Add(new KeyValuePair<HostForm, string>(window, window == terminal ? "all" : "self"));
+            targets.RemoveAll(t => t.Key == starting);  // the starting page holds nothing to ask about
             if (targets.Count == 0) { done(true); return; }
             asking = true;
             Record("close-asked", "quitting", quitting, "windows", targets.Select(t => t.Key.Role.ToString().ToLowerInvariant()).ToArray());
@@ -1163,7 +1280,7 @@ namespace Retis
         /// Saves the items with each page's own save steps; answers id → (saved, reason).
         void Save(List<Unsaved> items, Action<Dictionary<string, KeyValuePair<bool, string>>> done)
         {
-            SavingPanel panel = new SavingPanel();
+            SavingPanel panel = new SavingPanel(WindowWords.Saving);
             Dictionary<string, KeyValuePair<bool, string>> results = new Dictionary<string, KeyValuePair<bool, string>>();
             List<IGrouping<HostForm, Unsaved>> groups = items.GroupBy(i => i.Window).ToList();
             int left = groups.Count;
@@ -1314,8 +1431,12 @@ namespace Retis
         readonly Timer timer = new Timer();
         readonly DateTime started = DateTime.UtcNow;
 
-        public SavingPanel()
+        readonly Func<int, string> words;
+
+        /// `words` says what it waits for, with the seconds: WindowWords.Saving, or WindowWords.Checking (#901).
+        public SavingPanel(Func<int, string> words)
         {
+            this.words = words;
             form.Text = "Retis Terminal";
             form.Font = SystemFonts.MessageBoxFont;
             form.FormBorderStyle = FormBorderStyle.FixedToolWindow;
@@ -1326,10 +1447,10 @@ namespace Retis
             form.ClientSize = new Size(240, 56);
             label.Dock = DockStyle.Fill;
             label.TextAlign = ContentAlignment.MiddleCenter;
-            label.Text = WindowWords.Saving(0);
+            label.Text = words(0);
             form.Controls.Add(label);
             timer.Interval = 1000;
-            timer.Tick += (s, e) => label.Text = WindowWords.Saving((int)(DateTime.UtcNow - started).TotalSeconds);
+            timer.Tick += (s, e) => label.Text = words((int)(DateTime.UtcNow - started).TotalSeconds);
             timer.Start();
             form.Show();
         }

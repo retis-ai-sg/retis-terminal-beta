@@ -4,6 +4,8 @@ import time
 
 from fastapi import HTTPException, Request
 
+from .local_view_needs import PREFIX
+
 # What a view says when the program on this computer that shows it is not answering. The window reads each in its
 # language (web/failure-messages.js and ui-messages.tsv); change them together.
 NAMED_NOT_ANSWERING = '{0} is not answering on this computer. Start it again in Retis MAS Manager.'
@@ -14,6 +16,11 @@ MANAGER_NOT_ANSWERING = ('Retis MAS Manager is not answering on this computer. T
                          'if it still does not answer, restart the computer.')
 # A program this Terminal has not seen since it started. It may run for another Terminal's MAS Manager, or a page kept
 # earlier may name a program installed again since, so starting it again is not the advice.
+# The Retis MAS Manager page of the catalog, opened while no MAS Manager runs on this computer: its need is still the App
+# Consultant's placeholder (local_view_needs), which only a running MAS Manager fills. The page
+# said only "Current publisher registration is unavailable."
+MANAGER_PLACEHOLDER = PREFIX + 'manager'
+MANAGER_NOT_RUNNING = 'This page needs Retis MAS Manager running on this computer. Start it, then open the page again.'
 UNSEEN_NOT_RUNNING = ('The program that shows this view is not running for this Terminal. Check in Retis MAS Manager '
                       'that it is installed and running, then open the page again from New Data Browser.')
 # A kept page this Terminal's Retis MAS Manager says no component offers, offers only for other computers, or whose
@@ -129,6 +136,18 @@ def forget_pairings(store):
         db.execute("DELETE FROM documents WHERE kind='local-resource'")
 
 
+async def named(network, value, token):
+    """What discovery lists (`clients.resources()`), each program this computer's Retis MAS Manager runs with its
+    `names` in each language and its `state` there (phema_library.resource_names): This device shows them in the
+    window's language, and a program Bonjour still lists after it stopped says so."""
+    from .phema_library import program_names
+    names = await program_names(network, token)
+    if not names or not isinstance(value, dict) or not isinstance(value.get('resources'), list):
+        return value
+    return {**value, 'resources': [{**row, **names[row['id']]} if isinstance(row, dict) and row.get('id') in names else row
+                                   for row in value['resources']]}
+
+
 def install_local_routes(app, network, principal, name, store=None):
     clients = network.local_clients
     if store is not None:
@@ -136,19 +155,19 @@ def install_local_routes(app, network, principal, name, store=None):
 
     @app.get('/api/local-resources')
     async def resources(request: Request):
-        await principal(request)
-        return clients.resources()
+        user = await principal(request)
+        return await named(network, clients.resources(), (user or {}).get('token'))
 
     @app.post('/api/local-resources/scan')
     async def scan(request: Request):
-        await principal(request)
+        user = await principal(request)
         # Discover also looks for other computers on this network, for a while (paired.py `look`): the Terminal opens
         # no socket on the network before someone asks.
         if getattr(network, 'pairings', None) is not None:
             await network.pairings.look()
         await clients.discovery.rescan()
         network.forget_cached()
-        return clients.resources()
+        return await named(network, clients.resources(), (user or {}).get('token'))
 
     @app.post('/api/local-resources/call')
     async def call(request: Request):
@@ -156,3 +175,8 @@ def install_local_routes(app, network, principal, name, store=None):
         body = await request.json()
         if not isinstance(body.get('parameters'), dict):raise HTTPException(422, 'Provide parameter values.')
         return await clients.call(body.get('resourceId'), body.get('operation'), body['parameters'])
+
+
+def unlisted(publisher):
+    """What to do about a view's publisher that nobody lists now, when this Terminal knows; None otherwise."""
+    return MANAGER_NOT_RUNNING if publisher == MANAGER_PLACEHOLDER else None

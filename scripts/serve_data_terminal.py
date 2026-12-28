@@ -3,14 +3,35 @@
 import argparse
 from pathlib import Path
 import copy
+import logging
+import re
 import uuid
 import uvicorn
+
+
+ROUTINE_PATH = re.compile(r'/(?:health|api/ui-version|api/instances/[0-9a-f]{32}(?:/runs)?)(?:\?.*)?'
+                          r'|/\S+\.(?:js|mjs|css|map|svg|png|jpe?g|gif|webp|ico|woff2?|ttf)(?:\?.*)?')
+
+
+class RoutineRequests(logging.Filter):
+    """Leaves out of the access log the requests an open Terminal repeats all day and that worked: its polls and the
+    page's own files, answered 2xx or 304 to a GET. Problem reports leave the same lines out (packaging/desktop/
+    report_tools.py POLLING and STATIC); every other request, failed ones included, is still written (FinMAS #17)."""
+
+    def filter(self, record):
+        try:
+            _, method, path, _, status = record.args
+            routine = method == 'GET' and (200 <= int(status) < 300 or int(status) == 304) and ROUTINE_PATH.fullmatch(path)
+        except (TypeError, ValueError):
+            return True
+        return not routine
 
 
 def log_config():
     """uvicorn's logging with the date and time on every line, so a log or bug report shows when each thing happened.
 
-    Application warnings (the root logger) use the same format instead of Python's bare fallback.
+    Application warnings (the root logger) use the same format instead of Python's bare fallback. Routine requests
+    that worked aren't written (RoutineRequests).
     """
     from uvicorn.config import LOGGING_CONFIG
     config = copy.deepcopy(LOGGING_CONFIG)
@@ -18,6 +39,8 @@ def log_config():
         formatter['fmt'] = '%(asctime)s ' + formatter['fmt']
         formatter['datefmt'] = '%Y-%m-%d %H:%M:%S%z'
     config['root'] = {'handlers': ['default'], 'level': 'WARNING'}
+    config['filters'] = {'routine': {'()': RoutineRequests}}
+    config['handlers']['access']['filters'] = ['routine']
     return config
 
 if __name__ == '__main__':
@@ -29,6 +52,10 @@ if __name__ == '__main__':
     parser.add_argument('--mas-manager-state',help="This Terminal's own Retis MAS Manager's state folder: it sees and opens only that "
                         "MAS Manager and its components (default: mas-manager in the Terminal's state folder).")
     args=parser.parse_args()
+    # macOS starts a program with room for 256 open files; every browser request, Plaza connection and store file is
+    # one, and a Terminal opening a Data Browser ran out. Agents raise theirs the same way.
+    from prompits.core.open_file_limit import raise_open_file_limit
+    raise_open_file_limit()
     if args.mas_manager_state:
         import os
         from phemacast.network.binding import STATE_ENV
