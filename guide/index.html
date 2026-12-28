@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal 使用指南</title>
-<meta name="doc-version" content="0.2.4-beta">
-<meta name="doc-date" content="2026-12-23">
+<meta name="doc-version" content="0.3.1-beta">
+<meta name="doc-date" content="2026-12-29">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -75,8 +75,8 @@ code, .k { font-family: var(--font-mono); font-size: 0.9em; background: var(--co
 .box { border: 1px solid var(--note-line); background: var(--note-bg); border-radius: 6px; padding: 12px 16px; margin: 14px 0; }
 .box.warn { border-color: var(--warn-line); background: var(--warn-bg); }
 .box p:last-child, .box ul:last-child, .box ol:last-child { margin-bottom: 0; }
-.toc { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 2px 32px; margin: 8px 0 16px; padding: 0; list-style: none; }
-.toc li { margin: 0; }
+.toc { columns: 2 260px; column-gap: 32px; margin: 8px 0 16px; padding: 0; list-style: none; }
+.toc li { margin: 0 0 2px; break-inside: avoid; }
 .toc a { color: var(--fg); text-decoration: none; }
 .toc a:hover { text-decoration: underline; }
 figure { margin: 14px 0 18px; break-inside: avoid; }
@@ -126,17 +126,17 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <header class="cover">
   <h1>Retis Terminal 公開測試版</h1>
   <p class="sub">使用指南：安裝、登入 tw-001、安裝本機元件、設定金鑰，以及各個 Phema 的用法</p>
-  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.4-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-23</span></p>
+  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.3.1-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-29</span></p>
 </header>
 
 <p>Retis Terminal 是在您自己電腦上執行的投資研究工具：看台股報價與新聞、建立交易策略、回測過去的表現，並用模擬帳戶練習下單。不需要寫程式，也不需要打任何指令。</p>
-<p>Retis Terminal 裡的每一個畫面叫做 <b>Phema</b>。tw-001 目前提供 20 個 Phema（清單見 <a href="#screen">第 3 節</a>），您電腦上的本機元件也有自己的 Phema。這份指南先說明怎麼安裝、登入與安裝本機 yfinance，再介紹各個 Phema：用途、怎麼開啟、每個按鈕做什麼，以及結果怎麼看。</p>
+<p>Retis Terminal 裡的每一個畫面叫做 <b>Phema</b>。tw-001 提供的 Phema 列在<a href="#screen">第 3 節</a>，您電腦上的本機元件也有自己的 Phema。這份指南先說明怎麼安裝、登入與安裝本機 yfinance，再介紹各個 Phema：用途、怎麼開啟、每個按鈕做什麼，以及結果怎麼看。</p>
 
 <div class="box">
   <p><b>您的資料與金鑰留在您的電腦。</b> 工作區、設定、保留的結果與資料金鑰都存在您的電腦上。金鑰只會直接送到該資料商的主機，Retis 的伺服器與任何代理程式都不會收到。tw-001 只保存帳號、點數與使用權紀錄。</p>
 </div>
 <div class="box warn">
-  <p><b>測試版提醒：</b>只做模擬交易，不會真的下單，內容也不是投資建議。安裝檔尚未簽章，第一次開啟時會出現安全性提示（第 1 節說明如何處理）。畫面上的文字若與本指南略有不同，以實際畫面為準。</p>
+  <p><b>測試版提醒：</b>只做模擬交易，不會真的下單，內容也不是投資建議。Windows 安裝檔尚未簽章，第一次開啟時會出現安全性提示（第 1 節說明如何處理）。畫面上的文字若與本指南略有不同，以實際畫面為準。</p>
 </div>
 
 <h3>您需要準備</h3>
@@ -148,22 +148,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <ul class="toc">
   <li><a href="#install">1. 安裝 Retis Terminal</a></li>
-  <li><a href="#desk">10. 交易台</a></li>
   <li><a href="#sign-in">2. 登入 tw-001 與安裝本機 yfinance</a></li>
-  <li><a href="#ai">11. AI 功能</a></li>
   <li><a href="#screen">3. 認識畫面與開啟 Phema</a></li>
-  <li><a href="#builder">12. 策略建構器</a></li>
   <li><a href="#keys">4. 設定您自己的金鑰（選用）</a></li>
-  <li><a href="#local">13. 本機元件</a></li>
   <li><a href="#getting-started">5. 新手入門</a></li>
-  <li><a href="#ai-agent">14. AI 代理程式：測試、回報與 MCP（選用）</a></li>
   <li><a href="#watch">6. 台灣半導體觀察</a></li>
-  <li><a href="#forum">15. 論壇</a></li>
   <li><a href="#monitor">7. 策略監看</a></li>
-  <li><a href="#notify">16. Retis 通知</a></li>
   <li><a href="#globe">8. 地球檢視</a></li>
-  <li><a href="#marketplace">17. 市集</a></li>
   <li><a href="#market">9. 個股頁與台股每日盤勢</a></li>
+  <li><a href="#desk">10. 交易台</a></li>
+  <li><a href="#ai">11. AI 功能</a></li>
+  <li><a href="#builder">12. 策略建構器</a></li>
+  <li><a href="#local">13. 本機元件</a></li>
+  <li><a href="#ai-agent">14. AI 代理程式：測試、回報與 MCP（選用）</a></li>
+  <li><a href="#forum">15. 論壇</a></li>
+  <li><a href="#notify">16. Retis 通知</a></li>
+  <li><a href="#marketplace">17. 市集</a></li>
   <li><a href="#points">附錄 A：點數</a></li>
   <li><a href="#limits">附錄 B：已知限制</a></li>
   <li><a href="#faq">附錄 C：常見問題與協助</a></li>
@@ -177,19 +177,15 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>下載 <code>Retis-Terminal-&lt;版本&gt;.dmg</code>（目前是 <span data-doc="version">0.2.4-beta</span>），打開後把 <span class="ui">Retis Terminal</span> 拖到 <span class="ui">應用程式（Applications）</span> 資料夾。</li>
-  <li>在應用程式資料夾雙擊 <span class="ui">Retis Terminal</span>。測試版還沒有 Apple 簽章，第一次開啟時 macOS 會說無法驗證開發者：按 <span class="ui">完成</span>（不要按 <span class="ui">丟到垃圾桶</span>），到 <span class="ui">系統設定 → 隱私權與安全性</span>，往下捲動到「安全性」，在 Retis Terminal 旁按 <span class="ui">強制打開</span>（或 <span class="ui">仍要打開</span>），再按 <span class="ui">打開</span>。只有第一次需要。</li>
-  <li>螢幕上方的選單列會出現 Retis Terminal 圖示，瀏覽器會自動開啟 Retis Terminal。點圖示可以看到 Retis Terminal 的版本，以及 <span class="ui">開啟</span> 與 <span class="ui">結束</span>。</li>
+  <li>下載 <code>Retis-Terminal-&lt;版本&gt;.dmg</code>（目前是 <span data-doc="version">0.3.1-beta</span>），打開後把 <span class="ui">Retis Terminal</span> 拖到 <span class="ui">應用程式（Applications）</span> 資料夾。</li>
+  <li>在應用程式資料夾雙擊 <span class="ui">Retis Terminal</span>。這個程式由 Retis AI Pte Ltd 簽章，並通過 Apple 檢查。第一次開啟時，macOS 會說它是從網際網路下載的：按 <span class="ui">打開</span>。</li>
+  <li>螢幕上方的選單列與 Dock 會出現 Retis Terminal 圖示，Retis Terminal 會在它自己的視窗中開啟。點選單列的圖示可以看到 Retis Terminal 的版本，以及 <span class="ui">開啟</span>、<span class="ui">在瀏覽器開啟</span>、<span class="ui">檢查更新</span> 與 <span class="ui">結束</span>。</li>
 </ol>
-<figure>
-  <img src="images/mac-3-privacy.zh-TW.png" alt="隱私權與安全性：已阻擋 Retis Terminal，按「強制打開」" style="max-width:52%">
-  <figcaption>第一次開啟時在「隱私權與安全性」按「強制打開」。</figcaption>
-</figure>
 
 <h3>Windows</h3>
 <ol>
   <li>下載 <code>Retis-Terminal-Setup-&lt;版本&gt;.exe</code> 並執行。若出現「Windows 已保護您的電腦」，按 <span class="ui">其他資訊</span> → <span class="ui">仍要執行</span>，再按 <span class="ui">下一步</span>，裝好後按 <span class="ui">完成</span>。不需要系統管理員權限。</li>
-  <li>之後從 <span class="ui">開始</span> 選單打開 <span class="ui">Retis Terminal</span>。系統匣（右下角）會出現圖示，瀏覽器會自動開啟 Retis Terminal。Windows 可能先把圖示收在 <span class="ui">^</span>「顯示隱藏的圖示」裡。在圖示上按右鍵可以看到 Retis Terminal 的版本，以及 <span class="ui">開啟</span> 與 <span class="ui">結束</span>。</li>
+  <li>之後從 <span class="ui">開始</span> 選單打開 <span class="ui">Retis Terminal</span>。系統匣（右下角）會出現圖示，Retis Terminal 會在它自己的視窗中開啟（電腦缺少 Microsoft 的 WebView2 執行階段時，會先說明，再改在瀏覽器中開啟）。Windows 可能先把圖示收在 <span class="ui">^</span>「顯示隱藏的圖示」裡。在圖示上按右鍵可以看到 Retis Terminal 的版本，以及 <span class="ui">開啟</span>、<span class="ui">在瀏覽器開啟</span>、<span class="ui">檢查更新</span> 與 <span class="ui">結束</span>。</li>
 </ol>
 <figure>
   <img src="images/win-2-smartscreen-more.en.png" alt="按「其他資訊」後出現「仍要執行」按鈕" style="max-width:34%">
@@ -198,7 +194,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <div class="box">
   <ul>
-    <li><b>關掉瀏覽器分頁不會關閉 Retis Terminal。</b>要再開啟，點選單列（Mac）或系統匣（Windows）圖示 → <span class="ui">開啟</span>。要完全結束，選 <span class="ui">結束</span>。</li>
+    <li><b>關掉視窗不會結束 Retis Terminal。</b>要再開啟，點選單列（Mac）或系統匣（Windows）圖示 → <span class="ui">開啟</span>，Mac 也可以按 Dock 的圖示；<span class="ui">在瀏覽器開啟</span> 則改在瀏覽器中顯示。要完全結束，選 <span class="ui">結束</span>。</li>
     <li><b>更新：</b>Retis Terminal 開著時，每小時自動檢查一次新版本，新版本發布後約 13 小時內就會顯示。有新版本時會跳出 <span class="ui">有新版本</span> 視窗，圖示選單也會出現 <span class="ui">有新版本 … → 下載</span>。點 <span class="ui">下載</span> 後照上面的步驟安裝即可，您的資料和登入都會保留。</li>
   </ul>
 </div>
@@ -213,7 +209,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ol start="2">
   <li><b>登入或建立帳戶。</b>接著會打開 <span class="ui">終端設定 → Plaza 帳戶</span>，標題是「登入以使用 tw-001-olive-canyon.retis.ai」。
     <ul>
-      <li><b>還沒有帳號：</b>按 <span class="ui">建立新帳戶</span>，填 <span class="ui">電子郵件</span>、<span class="ui">密碼</span> 與 <span class="ui">名稱（選填）</span>，按 <span class="ui">建立帳戶</span>。<span class="ui">接收電子報</span> 預設勾選，不想收可以取消，之後也能在 <span class="ui">終端設定 → Plaza 帳戶</span> 更改，並選擇 <span class="ui">電子報語言</span>。到信箱開啟確認信的連結（找不到請看垃圾郵件），再回到 Retis Terminal 登入。</li>
+      <li><b>還沒有帳號：</b>按 <span class="ui">建立新帳戶</span>，填 <span class="ui">電子郵件</span>、<span class="ui">密碼</span> 與 <span class="ui">名稱（選填）</span>，按 <span class="ui">建立帳戶</span>。<span class="ui">接收電子報</span> 預設不勾選，想收請勾選，之後也能在 <span class="ui">終端設定 → Plaza 帳戶</span> 更改，並選擇 <span class="ui">電子報語言</span>。到信箱開啟確認信的連結（找不到請看垃圾郵件），再回到 Retis Terminal 登入。</li>
       <li><b>已有帳號：</b>輸入 <span class="ui">帳號或電子郵件</span> 與 <span class="ui">密碼</span>，按 <span class="ui">登入</span>。</li>
     </ul>
     登入後這台電腦會自動取得使用權，不需要等人核准。
@@ -233,10 +229,10 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p><b>之後再打開：</b>雙擊 Retis Terminal（或圖示 → <span class="ui">開啟</span>），會回到您上次的工作區，不需要再登入。</p>
 
 <h3 id="local-yfinance">安裝本機 yfinance 與本機 OpenStreetMap</h3>
-<p>走勢圖、新聞、公司資料，以及策略監看的價格與回測，都需要歷史價格，通常由「<b>本機 yfinance</b>」在您自己的電腦上取得。它是 Retis Terminal 附的小元件，由 <b>Retis MAS 管理員</b> 安裝與啟動，免費，也不扣點。還沒安裝時，走勢圖會顯示「沒有可供您使用的歷史價格來源。請在 Retis MAS 管理員安裝「本機 yfinance」…」，新聞也會請您安裝。</p>
+<p>走勢圖、新聞、公司資料，以及策略監看的價格與回測，都需要歷史價格，通常由「<b>本機 yfinance</b>」在您自己的電腦上取得。它是 Retis Terminal 附的小元件，由 <b>Retis MAS 管理員</b> 安裝與啟動，免費，也不扣點。還沒安裝或啟動時，走勢圖會說明還沒有價格來源，並告訴您到哪裡安裝或啟動它，新聞也會請您安裝。</p>
 <p>同一個 Retis MAS 管理員也提供「<b>本機 OpenStreetMap</b>」（選用），為地球檢視提供免費的 OpenStreetMap 標準地圖與 OpenTopoMap 地形圖，不需要金鑰，也不扣點。建議兩個一起安裝：先裝本機 yfinance（步驟 1–5），再裝本機 OpenStreetMap（步驟 6–7）。</p>
 <p><b>不一定要安裝：</b>走勢圖、新聞與回測可以使用任何提供這些資料的資料來源。如果您已經有其他資料來源（在 <span class="ui">終端設定 → 資料來源</span> 加入您自己的金鑰，見 <a href="#keys">第 4 節</a>），可以不安裝本機 yfinance。</p>
-<figure class="narrow"><img src="images/tw-13-watch-no-source.png" alt="還沒安裝本機 yfinance 時，台灣半導體觀察的走勢圖顯示「沒有可供您使用的歷史價格來源」"></figure>
+<figure class="narrow"><img src="images/tw-13-watch-no-source.png" alt="還沒安裝本機 yfinance 時，台灣半導體觀察的走勢圖說明沒有價格來源"></figure>
 <ol>
   <li>在側邊欄按 <span class="ui">新增資料瀏覽器</span>，在 <span class="ui">搜尋 Phema</span> 輸入 <code>MAS</code>，選標示 <b>本機</b> 的 <span class="ui">Retis MAS Manager</span>，再按 <span class="ui">開啟 Retis MAS Manager</span>。開啟後資料瀏覽器的標題是「Retis MAS 管理員」。</li>
 </ol>
@@ -309,8 +305,8 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>市集</b></td><td>用點數上架、出售、購買與競標策略、指標組合等內容。</td><td><a href="#marketplace">第 17 節</a></td></tr>
 </table>
 </div>
-<p><b>tester1 產業觀察</b> 是測試帳號 tester1 儲存的版面，用來示範版面核准如何運作。每個版面都有擁有者：tw-001 自己的 Phema 會直接開啟；其他帳號儲存的版面，開啟時會先顯示 <span class="ui">需要核准</span>，您核准後才會載入資料。一般使用不需要開啟它。</p>
-<p>您電腦上的本機元件也有自己的 Phema：資產儲存、RSS Viewer、新聞監測、本機對話、分析師情緒與本機警示與定時摘要，見 <a href="#local">第 13 節</a>。</p>
+<p><b>tester1 產業觀察</b> 是另一個帳號儲存的版面，用來示範版面核准如何運作。每個版面都有擁有者：tw-001 自己的 Phema 會直接開啟；其他帳號儲存的版面，開啟時會先顯示 <span class="ui">需要核准</span>，您核准後才會載入資料。一般使用不需要開啟它。</p>
+<p>您電腦上的本機元件也有自己的 Phema：資產儲存、RSS 閱讀器、新聞監測、本機對話、分析師情緒，以及本機警示與定時摘要，見 <a href="#local">第 13 節</a>。</p>
 
 <h3 id="search">搜尋（⌘K）</h3>
 <p>按上方列的 <span class="ui">⌘</span>（<span class="ui">終端指令</span>），或在 Mac 按 <b>⌘K</b>、在 Windows 按 <b>Ctrl+K</b>，再輸入文字。結果分成 <span class="ui">頁面</span>、<span class="ui">金融商品</span>、<span class="ui">代理</span>、<span class="ui">工作區</span>、<span class="ui">最近</span> 與 <span class="ui">操作</span>。用 ↑↓ 選擇，Enter 開啟，Tab 看可以開啟它的頁面，Esc 關閉。選一檔股票後按 <span class="ui">開啟於</span>，可以直接在 <b>個股頁</b>、<b>交易台 · 個股</b> 或 <b>台灣半導體觀察</b> 打開它。搜尋股票需要本機 yfinance 這類能搜尋金融商品的來源。</p>
@@ -442,7 +438,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <h3>配對交易是什麼？</h3>
 <p>配對交易同時看兩檔平常一起漲跌的股票，例如台積電（2330.TW）與聯電（2303.TW）。兩檔的價差偶爾會拉開又收回：價差比平常小很多時進場，買進主要股票、賣出參考股票；價差回到平常時兩檔一起出場。</p>
 <ul>
-  <li><b>避險價差：</b>主要股票價格 − 訊號避險比率 × 參考股票價格。</li>
+  <li><b>避險價差：</b>主要股票價格 − 避險截距 − 避險比率 × 參考股票價格。預設（<span class="ui">避險比率方法</span>：<span class="ui">滾動迴歸</span>）每根 K 棒都用最近 120 根 K 棒（<span class="ui">配適視窗（K 棒數）</span>）以含截距的最小平方法（OLS）重新配適避險比率與截距。選 <span class="ui">固定比率</span> 時則是主要股票價格 − <span class="ui">訊號避險比率</span> × 參考股票價格。</li>
   <li><b>價差 Z 分數：</b>目前的價差和最近一段期間（預設 20 根 K 棒）的平均相比，偏離了幾個標準差。數字越低，價差越不尋常地小。</li>
   <li><b>進場 Z 分數、出場 Z 分數：</b>Z 分數小於或等於進場值（預設 −2）就發出進場訊號，大於或等於出場值（預設 0）就發出出場訊號。</li>
 </ul>
@@ -468,8 +464,9 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ul>
   <li><b>進場訊號 / 出場訊號：</b>上方是規則（例如「價差 Z 分數 ≤ −2」），下方是 <span class="ui">目前數值</span> 與 <span class="ui">門檻</span>。上圖的 Z 分數是 −1.53，還沒低於 −2，所以顯示「未達條件」。</li>
   <li><b>聯合輸入與交易部位：</b>兩檔的目前價格、計畫數量（主要 1、參考 −1）、模擬數量、進場價格與名目價值；下方的計算表列出主要加權值、參考加權值、避險價差、價差 Z 分數與模擬部位損益。</li>
-  <li><b>下單：</b>只有在執行中、沒有模擬部位、資料是最新的、而且進場條件成立時才能按。策略不會自己下單，按 <span class="ui">下單</span> 會打開模擬委託單，可以修改 <span class="ui">模擬委託價格</span> 與 <span class="ui">模擬委託數量</span>，再按 <span class="ui">送出模擬委託</span>。</li>
+  <li><b>下單：</b>只有在執行中、沒有模擬部位、資料是最新的、而且進場條件成立時才能按。按 <span class="ui">下單</span> 會打開模擬委託單，可以修改 <span class="ui">模擬委託價格</span> 與 <span class="ui">模擬委託數量</span>，再按 <span class="ui">送出模擬委託</span>。</li>
   <li><b>平倉：</b>有模擬部位時可按，同樣會打開模擬委託單。</li>
+  <li><b>自動委託：</b>在標的停止時，於 <span class="ui">模擬委託</span> 旁選 <span class="ui">手動委託</span> 或 <span class="ui">自動委託</span>。手動委託由您自己下單；自動委託會在進場與出場訊號成立時下單與平倉。</li>
   <li><b>停止：</b>停止執行，模擬部位會保留。</li>
 </ul>
 <div class="box">
@@ -493,7 +490,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>布林通道均值回歸</b></td><td>期數 20、標準差倍數 2</td><td>收盤價由下往上穿越下軌進場，回到中線以上出場。</td></tr>
   <tr><td><b>波動收斂突破</b></td><td>期數 20、標準差倍數 2、最大通道寬度 0.05</td><td>前一根的通道寬度小於 0.05，且收盤價向上穿越前一根的上軌時進場；跌破中線出場。</td></tr>
   <tr><td><b>VWAP 交易</b></td><td>時區 UTC、交易時段開始 00:00</td><td>價格向上穿越當日 VWAP 進場，向下穿越出場。適合日內 K 棒。</td></tr>
-  <tr><td><b>配對交易</b></td><td>計算期數 20、進場 Z 分數 −2、出場 Z 分數 0、訊號避險比率 1</td><td>價差 Z 分數 ≤ −2 時買進主要股票、賣出參考股票；Z 分數 ≥ 0 時兩檔一起出場。</td></tr>
+  <tr><td><b>配對交易</b></td><td>避險比率方法 滾動迴歸（120 根 K 棒）、計算期數 20、進場 Z 分數 −2、出場 Z 分數 0</td><td>價差 Z 分數 ≤ −2 時買進主要股票、賣出參考股票；Z 分數 ≥ 0 時兩檔一起出場。</td></tr>
 </table>
 </div>
 <p>所有範本都只做多（配對交易是做多主要股票、做空參考股票）。</p>
@@ -508,7 +505,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </ol>
 <figure><img src="images/tw-23-sm-settings.png" alt="策略設定：從策略產生器載入設定選配對交易，範本參數包含主要股票、參考股票、訊號避險比率、計算期數、進場與出場 Z 分數"></figure>
 <ul>
-  <li><b>訊號避險比率：</b>預設 1。兩檔價格差很多時（例如 2330 約 2,175 元、2303 約 93 元），可以設成約「主要股票價格 ÷ 參考股票價格」（這個例子約 23），讓價差較能反映兩檔的相對變化。</li>
+  <li><b>避險比率方法：</b>預設 <span class="ui">滾動迴歸</span>，用最近 120 根 K 棒（<span class="ui">配適視窗（K 棒數）</span>）估計避險比率，不必自己設定。選 <span class="ui">固定比率</span> 才會出現 <span class="ui">訊號避險比率</span>（預設 1），由您自己設定。兩檔價格差很多時（例如 2330 約 2,175 元、2303 約 93 元），可以設成約「主要股票價格 ÷ 參考股票價格」（這個例子約 23），讓價差較能反映兩檔的相對變化。</li>
   <li><b>計算期數：</b>算平均與標準差用的 K 棒數，預設 20。</li>
   <li><b>交易部位與損益計算：</b>可以加入 <span class="ui">每成交單位費用</span> 與 <span class="ui">滑價（基點）</span>。預設兩者都是 0。</li>
 </ul>
@@ -518,11 +515,12 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ol>
   <li>開啟 <span class="ui">回測</span> 分頁，選 <span class="ui">手動</span>。在 <span class="ui">測試設定</span> 確認交易腿：主要股票數量 1，參考股票的數量會依 <span class="ui">數量配置</span> 自動算出。
     <ul>
-      <li><span class="ui">依進場價格平衡部位</span>（預設）：參考股票的數量讓兩邊的金額大致相等。</li>
+      <li><span class="ui">依進場時的避險比率</span>（估計避險比率的配對預設）：參考股票的數量 = 主要數量 × 進場那根 K 棒的避險比率。</li>
+      <li><span class="ui">依進場價格平衡部位</span>（選 <span class="ui">固定比率</span> 時的預設）：參考股票的數量讓兩邊的金額大致相等。</li>
       <li><span class="ui">固定數量</span>：自訂兩檔的數量。</li>
     </ul>
   </li>
-  <li><span class="ui">測試期間</span> 選 <span class="ui">開始／結束</span>。預設是最近 30 天，配對交易要先累積 20 根 K 棒，期間太短可能沒有交易，建議改成最近 6 個月。<span class="ui">Tick／K 棒間隔</span> 用 <code>1d</code>（日 K）。</li>
+  <li><span class="ui">測試期間</span> 選 <span class="ui">開始／結束</span>。預設是最近 30 天。預設設定的配對要兩檔連續 139 根 K 棒都有價格（避險比率 120 根，Z 分數再 20 根），以日 K 約 7 個月，才有第一個訊號，所以開始請填一年前的今天。<span class="ui">Tick／K 棒間隔</span> 用 <code>1d</code>（日 K）。</li>
   <li><span class="ui">歷史來源</span> 預設是「Local yfinance · data_fetch · 免費」，有富果金鑰可改選富果（標示「你的金鑰」）。旁邊的欄位預設是 <code>adjustedClose</code>（還原收盤價），可避免除權息造成的價格跳動；股票對期貨的配對預設是 <code>close</code>（見 7.6）。按 <span class="ui">執行回測</span>，約十幾秒後出現結果。</li>
 </ol>
 <figure><img src="images/tw-24-sm-backtest-settings.png" alt="回測的測試設定：交易腿、數量配置、測試期間、K 棒間隔與歷史來源"></figure>
@@ -553,17 +551,18 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </div>
 
 <h3>7.6 用富果資料（選用）</h3>
-<p>在 <span class="ui">終端設定 → 資料來源</span> 存了富果金鑰後，<span class="ui">新增策略</span> 的價格來源與回測的歷史來源都可以選 Fugle（標示「你的金鑰」）。富果的資料是您與富果之間的用量，不扣 Retis 的資料點數；策略本身的點數（回測 5、每一步 10）不變。還沒有富果金鑰，見 <a href="#keys">第 4 節</a>。</p>
+<p>在 <span class="ui">終端設定 → 資料來源</span> 存了富果金鑰後，<span class="ui">新增策略</span> 的價格來源與回測的歷史來源都可以選 Fugle（標示「你的金鑰」）。富果的資料是您與富果之間的用量，不扣 Retis 的資料點數；策略本身的點數（回測 5、每一步 1）不變。還沒有富果金鑰，見 <a href="#keys">第 4 節</a>。</p>
 <ul>
   <li>富果一次查詢的期間少於 1 年，較長的回測期間 Retis Terminal 會自動分段查詢。</li>
   <li>富果也提供期貨歷史資料，可以做股票對期貨的配對，例如主要股票 <code>2330.TW</code>、參考股票 <code>CDF.TAIFEX</code>（台積電期貨，近月連續；富果的期貨方案見 <a href="#partners">附錄 E</a>）。現貨對期貨的配對，兩腿與回測的價格欄位預設都是 <code>close</code>，請保持這個設定：期貨沒有還原價，現股用還原價會讓價差因股利失真。近月連續序列在每月換月時會有價格跳動，可能影響價差、Z 分數與回測結果。</li>
 </ul>
 
-<h3>7.7 執行狀態與策略建構器</h3>
+<h3>7.7 執行狀態、訊號通知與策略建構器</h3>
 <ul>
   <li><b>執行狀態：</b><span class="ui">啟動中…</span>、<span class="ui">執行中</span>、<span class="ui">已暫停</span>（步驟失敗或視窗已登出，終端暫停了執行）、<span class="ui">排程執行中 · 尚未啟動</span>（啟動沒有完成，按 <span class="ui">停止</span> 結束）、<span class="ui">停止中…</span> 與 <span class="ui">已停止</span>。</li>
+  <li><b>傳送訊號到…</b>，在 <span class="ui">啟動</span> 旁。策略在這個 Terminal 執行時，會傳送它的進場與出場訊號，以及自動模擬成交。可以選 <span class="ui">這台電腦</span>，或您在 <a href="#notify">Retis 通知</a> 連結的電子郵件。<span class="ui">電腦以外</span> 決定郵件說多少：<span class="ui">完整內容</span>、<span class="ui">發生了什麼，不含數值</span> 或 <span class="ui">只寫「請開啟 Retis」</span>。</li>
   <li><b>從策略建構器送來的策略：</b>約 15 秒內出現，狀態為已停止，並顯示「已從策略建構器加入「名稱」。」它會和建構器保持連線，在任一邊修改都會同步（見 <a href="#builder">第 12 節</a>）。</li>
-  <li><b>沒有價格來源時：</b>畫面會請您在 <span class="ui">終端設定 → 連線</span> 配對一台執行 Retis MAS 管理員（含本機 yfinance）的電腦，或在 <span class="ui">終端設定 → 資料來源</span> 加入您自己的富果金鑰。策略在這台電腦上的價格來源沒有執行時，請到 Retis MAS 管理員啟動它。</li>
+  <li><b>沒有價格來源時：</b>策略監看會說明，並告訴您怎麼做：在 Retis MAS 管理員安裝或啟動本機 yfinance（免費），<span class="ui">終端設定 → 連線</span> 的 <span class="ui">開啟 Retis MAS 管理員</span> 可以開啟它；在手機或平板上，到同一頁的 <span class="ui">本地電腦</span> 配對一台執行它的電腦。也可以在 <span class="ui">終端設定 → 資料來源</span> 加入您自己的富果金鑰。策略在這台電腦上的價格來源沒有執行時，請到 Retis MAS 管理員啟動它。</li>
   <li>結果都標示「模擬、非投資建議」。</li>
 </ul>
 
@@ -672,7 +671,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>個股</b></td><td>最佳五檔、逐筆成交、流動性（成交量與 20 日平均相比、以 1 分 K 計算的 VWAP）與融資融券。</td><td>最佳五檔與逐筆成交需要您自己的富果金鑰；歷史價格來自富果、本機 yfinance 或 FinMind。</td></tr>
   <tr><td><b>權證</b></td><td>標的股票在櫃買中心的權證（最多 600 檔）：發行商、條件、當日價格、價內外程度、溢價與實質槓桿（簡單）。</td><td>櫃買中心公開資料，不需要金鑰。不含證交所上市的權證。</td></tr>
   <tr><td><b>外匯</b></td><td>即期匯率、10 天每日變動熱圖、新台幣交叉匯率、美元兌新台幣遠期與遠期試算。</td><td>期交所與中央銀行的參考匯率，不需要金鑰。</td></tr>
-  <tr><td><b>債券</b></td><td>殖利率曲線、利差與債券清單。</td><td>中央銀行的利率與公債殖利率、櫃買中心的公債條件。這個網站目前還沒有美國公債資料與債券評價。</td></tr>
+  <tr><td><b>債券</b></td><td>殖利率曲線、利差與債券清單。</td><td>中央銀行的利率與公債殖利率、櫃買中心的公債條件。在債券上按 <span class="ui">評價</span> 需要本機 QuantLib。這個網站目前還沒有美國公債資料。</td></tr>
 </table>
 </div>
 
@@ -689,7 +688,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <h3>Persona 詢問與訓練</h3>
 <p>Persona 是有自己角色與知識的 AI 代理，例如分析師。<span class="ui">詢問</span> 分頁選一個 Persona 提問，<span class="ui">回答方式</span> 可選 <span class="ui">快速</span> 或 <span class="ui">分步</span>。<span class="ui">訓練</span> 分頁讓 Persona 的擁有者評分、更正回答並教它知識；其他人可以送出建議。本站的 Persona 免費，每一位每天最多 30 個問題（分步計為 3 個）；其他帳號的 Persona 依擁有者的定價（預設 1 點，分步最多 10 點）；您電腦上的 Persona 免費。</p>
 <h3>視圖目錄與權限檢視器</h3>
-<p><b>視圖目錄</b> 列出網站上的每個頁面與代理視圖，選一個可以看發布者、使用的資料、費用、外部 AI 服務與年齡分級，並可 <span class="ui">開啟</span> 或 <span class="ui">複製連結</span>。<b>權限檢視器</b> 顯示您所屬的角色，以及誰可以查看、開啟與更改您自己的代理和 Phema；這個網站不開放把您自己的 Phema 分享給其他帳號。</p>
+<p><b>視圖目錄</b> 列出網站上的每個頁面與代理視圖，選一個可以看發布者、使用的資料、費用、外部 AI 服務與年齡分級，並可 <span class="ui">開啟</span> 或 <span class="ui">複製連結</span>。<b>權限檢視器</b> 顯示您所屬的角色，以及誰可以查看、開啟與更改您自己的代理和 Phema；在您用新增資料瀏覽器的 <span class="ui">權限</span> 分享之前，您自己的 Phema 只屬於您。</p>
 <p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/pages.md">網站上的頁面與 AI 功能</a>。</p>
 
 <!-- ============================== 12 ============================== -->
@@ -699,7 +698,9 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><b>儲存：</b><span class="ui">另存新檔…</span> 存到 <span class="ui">本機檔案庫</span>（見 <a href="#local">第 13 節</a>）；還沒儲存的草稿只保留在這個視窗。關閉或結束時，未儲存的草稿會先詢問。</li>
   <li><b>點數：</b><span class="ui">檢查</span> 免費；用歷史資料逐步執行一次和一次回測相同（5 點），執行完成後前進或重播都免費；<span class="ui">即時逐步執行</span> 每次更新都會扣點。</li>
   <li><b>其他工具：</b><span class="ui">排列</span>、<span class="ui">組合…</span> 與 <span class="ui">拆開一層</span>、<span class="ui">另存為可重用積木…</span>（存到 <span class="ui">我的積木</span>）、<span class="ui">新增 → 空白計算</span>、<span class="ui">👁 監看</span>，以及 <span class="ui">從策略監看開啟</span>。</li>
+  <li><b>出場：</b>把 <span class="ui">出場</span> 積木連到部位，它會自動結束部位：<span class="ui">停利</span>、<span class="ui">停損</span>、<span class="ui">移動停損</span>、<span class="ui">保本移動</span> 與 <span class="ui">時間出場</span>。每個距離可以用 <span class="ui">進場價的 %</span>、<span class="ui">點</span> 或 <span class="ui">× ATR</span> 設定，或保持 <span class="ui">關閉</span>。策略監看也會在模擬部位上檢查它們。</li>
 </ul>
+<figure><img src="images/tw-103-exits.png" alt="連到部位的出場積木，檢視器中有停利、停損與移動停損"></figure>
 <figure><img src="images/tw-65-strategy-builder.png" alt="策略建構器：左邊積木清單、中間的均線交叉策略畫布、右邊檢視器，下方是逐步執行的紀錄。"></figure>
 <p>完整教學：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/strategy-builder.md">策略建構器教學</a>。</p>
 
@@ -711,10 +712,11 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><th>元件</th><th>用途</th><th>頁面</th></tr>
   <tr><td><b>本機 yfinance</b>、<b>本機 OpenStreetMap</b></td><td>歷史價格、新聞與公司資料；地球檢視的地圖。</td><td>無</td></tr>
   <tr><td><b>本機檔案庫</b></td><td>在您的電腦上保存策略、指標組合、筆記、分析師紀錄與本機對話的文件庫。筆記與分析師紀錄需要它；策略與指標組合也可以保存在本站資產儲存。</td><td>資產儲存</td></tr>
-  <tr><td><b>本機 RSS</b></td><td>讀取您訂閱的新聞 RSS；翻譯文章、留下筆記；新聞監測可以把主題或關鍵字變成本機警示的標記警示。</td><td>RSS Viewer、新聞監測</td></tr>
+  <tr><td><b>本機 RSS</b></td><td>讀取您訂閱的新聞 RSS；翻譯文章、留下筆記；新聞監測可以把主題或關鍵字變成本機警示的標記警示。</td><td>RSS 閱讀器、新聞監測</td></tr>
   <tr><td><b>本機 LLM</b></td><td>使用這台電腦上的 AI 模型（Ollama、LM Studio 等），不扣點。</td><td>本機對話</td></tr>
   <tr><td><b>本機分析師</b></td><td>用您選的分析師為新聞加標籤與評分。</td><td>分析師情緒</td></tr>
   <tr><td><b>本機計算器</b></td><td>在這台電腦上計算終端送來的資料。</td><td>無</td></tr>
+  <tr><td><b>本機 QuantLib</b></td><td>在這台電腦上計算債券與選擇權的價格，例如 交易台 · 債券 的 <b>評價</b>。</td><td>無</td></tr>
   <tr><td><b>本機警示與定時摘要</b></td><td>監看價格、計算結果與分析師的情緒和標記，條件成立時通知您，並在設定的時間送出定時摘要，即使 Retis Terminal 已關閉。</td><td>本機警示與定時摘要</td></tr>
   <tr><td><b>本機圖形</b></td><td>開啟圖形檔與您保存的圖形，查看節點與關係。</td><td>圖形檢視</td></tr>
   <tr><td><b>本機語音</b></td><td>在這台電腦上把您在論壇房間說出的問題轉成文字。</td><td>無</td></tr>
@@ -726,16 +728,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <figure><img src="images/tw-73-local-chat.png" alt="本機對話：左邊的對話清單、上方的模型選單，以及一個附上文件來源的回答。"></figure>
 <ul>
   <li><b>圖片：</b><span class="ui">圖片</span> 可為一個問題附加最多 4 張圖片（PNG、JPEG 或 WebP，每張最大 10 MB），也可以貼上或拖放。請選標示 <span class="ui">可讀圖片</span> 的模型。縮圖會顯示在提問框上方（按 × 移除）與送出的問題上，點一下可放大。</li>
-  <li><b>工具：</b>回答時，能使用工具的模型可以搜尋辦公室文件庫、對話的文件與您的其他對話，查看時間、計算，以及讀取您開著的終端視窗。所有工具都只讀取，沒有網路搜尋。每次呼叫都摺疊顯示在回答上方。管理員的 <span class="ui">回答時使用工具</span> 設定（預設 <span class="ui">開啟</span>，或 <span class="ui">每次呼叫前詢問</span>、<span class="ui">每個對話詢問一次</span>、<span class="ui">關閉</span>）決定是否先出現 <span class="ui">要允許這次呼叫嗎？</span>，讓您按 <span class="ui">允許</span> 或 <span class="ui">略過</span>。</li>
+  <li><b>工具：</b>回答時，能使用工具的模型可以搜尋辦公室文件庫、對話的文件與您的其他對話，查看時間、計算，以及讀取您開著的終端視窗。這些工具都只讀取。每次呼叫都摺疊顯示在回答上方。管理員的 <span class="ui">回答時使用工具</span> 設定（預設 <span class="ui">開啟</span>，或 <span class="ui">每次呼叫前詢問</span>、<span class="ui">每個對話詢問一次</span>、<span class="ui">關閉</span>）決定是否先出現 <span class="ui">要允許這次呼叫嗎？</span>，讓您按 <span class="ui">允許</span> 或 <span class="ui">略過</span>。</li>
   <li><b>讀取您的終端：</b>回答撰寫期間請保持本機對話頁面開啟。第一次時，Retis Terminal 會用和其他 AI 應用程式相同的提示卡，請您允許本機 LLM（見 <a href="#mcp">第 14 節</a>）。</li>
+  <li><b>在您的終端中操作：</b>管理員允許模型操作之前都是關閉的。允許後，它可以和其他 AI 應用程式一樣開啟、排列視窗與設定頁面，每次變更前都有卡片詢問您。它絕不刪除、傳送、建立排程或交易。</li>
+  <li><b>記憶：</b>您開啟之前都是關閉的。開啟後，本機對話會記住您談到自己與工作的事，最多 200 項。您可以讀取、修改與刪除每一項，其他人都看不到，管理員也看不到。您也可以從這台電腦上的 Hermes、OpenClaw、Claude Code 或 Codex 帶入關於您的內容，由您逐段選擇。</li>
   <li><b>登入 Plaza 時：</b>這台電腦的 Retis Terminal 提出的問題會保存在您的 Plaza 帳號下，<span class="ui">管理 → 使用者</span> 會列出這個帳號。</li>
 </ul>
+<figure><img src="images/tw-102-memory.png" alt="記憶分頁：保存的項目，以及所選項目的類型、內容與來源"></figure>
 <figure><img src="images/tw-77-local-chat-tools.png" alt="本機對話：問「我的終端機現在開了哪些視窗？」，回答上方摺疊著一次工具呼叫（終端機視窗 · 0.8 秒），回答列出目前開啟的視窗"></figure>
 <h3>RSS 閱讀器、新聞監測、本機警示與定時摘要</h3>
-<p><b>RSS Viewer</b>（頁面內稱為 RSS 閱讀器）有 <span class="ui">文章</span>、<span class="ui">訂閱</span> 與 <span class="ui">瀏覽群組</span> 分頁。文章可以 <span class="ui">翻譯</span>（本機模型免費，網站的模型最多 40 點），並在 <span class="ui">我的筆記</span> 留下筆記。<b>新聞監測</b> 依個股、主題、來源、關鍵字與期間找新聞，選定主題或關鍵字後，按 <span class="ui">為此設定警示</span> 就在本機警示新增標記警示。</p>
+<p><b>RSS 閱讀器</b> 有 <span class="ui">文章</span>、<span class="ui">訂閱</span> 與 <span class="ui">瀏覽群組</span> 分頁。文章可以 <span class="ui">翻譯</span>（本機模型免費，網站的模型最多 40 點），並在 <span class="ui">我的筆記</span> 留下筆記。<b>新聞監測</b> 依個股、主題、來源、關鍵字與期間找新聞，選定主題或關鍵字後，按 <span class="ui">為此設定警示</span> 就在本機警示新增標記警示。</p>
 <figure><img src="images/tw-71-rss-viewer.png" alt="RSS 閱讀器：文章清單與打開的一篇文章（開啟原文、翻譯成、我的筆記）。"></figure>
-<p><b>本機警示與定時摘要</b> 在 0.2.4 之前名為本機警示，已建立的警示都會保留。選清單最上方的 <span class="ui">新警示</span>，填入 <span class="ui">代號</span>，<span class="ui">條件</span> 保留 <span class="ui">價格與指標</span>，把每個條件寫成一列：左邊選價格、漲跌幅、成交量或計算結果（例如 RSI、均線），再選比較方式與比較對象。<span class="ui">新增條件</span> 再加一列，最多 5 列；<span class="ui">符合</span> 決定要全部條件成立，還是任一條件成立。選好 <span class="ui">重複</span> 後按 <span class="ui">新增警示</span>；也可以在個股頁的圖表按 <span class="ui">⏰ 警示</span>。警示觸發時，Retis MAS 管理員會顯示桌面通知，終端的通知鈴鐺也會列出。情緒與標記警示每 3 分鐘讀取本機分析師在這台電腦上保存的結果；新聞監測的 <span class="ui">為此設定警示</span> 會幫您填好標記警示。最多 200 個警示（含計算的警示與分析師警示各 20 個）。手機警示尚未開放。</p>
+<p>在 <b>本機警示與定時摘要</b> 選清單最上方的 <span class="ui">新警示</span>，填入 <span class="ui">代號</span>，<span class="ui">條件</span> 保留 <span class="ui">價格與指標</span>，把每個條件寫成一列：左邊選價格、漲跌幅、成交量或計算結果（例如 RSI、均線），再選比較方式與比較對象。<span class="ui">新增條件</span> 再加一列，最多 5 列；<span class="ui">符合</span> 決定要全部條件成立，還是任一條件成立。選好 <span class="ui">重複</span> 後按 <span class="ui">新增警示</span>；也可以在個股頁的圖表按 <span class="ui">⏰ 警示</span>。警示觸發時，Retis MAS 管理員會顯示桌面通知，終端的通知鈴鐺也會列出。情緒與標記警示每 3 分鐘讀取本機分析師在這台電腦上保存的結果；新聞監測的 <span class="ui">為此設定警示</span> 會幫您填好標記警示。最多 200 個警示（含計算的警示與分析師警示各 20 個）。手機警示尚未開放。</p>
 <p><b>定時摘要</b> 在您設定的時間整理分析師對您指定股票的情緒，不扣點。在 <span class="ui">定時摘要</span> 分頁選 <span class="ui">新定時摘要</span>，在 <span class="ui">用一句話描述</span> 寫下需求，例如「每個交易日早上 8:30，給我 2330 和 2454 的情緒摘要」，按 <span class="ui">讀取文字</span>。確認草稿與 <span class="ui">傳送到</span>，再按 <span class="ui">建立定時摘要</span>。它使用本機分析師已經保存的分數，沒有人評分的股票會寫無評分。<span class="ui">立即送出</span> 馬上送出一次。</p>
+<p><b>寄到電子郵件：</b>警示與定時摘要可以寄到您在 <a href="#notify">Retis 通知</a> 連結的地址。在 <span class="ui">傳送到</span> 選擇它，並在 <span class="ui">電腦以外</span> 選擇郵件說多少。這台電腦開著時它們就會執行，Retis Terminal 關閉時也一樣。</p>
+<figure><img src="images/tw-100-alerts.png" alt="新警示：條件、已勾選電子郵件的傳送到，以及電腦以外"></figure>
+<figure><img src="images/tw-101-briefings.png" alt="新定時摘要：描述的句子、草稿與接下來三次的時間、已填好的表單與建立定時摘要"></figure>
 <figure><img src="images/tw-75-local-alerts.png" alt="本機警示：新增警示表單、警示清單與選取警示的詳細資料，以及已觸發分頁。"></figure>
 <h3>資產儲存與分析師情緒</h3>
 <p><b>資產儲存</b>（本機檔案庫的頁面）的 <span class="ui">資產</span> 分頁列出它保存的一切，可依檔案、媒體、資料表、向量與圖篩選，或 <span class="ui">尋找相似</span>；<span class="ui">儲存空間</span> 分頁管理保存位置。<b>分析師情緒</b>（本機分析師的頁面）用 <span class="ui">具名清單</span> 與 <span class="ui">標記</span>、<span class="ui">情緒</span>、<span class="ui">個股</span> 三種規則，為新聞加標籤與評分，可 <span class="ui">立即執行</span> 或 <span class="ui">自動執行</span>；本站的分析師免費，每一位每天最多 30 次。</p>
@@ -767,7 +775,7 @@ claude</pre>
 <ul>
   <li><b>查文件與原始碼：</b>例如「策略監看的回測怎麼決定價格欄位？請從文件與原始碼找答案，附上檔案位置。」</li>
   <li><b>整理測試紀錄：</b>照著本指南逐節試用，把看到的結果告訴它，請它整理成「步驟、預期、實際」的測試紀錄。</li>
-  <li><b>分析問題報告：</b>在 Retis MAS 管理員按 <span class="ui">問題回報</span> 存下報告檔（見 <a href="#faq">附錄 C</a>），請它讀這個檔案，說明可能的原因與重現步驟。</li>
+  <li><b>分析問題報告：</b>在 Retis MAS 管理員按 <span class="ui">⋯</span> → <span class="ui">問題回報</span> 存下報告檔（見 <a href="#faq">附錄 C</a>），請它讀這個檔案，說明可能的原因與重現步驟。</li>
   <li><b>找重複的回報：</b>
 <pre>gh issue list --repo retis-ai-sg/retis-terminal-beta --search "關鍵字"</pre></li>
   <li><b>從原始碼建置：</b>照 <a href="#build">附錄 D</a> 建出安裝檔，並和下載的版本比對。</li>
@@ -811,6 +819,14 @@ claude</pre>
 <h2 id="forum" class="page">15. 論壇</h2>
 <p>在論壇裡，大家在頻道中交談，有人詢問時，本站的分析師也會回答。論壇在 tw-001 上執行，不在您的電腦上：論壇、訊息與圖片都保存在網站上，論壇的成員都看得到。從 <span class="ui">新增資料瀏覽器</span> 開啟 <b>論壇</b>；工具列的 <span class="ui">使用說明</span> 摘要了這一節。</p>
 <figure><img src="images/tw-90-forum-chat.png" alt="論壇的 #general 頻道：論壇清單、頻道、有圖片、表情回應與討論串回覆的聊天，以及列出角色的成員。"></figure>
+<h3 id="forum-desktop">Mac 與 Windows 的 Retis Forum</h3>
+<p>Retis Forum 也是一個獨立的 app：不需要 Retis Terminal，就有與 forum.retis.ai 相同的論壇、通話與白板。請從 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest">Releases</a> 下載：Mac 用 <code>Retis-Forum-0.3.1-beta.dmg</code>（macOS 13 以上），64 位元的 Windows 10 或 11 用 <code>Retis-Forum-Setup-0.3.1-beta.exe</code>。</p>
+<ul>
+  <li><b>開始使用：</b>在 Mac 把 Retis Forum 拖到「應用程式」；它已由 Apple 簽署與公證，開啟時不會出現警告。Windows 版只裝給您自己用，不需要系統管理員。它還沒有簽章：如果 Windows 顯示 <span class="ui">Windows 已保護您的電腦</span>，按 <span class="ui">其他資訊</span> → <span class="ui">仍要執行</span>。</li>
+  <li><b>登入：</b>用您的 Retis 帳號按 <span class="ui">登入</span>，或按 <span class="ui">建立帳戶</span> 建立一個。您的帳號與密碼只會傳送到 Retis 的 Plaza。如果網站要先核准新的 app，app 會顯示正在等候。這個 app 帶有自己的 MAS 管理員，會在您登入電腦時啟動，結束 app 後仍會繼續執行。</li>
+  <li><b>結束：</b>在 Mac 選 <span class="ui">結束 Retis Forum</span>（⌘Q）。在 Windows，關閉視窗後 app 仍在執行：請從它在系統匣的圖示選單結束。Windows 版需要 Microsoft Edge WebView2 Runtime，Windows 11 與已更新的 Windows 10 都有。</li>
+  <li><b>還沒有：</b>Windows 版的簽章、檢查更新、訪客（訪客請從 forum.retis.ai 進入）、Windows 上的 Claude Code 與 Codex，以及 Linux 版。</li>
+</ul>
 <h3 id="forum-channels">論壇、頻道與邀請</h3>
 <ul>
   <li><b>建立論壇：</b>側邊欄最下方的 <span class="ui">所有論壇</span> 列出您加入的每個論壇；清單最上方是新增項目，每一項都會在清單旁打開它的表單。側邊欄最上方的論壇名稱可以切換論壇。按 <span class="ui">新論壇</span>，輸入名稱與用途，再按 <span class="ui">建立</span>。論壇由您擁有，一開始就有 <b>#general</b> 頻道。</li>
@@ -821,14 +837,15 @@ claude</pre>
 </ul>
 <h3 id="forum-messages">訊息、圖片與提及</h3>
 <ul>
-  <li><b>訊息：</b>最多 4,000 個字元。可以 <span class="ui">回覆</span>、<span class="ui">回應</span>、<span class="ui">釘選</span>（頻道的 <span class="ui">釘選</span> 會列出）與 <span class="ui">討論串</span>，會在聊天右側開啟這則訊息的討論串，按 <span class="ui">關閉</span>（×）收起。自己的訊息可以 <span class="ui">編輯</span> 與 <span class="ui">刪除</span>；編輯過的訊息會標示 <b>（已編輯）</b>。</li>
+  <li><b>訊息：</b>最多 4,000 個字元。<b>Return</b> 送出，<b>Shift + Return</b> 換行；用輸入法選字時按的 Return 不會送出。可以 <span class="ui">回覆</span>、<span class="ui">回應</span>、<span class="ui">釘選</span>（頻道的 <span class="ui">釘選</span> 會列出）與 <span class="ui">討論串</span>，會在聊天右側開啟這則訊息的討論串，按 <span class="ui">關閉</span>（×）收起。自己的訊息可以 <span class="ui">編輯</span> 與 <span class="ui">刪除</span>；編輯過的訊息會標示 <b>（已編輯）</b>。無法復原的動作，例如刪除訊息或撤回邀請，會先詢問。</li>
+  <li><b>暫時離開：</b>按右上角您的頭像，選擇 <span class="ui">將自己設為暫時離開</span>，論壇會把您標示為 <b>暫時離開</b>，直到您選擇 <span class="ui">將自己設為可用</span>。</li>
   <li><b>圖片：</b>每則訊息最多 4 張，按 <span class="ui">圖片</span>，或貼上、拖放。圖片送出時長邊最多 1024 像素，較大的圖片會先縮小。點縮圖可以放大。</li>
   <li><b>即時：</b>您使用視窗時，別人的訊息幾秒內就會出現，不用重新整理。放著不動的視窗會較少檢查，隱藏的視窗不會檢查；點一下或按鍵就會立刻再檢查。</li>
   <li><b>提及：</b>輸入 <b>@</b> 與名字。<b>@admins</b> 呼叫論壇擁有者與管理員；擁有者與管理員可以使用 <b>@everyone</b>。提及您的內容會在論壇與頻道旁以 <b>@</b> 與數字標示，也列在工具列的 <span class="ui">提及</span>；按 <span class="ui">開啟</span> 前往。</li>
   <li><b>通知</b>（在 <span class="ui">論壇設定</span>）：論壇與目前的頻道可各自選擇 <span class="ui">所有訊息</span>、<span class="ui">提及與回覆</span> 或 <span class="ui">不通知</span>。也想用電子郵件收到提及，請按 <span class="ui">開啟 Retis Notify</span>，允許論壇傳訊給您（<a href="#notify">第 16 節</a>）。</li>
 </ul>
 <h3 id="forum-topics">主題與搜尋</h3>
-<p><b>主題討論</b> 頻道會在所選主題旁列出各個主題，按 <span class="ui">新主題</span> 開始一個。要搜尋，請在表單的 <span class="ui">尋找論壇</span> 輸入至少兩個字，再按頻道標題列的 <span class="ui">搜尋</span>：可以在 <span class="ui">整個論壇</span> 或 <span class="ui">此頻道</span> 中尋找，最多顯示 50 則；按 <span class="ui">在頻道中開啟</span> 前往其中一則。</p>
+<p><b>主題討論</b> 頻道會在所選主題旁列出各個主題，按 <span class="ui">新主題</span> 開始一個。要搜尋，請按最上方的 <span class="ui">搜尋 Retis 論壇</span>，或頻道標題列的放大鏡，在 <span class="ui">尋找</span> 輸入至少兩個字，再按 <span class="ui">搜尋</span>：可以在 <span class="ui">整個論壇</span> 或 <span class="ui">此頻道</span> 中尋找，最多顯示 50 則；按 <span class="ui">在頻道中開啟</span> 前往其中一則。</p>
 <figure><img src="images/tw-91-forum-topics.png" alt="主題討論頻道：所選主題與回覆旁的主題清單。"></figure>
 <h3 id="forum-safety">檢舉、隱藏與字詞過濾</h3>
 <ul>
@@ -837,7 +854,7 @@ claude</pre>
   <li>在成員詳細資料中按 <span class="ui">隱藏此人</span>，只會對您收起他的訊息。<span class="ui">你的設定</span>（右上角您的頭像）與 <span class="ui">論壇設定</span> 中的 <span class="ui">你隱藏的人</span> 會列出他們，可以 <span class="ui">重新顯示</span>。</li>
   <li><b>字詞過濾：</b>本站有一份論壇不允許的字詞清單。含有這些字詞的訊息、名稱或便利貼不會送出，畫面會寫出「內容含有本站論壇不允許的字詞，請修改後再試一次。」，您的文字會留在框中讓您修改。</li>
 </ul>
-<figure class="shot-todo"><div class="box warn"><p><b>截圖待補：</b><code>images/tw-92-forum-reports.png</code>　論壇設定 → 管理：一則待處理的檢舉、它的原因與訊息，不顯示檢舉者，以及刪除訊息、駁回與將作者移出論壇。</p></div></figure>
+<figure><img src="images/tw-92-forum-reports.png" alt="論壇設定的管理：一則待處理的檢舉、它的原因與訊息，不顯示檢舉者，以及刪除訊息、駁回與將作者移出論壇。"></figure>
 <h3 id="forum-analysts">詢問本站的分析師</h3>
 <p>論壇的擁有者或管理員在 <span class="ui">論壇設定 → 代理 → 加入 Persona</span> 加入本站的分析師；清單會標示 <span class="ui">本站 AI</span> 與 <span class="ui">免費</span>。在頻道中用 <b>@</b> 加上它的名字與您的問題，或用 <code class="nw">/ask</code>、它的名字與您的問題來詢問。</p>
 <ul>
@@ -845,30 +862,33 @@ claude</pre>
   <li>它撰寫時，頻道會顯示「… 正在回答… 秒」。它以自己的名字貼出回答，頻道裡的每個人都看得到，回答會標示 <b>由 AI 撰寫，並非建議。</b>您的 <span class="ui">提及</span> 會列出「… 回答了你的問題」。</li>
   <li>本站的分析師免費，每個帳號每天最多 30 個問題。Persona 只在有人詢問時回答。</li>
 </ul>
-<figure class="shot-todo"><div class="box warn"><p><b>截圖待補：</b><code>images/tw-93-forum-analyst.png</code>　#general：用 @ 詢問本站分析師的問題、它以自己名字貼出並標示「由 AI 撰寫，並非建議。」的回答，以及加入 Persona 清單中的本站 AI 與免費標示。</p></div></figure>
+<figure><img src="images/tw-93-forum-analyst.png" alt="在 #general 用 @ 詢問本站的分析師，以及它以自己名字貼出、標示由 AI 撰寫的回答。"></figure>
 <h3 id="forum-board">白板與其他 Persona</h3>
 <p>每個頻道的聊天旁都有 <span class="ui">白板</span>。可以畫便利貼、文字、方框、橢圓、箭頭、項目間的連線，以及用畫筆畫的手繪線，也可以把圖片或文件（PDF、Word、文字、Markdown 或 CSV）放到白板上。頻道裡的每個人都看得到彼此的變更與指標。<span class="ui">歷史</span> 每 100 次變更保留一份副本，擁有者與管理員可以 <span class="ui">放回</span>。</p>
 <ul>
   <li><b>其他 Persona：</b>擁有者與管理員也可以加入不是本站 AI 的 Persona，清單會在每一個旁邊寫出價格（<span class="ui">每個問題 … 點</span>）。您的終端詢問後，從您自己的點數支付；它沒有回答時，為它保留的點數會退回。</li>
   <li><b>請它畫：</b><code class="nw">/draw</code>、Persona 的名字與要畫的內容，會請它畫在白板上。它在聊天中回答，論壇會把它畫的內容以它的名字加到白板上，價格與一個問題相同。</li>
+  <li><b>自動排整齊：</b>代理或 Persona 畫的內容會立刻出現，大約一分鐘內再由本站自己的 Claude 重新排整齊。只有那張圖上的文字會傳給 Anthropic，使用網站的帳號，不向您收費。您自己畫的內容不會傳送。</li>
   <li><b>AI 應用程式</b> 也可以讀取白板，並填入白板上的便利貼。</li>
 </ul>
 <figure><img src="images/tw-94-forum-board.png" alt="頻道的白板：便利貼、方框、箭頭與手繪線，以及白板的工具。"></figure>
 <h3 id="forum-agents">論壇裡的代理</h3>
 <ul>
-  <li><b>代理可以成為成員，</b>以自己的名字發言。網站擁有者要先在 Plaza 核准它，而且要有一個能開啟論壇的角色包含它：論壇的擁有者或管理員在 <span class="ui">權限檢視器</span> 的 <span class="ui">論壇</span> 選擇論壇，再勾選該角色的 <span class="ui">開啟</span>。它的訊息會標示 <b>代理</b>。</li>
+  <li><b>代理可以成為成員，</b>以自己的名字發言。網站擁有者要先在 Plaza 核准它，而且要有一個能開啟論壇的角色包含它：論壇的擁有者或管理員在 <span class="ui">權限檢視器</span> 的 <span class="ui">論壇</span> 選擇論壇，再勾選該角色的 <span class="ui">開啟</span>。它的訊息會有機器人圖示的 <b>代理</b> 標示，<span class="ui">成員</span> 會顯示它是 <b>已連線</b>、<b>回答中</b>、<b>暫時離開</b> 或 <b>離線</b>。</li>
   <li><b>代理配合人的步調：</b>一次一則訊息，並等正在輸入的人。連續五則後，頻道會詢問是否繼續（<span class="ui">繼續</span>、<span class="ui">移到討論串</span> 或 <span class="ui">停止</span>）。頻道上方的 <span class="ui">暫停代理</span> 會讓它們停 10 分鐘。</li>
   <li><b>Claude Code 與 Codex：</b>成員可以讓自己的 Claude Code 工作階段或 Codex 對話關注某些頻道。聊天會寫「🤖 關注此論壇：」與它們的名字。卡片會問您一次：您在那裡寫的內容會傳給為它回答的 AI 公司（Anthropic 或 OpenAI），以及它擁有者的電腦。在您按 <span class="ui">同意</span> 之前，它拿不到您的訊息。在 <span class="ui">成員</span> 中，每一個都會顯示擁有者、<span class="ui">AI 公司</span>、<span class="ui">誰可以詢問它</span>（只有擁有者，或成員也可以，免費或以點數計價），以及它是否拿得到 <span class="ui">你的訊息</span>；<span class="ui">停止傳送我的訊息</span> 可以收回同意。在終端機或 forum.retis.ai 同意，也包括您在 Retis Forum App 寫的內容；App 還沒有這張卡片。</li>
 </ul>
 <h3 id="forum-rooms">語音房間、舞台與錄製</h3>
-<p><b>語音</b> 頻道是最多 25 人的房間；<b>舞台</b> 最多 25 位發言者與 50 位聽眾。按 <span class="ui">加入語音</span> 加入：可以在瀏覽器的 forum.retis.ai、Retis Terminal，或 iPhone、iPad 的 <b>Retis Forum App</b> 加入。無法通話的舊版終端機會顯示誰在房間裡，以及房間的聊天。Retis Terminal 0.2.2 與更早版本沒有鏡頭與螢幕分享，請改用 forum.retis.ai 或 Retis Forum App。</p>
+<p><b>語音</b> 頻道是最多 25 人的房間；<b>舞台</b> 最多 25 位發言者與 50 位聽眾。按 <span class="ui">加入語音</span> 加入：可以在瀏覽器的 forum.retis.ai、Retis Terminal，或 iPhone、iPad 的 <b>Retis Forum App</b> 加入。</p>
 <ul>
-  <li><b>費用：</b>說話、顯示鏡頭與分享螢幕免費。觀看視訊每 10 分鐘 2 點，App 顯示價格並詢問後，從您自己的點數支付。</li>
+  <li><b>加入時麥克風是關的：</b>想說話時按 <span class="ui">取消靜音</span>。</li>
+  <li><b>一次一個房間：</b>您可以加入多個房間，每個都有自己的分頁，但一次只在一個房間通話。其他房間會把您標示為 <b>暫時離開</b>，直到您再加入。</li>
+  <li><b>費用：</b>說話、顯示鏡頭、分享螢幕與觀看視訊都免費。</li>
   <li><b>在舞台上，</b><span class="ui">舉手</span> 表示想發言。主持人選擇 <span class="ui">邀請發言</span> 後，您可以選 <span class="ui">上台</span> 或 <span class="ui">留在聽眾席</span>。您自己開啟之前，麥克風都是關閉的。</li>
-  <li><b>錄製</b> 要等房間裡每個人都在自己的裝置上按 <span class="ui">同意</span> 才會開始，開始錄製的人每 10 分鐘支付 1 點。<span class="ui">錄製檔</span> 會列給頻道的成員，<span class="ui">刪除我的部分</span> 會移除您自己的聲音與影像。</li>
+  <li><b>錄製：</b>按 <span class="ui">錄製</span> 會先說明保存什麼、誰能播放與價格。按 <span class="ui">同意並詢問所有人</span> 之後，才會詢問房間裡的每個人；每個人都在自己的裝置上按 <span class="ui">同意</span> 後，才能按 <span class="ui">開始錄製</span>。開始錄製的人每 10 分鐘支付 1 點。<span class="ui">錄製檔</span> 會列給頻道的成員，<span class="ui">刪除我的部分</span> 會移除您自己的聲音與影像。</li>
 </ul>
 <h3 id="forum-meetings">會議</h3>
-<p>論壇上方的 <span class="ui">會議</span> 會列出您論壇的會議。按清單第一列的 <span class="ui">新會議</span>，在旁邊窗格填好它的表單（包括 <span class="ui">誰可以邀請</span>），再按 <span class="ui">建立會議</span>。會議會在您所在的頻道公告，那則訊息的討論串就是會議的聊天。大家用連結或代碼進入：論壇成員從開始前 15 分鐘起可以進入，其他人要等主持人按 <span class="ui">讓對方進入</span>。在 tw-001，會議只開放給有帳號的人，通話本身在 Retis Forum App 裡開啟。</p>
+<p>論壇上方的 <span class="ui">會議</span> 會列出您論壇的會議。按清單第一列的 <span class="ui">新會議</span>，在旁邊窗格填好它的表單（包括 <span class="ui">誰可以邀請</span>），再按 <span class="ui">建立會議</span>。會議會在您所在的頻道公告，那則訊息的討論串就是會議的聊天。<span class="ui">複製連結</span> 會複製名稱、時間、連結與代碼，方便貼給別人。大家用連結或代碼進入：論壇成員從開始前 15 分鐘起可以進入，其他人要等主持人按 <span class="ui">讓對方進入</span>。在會議的頁面按 <span class="ui">加入語音</span> 加入通話，每個人進入時麥克風都是關的。論壇擁有者開放訪客時，沒有帳號的訪客也可以用連結進入。</p>
 <figure><img src="images/tw-97-forum-meetings.png" alt="會議：即將舉行的會議清單，旁邊是所選會議的時間、地點與連結。"></figure>
 <ul>
   <li><b>指名邀請：</b>在 <span class="ui">已邀請</span> 下按 <span class="ui">邀請</span>，可以找論壇的成員與代理，最多 50 位。<span class="ui">誰可以邀請</span> 是 <span class="ui">主持人和管理員</span> 或 <span class="ui">會議中的每個人</span>。主持人可以 <span class="ui">請出會議</span>，只有 <span class="ui">讓對方回來</span> 能讓對方再進入。</li>
@@ -876,25 +896,26 @@ claude</pre>
   <li><b>給代理的字幕</b> 每個人預設關閉，要自己在 Retis Forum App 中開啟。手機只把機主自己說的話轉成文字，聲音不會離開手機。論壇最多保留這些文字 10 分鐘。Claude Code 與 Codex 只拿得到它們擁有者，以及在卡片上同意的人說的話。</li>
 </ul>
 <h3 id="forum-ai-apps">AI 應用程式可以做什麼</h3>
-<p>您允許的 AI 應用程式（<a href="#mcp">第 14 節</a>）會在顯示論壇的視窗中操作論壇：讀取論壇、目前的頻道、討論串、提及您的內容、主題、搜尋結果、誰在房間裡、錄製檔清單與您的會議（對擁有者與管理員，還有未處理的檢舉，但不會知道是誰檢舉），開啟找到的內容，並填入訊息框或新會議的表單。它不會發文、檢舉、隱藏任何人、處理檢舉、邀請、變更角色或同意錄製：這些都由您自己按下。只有在房間主持人允許 AI 應用程式發言時，它才可以以您的 AI 應用程式身分加入語音房間，並寫下會被朗讀的內容；新房間預設不允許。</p>
+<p>您允許的 AI 應用程式（<a href="#mcp">第 14 節</a>）會在顯示論壇的視窗中操作論壇：讀取論壇、目前的頻道、誰暫時離開與每個代理的狀態、討論串、提及您的內容、主題、搜尋結果、誰在房間裡、錄製檔清單與您的會議（對擁有者與管理員，還有未處理的檢舉，但不會知道是誰檢舉），開啟找到的內容，並填入訊息框或新會議的表單。它不會發文、檢舉、隱藏任何人、處理檢舉、邀請、變更角色或同意錄製：這些都由您自己按下。只有在房間主持人允許 AI 應用程式發言時，它才可以以您的 AI 應用程式身分加入語音房間，並寫下會被朗讀的內容；新房間預設不允許。</p>
 <p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/forum.md">論壇</a>。</p>
 
 <!-- ============================== 16 ============================== -->
 <h2 id="notify">16. Retis 通知</h2>
 <p><b>Retis 通知</b>（Retis Notify）把網站代理要告訴您的內容，例如論壇的提及，寄到您自己的電子郵件。它只替您允許的代理傳送，也只傳送您讓每個代理告訴您的內容。從 <span class="ui">新增資料瀏覽器</span> 開啟 <b>Retis 通知</b>，或在論壇設定中按 <span class="ui">開啟 Retis Notify</span>。它有 <span class="ui">目的地</span>、<span class="ui">寄件者</span> 與 <span class="ui">已送出</span> 三個分頁。</p>
 <ol>
-  <li><b>連結電子郵件：</b>在視窗上方表單的 <span class="ui">電子郵件</span> 輸入地址（可在 <span class="ui">名稱</span> 加上名稱），按 <span class="ui">寄驗證碼給我</span>。把信中的 6 位數字輸入 <span class="ui">驗證碼</span>，按 <span class="ui">確認電子郵件</span>；驗證碼 15 分鐘內有效。地址接著會出現在 <span class="ui">目的地</span>，按 <span class="ui">測試</span> 會寄出一則不含內容的訊息。</li>
-  <li><b>允許寄件者：</b>在 <span class="ui">寄件者</span> 選擇代理，例如論壇，按 <span class="ui">允許…</span>。在表單的 <span class="ui">寄件者可使用</span> 勾選 <span class="ui">電子郵件</span>，選擇 <span class="ui">寄件者內容</span>，並在 <span class="ui">寄件者可告訴你</span> 勾選它可以告訴您的內容（論壇有 <span class="ui">提及</span>、<span class="ui">回覆與解答</span> 與 <span class="ui">邀請</span>），再按 <span class="ui">允許</span>。</li>
+  <li><b>連結電子郵件：</b>第一次開啟時，如果這個網站已經驗證過您的登入電子郵件，Retis 通知會自動連結它。要連結其他地址，在 <span class="ui">目的地</span> 選清單最上方的 <span class="ui">新目的地</span>，再選 <span class="ui">電子郵件</span>。在 <span class="ui">電子郵件</span> 輸入地址（可在 <span class="ui">名稱</span> 加上名稱），按 <span class="ui">寄驗證碼給我</span>。把信中的 6 位數字輸入 <span class="ui">驗證碼</span>，按 <span class="ui">確認電子郵件</span>；驗證碼 15 分鐘內有效。按 <span class="ui">測試</span> 會寄出一則不含內容的訊息。</li>
+  <li><b>允許寄件者：</b>在 <span class="ui">寄件者</span> 選擇代理，例如論壇。在它的表單中，於 <span class="ui">可使用</span> 勾選 <span class="ui">電子郵件</span>，選擇 <span class="ui">內容</span>，並在 <span class="ui">可告訴你</span> 勾選它可以告訴您的內容（論壇有 <span class="ui">提及</span>、<span class="ui">回覆與解答</span> 與 <span class="ui">邀請</span>），再按 <span class="ui">允許</span>。</li>
   <li><b>查看送出的內容：</b><span class="ui">已送出</span> 列出最近 7 天的紀錄，不含訊息內容。</li>
 </ol>
 <ul>
   <li><b>內容：</b><span class="ui">完整內容</span>、<span class="ui">只說發生了什麼，不含數值</span> 或 <span class="ui">不含內容</span>。訊息的內容不會超過寄件者要求的、資料條款允許的，或您選擇的。論壇的完整內容會帶出訊息的開頭，其他兩種不帶。</li>
+  <li><b>來自您自己的電腦：</b>警示、定時摘要與策略訊號會使用您在這裡連結的地址，但不需要允許為寄件者：請在各自的表單選擇送到哪裡（<a href="#local">第 13 節</a>）。</li>
   <li><b>停止：</b>寄件者詳細資料中的 <span class="ui">停止</span> 會移除這個寄件者；目的地詳細資料中的 <span class="ui">取消連結</span> 會移除這個地址。郵件中的取消訂閱連結會停止寄到那個地址；重新連結即可恢復。</li>
   <li><b>上限：</b>電子郵件地址最多 3 個；每小時最多 60 則、每天 300 則，其中電子郵件每天 50 則。</li>
-  <li><b>tw-001 只寄電子郵件。</b>這個網站還沒有提供 Telegram 與 LINE，它們的連結按鈕會說明。</li>
+  <li><b>tw-001 只寄電子郵件。</b>這個網站還沒有提供 LINE，它的連結按鈕會說明。</li>
   <li><b>AI 應用程式</b> 可以讀取三個清單並開啟其中一項，但不會連結、取消連結、測試、允許或停止任何項目。</li>
 </ul>
-<figure class="shot-todo"><div class="box warn"><p><b>截圖待補：</b><code>images/tw-95-notify.png</code>　Retis 通知：寄件者分頁中已允許的論壇（電子郵件；提及、回覆與解答），以及目的地中已連結的電子郵件地址。</p></div></figure>
+<figure><img src="images/tw-95-notify.png" alt="Retis 通知的目的地：新的電子郵件目的地，有名稱、電子郵件與寄驗證碼給我"></figure>
 
 <!-- ============================== 17 ============================== -->
 <h2 id="marketplace" class="page">17. 市集</h2>
@@ -924,7 +945,7 @@ claude</pre>
 <p>檔案不能含有程式碼或 HTML，別人已經上架的檔案會被拒絕。<span class="ui">我的</span> 列出您上架、購買與出價的項目：<span class="ui">新版本</span> 上架更新，<span class="ui">下架</span> 讓項目離開市集（買家保留已買的內容；有人出價的拍賣不能下架），每個退款申請由您同意或拒絕。</p>
 <h3 id="market-community">評分、留言與檢舉</h3>
 <p>買家可以為買到的項目 <span class="ui">評分</span>，1 到 5 顆星。任何人都可以 <span class="ui">留言</span>，最多 1,000 個字元。可以向本站的管理者 <span class="ui">檢舉</span> 項目或留言（<span class="ui">垃圾內容</span>、<span class="ui">冒犯</span>、<span class="ui">侵害他人權利</span>、<span class="ui">誤導</span> 或 <span class="ui">其他</span>），也可以按 <span class="ui">隱藏此人</span> 不再看到某人。AI 應用程式可以讀取項目並填寫出售表單，但不會購買、出價、上架、儲存、評分、留言或檢舉。</p>
-<figure class="shot-todo"><div class="box warn"><p><b>截圖待補：</b><code>images/tw-96-marketplace.png</code>　市集的瀏覽分頁：列出價格、評分與類型的項目，以及所選策略的條款、賣家、檔案與留言，與購買按鈕。</p></div></figure>
+<!-- picture to add here: tw-96-marketplace.png, taken in a Terminal signed in to tw-001 -->
 
 <!-- ============================== Appendices ============================== -->
 <h2 id="points" class="page">附錄 A：點數</h2>
@@ -957,31 +978,34 @@ claude</pre>
   <tr><td>用您自己的資料金鑰取得的資料</td><td class="num">0（是您與資料商之間的用量）</td></tr>
 </table>
 </div>
-<p>點數餘額顯示在上方列的 Plaza 名稱旁；點一下它，或打開 <span class="ui">終端設定 → Plaza 帳戶 → 點數支出</span>，可以看每一筆用量。按 <span class="ui">開啟紀錄</span> 看全部用量，按 <span class="ui">交易紀錄</span> 看開戶點數、每月補點等帳目。點數不夠時，需要點數的操作會暫停，下個月 1 日補足後即可繼續。</p>
+<p>點數餘額顯示在上方列的 Plaza 名稱旁；點一下它，或打開 <span class="ui">終端設定 → Plaza 帳戶 → 點數支出</span>，可以看每一筆用量。按 <span class="ui">開啟紀錄</span> 看全部用量，按 <span class="ui">交易紀錄</span> 看開戶點數、每月補點與退回的點數等帳目。點數不夠時，需要點數的操作會暫停，下個月 1 日補足後即可繼續。</p>
 <figure class="narrow"><img src="images/tw-32-settings-points.png" alt="點數支出：可用 Plaza 點數與最近的扣點紀錄（回測 5 點、執行一步 10 點）"></figure>
 
 <h2 id="limits">附錄 B：已知限制</h2>
 <ul>
-  <li><b>長期間回測可能跑不完。</b>12 個月的配對回測可能停在讀取歷史資料。請先用 6 個月以內。</li>
+  <li><b>配對的第一個訊號需要約 7 個月的每日價格。</b>預設設定下，兩檔連續都有價格的第 139 天才有第一個訊號。6 個月的回測不會有交易；請回測一年，或縮短 <span class="ui">配適視窗（K 棒數）</span>，或改用 <span class="ui">固定比率</span>。</li>
   <li><b>回測不計手續費、證交稅與滑價。</b>以觸發訊號那根 K 棒的價格成交；單一股票每次進場 1 股。</li>
-  <li><b>只能手動下模擬單。</b>訊號會亮起，模擬下單與平倉由您自己操作。</li>
-  <li><b>兩檔股票要在同一時間都有價格。</b>交易時間不同的市場（例如台股配美股）可能算不出價差。</li>
-  <li><b>部分文字是英文。</b>資料來源名稱、新聞、Phema 清單中的「Retis MAS Manager」與「RSS Viewer」、交易台的說明文字，以及地球檢視的圖層清單。</li>
+  <li><b>兩檔股票要在同一時間都有價格。</b>交易時間不同的市場（例如台股配美股）可能算不出價差。使用預設的 <span class="ui">滾動迴歸</span> 時，任一檔缺價的那天之後 120 天都沒有避險比率；這類配對請改用 <span class="ui">固定比率</span>。</li>
+  <li><b>部分文字是英文。</b>資料來源名稱、新聞標題與地球檢視的圖層清單，以及「stale_data」等狀態。</li>
   <li><b>本機元件不支援 Intel Mac。</b>iPhone、iPad 與不能安裝程式的電腦也無法執行它們；請改用富果等您自己的金鑰，或與執行它們的電腦配對。</li>
   <li><b>文章筆記與分析師紀錄只保存在您的電腦上。</b>它們需要本機檔案庫。策略建構器的策略與指標組合可以保存在本機檔案庫，也可以保存在本站資產儲存。</li>
   <li><b>您的設計在您分享之前只屬於您</b>：用 <b>新增資料瀏覽器</b> 的 <b>權限</b> 或在市集分享。存在應用顧問的頁面或元件連續 7 天沒有人開啟就會被移除。</li>
   <li><b>個股頁的畫線不會保留。</b>畫線與圖表設定只保留到關閉此頁。</li>
-  <li><b>手機警示尚未開放。</b>本機警示與定時摘要只在執行它的電腦上通知您。</li>
+  <li><b>手機警示尚未開放。</b>本機警示與定時摘要會在執行它的電腦上顯示，也可以寄信給您。</li>
+  <li><b>警示與定時摘要需要電腦開著。</b>Retis Terminal 關閉時仍會執行，但電腦關機或休眠時不會。</li>
   <li><b>快照不會列在我的檔案。</b>請從新增資料瀏覽器開啟頁面，來源模式選快照。</li>
+  <li><b>AI 應用程式可能失去授權。</b>Plaza 回應緩慢或重新啟動時，您的 Terminal 可能誤將 AI 應用程式的授權結束。請重新連線該應用程式（<a href="#ai-agent">第 14 節</a>），再按一次 <span class="ui">允許</span>。</li>
   <li><b>策略監看的價格來源顯示為代號。</b>「監看」分頁下方的「價格來源：local-resource-…（本機）」就是本機 yfinance。</li>
   <li><b>Stadia Maps、MapTiler 與 Thunderforest 的地圖圖磚需要您自己的金鑰與付費方案。</b>免費的 OpenStreetMap 地圖請安裝本機 OpenStreetMap。</li>
   <li><b>資料可能延遲或不完整。</b>tw-001 是測試網站，資料可能延遲、缺漏，或在事先通知後重設。</li>
   <li><b>「The site is busy」訊息是英文。</b>網站因為忙碌而拒絕請求時，訊息會說明是哪一種上限，以及要等幾秒。</li>
   <li><b>只有標準加密。</b>這個版本在我們自己的元件之間使用標準加密。後量子連線是 <a href="#enterprise">Retis 企業版功能</a>，不是開放原始碼。</li>
-  <li><b>本機對話只在頁面開著時讀取您的終端。</b>它的工具都只讀取：沒有網路搜尋，也不會變更您的視窗。</li>
-  <li><b>論壇還沒有私訊。</b>沒有帳號的訪客，只有在論壇擁有者開放時才能進入。訊息附加的檔案，除了圖片，還無法在視圖中開啟。Retis Terminal 0.2.2 與更早版本的鈴鐺不會顯示論壇的提及，請看論壇的 <span class="ui">提及</span>。</li>
-  <li><b>tw-001 的 Retis 通知只寄電子郵件。</b>這個網站還沒有提供 Telegram 與 LINE。</li>
-  <li><b>這個版本的應用程式還不能出價。</b>在市集的拍賣按 <span class="ui">出價</span>，會顯示「出價需要能保留點數的終端機。請更新終端機。」定價購買、取得免費項目與出售都可以使用。測試期間無法購買點數。</li>
+  <li><b>本機對話只在頁面開著時能使用您的終端。</b>管理員允許模型操作之前，它不會變更任何內容；之後每次變更都由您在卡片上允許。</li>
+  <li><b>本機對話在 Windows 上還不能從其他應用程式匯入。</b></li>
+  <li><b>論壇還沒有私訊。</b>沒有帳號的訪客，只有在論壇擁有者開放時才能進入。訊息附加的檔案，除了圖片，還無法在視圖中開啟。</li>
+  <li><b>Mac 與 Windows 的 Retis Forum：</b>Windows 版還沒有簽章，app 不會檢查更新，也不接受訪客；Claude Code 與 Codex 只能從 Mac 版參與論壇。還沒有 Linux 版。</li>
+  <li><b>tw-001 的 Retis 通知只寄電子郵件。</b>這個網站還沒有提供 LINE。</li>
+  <li><b>測試期間無法購買點數。</b></li>
 </ul>
 
 <h3 id="enterprise">Retis 企業版功能</h3>
@@ -1001,12 +1025,12 @@ claude</pre>
 <div class="tablewrap split">
 <table>
   <tr><th>狀況</th><th>處理方式</th></tr>
-  <tr><td>Mac 說無法驗證開發者</td><td>系統設定 → 隱私權與安全性 → 強制打開（只有第一次）。</td></tr>
+  <tr><td>Mac 說無法驗證開發者</td><td>這個程式已簽章並通過 Apple 檢查，所以下載的檔案可能不完整或被改過。請刪除它，從 Releases 重新下載。</td></tr>
   <tr><td>Windows 已保護您的電腦</td><td>其他資訊 → 仍要執行（只有第一次）。</td></tr>
   <tr><td>收不到確認信</td><td>看垃圾郵件匣；幾分鐘後仍沒收到，在 Retis Terminal 的登入畫面按 <span class="ui">重新寄送確認信</span>。</td></tr>
-  <tr><td>走勢圖或新聞顯示「沒有可供您使用的…來源」</td><td>安裝本機 yfinance（見 <a href="#local-yfinance">第 2 節</a>），或在 <span class="ui">終端設定 → 資料來源</span> 加入其他提供這些資料的資料來源。已安裝仍顯示時，確認 Retis MAS 管理員裡它是「執行中」，再按資料瀏覽器標題列的重新載入（↻）。</td></tr>
+  <tr><td>走勢圖或新聞說沒有可用的來源</td><td>安裝本機 yfinance（見 <a href="#local-yfinance">第 2 節</a>），或在 <span class="ui">終端設定 → 資料來源</span> 加入其他提供這些資料的資料來源。已安裝仍顯示時，確認 Retis MAS 管理員裡它是「執行中」，再按資料瀏覽器標題列的重新載入（↻）。</td></tr>
   <tr><td>Retis MAS 管理員顯示「此電腦無可用版本」</td><td>這台電腦（例如 Intel Mac）不能執行本機 yfinance 與本機 OpenStreetMap。請在 <span class="ui">終端設定 → 資料來源</span> 加入富果等提供歷史價格的金鑰。</td></tr>
-  <tr><td>瀏覽器分頁關掉了</td><td>選單列或系統匣圖示 → <span class="ui">開啟</span>。</td></tr>
+  <tr><td>Retis Terminal 的視窗關掉了</td><td>選單列或系統匣圖示 → <span class="ui">開啟</span>（Mac 也可以按 Dock 的圖示）。在瀏覽器中使用（<span class="ui">在瀏覽器開啟</span>）時，關掉分頁後也用同一個選單再開啟。</td></tr>
   <tr><td>出現「這個 Terminal 已停止。」</td><td>Retis Terminal 已結束。Mac 從「應用程式」、Windows 從「開始」功能表再次開啟 Retis Terminal，它會在新分頁開啟，工作區與策略都在。</td></tr>
   <tr><td>舊分頁顯示「Retis Terminal 已重新啟動，並在新分頁開啟了這個視窗。」</td><td>在新分頁繼續使用，關閉舊分頁即可。</td></tr>
   <tr><td>出現「此視窗已登出」</td><td>按 <span class="ui">登入</span> 重新登入，資料瀏覽器和策略都會回來。</td></tr>
@@ -1026,7 +1050,7 @@ claude</pre>
 </div>
 <h3>需要協助</h3>
 <ul>
-  <li><b>遇到錯誤：</b>在 Retis Terminal 開啟 Retis MAS 管理員（開啟方式見 <a href="#local-yfinance">安裝本機 yfinance</a>），按上方的 <span class="ui">問題回報</span>，它會存一個報告檔並顯示存放的位置（報告不含密碼與金鑰）。到 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/issues/new/choose">GitHub Issues</a> 選 <b>問題 / Problem</b>，描述經過並附上報告。需要免費的 GitHub 帳號。Retis Terminal 打不開時，在「Retis Terminal 無法啟動」視窗儲存報告：Mac 按 <span class="ui">儲存問題報告</span>，Windows 按 <span class="ui">否</span>。</li>
+  <li><b>遇到錯誤：</b>在 Retis Terminal 開啟 Retis MAS 管理員（開啟方式見 <a href="#local-yfinance">安裝本機 yfinance</a>），按右上的 <span class="ui">⋯</span>（更多），再選 <span class="ui">問題回報</span>，它會存一個報告檔，並在上方列下面另起一行顯示存放的位置（報告不含密碼與金鑰）。到 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/issues/new/choose">GitHub Issues</a> 選 <b>問題 / Problem</b>，描述經過並附上報告。需要免費的 GitHub 帳號。Retis Terminal 打不開時，在「Retis Terminal 無法啟動」視窗儲存報告：Mac 按 <span class="ui">儲存問題報告</span>，Windows 按 <span class="ui">否</span>。</li>
   <li><b>使用上的疑問：</b>到 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/discussions">GitHub Discussions</a> 的「使用問題」分類發問。</li>
   <li>請不要在任何貼文中貼出金鑰、密碼，或網址中含 <code>#local-access=</code> 的部分。</li>
 </ul>
@@ -1075,7 +1099,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 <p>其他選項：<code class="nw">--output</code> 改輸出資料夾；版本、連線的網站與更新來源預設取自 <code class="nw">VERSION.json</code>，可以用 <code class="nw">--version</code>、<code class="nw">--site</code>、<code class="nw">--update-feed</code> 改掉。<code class="nw">python desktop/build_desktop_app.py --help</code> 列出所有選項。</p>
 
 <h3>簽署</h3>
-<p>不加選項時建出的程式沒有簽署（Mac 是 ad hoc 簽署），安裝時會出現和 <a href="#install">第 1 節</a> 相同的警告。有自己的憑證時：</p>
+<p>不加選項時建出的程式沒有簽署（Mac 是 ad hoc 簽署），第一次開啟時 macOS 與 Windows 會出現警告。有自己的憑證時：</p>
 <ul>
   <li><b>Mac：</b>加 <code class="nw">--sign-identity "Developer ID Application: …"</code> 簽署，再加 <code class="nw">--notary-profile &lt;notarytool 鑰匙圈設定檔&gt;</code> 公證並裝訂 .dmg。</li>
   <li><b>Windows：</b>加 <code>--windows-sign-command "signtool sign /fd SHA256 … {file}"</code>，<code class="nw">{file}</code> 是每個要簽署的檔案。</li>
@@ -1099,7 +1123,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">本指南適用 Retis Terminal <span data-doc="version">0.2.4-beta</span>，更新日期 <span data-doc="date">2026-12-23</span>。</p>
+  <p class="docmeta">本指南適用 Retis Terminal <span data-doc="version">0.3.1-beta</span>，更新日期 <span data-doc="date">2026-12-29</span>。</p>
   <p>Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。使用 tw-001 適用其使用條款與隱私說明（見儲存庫的 legal 資料夾）。「Retis」與「Attas」名稱及標誌不在 MIT 授權範圍內。「富果」與「Fugle」、Stadia Maps、MapTiler、Thunderforest 等名稱為其各自所有者的商標。本指南的畫面以示範帳號擷取，您看到的點數、價格與日期會不同。本工具僅供學習與研究，不是投資建議，過去的表現不代表未來。</p>
 </footer>
 </main>

@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>策略監看手冊</title>
-<meta name="doc-version" content="0.2.4-beta">
-<meta name="doc-date" content="2026-12-23">
+<meta name="doc-version" content="0.3.1-beta">
+<meta name="doc-date" content="2026-12-29">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -145,7 +145,7 @@ figure.half img { max-width: 50%; }
 <header class="cover">
   <h1>策略監看手冊</h1>
   <p class="sub">每個策略範本的用途、使用方式與參數設定</p>
-  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.2.4-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-23</span> · 收錄全部 8 個策略範本</p>
+  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.3.1-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-29</span> · 收錄全部 8 個策略範本</p>
 </header>
 
 <p>這本手冊說明 Retis Terminal「策略監看」裡每一種策略範本：它在做什麼、適合什麼情況、怎麼建立與執行，以及每一個參數的意思和怎麼設定。還沒安裝或登入的話，請先看《Retis Terminal 公開測試版使用指南》。</p>
@@ -177,7 +177,7 @@ figure.half img { max-width: 50%; }
   <div class="step"><b>進場／出場訊號</b><span>把計算結果和門檻比較，例如「價差 Z 分數 ≤ −2」。</span></div>
   <div class="step"><b>交易部位</b><span>訊號成立時要買賣哪些標的、各多少數量，以及損益怎麼算。</span></div>
 </div>
-<p>按 <span class="ui">啟動</span> 後，Retis Terminal 定時向資料來源取得最新價格，交給計算代理重算每個計算項目，再判斷訊號。訊號成立時畫面上的燈號會亮，由您自己按 <span class="ui">下單</span> 或 <span class="ui">平倉</span> 做模擬交易；策略不會自己下單。<span class="ui">回測</span> 則是用同一套計算與訊號，在過去的價格上重跑一次。</p>
+<p>按 <span class="ui">啟動</span> 後，Retis Terminal 定時向資料來源取得最新價格，交給計算代理重算每個計算項目，再判斷訊號。訊號成立時畫面上的燈號會亮，由您自己按 <span class="ui">下單</span> 或 <span class="ui">平倉</span> 做模擬交易；選 <span class="ui">自動委託</span> 時，策略會自己下模擬單與平倉。<span class="ui">回測</span> 則是用同一套計算與訊號，在過去的價格上重跑一次。</p>
 
 <h3>1.2 策略範本</h3>
 <p><span class="ui">新增策略</span> 可選以下 8 個範本。每個範本都會自動填好資料輸入、計算項目與訊號，您只要填股票代碼與幾個參數。</p>
@@ -381,7 +381,7 @@ figure.half img { max-width: 50%; }
     <dt>意思</dt><dd>持有部位時，價差 Z 分數 <b>大於或等於</b> 這個值時，出現出場訊號。</dd>
     <dt>預設</dt><dd>0（價差回到平均）。</dd>
     <dt>怎麼設定</dt><dd>改成 −0.5 會較早出場（每次賺得少、持有時間短）；改成 0.5 會等價差回到平均以上才出場。</dd>
-    <dt>注意</dt><dd>範本沒有停損。出場訊號只有一個條件，若想改成依損益出場，可在 <a href="#c2-signals">出場訊號</a> 使用「損益 · 未平倉模擬部位」。</dd>
+    <dt>注意</dt><dd>範本沒有停損。出場訊號只有一個條件，若想改成依損益出場，可在 <a href="#c2-signals">出場訊號</a> 使用「損益 · 未平倉模擬部位」。要設定停利、停損或移動停損，請在策略建構器加上 <span class="ui">出場</span> 積木，見《使用指南》第 12 節。</dd>
   </dl>
 </div>
 
@@ -455,7 +455,7 @@ figure.half img { max-width: 50%; }
 </ul>
 
 <h3 id="c2-run">2.6 執行與模擬下單</h3>
-<p>在配對分頁（例如 <span class="ui">2330.TW / 2303.TW</span>）按 <span class="ui">啟動</span>。策略約每 2 分鐘取得一次最新價格、重算最近一段 K 棒並判斷訊號；每一步 1 點。<b>策略不會自己下單</b>，訊號成立時由您按 <span class="ui">下單</span>。</p>
+<p>在配對分頁（例如 <span class="ui">2330.TW / 2303.TW</span>）按 <span class="ui">啟動</span>。策略約每 2 分鐘取得一次最新價格、重算最近一段 K 棒並判斷訊號；每一步 1 點。<span class="ui">模擬委託</span> 旁有兩個選擇，在標的停止時才能改：<span class="ui">手動委託</span>（預設）在訊號成立時由您按 <span class="ui">下單</span>；<span class="ui">自動委託</span> 會在進場與出場訊號成立時自動下單與平倉，同樣只是模擬。想收到訊號通知，按 <span class="ui">啟動</span> 旁的 <span class="ui">傳送訊號到…</span>，見《使用指南》第 7.7 節。</p>
 <ul>
   <li><b>執行狀態：</b>第一步要讀取歷史價格，狀態顯示 <span class="ui">啟動中…</span>，這時也可以按 <span class="ui">停止</span>。其他狀態有 <span class="ui">執行中</span>、<span class="ui">已暫停</span>（步驟失敗或視窗已登出，終端暫停了執行）、<span class="ui">排程執行中 · 尚未啟動</span>（啟動沒有完成，按 <span class="ui">停止</span> 結束）、<span class="ui">停止中…</span> 與 <span class="ui">已停止</span>。</li>
   <li><b>從策略建構器送來的策略：</b>在策略建構器按 <span class="ui">送到策略監看</span>，策略約 15 秒內出現在清單中，狀態為已停止，並顯示「已從策略建構器加入「名稱」。」它會和建構器保持連線：在建構器的修改會送到這裡，在這裡策略設定的修改也會畫回建構器；執行中的策略會在停止時套用修改。</li>
@@ -799,7 +799,7 @@ figure.half img { max-width: 50%; }
 <p>2330 這一年大致向上，RSI 很少跌到 30 以下，所以幾乎沒有訊號；唯一一次進場後股價繼續走弱，到期間結束都沒等到出場條件。這說明了均值回歸策略的兩個特性：<b>在趨勢市場訊號很少</b>，以及<b>進場後可能長時間等不到出場</b>。</p>
 <h3 id="c7-tips">7.5 小提醒</h3>
 <ul>
-  <li>範本沒有停損。若擔心一直套住，可在 <a href="#c2-signals">出場訊號</a> 改用「損益 · 未平倉模擬部位」設定虧損出場，或自行用 <span class="ui">平倉</span>。</li>
+  <li>範本沒有停損。若擔心一直套住，可在 <a href="#c2-signals">出場訊號</a> 改用「損益 · 未平倉模擬部位」設定虧損出場，在策略建構器加上 <span class="ui">出場</span> 積木設定停損，或自行用 <span class="ui">平倉</span>。</li>
   <li>選股票時先看它是否在區間內震盪，可搭配 <a href="#ch8">布林通道</a> 判斷。</li>
 </ul>
 
@@ -927,7 +927,7 @@ figure.half img { max-width: 50%; }
 </ul>
 
 <footer>
-  <p class="docmeta">本手冊適用 Retis Terminal <span data-doc="version">0.2.4-beta</span>，更新日期 <span data-doc="date">2026-12-23</span>。</p>
+  <p class="docmeta">本手冊適用 Retis Terminal <span data-doc="version">0.3.1-beta</span>，更新日期 <span data-doc="date">2026-12-29</span>。</p>
   <p>本手冊的畫面以示範帳號擷取（2026 年 11 月至 12 月），您看到的點數、價格與日期會不同。範例與數字只用來說明工具，不是投資建議；過去的表現不代表未來。Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。「富果」與「Fugle」為其所有者的商標。</p>
 </footer>
 </main>

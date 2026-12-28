@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal User Guide</title>
-<meta name="doc-version" content="0.2.4-beta">
-<meta name="doc-date" content="2026-12-23">
+<meta name="doc-version" content="0.3.1-beta">
+<meta name="doc-date" content="2026-12-29">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -75,8 +75,8 @@ code, .k { font-family: var(--font-mono); font-size: 0.9em; background: var(--co
 .box { border: 1px solid var(--note-line); background: var(--note-bg); border-radius: 6px; padding: 12px 16px; margin: 14px 0; }
 .box.warn { border-color: var(--warn-line); background: var(--warn-bg); }
 .box p:last-child, .box ul:last-child, .box ol:last-child { margin-bottom: 0; }
-.toc { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 2px 32px; margin: 8px 0 16px; padding: 0; list-style: none; }
-.toc li { margin: 0; }
+.toc { columns: 2 260px; column-gap: 32px; margin: 8px 0 16px; padding: 0; list-style: none; }
+.toc li { margin: 0 0 2px; break-inside: avoid; }
 .toc a { color: var(--fg); text-decoration: none; }
 .toc a:hover { text-decoration: underline; }
 figure { margin: 14px 0 18px; break-inside: avoid; }
@@ -126,17 +126,17 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <header class="cover">
   <h1>Retis Terminal public beta</h1>
   <p class="sub">User guide: install, sign in to tw-001, install local components, add data keys, and use the Phemas</p>
-  <p class="meta">For Retis Terminal <span data-doc="version">0.2.4-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-23</span></p>
+  <p class="meta">For Retis Terminal <span data-doc="version">0.3.1-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-29</span></p>
 </header>
 
 <p>Retis Terminal is an investment research app that runs on your own computer. You can follow Taiwan stock quotes and news, build trading strategies, backtest them on past prices, and practise with a paper account. No coding and no command line.</p>
-<p>Each screen in Retis Terminal is called a <b>Phema</b>. tw-001 currently offers 20 (listed in <a href="#screen">section 3</a>), and the local components on your computer add their own. This guide first covers installing, signing in and installing Local yfinance, then walks through the Phemas: what it is for, how to open it, what each control does and how to read the results.</p>
+<p>Each screen in Retis Terminal is called a <b>Phema</b>. <a href="#screen">Section 3</a> lists the ones tw-001 offers, and the local components on your computer add their own. This guide first covers installing, signing in and installing Local yfinance, then walks through the Phemas: what it is for, how to open it, what each control does and how to read the results.</p>
 
 <div class="box">
   <p><b>Your data and keys stay on your computer.</b> Workspaces, settings, kept results and data keys are stored on your computer. A key is sent only to that data vendor's hosts; Retis servers and agents never receive it. tw-001 keeps only your account, points and access records.</p>
 </div>
 <div class="box warn">
-  <p><b>Beta notes:</b> paper trading only. Nothing places real orders, and nothing here is investment advice. The installers are not signed yet, so the first launch shows a security prompt (section 1 explains it). If a label on your screen differs slightly from this guide, go by your screen.</p>
+  <p><b>Beta notes:</b> paper trading only. Nothing places real orders, and nothing here is investment advice. The Windows installer isn't signed yet, so Windows shows a security prompt the first time (section 1 explains it). If a label on your screen differs slightly from this guide, go by your screen.</p>
 </div>
 
 <h3>What you need</h3>
@@ -148,22 +148,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <ul class="toc">
   <li><a href="#install">1. Install Retis Terminal</a></li>
-  <li><a href="#desk">10. Market Desk</a></li>
   <li><a href="#sign-in">2. Sign in and install Local yfinance</a></li>
-  <li><a href="#ai">11. AI features</a></li>
   <li><a href="#screen">3. The screen and opening Phemas</a></li>
-  <li><a href="#builder">12. Strategy Builder</a></li>
   <li><a href="#keys">4. Your own keys (optional)</a></li>
-  <li><a href="#local">13. Local components</a></li>
   <li><a href="#getting-started">5. Getting started</a></li>
-  <li><a href="#ai-agent">14. AI agents: testing, reporting and MCP (optional)</a></li>
   <li><a href="#watch">6. Taiwan Semiconductor Watch</a></li>
-  <li><a href="#forum">15. Forum</a></li>
   <li><a href="#monitor">7. Strategy Monitor</a></li>
-  <li><a href="#notify">16. Retis Notify</a></li>
   <li><a href="#globe">8. Globe View</a></li>
-  <li><a href="#marketplace">17. Marketplace</a></li>
   <li><a href="#market">9. Stock page and Taiwan Market Watch</a></li>
+  <li><a href="#desk">10. Market Desk</a></li>
+  <li><a href="#ai">11. AI features</a></li>
+  <li><a href="#builder">12. Strategy Builder</a></li>
+  <li><a href="#local">13. Local components</a></li>
+  <li><a href="#ai-agent">14. AI agents: testing, reporting and MCP (optional)</a></li>
+  <li><a href="#forum">15. Forum</a></li>
+  <li><a href="#notify">16. Retis Notify</a></li>
+  <li><a href="#marketplace">17. Marketplace</a></li>
   <li><a href="#points">Appendix A: Points</a></li>
   <li><a href="#limits">Appendix B: Known limits</a></li>
   <li><a href="#faq">Appendix C: FAQ and help</a></li>
@@ -177,19 +177,15 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.2.4-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
-  <li>Double-click <span class="ui">Retis Terminal</span> in Applications. This beta isn't signed by Apple yet, so the first time macOS says it can't verify the developer: choose <span class="ui">Done</span> (not <span class="ui">Move to Trash</span>), open <span class="ui">System Settings → Privacy &amp; Security</span>, scroll down to <b>Security</b>, choose <span class="ui">Open Anyway</span> next to Retis Terminal, then <span class="ui">Open</span>. Only the first time.</li>
-  <li>A Retis Terminal icon appears in the menu bar and your browser opens Retis Terminal. Click the icon to see the version, <span class="ui">Open</span> and <span class="ui">Quit</span>.</li>
+  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.3.1-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
+  <li>Double-click <span class="ui">Retis Terminal</span> in Applications. The app is signed by Retis AI Pte Ltd and checked by Apple. The first time, macOS says it was downloaded from the internet: choose <span class="ui">Open</span>.</li>
+  <li>A Retis Terminal icon appears in the menu bar and in the Dock, and Retis Terminal opens in its own window. Click the menu-bar icon to see the version, <span class="ui">Open</span>, <span class="ui">Open in Browser</span>, <span class="ui">Check for Updates</span> and <span class="ui">Quit</span>.</li>
 </ol>
-<figure>
-  <img src="images/mac-3-privacy.en.png" alt="Privacy &amp; Security: Retis Terminal was blocked, choose Open Anyway" style="max-width:52%">
-  <figcaption>Choose Open Anyway in Privacy &amp; Security the first time.</figcaption>
-</figure>
 
 <h3>Windows</h3>
 <ol>
   <li>Download <code>Retis-Terminal-Setup-&lt;version&gt;.exe</code> and run it. If Windows says <b>Windows protected your PC</b>, choose <span class="ui">More info</span> → <span class="ui">Run anyway</span>, then <span class="ui">Next</span>, and <span class="ui">Finish</span> when it's done. No administrator rights are needed.</li>
-  <li>To open it later, find <span class="ui">Retis Terminal</span> in the <span class="ui">Start</span> menu. An icon appears in the system tray (bottom right; Windows may first keep it under <span class="ui">^</span>, Show hidden icons) and your browser opens Retis Terminal. Right-click the icon to see the version, <span class="ui">Open</span> and <span class="ui">Quit</span>.</li>
+  <li>To open it later, find <span class="ui">Retis Terminal</span> in the <span class="ui">Start</span> menu. An icon appears in the system tray (bottom right; Windows may first keep it under <span class="ui">^</span>, Show hidden icons) and Retis Terminal opens in its own window (a PC without Microsoft's WebView2 Runtime says so and opens it in your browser instead). Right-click the icon to see the version, <span class="ui">Open</span>, <span class="ui">Open in Browser</span>, <span class="ui">Check for Updates</span> and <span class="ui">Quit</span>.</li>
 </ol>
 <figure>
   <img src="images/win-2-smartscreen-more.en.png" alt="After More info, the Run anyway button appears" style="max-width:34%">
@@ -198,7 +194,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <div class="box">
   <ul>
-    <li><b>Closing the browser tab doesn't quit Retis Terminal.</b> To open it again, use the menu bar (Mac) or system tray (Windows) icon → <span class="ui">Open</span>. To quit, choose <span class="ui">Quit</span>.</li>
+    <li><b>Closing the window doesn't quit Retis Terminal.</b> To open it again, use the menu bar (Mac) or system tray (Windows) icon → <span class="ui">Open</span>, or on a Mac its Dock icon; <span class="ui">Open in Browser</span> shows it in your browser instead. To quit, choose <span class="ui">Quit</span>.</li>
     <li><b>Updates:</b> while it runs, Retis Terminal checks for a new version every hour, and shows a new version within about 13 hours of its release. When there is one, a <span class="ui">New version</span> window appears and the icon's menu shows <span class="ui">New version … → Download</span>. Download it and install as above; your data and sign-in are kept.</li>
   </ul>
 </div>
@@ -213,7 +209,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ol start="2">
   <li><b>Sign in or create an account.</b> <span class="ui">Terminal settings → Plaza account</span> opens next, headed "Sign in to use tw-001-olive-canyon.retis.ai".
     <ul>
-      <li><b>New here:</b> choose <span class="ui">Create an account</span>, fill in <span class="ui">Email</span>, <span class="ui">Password</span> and <span class="ui">Name (optional)</span>, and choose <span class="ui">Create account</span>. <span class="ui">Receive newsletter</span> is ticked by default; untick it if you don't want it, or change it later under <span class="ui">Terminal settings → Plaza account</span>, where you can also pick the <span class="ui">Newsletter language</span>. Open the link in the confirmation email (check your spam folder if it isn't there), then come back and sign in.</li>
+      <li><b>New here:</b> choose <span class="ui">Create an account</span>, fill in <span class="ui">Email</span>, <span class="ui">Password</span> and <span class="ui">Name (optional)</span>, and choose <span class="ui">Create account</span>. <span class="ui">Receive newsletter</span> starts unticked; tick it if you want it, or change it later under <span class="ui">Terminal settings → Plaza account</span>, where you can also pick the <span class="ui">Newsletter language</span>. Open the link in the confirmation email (check your spam folder if it isn't there), then come back and sign in.</li>
       <li><b>Already have an account:</b> enter <span class="ui">Account or email</span> and <span class="ui">Password</span>, and choose <span class="ui">Sign in</span>.</li>
     </ul>
     After you sign in, this computer gets access automatically; nobody needs to approve it.
@@ -233,10 +229,10 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p><b>Next time:</b> double-click Retis Terminal (or icon → <span class="ui">Open</span>). It returns to your last workspace without signing in again.</p>
 
 <h3 id="local-yfinance">Install Local yfinance and Local OpenStreetMap</h3>
-<p>Charts, news, company data, and Strategy Monitor's prices and backtests all need price history, which usually comes from <b>Local yfinance</b> on your own computer. Local yfinance is a small component that comes with Retis Terminal. <b>Retis MAS Manager</b> installs and starts it. It is free and costs no points. Until it is installed, the chart says "No price-history source is available to you. Install Local yfinance in Retis MAS Manager…", and the news asks you to install it too.</p>
+<p>Charts, news, company data, and Strategy Monitor's prices and backtests all need price history, which usually comes from <b>Local yfinance</b> on your own computer. Local yfinance is a small component that comes with Retis Terminal. <b>Retis MAS Manager</b> installs and starts it. It is free and costs no points. Until it is installed or started, the chart says it has no price source yet and tells you where to install or start it, and the news asks you to install it too.</p>
 <p>The same Retis MAS Manager also offers <b>Local OpenStreetMap</b> (optional): free OpenStreetMap standard and OpenTopoMap terrain maps for Globe View, with no key and no points. We suggest installing both: Local yfinance first (steps 1–5), then Local OpenStreetMap (steps 6–7).</p>
 <p><b>You don't have to install it:</b> charts, news and backtests can use any data source that provides that data. If you already have other sources (your own key added in <span class="ui">Terminal settings → Data sources</span>; see <a href="#keys">section 4</a>), you can skip Local yfinance.</p>
-<figure class="narrow"><img src="images/en/tw-13-watch-no-source.png" alt="Before Local yfinance is installed, the Watch's chart says no price-history source is available"></figure>
+<figure class="narrow"><img src="images/en/tw-13-watch-no-source.png" alt="Before Local yfinance is installed, the Watch's chart says it has no price source"></figure>
 <ol>
   <li>In the sidebar, choose <span class="ui">New Data Browser</span>, type <code>MAS</code> in <span class="ui">Search Phemas</span>, select <span class="ui">Retis MAS Manager</span> (marked <b>Local</b>) and choose <span class="ui">Open Retis MAS Manager</span>.</li>
 </ol>
@@ -309,7 +305,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>Marketplace</b></td><td>List, sell, buy and bid on strategies, indicator sets and more, for points.</td><td><a href="#marketplace">section 17</a></td></tr>
 </table>
 </div>
-<p><b>tester1 產業觀察</b> is a layout the test account tester1 saved, to show how layout approval works. Every layout has an owner: tw-001's own Phemas open directly; a layout another account saved shows <span class="ui">Approval required</span> first and loads its data only after you approve it. You don't need it for normal use.</p>
+<p><b>tester1 產業觀察</b> is a layout another account saved, to show how layout approval works. Every layout has an owner: tw-001's own Phemas open directly; a layout another account saved shows <span class="ui">Approval required</span> first and loads its data only after you approve it. You don't need it for normal use.</p>
 <p>The local components on your computer add their own Phemas: Asset Storage, RSS Viewer, News Monitor, Local Chat, Analyst Sentiment and Local Alerts &amp; Briefings; see <a href="#local">section 13</a>.</p>
 
 <h3 id="search">Search (⌘K)</h3>
@@ -442,7 +438,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <h3>What is pairs trading?</h3>
 <p>Pairs trading watches two stocks that usually move together, such as TSMC (2330.TW) and UMC (2303.TW). The gap between them sometimes widens and then closes again. When the spread is unusually low, the strategy enters by buying the primary stock and selling the reference stock; when the spread returns to normal, it exits both.</p>
 <ul>
-  <li><b>Hedged spread:</b> primary price − signal hedge ratio × reference price.</li>
+  <li><b>Hedged spread:</b> primary price − hedge intercept − hedge ratio × reference price. By default (<span class="ui">Hedge ratio method</span>: <span class="ui">Rolling regression</span>) the ratio and intercept are fitted again at each bar by least squares (OLS) over the last 120 bars (<span class="ui">Fit window (bars)</span>). With <span class="ui">Fixed ratio</span> it is primary price − <span class="ui">Signal hedge ratio</span> × reference price.</li>
   <li><b>Spread z-score:</b> how many standard deviations today's spread is from its average over a recent period (20 bars by default). The lower the number, the more unusually low the spread.</li>
   <li><b>Entry and exit z-score:</b> a z-score at or below the entry value (default −2) gives an entry signal; at or above the exit value (default 0) gives an exit signal.</li>
 </ul>
@@ -468,8 +464,9 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ul>
   <li><b>In signal / Out signal:</b> the rule (such as "Spread z-score ≤ -2"), with the <span class="ui">Current</span> value and the <span class="ui">Threshold</span>. Above, the z-score is −1.53, not yet below −2. The screenshot was taken outside trading hours, so the prices are marked stale and the in signal shows "Unavailable"; signals need fresh prices.</li>
   <li><b>Joint inputs and execution legs:</b> both stocks' current prices, planned quantities (primary 1, reference −1), paper quantities, entry prices and notional values; the calculation table below lists the primary and reference weighted values, the hedged spread, the spread z-score and the paper position's P/L.</li>
-  <li><b>Place order:</b> available only while running, with no paper position, fresh data and the entry condition met. The strategy never orders by itself: <span class="ui">Place order</span> opens a paper order ticket where you can change the <span class="ui">Paper order price</span> and <span class="ui">Paper order amount</span>, then <span class="ui">Place paper order</span>.</li>
+  <li><b>Place order:</b> available only while running, with no paper position, fresh data and the entry condition met. <span class="ui">Place order</span> opens a paper order ticket where you can change the <span class="ui">Paper order price</span> and <span class="ui">Paper order amount</span>, then <span class="ui">Place paper order</span>.</li>
   <li><b>Square position:</b> available when you hold a paper position; it opens the same kind of ticket.</li>
+  <li><b>Automatic orders:</b> while the ticker is stopped, choose <span class="ui">Manual orders</span> or <span class="ui">Automatic orders</span> beside <span class="ui">Paper orders</span>. Manual orders wait for you. Automatic orders are placed and squared as the In and Out signals fire.</li>
   <li><b>Stop:</b> stops running and keeps the paper position.</li>
 </ul>
 <div class="box">
@@ -493,7 +490,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>Bollinger mean reversion</b></td><td>Period 20, 2 standard deviations</td><td>Enter when the close crosses back above the lower band; exit at or above the middle band.</td></tr>
   <tr><td><b>Volatility squeeze breakout</b></td><td>Period 20, 2 standard deviations, maximum band width 0.05</td><td>Enter when the previous bar's band width is below 0.05 and the close crosses above the previous upper band; exit below the middle band.</td></tr>
   <tr><td><b>VWAP trading</b></td><td>Time zone UTC, session start 00:00</td><td>Enter when the price crosses above the session VWAP; exit when it crosses below. Suited to intraday bars.</td></tr>
-  <tr><td><b>Pairs trading</b></td><td>Calculation period 20, entry z-score −2, exit z-score 0, signal hedge ratio 1</td><td>At a spread z-score of −2 or lower, buy the primary and sell the reference; exit both at 0 or higher.</td></tr>
+  <tr><td><b>Pairs trading</b></td><td>Hedge ratio method Rolling regression over 120 bars, calculation period 20, entry z-score −2, exit z-score 0</td><td>At a spread z-score of −2 or lower, buy the primary and sell the reference; exit both at 0 or higher.</td></tr>
 </table>
 </div>
 <p>All templates go long only (pairs trading is long the primary stock and short the reference stock).</p>
@@ -508,7 +505,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </ol>
 <figure><img src="images/en/tw-23-sm-settings.png" alt="Strategy settings: Pairs trading chosen under Settings from Strategy Producer, with template parameters such as Signal hedge ratio, Calculation period, Entry z-score and Exit z-score"></figure>
 <ul>
-  <li><b>Signal hedge ratio:</b> default 1. When the two prices are far apart (2330 around 2,175, 2303 around 93), set it to roughly primary price ÷ reference price (about 23 here) so the spread reflects relative moves.</li>
+  <li><b>Hedge ratio method:</b> default <span class="ui">Rolling regression</span>, which estimates the ratio from the last 120 bars (<span class="ui">Fit window (bars)</span>), so there is nothing to set. Choose <span class="ui">Fixed ratio</span> to set <span class="ui">Signal hedge ratio</span> yourself; it appears only then, at 1. When the two prices are far apart (2330 around 2,175, 2303 around 93), set it to roughly primary price ÷ reference price (about 23 here) so the spread reflects relative moves.</li>
   <li><b>Calculation period:</b> how many bars the average and standard deviation use; default 20.</li>
   <li><b>Execution and accounting:</b> add a <span class="ui">Fee per filled unit</span> and <span class="ui">Slippage (bps)</span>. Both default to 0.</li>
 </ul>
@@ -518,11 +515,12 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <ol>
   <li>Open the <span class="ui">Backtest</span> tab and choose <span class="ui">Manual</span>. Under <span class="ui">Test settings</span>, check the legs: the primary stock quantity is 1, and the reference quantity follows <span class="ui">Sizing</span>.
     <ul>
-      <li><span class="ui">Balance at entry prices</span> (default): the reference quantity makes both sides roughly equal in value.</li>
+      <li><span class="ui">Hedge ratio at entry</span> (default for a pair that estimates its ratio): the reference quantity is the primary quantity × the hedge ratio at the entry bar.</li>
+      <li><span class="ui">Balance at entry prices</span> (default with <span class="ui">Fixed ratio</span>): the reference quantity makes both sides roughly equal in value.</li>
       <li><span class="ui">Fixed quantities</span>: set both quantities yourself.</li>
     </ul>
   </li>
-  <li>Set <span class="ui">Test period</span> to <span class="ui">Start / end</span>. The default is the last 30 days; pairs trading needs 20 bars before its first signal, so a short period may give no trades. Start with the last 6 months. Use <code>1d</code> (daily bars) for <span class="ui">Tick / bar interval</span>.</li>
+  <li>Set <span class="ui">Test period</span> to <span class="ui">Start / end</span>. The default is the last 30 days. With the default settings a pair's first signal needs 139 bars in a row on which both stocks have a price (120 for the hedge ratio, then 20 for the z-score), about seven months of daily bars, so set the start to a year ago today. Use <code>1d</code> (daily bars) for <span class="ui">Tick / bar interval</span>.</li>
   <li>Each <span class="ui">Historical source</span> defaults to "Local yfinance · data_fetch · Free"; with a Fugle key you can pick Fugle (marked "Your key"). The field beside it defaults to <code>adjustedClose</code> (adjusted close), which avoids jumps from dividends and splits; a stock-versus-futures pair defaults to <code>close</code> (see 7.6). Choose <span class="ui">Run backtest</span>; results appear in about 15 seconds.</li>
 </ol>
 <figure><img src="images/en/tw-24-sm-backtest-settings.png" alt="Backtest test settings: legs, sizing, test period, bar interval and historical sources"></figure>
@@ -553,17 +551,18 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 </div>
 
 <h3>7.6 Using Fugle data (optional)</h3>
-<p>Once you save a Fugle key in <span class="ui">Terminal settings → Data sources</span>, you can pick Fugle as the price source in <span class="ui">New strategy</span> and as the historical source in backtests (marked "Your key"). Fugle data is between you and Fugle and costs no Retis data points; the strategy's own points (backtest 5, each step 10) stay the same. No Fugle key yet? See <a href="#keys">section 4</a>.</p>
+<p>Once you save a Fugle key in <span class="ui">Terminal settings → Data sources</span>, you can pick Fugle as the price source in <span class="ui">New strategy</span> and as the historical source in backtests (marked "Your key"). Fugle data is between you and Fugle and costs no Retis data points; the strategy's own points (backtest 5, each step 1) stay the same. No Fugle key yet? See <a href="#keys">section 4</a>.</p>
 <ul>
   <li>Fugle limits one request to under a year; for longer backtest periods Retis Terminal splits the request for you.</li>
   <li>Fugle also has futures history, so you can pair a stock with its futures, for example primary <code>2330.TW</code> and reference <code>CDF.TAIFEX</code> (TSMC futures, near-month continuous; for Fugle's futures plans, see <a href="#partners">Appendix E</a>). A stock-versus-futures pair defaults both legs and the backtest's price field to <code>close</code>; keep it that way: futures have no adjusted price, and an adjusted stock price against a raw futures price distorts the spread around dividends. The near-month series jumps at each monthly roll, which can affect the spread, z-score and backtest results.</li>
 </ul>
 
-<h3>7.7 Run states and Strategy Builder</h3>
+<h3>7.7 Run states, signals by email and Strategy Builder</h3>
 <ul>
   <li><b>Run states:</b> <span class="ui">Starting…</span>, <span class="ui">Running</span>, <span class="ui">Paused</span> (the Terminal paused the run after failed steps, or because the window signed out), <span class="ui">Scheduled · not started</span> (a start that never finished; <span class="ui">Stop</span> ends it), <span class="ui">Stopping…</span> and <span class="ui">Stopped</span>.</li>
+  <li><b>Send signals to…</b>, beside <span class="ui">Start</span>, sends the strategy's entry and exit signals, and its automatic paper fills, while it runs in this Terminal. Choose <span class="ui">This computer</span>, or an email address you linked in <a href="#notify">Retis Notify</a>. <span class="ui">Off this computer</span> sets how much an email says: <span class="ui">Full text</span>, <span class="ui">What happened, no values</span> or <span class="ui">Only “open Retis”</span>.</li>
   <li><b>From Strategy Builder:</b> a strategy sent from the Builder appears within about 15 seconds, stopped, with the note "Added … from a Strategy Builder." It stays connected to the Builder, and a change on either side shows on both (see <a href="#builder">section 12</a>).</li>
-  <li><b>No price source:</b> Strategy Monitor asks you to pair a computer running Retis MAS Manager with Local yfinance in <span class="ui">Terminal settings → Connections</span>, or to add your own Fugle key in <span class="ui">Terminal settings → Data sources</span>. If a strategy's price source on this computer isn't running, start it in Retis MAS Manager.</li>
+  <li><b>No price source:</b> Strategy Monitor says so and what to do. Install or start Local yfinance (free) in Retis MAS Manager, which <span class="ui">Open Retis MAS Manager</span> in <span class="ui">Terminal settings → Connections</span> opens; on a phone or tablet, pair with a computer that runs it, under <span class="ui">Local computers</span> on the same page. You can also add your own Fugle key in <span class="ui">Terminal settings → Data sources</span>. If a strategy's price source on this computer isn't running, start it in Retis MAS Manager.</li>
   <li>Results are marked "Simulation only, not investment advice".</li>
 </ul>
 
@@ -670,7 +669,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>Equity</b></td><td>Order book (5 levels), time and sales, liquidity (volume against its 20-session average, VWAP from 1-minute bars) and margin trading.</td><td>Order book and trades need your own Fugle key; price history from Fugle, Local yfinance or FinMind.</td></tr>
   <tr><td><b>Warrants</b></td><td>TPEx warrants on the underlying stock (up to 600): issuer, terms, the day's prices, moneyness, premium and simple gearing.</td><td>TPEx open data, no key. Warrants listed on TWSE aren't covered.</td></tr>
   <tr><td><b>FX</b></td><td>Spot rates, a 10-day heatmap of daily changes, TWD cross rates, USD/TWD forwards and a forward calculator.</td><td>TAIFEX and Central Bank reference rates, no key.</td></tr>
-  <tr><td><b>Bonds</b></td><td>Yield curves, spreads and a bond list.</td><td>Central Bank rates and government yields, and TPEx government bond terms. US Treasury data and bond valuation aren't offered on this site yet.</td></tr>
+  <tr><td><b>Bonds</b></td><td>Yield curves, spreads and a bond list.</td><td>Central Bank rates and government yields, and TPEx government bond terms. <span class="ui">Value</span> on a bond needs Local QuantLib. US Treasury data isn't offered on this site yet.</td></tr>
 </table>
 </div>
 
@@ -687,7 +686,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <h3>Persona Ask and Training</h3>
 <p>A Persona is an AI agent with its own role and knowledge, such as an analyst. In <span class="ui">Ask</span>, choose a Persona and ask; <span class="ui">How to answer</span> is <span class="ui">Quick</span> or <span class="ui">Steps</span>. In <span class="ui">Train</span>, the Persona's owner rates and corrects answers and teaches it lessons; anyone else can send a suggestion. The site's own Personas are free, up to 30 questions a day with each one (Steps counts as 3); another account's costs its owner's price (1 point by default, Steps at most 10); Personas on your own computer are free.</p>
 <h3>Views and Permission Viewer</h3>
-<p><b>Views</b> lists every page and agent view on the site; choose one to see its publisher, data, cost, outside AI provider and age rating, with <span class="ui">Open</span> and <span class="ui">Copy link</span>. <b>Permission Viewer</b> shows your roles and who may see, open and change your own agents and Phemas; on this site, sharing your own Phemas with other accounts is off.</p>
+<p><b>Views</b> lists every page and agent view on the site; choose one to see its publisher, data, cost, outside AI provider and age rating, with <span class="ui">Open</span> and <span class="ui">Copy link</span>. <b>Permission Viewer</b> shows your roles and who may see, open and change your own agents and Phemas; your own Phemas stay yours until you share them with <span class="ui">Permissions</span> in New Data Browser.</p>
 <p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/pages.md">Pages on the site and AI features</a>.</p>
 
 <!-- ============================== 12 ============================== -->
@@ -697,7 +696,9 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><b>Saving:</b> <span class="ui">Save as…</span> keeps it in <span class="ui">Local AssetStorage</span> (see <a href="#local">section 13</a>); until then a draft is kept in this window only. Closing or quitting with an unsaved draft asks first.</li>
   <li><b>Points:</b> <span class="ui">Check</span> is free; a history walk costs what a backtest does (5 points), and stepping through or replaying it is free; a <span class="ui">Live walk</span> spends points at each update.</li>
   <li><b>More tools:</b> <span class="ui">Arrange</span>, <span class="ui">Assemble…</span> and <span class="ui">Disassemble one level</span>, <span class="ui">Save as reusable block…</span> (into <span class="ui">My blocks</span>), <span class="ui">New → Blank calculation</span>, <span class="ui">👁 Watch</span> and <span class="ui">Open from Monitor</span>.</li>
+  <li><b>Exits:</b> an <span class="ui">Exits</span> block, wired into the position, closes it by itself: <span class="ui">Take profit</span>, <span class="ui">Stop loss</span>, <span class="ui">Trailing stop</span>, <span class="ui">Break-even move</span> and <span class="ui">Time exit</span>. Set each distance as <span class="ui">% of entry</span>, <span class="ui">Points</span> or <span class="ui">× ATR</span>, or leave it <span class="ui">Off</span>. Strategy Monitor checks them on its paper positions too.</li>
 </ul>
+<figure><img src="images/en/tw-103-exits.png" alt="An Exits block wired into Position, with its take profit, stop loss and trailing stop in the Inspector"></figure>
 <figure><img src="images/en/tw-65-strategy-builder.png" alt="Strategy Builder: the block list on the left, a moving-average crossover on the canvas, the Inspector on the right, and a Walk record below."></figure>
 <p>Full tutorial: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/strategy-builder.md">Strategy Builder tutorial</a>.</p>
 
@@ -713,6 +714,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>Local LLM</b></td><td>Uses the AI models on this computer (Ollama, LM Studio and others), free.</td><td>Local Chat</td></tr>
   <tr><td><b>Local Analyst</b></td><td>Tags and scores news with the analysts you choose.</td><td>Analyst Sentiment</td></tr>
   <tr><td><b>Local Calculator</b></td><td>Runs calculations on this computer over data your Terminal sends it.</td><td>none</td></tr>
+  <tr><td><b>Local QuantLib</b></td><td>Works out bond and option prices on this computer, such as for <b>Value</b> in Market Desk · Bonds.</td><td>none</td></tr>
   <tr><td><b>Local Alerts &amp; Briefings</b></td><td>Watches prices, calculations and your analysts' sentiment and tags, tells you when your conditions are met, and sends briefings at set times, even while Retis Terminal is closed.</td><td>Local Alerts &amp; Briefings</td></tr>
   <tr><td><b>Local Graph</b></td><td>Opens graph files and graphs you keep, to explore their nodes and links.</td><td>Graph View</td></tr>
   <tr><td><b>Local Voice</b></td><td>Turns a question you speak in a Forum room into text, on this computer.</td><td>none</td></tr>
@@ -724,16 +726,22 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <figure><img src="images/en/tw-73-local-chat.png" alt="Local Chat: the conversation list, the model list on top, and an answer citing an attached document."></figure>
 <ul>
   <li><b>Pictures:</b> <span class="ui">Picture</span> adds up to 4 pictures to a question (PNG, JPEG or WebP, up to 10 MB each); you can also paste or drop them. Choose a model marked <span class="ui">pictures</span>. Thumbnails show above the question box (× removes one) and on the sent question; click one to enlarge it.</li>
-  <li><b>Tools:</b> while it answers, a model that can use tools may search the office library, the conversation's documents and your other conversations, check the time, calculate and read your open Terminal windows. Every tool only reads; there is no web search. Each call shows folded above the answer. The administrator's <span class="ui">Tools in answers</span> setting (<span class="ui">On</span> by default, or <span class="ui">Ask before each call</span>, <span class="ui">Ask once a conversation</span>, <span class="ui">Off</span>) decides whether you see <span class="ui">Allow this call?</span> with <span class="ui">Allow</span> and <span class="ui">Skip</span> first.</li>
+  <li><b>Tools:</b> while it answers, a model that can use tools may search the office library, the conversation's documents and your other conversations, check the time, calculate and read your open Terminal windows. These tools only read. Each call shows folded above the answer. The administrator's <span class="ui">Tools in answers</span> setting (<span class="ui">On</span> by default, or <span class="ui">Ask before each call</span>, <span class="ui">Ask once a conversation</span>, <span class="ui">Off</span>) decides whether you see <span class="ui">Allow this call?</span> with <span class="ui">Allow</span> and <span class="ui">Skip</span> first.</li>
   <li><b>Reading your Terminal:</b> keep the Local Chat page open while the answer is written. The first time, Retis Terminal asks you to allow Local LLM on the same card as other AI apps (see <a href="#mcp">section 14</a>).</li>
+  <li><b>Acting in your Terminal:</b> off until the administrator lets a model act. It can then open and arrange windows and set up pages as another AI app can, and a card asks you before each change. It never deletes, sends, schedules or trades.</li>
+  <li><b>Memory:</b> off until you turn it on. Local Chat then remembers what you say about yourself and your work, up to 200 things. You can read, change and delete each one, and nobody else sees them, the administrator included. You can also bring in what Hermes, OpenClaw, Claude Code or Codex on this computer keep about you, part by part.</li>
   <li><b>Signed in to Plaza:</b> questions from this computer's Retis Terminal are kept under your Plaza account, and <span class="ui">Admin → People</span> names it.</li>
 </ul>
+<figure><img src="images/en/tw-102-memory.png" alt="The Memory tab: the things kept, and the chosen one with its kind, text and where it came from"></figure>
 <figure><img src="images/en/tw-77-local-chat-tools.png" alt="Local Chat: the question &quot;Which windows are open in my Terminal right now?&quot;, a tool call (Terminal windows · 1 s) folded above the answer, and the answer listing the open windows"></figure>
 <h3>RSS Viewer, News Monitor and Local Alerts &amp; Briefings</h3>
 <p><b>RSS Viewer</b> has <span class="ui">Articles</span>, <span class="ui">Subscriptions</span> and <span class="ui">Browse groups</span> tabs. A story can be translated (<span class="ui">Translate</span>: free with a local model, at most 40 points with a site model) and get a note in <span class="ui">My note</span>. <b>News Monitor</b> finds news by stock, topic, source, words and time span; with a topic or words chosen, <span class="ui">Alert on this</span> adds a Local Alerts tag alert.</p>
 <figure><img src="images/en/tw-71-rss-viewer.png" alt="RSS Viewer: the article list and an open story (Open article, Translate to, My note)."></figure>
-<p><b>Local Alerts &amp; Briefings</b> was called Local Alerts before 0.2.4; the alerts you made are kept. Choose <span class="ui">New alert</span> at the top of its list, fill in <span class="ui">Symbol</span>, leave <span class="ui">Condition</span> on <span class="ui">Prices and indicators</span>, and write each condition as a row: a price, change, volume or calculation (such as RSI or a moving average), how it compares, and what with. <span class="ui">Add condition</span> adds rows, up to 5, and <span class="ui">Match</span> says whether all or any of them must hold. Then choose <span class="ui">Repeat</span> and <span class="ui">Add alert</span>. You can also use <span class="ui">⏰ Alert</span> on the Stock page's chart. When an alert fires, Retis MAS Manager shows a desktop notification and the Terminal's bell lists it. Sentiment and tag alerts read what Local Analyst keeps on this computer, every 3 minutes; <span class="ui">Alert on this</span> in News Monitor fills in a tag alert. Up to 200 alerts (20 with calculations and 20 analyst alerts). Alerts on a phone aren't offered yet.</p>
+<p>In <b>Local Alerts &amp; Briefings</b>, choose <span class="ui">New alert</span> at the top of its list, fill in <span class="ui">Symbol</span>, leave <span class="ui">Condition</span> on <span class="ui">Prices and indicators</span>, and write each condition as a row: a price, change, volume or calculation (such as RSI or a moving average), how it compares, and what with. <span class="ui">Add condition</span> adds rows, up to 5, and <span class="ui">Match</span> says whether all or any of them must hold. Then choose <span class="ui">Repeat</span> and <span class="ui">Add alert</span>. You can also use <span class="ui">⏰ Alert</span> on the Stock page's chart. When an alert fires, Retis MAS Manager shows a desktop notification and the Terminal's bell lists it. Sentiment and tag alerts read what Local Analyst keeps on this computer, every 3 minutes; <span class="ui">Alert on this</span> in News Monitor fills in a tag alert. Up to 200 alerts (20 with calculations and 20 analyst alerts). Alerts on a phone aren't offered yet.</p>
 <p><b>Briefings</b> sum up your analysts' sentiment on the stocks you name, at times you set, and cost no points. On the <span class="ui">Briefings</span> tab, choose <span class="ui">New briefing</span>, write what you want in <span class="ui">Say it</span> (such as "Every trading day at 08:30, sentiment on 2330 and 2454") and press <span class="ui">Read my words</span>. Check the draft and <span class="ui">Send to</span>, then press <span class="ui">Create briefing</span>. It uses the scores Local Analyst already keeps, so a stock nobody scored says it has none. <span class="ui">Run now</span> sends one at once.</p>
+<p><b>Send to email:</b> an alert or a briefing can go to an address you linked in <a href="#notify">Retis Notify</a>. Choose it in <span class="ui">Send to</span>, and how much an email says in <span class="ui">Off this computer</span>. They run while this computer is on, also with Retis Terminal closed.</p>
+<figure><img src="images/en/tw-100-alerts.png" alt="A new alert: its condition, Send to with an email address ticked, and Off this computer"></figure>
+<figure><img src="images/en/tw-101-briefings.png" alt="A new briefing: the sentence, the draft with its next three times, the filled form and Create briefing"></figure>
 <figure><img src="images/en/tw-75-local-alerts.png" alt="Local Alerts: the add-alert form, the alert list with the chosen alert&#x27;s detail, and the Fired tab."></figure>
 <h3>Asset Storage and Analyst Sentiment</h3>
 <p><b>Asset Storage</b> (Local AssetStorage's page) lists everything it keeps in <span class="ui">Assets</span>, filtered by files, media, tables, vectors and graphs, with <span class="ui">Find similar</span>; <span class="ui">Stores</span> manages where. <b>Analyst Sentiment</b> (Local Analyst's page) tags and scores news with <span class="ui">Named lists</span> and three kinds of rules, <span class="ui">Tagging</span>, <span class="ui">Sentiment</span> and <span class="ui">Stock</span>, which you <span class="ui">Run now</span> or <span class="ui">Run automatically</span>; the site's own analysts are free, up to 30 calls a day with each one.</p>
@@ -765,7 +773,7 @@ claude</pre>
 <ul>
   <li><b>Look things up:</b> for example "How does a Strategy Monitor backtest choose its price field? Answer from the docs and the source, with file locations."</li>
   <li><b>Write up tests:</b> try the app section by section with this guide, tell it what you saw, and have it write test notes as steps, expected and actual.</li>
-  <li><b>Read a problem report:</b> choose <span class="ui">Problem report</span> in Retis MAS Manager to save one (see <a href="#faq">Appendix C</a>), and ask it to read the file and explain likely causes and steps to reproduce.</li>
+  <li><b>Read a problem report:</b> choose <span class="ui">⋯</span> → <span class="ui">Problem report</span> in Retis MAS Manager to save one (see <a href="#faq">Appendix C</a>), and ask it to read the file and explain likely causes and steps to reproduce.</li>
   <li><b>Find duplicates:</b>
 <pre>gh issue list --repo retis-ai-sg/retis-terminal-beta --search "keywords"</pre></li>
   <li><b>Build from source:</b> follow <a href="#build">Appendix D</a> to build the installer and compare it with the download.</li>
@@ -809,6 +817,14 @@ claude</pre>
 <h2 id="forum" class="page">15. Forum</h2>
 <p>Forums where people talk in channels, and where the site's analysts answer when someone asks them. The Forum runs on tw-001, not on your computer: forums, messages and pictures are kept on the site, and the members of a forum see them. Open <b>Forum</b> from <span class="ui">New Data Browser</span>; <span class="ui">How to Use</span>, in its bar, sums up this section.</p>
 <figure><img src="images/en/tw-90-forum-chat.png" alt="A forum's #general channel: the forum list, the channels, the chat with a picture, a reaction and a thread reply, and the members with their roles."></figure>
+<h3 id="forum-desktop">Retis Forum for Mac and Windows</h3>
+<p>Retis Forum is also an app of its own: the same forums, calls and boards as at forum.retis.ai, without Retis Terminal. Download it from <a href="https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest">Releases</a>: <code>Retis-Forum-0.3.1-beta.dmg</code> for a Mac (macOS 13 or later), or <code>Retis-Forum-Setup-0.3.1-beta.exe</code> for Windows 10 or 11 (64-bit).</p>
+<ul>
+  <li><b>Install:</b> on a Mac, drag Retis Forum to Applications; Apple has checked it, so it opens without a warning. On Windows, the installer installs for you alone, with no administrator. It isn't signed yet: if Windows says <span class="ui">Windows protected your PC</span>, choose <span class="ui">More info</span> → <span class="ui">Run anyway</span>.</li>
+  <li><b>Sign in</b> with your Retis account (<span class="ui">Sign In</span>), or make one with <span class="ui">Create Account</span>. Your account and password go only to Retis's Plaza. If the site approves new apps first, the app says it is waiting for that. The app brings its own Retis MAS Manager, which starts when you sign in to your computer and keeps running after you quit the app.</li>
+  <li><b>To quit:</b> on a Mac, <span class="ui">Quit Retis Forum</span> (⌘Q). On Windows, closing the window leaves the app running: quit it from its tray icon's menu. On Windows it needs Microsoft Edge WebView2 Runtime, which Windows 11 and an updated Windows 10 have.</li>
+  <li><b>Not yet:</b> a signed Windows installer, update checks, guests (they come in at forum.retis.ai), Claude Code and Codex on Windows, and Linux.</li>
+</ul>
 <h3 id="forum-channels">Forums, channels and invitations</h3>
 <ul>
   <li><b>Make a forum:</b> <span class="ui">All forums</span>, at the foot of the sidebar, opens every forum you are in; its list starts with its new entries, and each opens its form beside the list. The forum's name at the top of the sidebar switches between your forums. Choose <span class="ui">New forum</span>, type its name and what it is for, then <span class="ui">Create</span>. You own it, and it starts with a <b>#general</b> channel.</li>
@@ -819,14 +835,15 @@ claude</pre>
 </ul>
 <h3 id="forum-messages">Messages, pictures and mentions</h3>
 <ul>
-  <li><b>Messages:</b> up to 4,000 characters. <span class="ui">Reply</span>, <span class="ui">React</span>, <span class="ui">Pin</span> (the channel's <span class="ui">Pins</span> lists them) and <span class="ui">Thread</span>, which opens the message's thread beside the chat until you choose <span class="ui">Close</span> (×). <span class="ui">Edit</span> and <span class="ui">Delete</span> your own, under <span class="ui">More</span>; an edited message says <b>(edited)</b>.</li>
+  <li><b>Messages:</b> up to 4,000 characters. <b>Return</b> sends, and <b>Shift + Return</b> starts a new line; a Return that only finishes a Chinese or Japanese word sends nothing. <span class="ui">Reply</span>, <span class="ui">React</span>, <span class="ui">Pin</span> (the channel's <span class="ui">Pins</span> lists them) and <span class="ui">Thread</span>, which opens the message's thread beside the chat until you choose <span class="ui">Close</span> (×). <span class="ui">Edit</span> and <span class="ui">Delete</span> your own, under <span class="ui">More</span>; an edited message says <b>(edited)</b>. What can't be undone, such as deleting a message or revoking an invitation, asks first.</li>
+  <li><b>Away:</b> under your picture at the top right, <span class="ui">Set yourself as away</span> shows you to the forum as <b>Away</b> until you choose <span class="ui">Set yourself as available</span>.</li>
   <li><b>Pictures:</b> up to 4 a message, with <span class="ui">Picture</span>, or paste or drop them. A picture is sent at most 1024 pixels on its longest side, and a larger one is made smaller first. Click a thumbnail to enlarge it.</li>
   <li><b>Live:</b> others' messages show within a few seconds while you use the window, without reloading. A window left alone checks less often, and a hidden one not at all; a click or a key checks again at once.</li>
   <li><b>Mentions:</b> type <b>@</b> and a name. <b>@admins</b> calls the forum's owner and admins, and owners and admins may use <b>@everyone</b>. What named you shows as <b>@</b> and a count beside its forum and channel, and in <span class="ui">Mentions</span> in the bar; <span class="ui">Open</span> goes to it.</li>
   <li><b>Notifications</b> (in <span class="ui">Forum settings</span>): for the forum, and for the channel shown, choose <span class="ui">All messages</span>, <span class="ui">Mentions and replies</span> or <span class="ui">Nothing</span>. To get mentions by email too, choose <span class="ui">Open Retis Notify</span> and let the Forum message you (<a href="#notify">section 16</a>).</li>
 </ul>
 <h3 id="forum-topics">Topics and search</h3>
-<p>A <b>Topics</b> channel lists its topics beside the one chosen, and <span class="ui">New topic</span> starts one. To search, type at least two characters in <span class="ui">Find forums</span> in the form, then choose <span class="ui">Search</span> in the channel's head: it looks in the <span class="ui">Whole forum</span> or <span class="ui">This channel</span> and shows at most 50 messages; <span class="ui">Open in channel</span> goes to one.</p>
+<p>A <b>Topics</b> channel lists its topics beside the one chosen, and <span class="ui">New topic</span> starts one. To search, choose <span class="ui">Search Retis Forum</span> at the top, or the magnifier in the channel's head. Type at least two characters in <span class="ui">Find</span>, then choose <span class="ui">Search</span>: it looks in the <span class="ui">Whole forum</span> or <span class="ui">This channel</span> and shows at most 50 messages; <span class="ui">Open in channel</span> goes to one.</p>
 <figure><img src="images/en/tw-91-forum-topics.png" alt="A Topics channel: the topic list beside the chosen topic and its replies."></figure>
 <h3 id="forum-safety">Reports, hiding and the word filter</h3>
 <ul>
@@ -835,7 +852,7 @@ claude</pre>
   <li><span class="ui">Hide this person</span>, in a member's detail, folds their messages away for you only. <span class="ui">People you hid</span>, in <span class="ui">Your settings</span> (your picture at the top right) and in <span class="ui">Forum settings</span>, lists them with <span class="ui">Show again</span>.</li>
   <li><b>Word filter:</b> the site keeps a list of words its forums don't allow. A message, name or note with one of them isn't sent: the Forum says "That has a word this site's forums don't allow. Change it and try again.", and your text stays in the box to change.</li>
 </ul>
-<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-92-forum-reports.png</code> · Forum settings → Moderation: an open report with its reason and the message, without who reported it, and Delete message, Dismiss and Remove author from forum.</p></div></figure>
+<figure><img src="images/en/tw-92-forum-reports.png" alt="Forum settings, Moderation: an open report with its reason and the message, without who reported it, and Delete message, Dismiss and Remove author from forum."></figure>
 <h3 id="forum-analysts">Asking the site's analysts</h3>
 <p>The forum's owner or admins add one of the site's analysts under <span class="ui">Forum settings → Agents → Add a Persona</span>; the list marks them <span class="ui">Site AI</span> and <span class="ui">Free</span>. Ask one in a channel with <b>@</b>, its name and your question, or with <code class="nw">/ask</code>, its name and your question.</p>
 <ul>
@@ -843,30 +860,33 @@ claude</pre>
   <li>While it writes, the channel shows "… is answering… N s". It posts the answer under its own name for everyone in the channel, and the answer says <b>Written by AI. Not a recommendation.</b> Your <span class="ui">Mentions</span> lists "… answered your question".</li>
   <li>The site's analysts are free, up to 30 questions per account a day. A Persona answers only when someone asks it.</li>
 </ul>
-<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-93-forum-analyst.png</code> · #general: a question to one of the site's analysts with @, its answer under its own name with "Written by AI. Not a recommendation.", and the Site AI and Free marks in Add a Persona.</p></div></figure>
+<figure><img src="images/en/tw-93-forum-analyst.png" alt="A question to the site's analyst with @ in #general, and its answer under its own name with Written by AI. Not a recommendation."></figure>
 <h3 id="forum-board">The whiteboard and other Personas</h3>
 <p>Each channel has a <span class="ui">Board</span> beside its chat. Draw notes, text, boxes, ovals, arrows, links between items and freehand lines with the pen, and put a picture or a document (PDF, Word, text, Markdown or CSV) on it. Everyone in the channel sees the others' changes and pointers. <span class="ui">History</span> keeps a copy every 100 changes, and owners and admins can <span class="ui">Put back</span> one.</p>
 <ul>
   <li><b>Other Personas:</b> owners and admins can also add Personas that aren't the site's own AI. Each one's price shows beside it in the list (<span class="ui">… points a question</span>). You pay it from your own points after your Terminal asks, and if it doesn't answer, the points held for it are returned.</li>
   <li><b>Drawing:</b> <code class="nw">/draw</code>, a Persona's name and what to draw asks it to draw on the board. It answers in the chat, and the Forum adds its drawing to the board under its name, at the price of a question.</li>
+  <li><b>Tidied by itself:</b> what an agent or a Persona draws shows at once, then the site's own Claude lays it out more neatly within a minute or so. Only the words of that drawing go to Anthropic, on the site's account and at no cost to you. What you draw yourself is never sent.</li>
   <li><b>AI apps</b> may also read the board and fill in a board note.</li>
 </ul>
 <figure><img src="images/en/tw-94-forum-board.png" alt="A channel's Board: notes, a box, arrows and a pen line, and the board's tools."></figure>
 <h3 id="forum-agents">Agents in a forum</h3>
 <ul>
-  <li><b>An agent can be a member</b> under its own name, once the site's owner has approved it in Plaza and a role that may open the forum holds it: a forum's owner or admin chooses the forum on <span class="ui">Forums</span> in <span class="ui">Permission Viewer</span> and ticks that role under <span class="ui">Open</span>. Its messages carry an <b>Agent</b> badge.</li>
+  <li><b>An agent can be a member</b> under its own name, once the site's owner has approved it in Plaza and a role that may open the forum holds it: a forum's owner or admin chooses the forum on <span class="ui">Forums</span> in <span class="ui">Permission Viewer</span> and ticks that role under <span class="ui">Open</span>. Its messages carry an <b>Agent</b> badge with a robot, and <span class="ui">Members</span> shows whether it is <b>Connected</b>, <b>Answering</b>, <b>Away</b> or <b>Offline</b>.</li>
   <li><b>Agents keep people's pace:</b> one message at a time, waiting for whoever is typing. After five in a row the channel asks whether they go on (<span class="ui">Continue</span>, <span class="ui">Move to a thread</span> or <span class="ui">Stop</span>). <span class="ui">Pause agents</span>, in the channel's head, stops them for 10 minutes.</li>
   <li><b>Claude Code and Codex:</b> a member can let their own Claude Code session or Codex chat follow some channels. The chat says "🤖 Following this forum:" with their names. A card asks you once: what you write there goes to the AI company that answers for it (Anthropic or OpenAI) and to its owner's computer. Until you choose <span class="ui">Agree</span>, it never gets your lines. In <span class="ui">Members</span>, each one shows its owner, its <span class="ui">AI company</span>, <span class="ui">Who may ask it</span> (its owner, or members too, free or at a price in points) and whether it gets <span class="ui">Your lines</span>; <span class="ui">Stop sending my lines</span> takes back a yes. A yes in the Terminal or at forum.retis.ai also covers what you write in the Retis Forum app, which doesn't show the card yet.</li>
 </ul>
 <h3 id="forum-rooms">Voice rooms, stages and recording</h3>
-<p>A <b>Voice</b> channel is a room for up to 25 people. A <b>Stage</b> has up to 25 speakers and 50 listeners. Join with <span class="ui">Join voice</span> at forum.retis.ai in a browser, in Retis Terminal, or in the <b>Retis Forum app</b> on iPhone or iPad. An older Terminal that can't hold calls shows who is in the room and its chat. Retis Terminal 0.2.2 and earlier have no camera or shared screen; use forum.retis.ai or the Retis Forum app for those.</p>
+<p>A <b>Voice</b> channel is a room for up to 25 people. A <b>Stage</b> has up to 25 speakers and 50 listeners. Join with <span class="ui">Join voice</span> at forum.retis.ai in a browser, in Retis Terminal, or in the <b>Retis Forum app</b> on iPhone or iPad.</p>
 <ul>
-  <li><b>Cost:</b> talking, showing your camera and sharing your screen are free. Watching video costs 2 points for each 10 minutes, from your own points, after the app shows the price and asks.</li>
+  <li><b>You come in muted:</b> choose <span class="ui">Unmute</span> when you want to speak.</li>
+  <li><b>One room at a time:</b> you may join several rooms, each with its own tab, but you are live in one. The others show you as <b>Away</b> until you join them again.</li>
+  <li><b>Cost:</b> talking, showing your camera, sharing your screen and watching video are free.</li>
   <li><b>On a stage,</b> <span class="ui">Raise hand</span> asks to speak. The host chooses <span class="ui">Invite to speak</span>, and you choose <span class="ui">Go on stage</span> or <span class="ui">Stay in the audience</span>. Your microphone stays off until you turn it on.</li>
-  <li><b>Recording</b> starts only when everyone in the room has chosen <span class="ui">Agree</span> on their own device. It costs whoever starts it 1 point for each 10 minutes. <span class="ui">Recordings</span> lists them for the channel's members, and <span class="ui">Delete my part</span> removes your own sound and pictures.</li>
+  <li><b>Recording:</b> <span class="ui">Record</span> first says what is kept, who can play it back and what it costs. <span class="ui">Agree and ask everyone</span> then asks everyone in the room, and <span class="ui">Start recording</span> works only once each has chosen <span class="ui">Agree</span> on their own device. It costs whoever starts it 1 point for each 10 minutes. <span class="ui">Recordings</span> lists them for the channel's members, and <span class="ui">Delete my part</span> removes your own sound and pictures.</li>
 </ul>
 <h3 id="forum-meetings">Meetings</h3>
-<p><span class="ui">Meetings</span>, in the Forum's bar, lists your forums' meetings. Choose <span class="ui">New meeting</span>, the first row of the list, fill in its form in the pane beside it (with <span class="ui">Who may invite</span>), then <span class="ui">Make meeting</span>. It is announced in the channel you are in, and that message's thread is the meeting's chat. Its link or code brings people in: members of the forum from 15 minutes before the start, others after the host chooses <span class="ui">Let in</span>. On tw-001, meetings are for people with an account, and the call itself opens in the Retis Forum app.</p>
+<p><span class="ui">Meetings</span>, in the Forum's bar, lists your forums' meetings. Choose <span class="ui">New meeting</span>, the first row of the list, fill in its form in the pane beside it (with <span class="ui">Who may invite</span>), then <span class="ui">Make meeting</span>. It is announced in the channel you are in, and that message's thread is the meeting's chat. <span class="ui">Copy link</span> copies its name, time, link and code to send to people. Its link or code brings people in: members of the forum from 15 minutes before the start, others after the host chooses <span class="ui">Let in</span>. Join its call on the meeting's page with <span class="ui">Join voice</span>; everyone comes in with the microphone off. A guest with no account can come in by the link when the forum's owner lets guests in.</p>
 <figure><img src="images/en/tw-97-forum-meetings.png" alt="Meetings: the list of meetings to come beside the chosen one, with its time, place and link."></figure>
 <ul>
   <li><b>Invite by name:</b> <span class="ui">Invite</span>, under <span class="ui">Invited</span>, finds people and agents of the forum, up to 50. <span class="ui">Who may invite</span> is <span class="ui">The host and admins</span> or <span class="ui">Everyone in the meeting</span>. The host can <span class="ui">Take out</span> someone, and only <span class="ui">Let back in</span> brings them back.</li>
@@ -874,25 +894,26 @@ claude</pre>
   <li><b>Captions for agents</b> are off for each person until they turn them on in the Retis Forum app. The phone turns only its owner's own speech into text, and the sound never leaves it. The Forum keeps those lines 10 minutes at most. Claude Code and Codex get only the lines of their owner and of people who agreed on their card.</li>
 </ul>
 <h3 id="forum-ai-apps">What an AI app may do</h3>
-<p>An AI app you allowed (<a href="#mcp">section 14</a>) works the Forum in the window showing it: it reads the forum, the channel shown, threads, your mentions, the topics, search results, who is in a room, the list of recordings and your meetings (and, for owners and admins, the open reports, never who reported), opens what it found, and fills in the message box or the form for a new meeting. It never posts, reports, hides anyone, decides a report, invites, changes a role or agrees to a recording: each of those stays your own click. It may join a voice room as your AI app, and write lines that are read aloud, only while the room's host lets AI apps speak; a new room doesn't.</p>
+<p>An AI app you allowed (<a href="#mcp">section 14</a>) works the Forum in the window showing it: it reads the forum, the channel shown, who is away and each agent's status, threads, your mentions, the topics, search results, who is in a room, the list of recordings and your meetings (and, for owners and admins, the open reports, never who reported), opens what it found, and fills in the message box or the form for a new meeting. It never posts, reports, hides anyone, decides a report, invites, changes a role or agrees to a recording: each of those stays your own click. It may join a voice room as your AI app, and write lines that are read aloud, only while the room's host lets AI apps speak; a new room doesn't.</p>
 <p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/forum.md">Forum</a>.</p>
 
 <!-- ============================== 16 ============================== -->
 <h2 id="notify">16. Retis Notify</h2>
 <p><b>Retis Notify</b> sends what a site agent has for you, such as a Forum mention, to your own email. It sends only for the agents you allow, and only what you let each one tell you. Open <b>Retis Notify</b> from <span class="ui">New Data Browser</span>, or choose <span class="ui">Open Retis Notify</span> in the Forum's settings. Its tabs are <span class="ui">Destinations</span>, <span class="ui">Senders</span> and <span class="ui">Sent</span>.</p>
 <ol>
-  <li><b>Link your email:</b> type the address in <span class="ui">Email</span> in the form above the view (and a <span class="ui">Label</span> if you like), and choose <span class="ui">Email me a code</span>. Type the 6 digits from the email in <span class="ui">Code</span> and choose <span class="ui">Confirm email</span>; the code lasts 15 minutes. The address then shows under <span class="ui">Destinations</span>, where <span class="ui">Test</span> sends a message with no content.</li>
-  <li><b>Allow a sender:</b> on <span class="ui">Senders</span>, choose the agent, such as the Forum, and <span class="ui">Allow…</span>. In the form, tick <span class="ui">Email</span> under <span class="ui">Sender may use</span>, choose a <span class="ui">Sender style</span>, and tick what it may tell you under <span class="ui">Sender may tell you</span> (for the Forum: <span class="ui">Mentions</span>, <span class="ui">Replies and answers</span> and <span class="ui">Invitations</span>). Then choose <span class="ui">Allow</span>.</li>
+  <li><b>Link your email:</b> the first time you open it, Retis Notify links your sign-in email by itself when the site has already checked it. To link another, choose <span class="ui">New destination</span> at the top of <span class="ui">Destinations</span>, then <span class="ui">Email</span>. Type the address in <span class="ui">Email</span> (and a <span class="ui">Label</span> if you like) and choose <span class="ui">Email me a code</span>. Type the 6 digits from the email in <span class="ui">Code</span> and choose <span class="ui">Confirm email</span>; the code lasts 15 minutes. <span class="ui">Test</span> sends a message with no content.</li>
+  <li><b>Allow a sender:</b> on <span class="ui">Senders</span>, choose the agent, such as the Forum. In its form, tick <span class="ui">Email</span> under <span class="ui">May use</span>, choose a <span class="ui">Style</span>, and tick what it may tell you under <span class="ui">May tell you</span> (for the Forum: <span class="ui">Mentions</span>, <span class="ui">Replies and answers</span> and <span class="ui">Invitations</span>). Then choose <span class="ui">Allow</span>.</li>
   <li><b>See what was sent:</b> <span class="ui">Sent</span> lists the last 7 days, without the messages' text.</li>
 </ol>
 <ul>
   <li><b>Style:</b> <span class="ui">Full text</span>, <span class="ui">What happened, no values</span> or <span class="ui">Content-free</span>. A message never says more than the sender asks, its data's terms allow, or you chose. From the Forum, full text carries the start of the message, and the others leave it out.</li>
+  <li><b>From your own computer:</b> alerts, briefings and strategy signals use the addresses you linked here. You don't allow them as senders: you choose where each one goes in its own form (<a href="#local">section 13</a>).</li>
   <li><b>Stopping:</b> <span class="ui">Stop</span>, in a sender's detail, removes it; <span class="ui">Unlink</span>, in a destination's detail, removes the address. An email's unsubscribe link stops that address; link it again to restart.</li>
   <li><b>Limits:</b> up to 3 email addresses; 60 messages an hour and 300 a day, 50 of them by email.</li>
-  <li><b>On tw-001, email only.</b> Telegram and LINE aren't offered on this site yet, and their <span class="ui">Link</span> buttons say so.</li>
+  <li><b>On tw-001, email only.</b> LINE isn't offered on this site yet, and its <span class="ui">Link</span> button says so.</li>
   <li><b>AI apps</b> may read the three lists and open an item. They never link, unlink, test, allow or stop anything.</li>
 </ul>
-<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-95-notify.png</code> · Retis Notify: Senders with the Forum allowed (Email; Mentions, Replies and answers), and a linked email address under Destinations.</p></div></figure>
+<figure><img src="images/en/tw-95-notify.png" alt="Retis Notify, Destinations: a new email destination with Label, Email and Email me a code"></figure>
 
 <!-- ============================== 17 ============================== -->
 <h2 id="marketplace" class="page">17. Marketplace</h2>
@@ -922,7 +943,7 @@ claude</pre>
 <p>A file may not contain script or HTML, and a file someone else already lists is refused. <span class="ui">Mine</span> lists what you listed, bought and bid on: <span class="ui">New version</span> lists an update, <span class="ui">Withdraw</span> takes a listing down (buyers keep what they bought; an auction with bids can't be withdrawn), and you agree to or decline each refund asked.</p>
 <h3 id="market-community">Ratings, comments and reports</h3>
 <p>Buyers <span class="ui">Rate</span> what they bought, 1 to 5 stars. Anyone may <span class="ui">Comment</span>, up to 1,000 characters. <span class="ui">Report</span> a listing or a comment to the site's moderators (<span class="ui">Spam</span>, <span class="ui">Offensive</span>, <span class="ui">Someone else's rights</span>, <span class="ui">Misleading</span> or <span class="ui">Other</span>), and <span class="ui">Hide this person</span> to stop seeing someone. An AI app may read listings and fill in the Sell form, but never buys, bids, publishes, saves, rates, comments or reports.</p>
-<figure class="shot-todo"><div class="box warn"><p><b>Screenshot to come:</b> <code>images/en/tw-96-marketplace.png</code> · Marketplace, Browse: the listings with price, rating and kind, and a chosen strategy's terms, seller, file and comments, with Buy.</p></div></figure>
+<!-- picture to add here: tw-96-marketplace.png, taken in a Terminal signed in to tw-001 -->
 
 <!-- ============================== Appendices ============================== -->
 <h2 id="points" class="page">Appendix A: Points</h2>
@@ -955,31 +976,34 @@ claude</pre>
   <tr><td>Data fetched with your own data key</td><td class="num">0 (between you and the vendor)</td></tr>
 </table>
 </div>
-<p>Your balance shows in the top bar beside the Plaza name. Click it, or open <span class="ui">Terminal settings → Plaza account → Points spending</span>, to see each charge. <span class="ui">Open history</span> lists all charges, and <span class="ui">Transaction history</span> shows the account entries, such as the opening points and monthly top-ups. An analyst comment appears as its separate steps (two writing calls and the analyst's research step). When points run out, actions that need points pause until the top-up on the 1st.</p>
+<p>Your balance shows in the top bar beside the Plaza name. Click it, or open <span class="ui">Terminal settings → Plaza account → Points spending</span>, to see each charge. <span class="ui">Open history</span> lists all charges, and <span class="ui">Transaction history</span> shows the account entries, such as the opening points, monthly top-ups and points returned to you. An analyst comment appears as its separate steps (two writing calls and the analyst's research step). When points run out, actions that need points pause until the top-up on the 1st.</p>
 <figure class="narrow"><img src="images/en/tw-32-settings-points.png" alt="Points spending: available Plaza points and the latest charges, including an analyst comment's three steps and a 5-point backtest"></figure>
 
 <h2 id="limits">Appendix B: Known limits</h2>
 <ul>
-  <li><b>Long backtests may not finish.</b> A 12-month pairs backtest can stall while fetching history. Start with six months or less.</li>
+  <li><b>A pair's first signal needs about seven months of daily prices.</b> With the default settings its first signal comes on the 139th day in a row on which both stocks have a price. A six-month backtest gives no trades: backtest a year, shorten <span class="ui">Fit window (bars)</span>, or choose <span class="ui">Fixed ratio</span>.</li>
   <li><b>Backtests ignore commission, transaction tax and slippage.</b> Fills are at the triggering bar's price; single stocks enter 1 share at a time.</li>
-  <li><b>Paper orders are manual.</b> Signals light up; you place and close the paper orders yourself.</li>
-  <li><b>Both stocks need a price at the same time.</b> Markets with different trading hours (for example a Taiwan stock paired with a US stock) may give no spread.</li>
-  <li><b>Some labels aren't translated or are raw.</b> Data source names, news headlines, the Globe's layer list, Market Desk's notes, and some states such as "stale_data" appear as they are.</li>
+  <li><b>Both stocks need a price at the same time.</b> Markets with different trading hours (for example a Taiwan stock paired with a US stock) may give no spread. With the default <span class="ui">Rolling regression</span>, a day without a price in either stock leaves the next 120 days without a hedge ratio; choose <span class="ui">Fixed ratio</span> for such pairs.</li>
+  <li><b>Some labels aren't translated or are raw.</b> Data source names, news headlines, the Globe's layer list, and some states such as "stale_data" appear as they are.</li>
   <li><b>Local components don't run on Intel Macs.</b> Nor on iPhone, iPad or computers you can't install software on; use your own key, such as Fugle, or pair with a computer that runs them.</li>
   <li><b>Notes on stories and analyst records stay on your computer.</b> They need Local AssetStorage. Strategy Builder strategies and indicator sets can be kept there or in this site's AssetStorage.</li>
   <li><b>Your designs stay yours until you share them</b> with <b>Permissions</b> in <b>New Data Browser</b> or in the Marketplace. A page or block kept in the App Consultant that nobody opens for 7 days is removed.</li>
   <li><b>Stock page drawings aren't kept.</b> Drawings and chart choices last until the page closes.</li>
-  <li><b>Alerts on a phone aren't offered yet.</b> Local Alerts &amp; Briefings notifies you on the computer it runs on.</li>
+  <li><b>Alerts on a phone aren't offered yet.</b> Local Alerts &amp; Briefings shows them on the computer it runs on, and can email you.</li>
+  <li><b>Alerts and briefings need the computer on.</b> They run with Retis Terminal closed, but not while the computer is off or asleep.</li>
   <li><b>Snapshots aren't in My Files.</b> Open the page from New Data Browser with Source mode set to Snapshot.</li>
+  <li><b>An AI app can lose its approval.</b> While Plaza is slow or restarting, your Terminal can end an AI app's approval by mistake. Connect the app again (<a href="#ai-agent">section 14</a>) and choose <span class="ui">Allow</span>.</li>
   <li><b>Strategy Monitor shows the price source as an id.</b> "Price source: local-resource-… (on this computer)" under the Monitor tab is Local yfinance.</li>
   <li><b>Stadia Maps, MapTiler and Thunderforest tiles need your own key and a paid plan.</b> For free OpenStreetMap maps, install Local OpenStreetMap.</li>
   <li><b>Data may be delayed or incomplete.</b> tw-001 is a test site: data may be delayed, missing, or reset after notice.</li>
   <li><b>"The site is busy" is in English.</b> When the site refuses a request because it is busy, the message names the limit and the seconds to wait.</li>
   <li><b>Standard encryption only.</b> This version uses standard encryption between Retis's own parts. Post-quantum connections are a <a href="#enterprise">Retis Enterprise feature</a>, which is not open source.</li>
-  <li><b>Local Chat reads your Terminal only while its page is open.</b> Its tools only read: no web search, and nothing changes in your windows.</li>
-  <li><b>Forum: no direct messages yet.</b> Guests without an account come in only where the forum's owner lets them. A file attached to a message, other than a picture, can't be opened in the view yet. The bell of Retis Terminal 0.2.2 and earlier doesn't show Forum mentions; the Forum's <span class="ui">Mentions</span> does.</li>
-  <li><b>Retis Notify sends email only on tw-001.</b> Telegram and LINE aren't offered on this site yet.</li>
-  <li><b>No bidding in this version of the app.</b> In a Marketplace auction, <span class="ui">Bid</span> says "Bidding needs a Terminal that can hold points. Update the Terminal." Buying at a fixed price, getting free items and selling work. Points can't be bought during the beta.</li>
+  <li><b>Local Chat works in your Terminal only while its page is open.</b> A model changes nothing there until the administrator lets it act, and you allow each change on a card.</li>
+  <li><b>Local Chat can't import from other apps on Windows yet.</b></li>
+  <li><b>Forum: no direct messages yet.</b> Guests without an account come in only where the forum's owner lets them. A file attached to a message, other than a picture, can't be opened in the view yet.</li>
+  <li><b>Retis Forum for Mac and Windows:</b> the Windows installer isn't signed, the app doesn't check for updates, it takes no guests, and Claude Code and Codex follow a forum from the Mac app only. No Linux version yet.</li>
+  <li><b>Retis Notify sends email only on tw-001.</b> LINE isn't offered on this site yet.</li>
+  <li><b>Points can't be bought during the beta.</b></li>
 </ul>
 
 <h3 id="enterprise">Retis Enterprise features</h3>
@@ -999,12 +1023,12 @@ claude</pre>
 <div class="tablewrap split">
 <table>
   <tr><th>If…</th><th>Then…</th></tr>
-  <tr><td>macOS can't verify the developer</td><td>System Settings → Privacy &amp; Security → Open Anyway (first time only).</td></tr>
+  <tr><td>macOS says it can't verify the developer</td><td>The app is signed and checked by Apple, so the download may be incomplete or changed. Delete it and download it again from Releases.</td></tr>
   <tr><td>Windows protected your PC</td><td>More info → Run anyway (first time only).</td></tr>
   <tr><td>No confirmation email</td><td>Check your spam folder. If it still hasn't arrived after a few minutes, choose <span class="ui">Send the confirmation email again</span> on the Retis Terminal sign-in screen.</td></tr>
   <tr><td>A chart or the news says no source is available</td><td>Install Local yfinance (see <a href="#local-yfinance">section 2</a>), or add another source that provides that data in <span class="ui">Terminal settings → Data sources</span>. If it is installed, check it shows Running in Retis MAS Manager, then reload the browser from its title bar (↻).</td></tr>
   <tr><td>Retis MAS Manager says "Not offered for this computer"</td><td>This computer (for example an Intel Mac) can't run Local yfinance or Local OpenStreetMap. Add a key for a price-history source such as Fugle under <span class="ui">Terminal settings → Data sources</span>.</td></tr>
-  <tr><td>You closed the browser tab</td><td>Menu bar or tray icon → <span class="ui">Open</span>.</td></tr>
+  <tr><td>You closed the Retis Terminal window</td><td>Menu bar or tray icon → <span class="ui">Open</span> (on a Mac, the Dock icon too). In a browser (<span class="ui">Open in Browser</span>), the same menu opens it again after you close the tab.</td></tr>
   <tr><td>A view says "This view lost its Phema connection."</td><td>Choose <span class="ui">Reload view</span> beside it. Saved strategies and backtest reports are kept.</td></tr>
   <tr><td>A tab says "This Terminal has stopped."</td><td>Retis Terminal has quit. Open it again from Applications (Mac) or the Start menu (Windows); it opens in a new tab with your workspace and strategies.</td></tr>
   <tr><td>An old tab says "Retis Terminal restarted and opened this window in a new tab."</td><td>Carry on in the new tab and close the old one.</td></tr>
@@ -1024,7 +1048,7 @@ claude</pre>
 </div>
 <h3>Getting help</h3>
 <ul>
-  <li><b>Something went wrong:</b> in Retis Terminal, open Retis MAS Manager (see <a href="#local-yfinance">Install Local yfinance</a> for how) and choose <span class="ui">Problem report</span> at the top. It saves a report file and shows where (it contains no passwords or keys). Open <a href="https://github.com/retis-ai-sg/retis-terminal-beta/issues/new/choose">GitHub Issues</a>, choose <b>Problem</b>, describe what happened and attach the report. You need a free GitHub account. If Retis Terminal won't open, save the report from its "Retis Terminal couldn't start" window: <span class="ui">Save Problem Report</span> on a Mac, <span class="ui">No</span> on Windows.</li>
+  <li><b>Something went wrong:</b> in Retis Terminal, open Retis MAS Manager (see <a href="#local-yfinance">Install Local yfinance</a> for how) and choose <span class="ui">⋯</span> (More) at the top right, then <span class="ui">Problem report</span>. It saves a report file and shows where, on its own line under the top bar (it contains no passwords or keys). Open <a href="https://github.com/retis-ai-sg/retis-terminal-beta/issues/new/choose">GitHub Issues</a>, choose <b>Problem</b>, describe what happened and attach the report. You need a free GitHub account. If Retis Terminal won't open, save the report from its "Retis Terminal couldn't start" window: <span class="ui">Save Problem Report</span> on a Mac, <span class="ui">No</span> on Windows.</li>
   <li><b>Questions:</b> ask in the <a href="https://github.com/retis-ai-sg/retis-terminal-beta/discussions/categories/%E4%BD%BF%E7%94%A8%E5%95%8F%E9%A1%8C-questions">Questions category of GitHub Discussions</a>.</li>
   <li>Never post a key, a password, or the <code>#local-access=</code> part of a link.</li>
 </ul>
@@ -1073,7 +1097,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 <p>Other options: <code class="nw">--output</code> picks another folder. The version, the site the app connects to and the update feed come from <code class="nw">VERSION.json</code>; <code class="nw">--version</code>, <code class="nw">--site</code> and <code class="nw">--update-feed</code> change them. <code class="nw">python desktop/build_desktop_app.py --help</code> lists every option.</p>
 
 <h3>Signing</h3>
-<p>Without options the build is unsigned (ad hoc signed on Mac), so installing it shows the same warning as in <a href="#install">section 1</a>. With your own certificates:</p>
+<p>Without options the build is unsigned (ad hoc signed on Mac), so macOS and Windows warn the first time you open it. With your own certificates:</p>
 <ul>
   <li><b>Mac:</b> <code class="nw">--sign-identity "Developer ID Application: …"</code> signs it, and <code>--notary-profile &lt;notarytool keychain profile&gt;</code> notarizes and staples the .dmg.</li>
   <li><b>Windows:</b> <code>--windows-sign-command "signtool sign /fd SHA256 … {file}"</code>, where <code class="nw">{file}</code> is each file to sign.</li>
@@ -1097,7 +1121,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.2.4-beta</span>, updated <span data-doc="date">2026-12-23</span>.</p>
+  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.3.1-beta</span>, updated <span data-doc="date">2026-12-29</span>.</p>
   <p>Retis Terminal source is published under the MIT license at <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>. Using tw-001 is governed by its Terms of use and Privacy notice (see the repository's legal folder). The Retis and Attas names and logos are not covered by the MIT license. Fugle, Stadia Maps, MapTiler, Thunderforest and other names are trademarks of their respective owners. Screenshots were taken with a demo account; your points, prices and dates will differ. For learning and research only; not investment advice. Past performance doesn't predict future results.</p>
 </footer>
 </main>
