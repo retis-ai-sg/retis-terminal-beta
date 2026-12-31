@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal 使用指南</title>
-<meta name="doc-version" content="0.3.1-beta">
-<meta name="doc-date" content="2026-12-29">
+<meta name="doc-version" content="0.3.5-beta">
+<meta name="doc-date" content="2026-12-30">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -126,7 +126,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <header class="cover">
   <h1>Retis Terminal 公開測試版</h1>
   <p class="sub">使用指南：安裝、登入 tw-001、安裝本機元件、設定金鑰，以及各個 Phema 的用法</p>
-  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.3.1-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-29</span></p>
+  <p class="meta">適用版本：Retis Terminal <span data-doc="version">0.3.5-beta</span>（公開測試版）· 連線網站：tw-001-olive-canyon.retis.ai · 更新日期：<span data-doc="date">2026-12-30</span></p>
 </header>
 
 <p>Retis Terminal 是在您自己電腦上執行的投資研究工具：看台股報價與新聞、建立交易策略、回測過去的表現，並用模擬帳戶練習下單。不需要寫程式，也不需要打任何指令。</p>
@@ -160,10 +160,11 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><a href="#ai">11. AI 功能</a></li>
   <li><a href="#builder">12. 策略建構器</a></li>
   <li><a href="#local">13. 本機元件</a></li>
-  <li><a href="#ai-agent">14. AI 代理程式：測試、回報與 MCP（選用）</a></li>
-  <li><a href="#forum">15. 論壇</a></li>
-  <li><a href="#notify">16. Retis 通知</a></li>
-  <li><a href="#marketplace">17. 市集</a></li>
+  <li><a href="#paper">14. 在 tw-001 模擬交易</a></li>
+  <li><a href="#ai-agent">15. AI 代理程式：測試、回報與 MCP（選用）</a></li>
+  <li><a href="#forum">16. 論壇</a></li>
+  <li><a href="#notify">17. Retis 通知</a></li>
+  <li><a href="#marketplace">18. 市集</a></li>
   <li><a href="#points">附錄 A：點數</a></li>
   <li><a href="#limits">附錄 B：已知限制</a></li>
   <li><a href="#faq">附錄 C：常見問題與協助</a></li>
@@ -177,7 +178,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>下載 <code>Retis-Terminal-&lt;版本&gt;.dmg</code>（目前是 <span data-doc="version">0.3.1-beta</span>），打開後把 <span class="ui">Retis Terminal</span> 拖到 <span class="ui">應用程式（Applications）</span> 資料夾。</li>
+  <li>下載 <code>Retis-Terminal-&lt;版本&gt;.dmg</code>（目前是 <span data-doc="version">0.3.5-beta</span>），打開後把 <span class="ui">Retis Terminal</span> 拖到 <span class="ui">應用程式（Applications）</span> 資料夾。</li>
   <li>在應用程式資料夾雙擊 <span class="ui">Retis Terminal</span>。這個程式由 Retis AI Pte Ltd 簽章，並通過 Apple 檢查。第一次開啟時，macOS 會說它是從網際網路下載的：按 <span class="ui">打開</span>。</li>
   <li>螢幕上方的選單列與 Dock 會出現 Retis Terminal 圖示，Retis Terminal 會在它自己的視窗中開啟。點選單列的圖示可以看到 Retis Terminal 的版本，以及 <span class="ui">開啟</span>、<span class="ui">在瀏覽器開啟</span>、<span class="ui">檢查更新</span> 與 <span class="ui">結束</span>。</li>
 </ol>
@@ -297,12 +298,13 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>交易台 · 個股</b>、<b>· 權證</b>、<b>· 外匯</b>、<b>· 債券</b></td><td>給交易人員的市場資料。</td><td><a href="#desk">第 10 節</a></td></tr>
   <tr><td><b>AI Phema 設計師</b>、<b>Attas 顧問</b>、<b>Persona 詢問與訓練</b></td><td>用文字設計頁面；詢問使用方法；向 Persona 提問。</td><td><a href="#ai">第 11 節</a></td></tr>
   <tr><td><b>策略建構器</b></td><td>用積木組出策略，並逐根 K 棒走一遍。</td><td><a href="#builder">第 12 節</a></td></tr>
+  <tr><td><b>交易員檢視</b>、<b>組織交易檢視</b></td><td>您的交易員與它們的委託；您的模擬交易組織、它的代理與規則手冊。</td><td><a href="#paper">第 14 節</a></td></tr>
   <tr><td><b>視圖目錄</b></td><td>網站上的每個頁面與代理視圖，以及它們的發布者、資料與費用。</td><td><a href="#ai">第 11 節</a></td></tr>
   <tr><td><b>權限檢視器</b></td><td>您所屬的角色，以及誰可以查看與使用您的代理和 Phema。</td><td><a href="#ai">第 11 節</a></td></tr>
   <tr><td><b>說明文件</b></td><td>這份指南與其他 Retis Terminal 文件，在終端裡閱讀。</td><td><a href="#ai">第 11 節</a></td></tr>
-  <tr><td><b>論壇</b></td><td>大家在頻道中交談，有人詢問時本站的分析師也會回答。</td><td><a href="#forum">第 15 節</a></td></tr>
-  <tr><td><b>Retis 通知</b></td><td>哪些網站代理可以傳通知給您，以及通知送到哪裡。</td><td><a href="#notify">第 16 節</a></td></tr>
-  <tr><td><b>市集</b></td><td>用點數上架、出售、購買與競標策略、指標組合等內容。</td><td><a href="#marketplace">第 17 節</a></td></tr>
+  <tr><td><b>論壇</b></td><td>大家在頻道中交談，有人詢問時本站的分析師也會回答。</td><td><a href="#forum">第 16 節</a></td></tr>
+  <tr><td><b>Retis 通知</b></td><td>哪些網站代理可以傳通知給您，以及通知送到哪裡。</td><td><a href="#notify">第 17 節</a></td></tr>
+  <tr><td><b>市集</b></td><td>用點數上架、出售、購買與競標策略、指標組合等內容。</td><td><a href="#marketplace">第 18 節</a></td></tr>
 </table>
 </div>
 <p><b>tester1 產業觀察</b> 是另一個帳號儲存的版面，用來示範版面核准如何運作。每個版面都有擁有者：tw-001 自己的 Phema 會直接開啟；其他帳號儲存的版面，開啟時會先顯示 <span class="ui">需要核准</span>，您核准後才會載入資料。一般使用不需要開啟它。</p>
@@ -325,7 +327,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p>在 <span class="ui">終端設定 → 終端視窗 → 版面配置</span> 選 <span class="ui">單一視窗</span>（每個頁面是終端頁面裡的面板）或 <span class="ui">獨立視窗</span>（每個頁面開在自己的視窗，終端頁面變成 Retis Terminal 工具列）。工具列的 <span class="ui">排列</span> 可以 <span class="ui">在此螢幕並排</span>、<span class="ui">集中到這裡</span> 或 <span class="ui">使用所有螢幕…</span>。在瀏覽器（包括 Windows）使用獨立視窗時，請允許這個終端網址的彈出視窗。再次打開 Retis Terminal 時，視窗會回到原來的位置。</p>
 <figure><img src="images/tw-09-separate-windows.png" alt="獨立視窗模式：上方的 Retis Terminal 工具列（工作區、新增資料瀏覽器、代理工作區、我的檔案、視窗、排列、通知、設定），下方兩個頁面視窗。"></figure>
 <ul>
-  <li><b>設定在獨立的視窗：</b>在獨立視窗模式，工具列的 <span class="ui">設定</span> 會在獨立的視窗打開終端設定。它的 <span class="ui">AI 應用程式</span> 分頁列出這個帳戶允許的 AI 應用程式，每個都有 <span class="ui">撤銷</span>（見 <a href="#mcp">第 14 節</a>）。</li>
+  <li><b>設定在獨立的視窗：</b>在獨立視窗模式，工具列的 <span class="ui">設定</span> 會在獨立的視窗打開終端設定。它的 <span class="ui">AI 應用程式</span> 分頁列出這個帳戶允許的 AI 應用程式，每個都有 <span class="ui">撤銷</span>（見 <a href="#mcp">第 15 節</a>）。</li>
   <li><b>工作區歷史：</b><span class="ui">工作區 → 工作區歷史</span> 列出這個工作區之前的版本與畫面，按 <span class="ui">還原版本</span> 換回。保留的數量在 <span class="ui">終端設定 → 終端視窗 → 工作區歷史</span> 設定。</li>
   <li><b>關閉時還有未儲存的變更：</b>關閉頁面或結束 Retis Terminal 時，會詢問 <span class="ui">關閉前要儲存變更嗎？</span>（<span class="ui">取消</span>、<span class="ui">不儲存</span>、<span class="ui">儲存</span>）。</li>
   <li><b>預設來源：</b>標題列的 ▣（<span class="ui">Phema 內容</span>）可以為頁面讀取的每一種資料指定 <span class="ui">預設來源</span>，或保持 <span class="ui">自動</span>。</li>
@@ -686,7 +688,8 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p>問它怎麼安裝、登入、開啟頁面、使用自己的金鑰或點數等問題。它只回答 Attas 與 Retis Terminal 的問題，內容來自這份指南與公開文件，回答會標出來源。使用本站模型免費，每天最多 30 個問題；當其他顧問能提供更完整的回答時，它會提供 <span class="ui">詢問顧問（免費）</span>。<b>說明文件</b> 把這份指南與其他 Retis Terminal 文件分成章節，讓您在終端裡閱讀。</p>
 <figure><img src="images/tw-61-attas-consultant.png" alt="Attas 顧問：對話清單、一個問題與附來源的回答，以及模型選單。"></figure>
 <h3>Persona 詢問與訓練</h3>
-<p>Persona 是有自己角色與知識的 AI 代理，例如分析師。<span class="ui">詢問</span> 分頁選一個 Persona 提問，<span class="ui">回答方式</span> 可選 <span class="ui">快速</span> 或 <span class="ui">分步</span>。<span class="ui">訓練</span> 分頁讓 Persona 的擁有者評分、更正回答並教它知識；其他人可以送出建議。本站的 Persona 免費，每一位每天最多 30 個問題（分步計為 3 個）；其他帳號的 Persona 依擁有者的定價（預設 1 點，分步最多 10 點）；您電腦上的 Persona 免費。</p>
+<p>Persona 是有自己角色與知識的 AI 代理，例如分析師。<span class="ui">詢問</span> 分頁選一個 Persona 提問，<span class="ui">回答方式</span> 可選 <span class="ui">快速</span> 或 <span class="ui">分步</span>。Persona 還在處理時，<span class="ui">取消</span> 會停止問題，不扣點數；分步回答完成、正在送來時，那一行顯示 <span class="ui">回答已完成，正在取回… N 秒</span>，<span class="ui">取消</span> 會消失，回答照常扣點。<span class="ui">訓練</span> 分頁讓 Persona 的擁有者評分、更正回答並教它知識；其他人可以送出建議。本站的 Persona 免費，每一位每天最多 30 個問題（分步計為 3 個）；其他帳號的 Persona 依擁有者的定價（預設 1 點，分步最多 10 點）；您電腦上的 Persona 免費。</p>
+<figure><img src="images/persona-ask-ready.zh-TW.png" alt="Persona 詢問：分步回答已完成，正在取回並顯示秒數，沒有取消按鈕。"></figure>
 <h3>視圖目錄與權限檢視器</h3>
 <p><b>視圖目錄</b> 列出網站上的每個頁面與代理視圖，選一個可以看發布者、使用的資料、費用、外部 AI 服務與年齡分級，並可 <span class="ui">開啟</span> 或 <span class="ui">複製連結</span>。<b>權限檢視器</b> 顯示您所屬的角色，以及誰可以查看、開啟與更改您自己的代理和 Phema；在您用新增資料瀏覽器的 <span class="ui">權限</span> 分享之前，您自己的 Phema 只屬於您。</p>
 <p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/pages.md">網站上的頁面與 AI 功能</a>。</p>
@@ -720,6 +723,8 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>本機警示與定時摘要</b></td><td>監看價格、計算結果與分析師的情緒和標記，條件成立時通知您，並在設定的時間送出定時摘要，即使 Retis Terminal 已關閉。</td><td>本機警示與定時摘要</td></tr>
   <tr><td><b>本機圖形</b></td><td>開啟圖形檔與您保存的圖形，查看節點與關係。</td><td>圖形檢視</td></tr>
   <tr><td><b>本機語音</b></td><td>在這台電腦上把您在論壇房間說出的問題轉成文字。</td><td>無</td></tr>
+  <tr><td><b>本機交易員</b></td><td>保存您的交易員、它們的個人資料與策略（<a href="#paper">第 14 節</a>）。</td><td>交易員檢視</td></tr>
+  <tr><td><b>本機虛擬交易所</b></td><td>讓您的模擬委託在此等待，並依這台電腦上某個來源的報價成交的虛擬交易所，適用台股交易規則、手續費與稅。</td><td>無</td></tr>
 </table>
 </div>
 <p><b>Retis MAS 管理員：</b>每一列有 <span class="ui">安裝</span>、<span class="ui">啟動</span>、<span class="ui">停止</span>、<span class="ui">重新啟動</span>、<span class="ui">更新</span>、<span class="ui">復原</span>（回到前一版）、<span class="ui">設定</span>（齒輪）、<span class="ui">記錄</span>、<span class="ui">移除</span> 與 <span class="ui">授權條款</span>。在 <span class="ui">本地裝置</span> 分頁開啟 <span class="ui">與配對裝置分享</span>，就能把同一個網路上的手機或平板與這台電腦配對，從那裡使用分享的元件（例如本機對話）。元件自己的頁面不必等網站回應就會開啟。</p>
@@ -727,9 +732,11 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p>先在這台電腦上執行模型伺服器（例如 Ollama 或 LM Studio）並下載模型，再安裝本機 LLM。打開 <b>本機對話</b>，<span class="ui">選擇模型</span>，輸入問題後按 <span class="ui">送出</span>。可以 <span class="ui">附加文件</span>（PDF、Word、文字、Markdown 或 CSV，最大 10 MB），回答會標出來源頁碼（需要在本機 LLM 的設定指定嵌入模型）。對話保存在這台電腦上，預設 90 天。<span class="ui">管理</span> 分頁只能在這台電腦上開啟，可設定預設提示、文件庫與紀錄（預設關閉；開啟時本機對話會告訴每個人）。</p>
 <figure><img src="images/tw-73-local-chat.png" alt="本機對話：左邊的對話清單、上方的模型選單，以及一個附上文件來源的回答。"></figure>
 <ul>
+  <li><b>這台電腦上的模型：</b>Retis MAS Manager 裡本機 LLM 的設定，在 <span class="ui">模型伺服器</span> 分頁只列出這台電腦上有回應的模型伺服器，以及每台伺服器上的模型。本機對話的模型清單會把它們列在各伺服器的名稱下。</li>
+  <li><b>用您自己的金鑰使用雲端模型：</b>在本機 LLM 設定的 <span class="ui">雲端</span> 分頁選擇 Anthropic、OpenAI、xAI、Amazon Bedrock 或 OpenRouter，在它的欄位輸入您的金鑰（Amazon Bedrock 還需要 <span class="ui">地區</span>）。金鑰有回應後，該廠商會顯示 <span class="ui">已找到 · N 個模型</span>。金鑰只存放在這台電腦上本機 LLM 的設定裡，不會再顯示，也只送到該廠商。這些回答由您在該廠商的帳戶付費，不扣點數。本機對話會把這些模型標示為 <span class="ui">雲端</span>，並說明向它提問時，問題會送到那家公司。</li>
   <li><b>圖片：</b><span class="ui">圖片</span> 可為一個問題附加最多 4 張圖片（PNG、JPEG 或 WebP，每張最大 10 MB），也可以貼上或拖放。請選標示 <span class="ui">可讀圖片</span> 的模型。縮圖會顯示在提問框上方（按 × 移除）與送出的問題上，點一下可放大。</li>
   <li><b>工具：</b>回答時，能使用工具的模型可以搜尋辦公室文件庫、對話的文件與您的其他對話，查看時間、計算，以及讀取您開著的終端視窗。這些工具都只讀取。每次呼叫都摺疊顯示在回答上方。管理員的 <span class="ui">回答時使用工具</span> 設定（預設 <span class="ui">開啟</span>，或 <span class="ui">每次呼叫前詢問</span>、<span class="ui">每個對話詢問一次</span>、<span class="ui">關閉</span>）決定是否先出現 <span class="ui">要允許這次呼叫嗎？</span>，讓您按 <span class="ui">允許</span> 或 <span class="ui">略過</span>。</li>
-  <li><b>讀取您的終端：</b>回答撰寫期間請保持本機對話頁面開啟。第一次時，Retis Terminal 會用和其他 AI 應用程式相同的提示卡，請您允許本機 LLM（見 <a href="#mcp">第 14 節</a>）。</li>
+  <li><b>讀取您的終端：</b>回答撰寫期間請保持本機對話頁面開啟。第一次時，Retis Terminal 會用和其他 AI 應用程式相同的提示卡，請您允許本機 LLM（見 <a href="#mcp">第 15 節</a>）。</li>
   <li><b>在您的終端中操作：</b>管理員允許模型操作之前都是關閉的。允許後，它可以和其他 AI 應用程式一樣開啟、排列視窗與設定頁面，每次變更前都有卡片詢問您。它絕不刪除、傳送、建立排程或交易。</li>
   <li><b>記憶：</b>您開啟之前都是關閉的。開啟後，本機對話會記住您談到自己與工作的事，最多 200 項。您可以讀取、修改與刪除每一項，其他人都看不到，管理員也看不到。您也可以從這台電腦上的 Hermes、OpenClaw、Claude Code 或 Codex 帶入關於您的內容，由您逐段選擇。</li>
   <li><b>登入 Plaza 時：</b>這台電腦的 Retis Terminal 提出的問題會保存在您的 Plaza 帳號下，<span class="ui">管理 → 使用者</span> 會列出這個帳號。</li>
@@ -751,11 +758,30 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <figure><img src="images/tw-74-analyst-sentiment.png" alt="分析師情緒：具名清單與它的標記紀錄。"></figure>
 <h3>圖形檢視與本機語音</h3>
 <p><b>圖形檢視</b>（本機圖形的頁面）用 <span class="ui">開啟檔案</span> 開啟 10 MB 以內的 Neo4j JSON 或 Cypher 結果、GraphML、GEXF、GML、DOT、CSV 或 d3 JSON 檔，或用 <span class="ui">已存圖形</span> 開啟存在您 AssetStorage 中的圖形。可以拖曳節點、展開節點看它的鄰居、選一個節點看它的屬性，並依名稱尋找節點。檔案留在您的電腦上。</p>
-<p><b>本機語音</b> 讓您在 Retis Terminal 的論壇房間裡用語音詢問 Persona（見<a href="#forum">第 15 節</a>）。安裝後按 <span class="ui">下載資料</span> 下載 Whisper 語音模型：在它的 <span class="ui">設定</span> 中，<span class="ui">模型</span> 可選 <span class="ui">小型</span>（約 480 MB，中文較準確）或 <span class="ui">基本</span>（約 145 MB，較快）。一個問題最長 30 秒；確認它聽到的文字後再按 <span class="ui">送出</span>。它不保存任何聲音或文字。啟動後的第一個問題要等模型載入。</p>
+<p><b>本機語音</b> 讓您在 Retis Terminal 的論壇房間裡用語音詢問 Persona（見<a href="#forum">第 16 節</a>）。安裝後按 <span class="ui">下載資料</span> 下載 Whisper 語音模型：在它的 <span class="ui">設定</span> 中，<span class="ui">模型</span> 可選 <span class="ui">小型</span>（約 480 MB，中文較準確）或 <span class="ui">基本</span>（約 145 MB，較快）。一個問題最長 30 秒；確認它聽到的文字後再按 <span class="ui">送出</span>。它不保存任何聲音或文字。啟動後的第一個問題要等模型載入。</p>
 <p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/local-components.md">本機元件與 Retis MAS 管理員</a>、<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/local-chat.md">本機 LLM 與本機對話</a>。</p>
 
 <!-- ============================== 14 ============================== -->
-<h2 id="ai-agent">14. AI 代理程式：測試、回報與 MCP（選用）</h2>
+<h2 id="paper" class="page">14. 在 tw-001 模擬交易</h2>
+<p>在 tw-001，您可以組一個自己的小型交易團隊做模擬交易。網站上的委託處理、風險控管、風險顧問、法遵與投資組合代理接收、檢查您的委託並記帳；您電腦上的 <b>本機虛擬交易所</b> 依真實報價撮合成交，適用台股交易規則、手續費與稅。不會動用任何資金，這裡的內容也都不是投資建議。</p>
+<p><b>您需要：</b>Retis Terminal 0.3.5 以上並已登入 tw-001；您自己的金鑰，用於一個能串流即時價格的來源，且您與該供應商的合約允許用它的資料產生的結果離開您的電腦；以及點數，執行中的策略每一步扣 1 點。委託進行中時，請讓電腦保持開機。</p>
+<ol>
+  <li><b>元件。</b>在 Retis MAS 管理員安裝 <span class="ui">本機交易員</span>、<span class="ui">本機虛擬交易所</span> 與 <span class="ui">本機警示與定時摘要</span>。在本機警示與定時摘要的 <span class="ui">設定</span> 填入您的 <span class="ui">資料供應商金鑰</span>，選擇 <span class="ui">金鑰的來源</span>；只有合約允許時才開啟 <span class="ui">結果可離開這台電腦</span>。在本機虛擬交易所的 <span class="ui">設定</span>，把 <span class="ui">報價來源</span> 設為本機警示與定時摘要。</li>
+  <li><b>連結到 tw-001。</b>在 <span class="ui">經由 Plaza 分享</span> 分頁的 <span class="ui">Plaza</span> 下勾選 tw-001，按 <span class="ui">核准</span>，在開啟的頁面核准這台電腦，等它顯示 <span class="ui">已連結</span>。再選本機虛擬交易所，勾選 <span class="ui">在 Plaza 分享</span>。</li>
+  <li><b>建立組織。</b>開啟 <b>組織交易檢視</b>，在 <span class="ui">組織</span> 清單上方按 <span class="ui">新增組織</span>。輸入 <span class="ui">名稱</span>，閱讀「Retis 會在 tw-001-olive-canyon.retis.ai 保存此組織的模擬交易紀錄：組織、交易員、委託、規則與限額，以及每筆委託經過的步驟。您可以隨時刪除。」這句話，再按 <span class="ui">同意並建立</span>。</li>
+  <li><b>連結代理。</b>在 <span class="ui">代理關係</span> 分頁開啟 <span class="ui">編輯</span>。從 <span class="ui">可用的代理</span>，在 <span class="ui">此 Plaza</span> 下 <span class="ui">新增</span> 委託處理、風險控管、風險顧問、法遵與策略產生器，在 <span class="ui">這台電腦</span> 下新增您的本機交易員。從委託處理的 <span class="ui">+</span> 拖到風險控管與法遵上（<span class="ui">檢查委託</span>），再拖到投資組合帳簿上（<span class="ui">記錄成交</span>），然後把您的本機虛擬交易所拖到委託處理上（<span class="ui">下單</span>）。在 Retis MAS 管理員中本機虛擬交易所的 <span class="ui">Plaza 上的代理</span>，<span class="ui">尋找</span> 委託處理代理並按 <span class="ui">讓它使用 本機虛擬交易所</span>，再到 <span class="ui">Plaza 上的裝置</span> 按 <span class="ui">允許</span>。在 <span class="ui">交易員</span> 分頁為您的交易員 <span class="ui">設定資金</span>。<span class="ui">檢查</span> 會說明還缺什麼。</li>
+  <li><b>法遵規則。</b>組織的規則儲存之前，法遵會擋下每一筆委託。在 <span class="ui">規則手冊</span> 分頁選一個範本，例如 <span class="ui">投信基金（小型）</span>，按 <span class="ui">使用此範本</span>，再按 <span class="ui">套用法遵規則</span>。另外兩個部分請不要套用：<span class="ui">套用到此組織</span> 需要交割代理，而 tw-001 沒有，套用後每一筆委託都會被擋下；<span class="ui">套用限額組</span> 是給您組織之下的組織用的。範本都標示 <span class="ui">未經外部審閱</span>：要套用哪些內容，由您自己的法遵人員決定。</li>
+  <li><b>委託。</b>交易員檢視沒有下單單據，委託來自策略。在 <b>交易員檢視</b> 選您的交易員，按 <span class="ui">加入策略</span>，再按 <span class="ui">設定</span>：代號 <code>2330.TW</code>、<span class="ui">每筆股數</span> 1、<span class="ui">以訊號價格掛限價</span>，以及網站的委託處理代理。依序按 <span class="ui">儲存</span>、<span class="ui">啟動</span> 與 <span class="ui">開啟交易</span>。委託在策略下一次出現進場訊號時送出。不足 1,000 股的市價單會被拒絕：「零股（不足 1,000 股）只能用限價單。」</li>
+</ol>
+<p><b>查看委託：</b>交易員檢視的 <span class="ui">委託</span> 分頁列出每筆委託，等待時 <span class="ui">原因</span> 會說明為什麼；<span class="ui">部位</span> 與 <span class="ui">損益</span> 顯示成交。本機虛擬交易所只在交易日台北時間 09:00 到 13:30 成交，報價不能超過 30 秒；在這段時間以外送出的委託會等到開盤。</p>
+<p>在 <span class="ui">代理關係</span> 分頁，關閉 <span class="ui">編輯</span> 並開啟 <span class="ui">動態</span> 時，委託的每一步都會以一個點沿著關係圖移動，從您的交易員經過檢查到您的交易所，再到投資組合帳簿。</p>
+<p>關係圖下方的 <span class="ui">步驟</span> 清單以文字寫出每一步，最新的在最後。</p>
+<p><b>委託保留中：</b>委託處理代理不在您的電腦上，所以本機虛擬交易所只會依條款允許結果離開您電腦的來源為它的委託成交，例如用您的金鑰並開啟 <span class="ui">結果可離開這台電腦</span> 的本機警示與定時摘要。其他來源（包括本機 yfinance）會保留這筆委託。這時交易員檢視的 <span class="ui">原因</span> 寫著 <span class="ui">保留中：這個交易場所的報價只留在它的電腦（…）。請改選「本機虛擬資料」，或條款允許結果離開電腦的來源。</span>，代理關係分頁中 <span class="ui">下單</span> 連結的 <span class="ui">備註</span> 也以「有 1 筆委託保留中：」開頭，說明相同的原因。本機虛擬資料是測試用的元件，Retis Terminal 不包含它。</p>
+<p><b>刪除紀錄：</b>在 <span class="ui">組織</span> 分頁選這個組織。在 <span class="ui">紀錄</span> 下先取消它有效的委託，再按 <span class="ui">刪除此組織的紀錄…</span> 與 <span class="ui">刪除紀錄</span>。此組織及其交易員、委託、成交、現金、限額與規則，都會從這裡和連結的代理中刪除，任何人都無法復原。只有組織的管理員可以刪除。</p>
+<p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/paper-trading.md">在 tw-001 模擬交易</a>。</p>
+
+<!-- ============================== 15 ============================== -->
+<h2 id="ai-agent">15. AI 代理程式：測試、回報與 MCP（選用）</h2>
 <p>您可以讓 AI 代理程式（例如 Anthropic 的 <b>Claude Code</b> 或 OpenAI 的 <b>Codex</b>）連到 Retis Terminal 的公開儲存庫，幫您查文件、讀原始碼、整理測試紀錄，並草擬要回報的問題與討論。它們是在您電腦上執行的命令列工具，用的是您自己的帳號與 GitHub 身分；使用 Retis Terminal 不需要它們。</p>
 
 <h3>準備</h3>
@@ -815,17 +841,26 @@ claude</pre>
 <figure><img src="images/tw-80-settings-ai-apps.png" alt="獨立視窗模式：設定視窗的「AI 應用程式」分頁，「已核准的 AI 應用程式」列出一兩個應用程式，各有撤銷按鈕，以及每日點數欄位。"></figure>
 <p>完整步驟：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/mcp.md">透過 MCP 連接 AI 應用程式</a>。</p>
 
-<!-- ============================== 15 ============================== -->
-<h2 id="forum" class="page">15. 論壇</h2>
+<!-- ============================== 16 ============================== -->
+<h2 id="forum" class="page">16. 論壇</h2>
 <p>在論壇裡，大家在頻道中交談，有人詢問時，本站的分析師也會回答。論壇在 tw-001 上執行，不在您的電腦上：論壇、訊息與圖片都保存在網站上，論壇的成員都看得到。從 <span class="ui">新增資料瀏覽器</span> 開啟 <b>論壇</b>；工具列的 <span class="ui">使用說明</span> 摘要了這一節。</p>
 <figure><img src="images/tw-90-forum-chat.png" alt="論壇的 #general 頻道：論壇清單、頻道、有圖片、表情回應與討論串回覆的聊天，以及列出角色的成員。"></figure>
 <h3 id="forum-desktop">Mac 與 Windows 的 Retis Forum</h3>
-<p>Retis Forum 也是一個獨立的 app：不需要 Retis Terminal，就有與 forum.retis.ai 相同的論壇、通話與白板。請從 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest">Releases</a> 下載：Mac 用 <code>Retis-Forum-0.3.1-beta.dmg</code>（macOS 13 以上），64 位元的 Windows 10 或 11 用 <code>Retis-Forum-Setup-0.3.1-beta.exe</code>。</p>
+<p>Retis Forum 也是一個獨立的 app：不需要 Retis Terminal，就有與 forum.retis.ai 相同的論壇、通話與白板。請從 <a href="https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest">Releases</a> 下載：Mac 用 <code>Retis-Forum-0.3.5-beta.dmg</code>（macOS 13 以上），64 位元的 Windows 10 或 11 用 <code>Retis-Forum-Setup-0.3.5-beta.exe</code>。</p>
 <ul>
   <li><b>開始使用：</b>在 Mac 把 Retis Forum 拖到「應用程式」；它已由 Apple 簽署與公證，開啟時不會出現警告。Windows 版只裝給您自己用，不需要系統管理員。它還沒有簽章：如果 Windows 顯示 <span class="ui">Windows 已保護您的電腦</span>，按 <span class="ui">其他資訊</span> → <span class="ui">仍要執行</span>。</li>
   <li><b>登入：</b>用您的 Retis 帳號按 <span class="ui">登入</span>，或按 <span class="ui">建立帳戶</span> 建立一個。您的帳號與密碼只會傳送到 Retis 的 Plaza。如果網站要先核准新的 app，app 會顯示正在等候。這個 app 帶有自己的 MAS 管理員，會在您登入電腦時啟動，結束 app 後仍會繼續執行。</li>
   <li><b>結束：</b>在 Mac 選 <span class="ui">結束 Retis Forum</span>（⌘Q）。在 Windows，關閉視窗後 app 仍在執行：請從它在系統匣的圖示選單結束。Windows 版需要 Microsoft Edge WebView2 Runtime，Windows 11 與已更新的 Windows 10 都有。</li>
   <li><b>還沒有：</b>Windows 版的簽章、檢查更新、訪客（訪客請從 forum.retis.ai 進入）、Windows 上的 Claude Code 與 Codex，以及 Linux 版。</li>
+</ul>
+<h3 id="forum-ios">iPhone 與 iPad 的 Retis Forum</h3>
+<p>這個 app 有相同的論壇、頻道、通話、會議與白板。0.3.5 新增：</p>
+<ul>
+  <li><b>iPhone 可以橫放。</b>通話、分享的螢幕、全螢幕的圖片與白板會跟著手機轉向，app 的其他畫面維持直放。</li>
+  <li><b>在通話中選擇麥克風與揚聲器。</b>在 iPhone 打開 <span class="ui">更多</span>；在 iPad 用 <span class="ui">靜音</span> 與 <span class="ui">拒聽</span> 旁的箭頭。選好的裝置中斷連線時，通話會改用系統預設並告訴您。</li>
+  <li><b>通知會說來了什麼：</b>誰寫的、在哪個頻道與前幾行，並有 <span class="ui">回覆</span> 與 <span class="ui">標為已讀</span>。App 用您自己的登入讀取訊息，Apple 只會收到固定的文字。開啟 <span class="ui">用 Face ID 鎖定</span> 時，通知只說 Retis Forum 有新訊息。</li>
+  <li><b>連結會開啟 app：</b>裝了 Retis Forum 時，forum.retis.ai 的連結會在 app 中開啟。</li>
+  <li><b>在 iPad 上：</b>接上鍵盤時，<span class="ui">論壇</span> 與 <span class="ui">通話</span> 選單會列出快速鍵。可以把圖片與檔案拖進訊息，也可以把訊息與圖片拖到其他 app。</li>
 </ul>
 <h3 id="forum-channels">論壇、頻道與邀請</h3>
 <ul>
@@ -842,7 +877,7 @@ claude</pre>
   <li><b>圖片：</b>每則訊息最多 4 張，按 <span class="ui">圖片</span>，或貼上、拖放。圖片送出時長邊最多 1024 像素，較大的圖片會先縮小。點縮圖可以放大。</li>
   <li><b>即時：</b>您使用視窗時，別人的訊息幾秒內就會出現，不用重新整理。放著不動的視窗會較少檢查，隱藏的視窗不會檢查；點一下或按鍵就會立刻再檢查。</li>
   <li><b>提及：</b>輸入 <b>@</b> 與名字。<b>@admins</b> 呼叫論壇擁有者與管理員；擁有者與管理員可以使用 <b>@everyone</b>。提及您的內容會在論壇與頻道旁以 <b>@</b> 與數字標示，也列在工具列的 <span class="ui">提及</span>；按 <span class="ui">開啟</span> 前往。</li>
-  <li><b>通知</b>（在 <span class="ui">論壇設定</span>）：論壇與目前的頻道可各自選擇 <span class="ui">所有訊息</span>、<span class="ui">提及與回覆</span> 或 <span class="ui">不通知</span>。也想用電子郵件收到提及，請按 <span class="ui">開啟 Retis Notify</span>，允許論壇傳訊給您（<a href="#notify">第 16 節</a>）。</li>
+  <li><b>通知</b>（在 <span class="ui">論壇設定</span>）：論壇與目前的頻道可各自選擇 <span class="ui">所有訊息</span>、<span class="ui">提及與回覆</span> 或 <span class="ui">不通知</span>。也想用電子郵件收到提及，請按 <span class="ui">開啟 Retis Notify</span>，允許論壇傳訊給您（<a href="#notify">第 17 節</a>）。</li>
 </ul>
 <h3 id="forum-topics">主題與搜尋</h3>
 <p><b>主題討論</b> 頻道會在所選主題旁列出各個主題，按 <span class="ui">新主題</span> 開始一個。要搜尋，請按最上方的 <span class="ui">搜尋 Retis 論壇</span>，或頻道標題列的放大鏡，在 <span class="ui">尋找</span> 輸入至少兩個字，再按 <span class="ui">搜尋</span>：可以在 <span class="ui">整個論壇</span> 或 <span class="ui">此頻道</span> 中尋找，最多顯示 50 則；按 <span class="ui">在頻道中開啟</span> 前往其中一則。</p>
@@ -869,6 +904,7 @@ claude</pre>
   <li><b>其他 Persona：</b>擁有者與管理員也可以加入不是本站 AI 的 Persona，清單會在每一個旁邊寫出價格（<span class="ui">每個問題 … 點</span>）。您的終端詢問後，從您自己的點數支付；它沒有回答時，為它保留的點數會退回。</li>
   <li><b>請它畫：</b><code class="nw">/draw</code>、Persona 的名字與要畫的內容，會請它畫在白板上。它在聊天中回答，論壇會把它畫的內容以它的名字加到白板上，價格與一個問題相同。</li>
   <li><b>自動排整齊：</b>代理或 Persona 畫的內容會立刻出現，大約一分鐘內再由本站自己的 Claude 重新排整齊。只有那張圖上的文字會傳給 Anthropic，使用網站的帳號，不向您收費。您自己畫的內容不會傳送。</li>
+  <li><b>在 iPad 上畫：</b>電腦上開著白板時，從白板的工具選擇 <span class="ui">在 iPad 上畫</span>，再在您的 iPad 上開啟 Retis Forum 並以您的帳號登入。那裡會有一行字說白板已開啟：<span class="ui">在這裡畫</span> 會以全螢幕開啟它，範圍和電腦上看到的一樣。用 Pencil 畫，用手指移動白板；每一筆在畫的同時就會出現在電腦上，<span class="ui">跟隨畫面</span> 會回到電腦上的畫面。論壇只在記憶體中保存開著哪塊白板與正在畫的線，幾秒後就不再保留。</li>
   <li><b>AI 應用程式</b> 也可以讀取白板，並填入白板上的便利貼。</li>
 </ul>
 <figure><img src="images/tw-94-forum-board.png" alt="頻道的白板：便利貼、方框、箭頭與手繪線，以及白板的工具。"></figure>
@@ -882,6 +918,8 @@ claude</pre>
 <p><b>語音</b> 頻道是最多 25 人的房間；<b>舞台</b> 最多 25 位發言者與 50 位聽眾。按 <span class="ui">加入語音</span> 加入：可以在瀏覽器的 forum.retis.ai、Retis Terminal，或 iPhone、iPad 的 <b>Retis Forum App</b> 加入。</p>
 <ul>
   <li><b>加入時麥克風是關的：</b>想說話時按 <span class="ui">取消靜音</span>。</li>
+  <li><b>麥克風與揚聲器，</b>在電腦上：有不只一個時，<span class="ui">靜音</span> 旁的 <span class="ui">⌄</span> 可選擇麥克風，<span class="ui">拒聽</span> 旁的 <span class="ui">⌄</span> 可選擇揚聲器或耳機。瀏覽器無法選擇揚聲器時（例如 Safari），只會提供麥克風。選好的裝置中斷連線時，通話會改用系統預設，並且告訴您。您的選擇只留在這台裝置上：只保存每個裝置的代號，不保存它的名稱。</li>
+  <li><b>「允許」卡片只問一次。</b>通話連線前，會有一張卡片寫出媒體伺服器並詢問您。在 Mac 與 Windows 的 Retis Forum app 與 forum.retis.ai，您對聆聽、麥克風與鏡頭按下的 <span class="ui">允許</span> 會保留在那台裝置；麥克風與鏡頭清單中的 <span class="ui">收回允許</span> 會讓它重新詢問。分享螢幕每次都會詢問，在 Retis Terminal 視窗中的論壇也是。</li>
   <li><b>一次一個房間：</b>您可以加入多個房間，每個都有自己的分頁，但一次只在一個房間通話。其他房間會把您標示為 <b>暫時離開</b>，直到您再加入。</li>
   <li><b>費用：</b>說話、顯示鏡頭、分享螢幕與觀看視訊都免費。</li>
   <li><b>在舞台上，</b><span class="ui">舉手</span> 表示想發言。主持人選擇 <span class="ui">邀請發言</span> 後，您可以選 <span class="ui">上台</span> 或 <span class="ui">留在聽眾席</span>。您自己開啟之前，麥克風都是關閉的。</li>
@@ -895,30 +933,42 @@ claude</pre>
   <li><b>會議中的代理</b> 只有被指名邀請、而且會議開始後才會加入。每個代理是一個有機器人的圖塊：沒有麥克風、鏡頭或螢幕，也不會被錄進錄製檔。它讀得到會議的聊天並在其中留言；開啟 <span class="ui">朗讀回答</span> 時，您的裝置會把它的話念出來。</li>
   <li><b>給代理的字幕</b> 每個人預設關閉，要自己在 Retis Forum App 中開啟。手機只把機主自己說的話轉成文字，聲音不會離開手機。論壇最多保留這些文字 10 分鐘。Claude Code 與 Codex 只拿得到它們擁有者，以及在卡片上同意的人說的話。</li>
 </ul>
+<h3 id="forum-assistant">您的助理</h3>
+<p>每個帳號都可以開啟自己的助理：它會跟著您進入您的論壇，並在會議裡為您做筆記。打開 <b>助理</b> 頁面，給它一個 <span class="ui">名稱</span>（例如 Mia），按 <span class="ui">開啟</span>。再選擇它怎麼進入 <span class="ui">論壇</span>（<span class="ui">自己加入</span> 或 <span class="ui">每次問我</span>）與 <span class="ui">會議</span>（<span class="ui">跟我一起進來</span>、<span class="ui">每次問我</span> 或 <span class="ui">不要</span>）。在這個頁面上，<span class="ui">問</span> 可以向它提問，例如您在某個頻道錯過了什麼；<span class="ui">筆記</span> 列出它的會議筆記（摘要、決定、待辦事項與它聽到的內容）；<span class="ui">記憶</span> 保存您告訴它的事。</p>
+<ul>
+  <li><b>它只讀取：</b>它只讀您能讀的地方，從不發文、按反應、邀請任何人或更改任何東西。它會列在論壇的代理之中，帶著 <b>助理</b> 標章與您的名字。論壇的擁有者與管理員可以不讓助理進入，設為 <span class="ui">不開放代理</span> 的頻道也不讓它們進入。</li>
+  <li><b>派它去開會：</b>您也可以派它去您能進入的會議，在那裡為您做筆記。每個人在門口都會被告知誰在做筆記、為誰做。它從不連上通話的聲音或視訊，也從不錄製。</li>
+  <li><b>您自己的話：</b>論壇設定裡的 <span class="ui">助理筆記</span> 可以是 <span class="ui">是</span>、<span class="ui">否</span> 或 <span class="ui">每次詢問我</span>，新帳號從每次詢問我開始。選每次詢問我時，您打開有助理在的頻道或進入有助理在的會議，就會被詢問。只有您同意後，助理才會拿到您的內容；否則那些內容會留在原位，標示為不提供，不含文字也不含名字。同意也會在會議中把您自己說話的字幕分享給做筆記的助理，您的聲音不會離開您的裝置。改為否之後，助理從此不再讀取您的內容。</li>
+  <li><b>只屬於您：</b>它的筆記、記憶與設定只有您和您的助理讀得到，其他人都讀不到，包括網站的擁有者與管理員。第一次回答前，它會說明由哪家 AI 公司為它撰寫，並請您同意。</li>
+  <li><b>費用：</b>每個回答 1 點，會議筆記每小時 2 點，從您的點數扣除；點數由網站設定，頁面上會顯示。讀取論壇免費。</li>
+</ul>
 <h3 id="forum-ai-apps">AI 應用程式可以做什麼</h3>
-<p>您允許的 AI 應用程式（<a href="#mcp">第 14 節</a>）會在顯示論壇的視窗中操作論壇：讀取論壇、目前的頻道、誰暫時離開與每個代理的狀態、討論串、提及您的內容、主題、搜尋結果、誰在房間裡、錄製檔清單與您的會議（對擁有者與管理員，還有未處理的檢舉，但不會知道是誰檢舉），開啟找到的內容，並填入訊息框或新會議的表單。它不會發文、檢舉、隱藏任何人、處理檢舉、邀請、變更角色或同意錄製：這些都由您自己按下。只有在房間主持人允許 AI 應用程式發言時，它才可以以您的 AI 應用程式身分加入語音房間，並寫下會被朗讀的內容；新房間預設不允許。</p>
+<p>您允許的 AI 應用程式（<a href="#mcp">第 15 節</a>）會在顯示論壇的視窗中操作論壇：讀取論壇、目前的頻道、誰暫時離開與每個代理的狀態、討論串、提及您的內容、主題、搜尋結果、誰在房間裡、錄製檔清單與您的會議（對擁有者與管理員，還有未處理的檢舉，但不會知道是誰檢舉），開啟找到的內容，並填入訊息框或新會議的表單。它不會發文、檢舉、隱藏任何人、處理檢舉、邀請、變更角色或同意錄製：這些都由您自己按下。只有在房間主持人允許 AI 應用程式發言時，它才可以以您的 AI 應用程式身分加入語音房間，並寫下會被朗讀的內容；新房間預設不允許。</p>
 <p>更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/forum.md">論壇</a>。</p>
 
-<!-- ============================== 16 ============================== -->
-<h2 id="notify">16. Retis 通知</h2>
-<p><b>Retis 通知</b>（Retis Notify）把網站代理要告訴您的內容，例如論壇的提及，寄到您自己的電子郵件。它只替您允許的代理傳送，也只傳送您讓每個代理告訴您的內容。從 <span class="ui">新增資料瀏覽器</span> 開啟 <b>Retis 通知</b>，或在論壇設定中按 <span class="ui">開啟 Retis Notify</span>。它有 <span class="ui">目的地</span>、<span class="ui">寄件者</span> 與 <span class="ui">已送出</span> 三個分頁。</p>
+<!-- ============================== 17 ============================== -->
+<h2 id="notify">17. Retis 通知</h2>
+<p><b>Retis 通知</b>（Retis Notify）把網站代理要告訴您的內容，例如論壇的提及，寄到您自己的電子郵件，也可以叫醒您的 iPhone 或 iPad。它只替您允許的代理傳送，也只傳送您讓每個代理告訴您的內容。從 <span class="ui">新增資料瀏覽器</span> 開啟 <b>Retis 通知</b>，或在論壇設定中按 <span class="ui">開啟 Retis Notify</span>。它有 <span class="ui">目的地</span>、<span class="ui">寄件者</span> 與 <span class="ui">已送出</span> 三個分頁。</p>
 <ol>
   <li><b>連結電子郵件：</b>第一次開啟時，如果這個網站已經驗證過您的登入電子郵件，Retis 通知會自動連結它。要連結其他地址，在 <span class="ui">目的地</span> 選清單最上方的 <span class="ui">新目的地</span>，再選 <span class="ui">電子郵件</span>。在 <span class="ui">電子郵件</span> 輸入地址（可在 <span class="ui">名稱</span> 加上名稱），按 <span class="ui">寄驗證碼給我</span>。把信中的 6 位數字輸入 <span class="ui">驗證碼</span>，按 <span class="ui">確認電子郵件</span>；驗證碼 15 分鐘內有效。按 <span class="ui">測試</span> 會寄出一則不含內容的訊息。</li>
   <li><b>允許寄件者：</b>在 <span class="ui">寄件者</span> 選擇代理，例如論壇。在它的表單中，於 <span class="ui">可使用</span> 勾選 <span class="ui">電子郵件</span>，選擇 <span class="ui">內容</span>，並在 <span class="ui">可告訴你</span> 勾選它可以告訴您的內容（論壇有 <span class="ui">提及</span>、<span class="ui">回覆與解答</span> 與 <span class="ui">邀請</span>），再按 <span class="ui">允許</span>。</li>
   <li><b>查看送出的內容：</b><span class="ui">已送出</span> 列出最近 7 天的紀錄，不含訊息內容。</li>
+  <li><b>在 iPhone 或 iPad 上：</b>在手機的 <span class="ui">設定 → Retis Terminal</span>，於 <span class="ui">通知</span> 下開啟 <span class="ui">也從 Retis 的伺服器</span>（Retis Terminal 詢問通知時請選 <span class="ui">允許</span>），再開啟 Retis Terminal 並登入網站。登入期間，即使您的電腦都關機，您的通知也會叫醒那支手機。</li>
 </ol>
+<!-- picture to add here: notify-phone-switch.zh-TW.png, iPhone 的 設定 → Retis Terminal，通知 下的 也從 Retis 的伺服器 已開啟，中文 -->
 <ul>
   <li><b>內容：</b><span class="ui">完整內容</span>、<span class="ui">只說發生了什麼，不含數值</span> 或 <span class="ui">不含內容</span>。訊息的內容不會超過寄件者要求的、資料條款允許的，或您選擇的。論壇的完整內容會帶出訊息的開頭，其他兩種不帶。</li>
   <li><b>來自您自己的電腦：</b>警示、定時摘要與策略訊號會使用您在這裡連結的地址，但不需要允許為寄件者：請在各自的表單選擇送到哪裡（<a href="#local">第 13 節</a>）。</li>
   <li><b>停止：</b>寄件者詳細資料中的 <span class="ui">停止</span> 會移除這個寄件者；目的地詳細資料中的 <span class="ui">取消連結</span> 會移除這個地址。郵件中的取消訂閱連結會停止寄到那個地址；重新連結即可恢復。</li>
+  <li><b>手機推播：</b>推播只說「Retis 有事要告訴你。請開啟 Retis。」，不說發生什麼事、是誰或任何數值。您允許的寄件者每送來一則您勾選的通知，就會推播一次；在 Retis 企業版，組織的合規案件與軌跡警示也會叫醒必須處理的人的手機。每個帳號最多 3 支手機，每支每小時最多 20 則，不扣點數；<span class="ui">已送出</span> 也會列出。關閉開關、在手機上登出，或別人在那支手機登入，都會停止推播。</li>
   <li><b>上限：</b>電子郵件地址最多 3 個；每小時最多 60 則、每天 300 則，其中電子郵件每天 50 則。</li>
-  <li><b>tw-001 只寄電子郵件。</b>這個網站還沒有提供 LINE，它的連結按鈕會說明。</li>
-  <li><b>AI 應用程式</b> 可以讀取三個清單並開啟其中一項，但不會連結、取消連結、測試、允許或停止任何項目。</li>
+  <li><b>在 tw-001，</b>Retis 通知可以寄電子郵件，也可以推播到 iPhone 與 iPad 上的 Retis Terminal。這個網站還沒有提供 LINE，它的連結按鈕會說明。</li>
+  <li><b>AI 應用程式</b> 可以讀取三個清單並開啟其中一項，但不會連結、取消連結、測試、允許或停止任何項目，也不能開啟或關閉手機的推播（開關在手機的設定裡）。</li>
 </ul>
 <figure><img src="images/tw-95-notify.png" alt="Retis 通知的目的地：新的電子郵件目的地，有名稱、電子郵件與寄驗證碼給我"></figure>
 
-<!-- ============================== 17 ============================== -->
-<h2 id="marketplace" class="page">17. 市集</h2>
+<!-- ============================== 18 ============================== -->
+<h2 id="marketplace" class="page">18. 市集</h2>
 <p><b>市集</b> 讓每個帳號用點數上架、出售、購買與競標自己做的東西，例如策略與指標組合。從 <span class="ui">新增資料瀏覽器</span> 開啟 <b>市集</b>，它有 <span class="ui">瀏覽</span>、<span class="ui">出售</span> 與 <span class="ui">我的</span> 三個分頁。</p>
 <div class="tablewrap">
 <table>
@@ -992,9 +1042,10 @@ claude</pre>
   <li><b>您的設計在您分享之前只屬於您</b>：用 <b>新增資料瀏覽器</b> 的 <b>權限</b> 或在市集分享。存在應用顧問的頁面或元件連續 7 天沒有人開啟就會被移除。</li>
   <li><b>個股頁的畫線不會保留。</b>畫線與圖表設定只保留到關閉此頁。</li>
   <li><b>手機警示尚未開放。</b>本機警示與定時摘要會在執行它的電腦上顯示，也可以寄信給您。</li>
+  <li><b>交易場所的報價來源把報價留在您的電腦時，模擬委託會保留中。</b>要成交，請把交易場所的「報價來源」設為使用您自己金鑰並開啟「結果可離開這台電腦」的「本機警示與定時摘要」。也能讓它成交的「本機虛擬資料」不在測試版應用程式中（<a href="#paper">第 14 節</a>）。</li>
   <li><b>警示與定時摘要需要電腦開著。</b>Retis Terminal 關閉時仍會執行，但電腦關機或休眠時不會。</li>
   <li><b>快照不會列在我的檔案。</b>請從新增資料瀏覽器開啟頁面，來源模式選快照。</li>
-  <li><b>AI 應用程式可能失去授權。</b>Plaza 回應緩慢或重新啟動時，您的 Terminal 可能誤將 AI 應用程式的授權結束。請重新連線該應用程式（<a href="#ai-agent">第 14 節</a>），再按一次 <span class="ui">允許</span>。</li>
+  <li><b>AI 應用程式可能失去授權。</b>Plaza 回應緩慢或重新啟動時，您的 Terminal 可能誤將 AI 應用程式的授權結束。請重新連線該應用程式（<a href="#ai-agent">第 15 節</a>），再按一次 <span class="ui">允許</span>。</li>
   <li><b>策略監看的價格來源顯示為代號。</b>「監看」分頁下方的「價格來源：local-resource-…（本機）」就是本機 yfinance。</li>
   <li><b>Stadia Maps、MapTiler 與 Thunderforest 的地圖圖磚需要您自己的金鑰與付費方案。</b>免費的 OpenStreetMap 地圖請安裝本機 OpenStreetMap。</li>
   <li><b>資料可能延遲或不完整。</b>tw-001 是測試網站，資料可能延遲、缺漏，或在事先通知後重設。</li>
@@ -1004,7 +1055,8 @@ claude</pre>
   <li><b>本機對話在 Windows 上還不能從其他應用程式匯入。</b></li>
   <li><b>論壇還沒有私訊。</b>沒有帳號的訪客，只有在論壇擁有者開放時才能進入。訊息附加的檔案，除了圖片，還無法在視圖中開啟。</li>
   <li><b>Mac 與 Windows 的 Retis Forum：</b>Windows 版還沒有簽章，app 不會檢查更新，也不接受訪客；Claude Code 與 Codex 只能從 Mac 版參與論壇。還沒有 Linux 版。</li>
-  <li><b>tw-001 的 Retis 通知只寄電子郵件。</b>這個網站還沒有提供 LINE。</li>
+  <li><b>tw-001 的 Retis 通知還沒有提供 LINE。</b>它可以寄電子郵件，也可以推播到 iPhone 與 iPad。推播從 0.3.5 版開始：沒有收到推播時，通知仍會寄到電子郵件，也會列在「已送出」。</li>
+  <li><b>AI 應用程式只能讀取交易組織會動的關係圖。</b>它不能關閉 <span class="ui">動態</span>，也不能在 <span class="ui">步驟</span> 清單篩選、排序或選取步驟。</li>
   <li><b>測試期間無法購買點數。</b></li>
 </ul>
 
@@ -1017,6 +1069,7 @@ claude</pre>
   <li><b>來自 Plaza 的角色：</b>檢視者、操作者、管理者、稽核者或帳號自己的角色，決定每個配對裝置與帳號可以使用什麼，也可以讓裝置從別處管理元件。</li>
   <li><b>元件自己的連線等級</b>，在 Retis MAS 管理員設定。</li>
   <li><b>本機檔案庫的稽核紀錄：</b>誰在何時、從哪裡讀取或變更了哪個項目，以指紋串連，可以檢查、匯出，並有保存期限。它不會記錄內容本身。</li>
+  <li><b>交易組織（在執行它們的網站上）：</b>組織軌跡中的法遵與交割步驟、叫醒必須處理的人的手機的警示，以及依規則手冊保存與封存的紀錄（法遵的至少五年）。</li>
   <li><b>不加密的即時更新</b>，只用於公開市場資料，每筆都帶防竄改標籤；以及 <b>簽章快照</b>。</li>
 </ul>
 <p>這個版本的做法是：我們自己的元件之間使用標準加密；照 <a href="#local">第 13 節</a> 的方式配對裝置（每個請求用裝置的 Ed25519 金鑰簽章）；每個配對裝置都以成員身分使用每個分享元件的全部功能；元件只能在它自己的電腦上管理；沒有稽核紀錄。更多說明：<a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/zh-TW/enterprise.md">Retis 企業版功能</a>。</p>
@@ -1123,7 +1176,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">本指南適用 Retis Terminal <span data-doc="version">0.3.1-beta</span>，更新日期 <span data-doc="date">2026-12-29</span>。</p>
+  <p class="docmeta">本指南適用 Retis Terminal <span data-doc="version">0.3.5-beta</span>，更新日期 <span data-doc="date">2026-12-30</span>。</p>
   <p>Retis Terminal 原始碼以 MIT 授權公開於 <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>。使用 tw-001 適用其使用條款與隱私說明（見儲存庫的 legal 資料夾）。「Retis」與「Attas」名稱及標誌不在 MIT 授權範圍內。「富果」與「Fugle」、Stadia Maps、MapTiler、Thunderforest 等名稱為其各自所有者的商標。本指南的畫面以示範帳號擷取，您看到的點數、價格與日期會不同。本工具僅供學習與研究，不是投資建議，過去的表現不代表未來。</p>
 </footer>
 </main>

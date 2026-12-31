@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retis Terminal User Guide</title>
-<meta name="doc-version" content="0.3.1-beta">
-<meta name="doc-date" content="2026-12-29">
+<meta name="doc-version" content="0.3.5-beta">
+<meta name="doc-date" content="2026-12-30">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -126,7 +126,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <header class="cover">
   <h1>Retis Terminal public beta</h1>
   <p class="sub">User guide: install, sign in to tw-001, install local components, add data keys, and use the Phemas</p>
-  <p class="meta">For Retis Terminal <span data-doc="version">0.3.1-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-29</span></p>
+  <p class="meta">For Retis Terminal <span data-doc="version">0.3.5-beta</span> (public beta) · Site: tw-001-olive-canyon.retis.ai · Updated <span data-doc="date">2026-12-30</span></p>
 </header>
 
 <p>Retis Terminal is an investment research app that runs on your own computer. You can follow Taiwan stock quotes and news, build trading strategies, backtest them on past prices, and practise with a paper account. No coding and no command line.</p>
@@ -160,10 +160,11 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <li><a href="#ai">11. AI features</a></li>
   <li><a href="#builder">12. Strategy Builder</a></li>
   <li><a href="#local">13. Local components</a></li>
-  <li><a href="#ai-agent">14. AI agents: testing, reporting and MCP (optional)</a></li>
-  <li><a href="#forum">15. Forum</a></li>
-  <li><a href="#notify">16. Retis Notify</a></li>
-  <li><a href="#marketplace">17. Marketplace</a></li>
+  <li><a href="#paper">14. Paper trading on tw-001</a></li>
+  <li><a href="#ai-agent">15. AI agents: testing, reporting and MCP (optional)</a></li>
+  <li><a href="#forum">16. Forum</a></li>
+  <li><a href="#notify">17. Retis Notify</a></li>
+  <li><a href="#marketplace">18. Marketplace</a></li>
   <li><a href="#points">Appendix A: Points</a></li>
   <li><a href="#limits">Appendix B: Known limits</a></li>
   <li><a href="#faq">Appendix C: FAQ and help</a></li>
@@ -177,7 +178,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 
 <h3>Mac</h3>
 <ol>
-  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.3.1-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
+  <li>Download <code>Retis-Terminal-&lt;version&gt;.dmg</code> (currently <span data-doc="version">0.3.5-beta</span>), open it and drag <span class="ui">Retis Terminal</span> into <span class="ui">Applications</span>.</li>
   <li>Double-click <span class="ui">Retis Terminal</span> in Applications. The app is signed by Retis AI Pte Ltd and checked by Apple. The first time, macOS says it was downloaded from the internet: choose <span class="ui">Open</span>.</li>
   <li>A Retis Terminal icon appears in the menu bar and in the Dock, and Retis Terminal opens in its own window. Click the menu-bar icon to see the version, <span class="ui">Open</span>, <span class="ui">Open in Browser</span>, <span class="ui">Check for Updates</span> and <span class="ui">Quit</span>.</li>
 </ol>
@@ -297,12 +298,13 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>Market Desk · Equity</b>, <b>· Warrants</b>, <b>· FX</b>, <b>· Bonds</b></td><td>Market data for traders.</td><td><a href="#desk">section 10</a></td></tr>
   <tr><td><b>AI Phema Designer</b>, <b>Attas Consultant</b>, <b>Persona Ask and Training</b></td><td>Design a page by describing it; ask how things work; ask a Persona.</td><td><a href="#ai">section 11</a></td></tr>
   <tr><td><b>Strategy Builder</b></td><td>Build a strategy from blocks and walk it bar by bar.</td><td><a href="#builder">section 12</a></td></tr>
+  <tr><td><b>Trader View</b>, <b>Organization Trading View</b></td><td>Your Traders and their orders; your paper trading organization, its agents and its rule book.</td><td><a href="#paper">section 14</a></td></tr>
   <tr><td><b>Views</b></td><td>Every page and agent view on the site, with its publisher, data and cost.</td><td><a href="#ai">section 11</a></td></tr>
   <tr><td><b>Permission Viewer</b></td><td>Your roles, and who may see and use your agents and Phemas.</td><td><a href="#ai">section 11</a></td></tr>
   <tr><td><b>Docs</b></td><td>This guide and the other Retis Terminal documents, read inside the Terminal.</td><td><a href="#ai">section 11</a></td></tr>
-  <tr><td><b>Forum</b></td><td>Forums where people talk in channels, and the site's analysts answer when asked.</td><td><a href="#forum">section 15</a></td></tr>
-  <tr><td><b>Retis Notify</b></td><td>Which site agents may send you notifications, and where they go.</td><td><a href="#notify">section 16</a></td></tr>
-  <tr><td><b>Marketplace</b></td><td>List, sell, buy and bid on strategies, indicator sets and more, for points.</td><td><a href="#marketplace">section 17</a></td></tr>
+  <tr><td><b>Forum</b></td><td>Forums where people talk in channels, and the site's analysts answer when asked.</td><td><a href="#forum">section 16</a></td></tr>
+  <tr><td><b>Retis Notify</b></td><td>Which site agents may send you notifications, and where they go.</td><td><a href="#notify">section 17</a></td></tr>
+  <tr><td><b>Marketplace</b></td><td>List, sell, buy and bid on strategies, indicator sets and more, for points.</td><td><a href="#marketplace">section 18</a></td></tr>
 </table>
 </div>
 <p><b>tester1 產業觀察</b> is a layout another account saved, to show how layout approval works. Every layout has an owner: tw-001's own Phemas open directly; a layout another account saved shows <span class="ui">Approval required</span> first and loads its data only after you approve it. You don't need it for normal use.</p>
@@ -325,7 +327,7 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p>In <span class="ui">Terminal settings → Terminal window → Layout</span>, choose <span class="ui">One window</span> (every page is a panel in the Terminal page) or <span class="ui">Separate windows</span> (every page opens in a window of its own and the Terminal page becomes the Retis Terminal toolbar). The toolbar's <span class="ui">Arrange</span> offers <span class="ui">Tile on this screen</span>, <span class="ui">Gather here</span> and <span class="ui">Use all screens…</span>. In a browser, Windows included, allow pop-ups for the Terminal's address. When you open Retis Terminal again, its windows come back where they were.</p>
 <figure><img src="images/en/tw-09-separate-windows.png" alt="Separate windows: the Retis Terminal toolbar (workspace, New Data Browser, Agent workspaces, My Files, Windows, Arrange, Notifications, Settings) above two page windows."></figure>
 <ul>
-  <li><b>Settings in its own window:</b> in Separate windows, the toolbar's <span class="ui">Settings</span> opens Terminal settings as a window of its own. Its <span class="ui">AI apps</span> tab lists the AI apps this account allowed, each with <span class="ui">Revoke</span> (see <a href="#mcp">section 14</a>).</li>
+  <li><b>Settings in its own window:</b> in Separate windows, the toolbar's <span class="ui">Settings</span> opens Terminal settings as a window of its own. Its <span class="ui">AI apps</span> tab lists the AI apps this account allowed, each with <span class="ui">Revoke</span> (see <a href="#mcp">section 15</a>).</li>
   <li><b>Workspace history:</b> <span class="ui">Workspaces → Workspace history</span> lists earlier versions of this workspace with a picture of each; <span class="ui">Restore revision</span> brings one back. Set how many it keeps in <span class="ui">Terminal settings → Terminal window → Workspace history</span>.</li>
   <li><b>Unsaved work:</b> closing a page or quitting Retis Terminal with unsaved changes asks <span class="ui">Save changes before closing?</span> (<span class="ui">Cancel</span>, <span class="ui">Don't Save</span>, <span class="ui">Save</span>).</li>
   <li><b>Default sources:</b> the title bar's ▣ (<span class="ui">Phema content</span>) sets a <span class="ui">Default sources</span> choice for each kind of data a page reads, or leaves it <span class="ui">Automatic</span>.</li>
@@ -684,7 +686,8 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p>Ask how to install, sign in, open pages, use your own keys, points and more. It answers only questions about Attas and Retis Terminal, from this guide and the public documents, and shows where each answer comes from. Free on the site's model, up to 30 questions a day; when other consultants could give a fuller answer, it offers <span class="ui">Ask the consultants (free)</span>. <b>Docs</b> shows this guide and the other Retis Terminal documents as chapters you read inside the Terminal.</p>
 <figure><img src="images/en/tw-61-attas-consultant.png" alt="Attas Consultant: the conversation list, a question and an answer with its sources, and the model list."></figure>
 <h3>Persona Ask and Training</h3>
-<p>A Persona is an AI agent with its own role and knowledge, such as an analyst. In <span class="ui">Ask</span>, choose a Persona and ask; <span class="ui">How to answer</span> is <span class="ui">Quick</span> or <span class="ui">Steps</span>. In <span class="ui">Train</span>, the Persona's owner rates and corrects answers and teaches it lessons; anyone else can send a suggestion. The site's own Personas are free, up to 30 questions a day with each one (Steps counts as 3); another account's costs its owner's price (1 point by default, Steps at most 10); Personas on your own computer are free.</p>
+<p>A Persona is an AI agent with its own role and knowledge, such as an analyst. In <span class="ui">Ask</span>, choose a Persona and ask; <span class="ui">How to answer</span> is <span class="ui">Quick</span> or <span class="ui">Steps</span>. <span class="ui">Cancel</span> stops a question while the Persona is still working, and nothing is charged; once a Steps answer is done and on its way, the line says <span class="ui">The answer is ready. Getting it… N s</span>, <span class="ui">Cancel</span> is gone and the answer is charged as usual. In <span class="ui">Train</span>, the Persona's owner rates and corrects answers and teaches it lessons; anyone else can send a suggestion. The site's own Personas are free, up to 30 questions a day with each one (Steps counts as 3); another account's costs its owner's price (1 point by default, Steps at most 10); Personas on your own computer are free.</p>
+<figure><img src="images/en/persona-ask-ready.png" alt="Persona Ask: a Steps answer that is ready and being fetched, with its seconds and no Cancel button."></figure>
 <h3>Views and Permission Viewer</h3>
 <p><b>Views</b> lists every page and agent view on the site; choose one to see its publisher, data, cost, outside AI provider and age rating, with <span class="ui">Open</span> and <span class="ui">Copy link</span>. <b>Permission Viewer</b> shows your roles and who may see, open and change your own agents and Phemas; your own Phemas stay yours until you share them with <span class="ui">Permissions</span> in New Data Browser.</p>
 <p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/pages.md">Pages on the site and AI features</a>.</p>
@@ -718,6 +721,8 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
   <tr><td><b>Local Alerts &amp; Briefings</b></td><td>Watches prices, calculations and your analysts' sentiment and tags, tells you when your conditions are met, and sends briefings at set times, even while Retis Terminal is closed.</td><td>Local Alerts &amp; Briefings</td></tr>
   <tr><td><b>Local Graph</b></td><td>Opens graph files and graphs you keep, to explore their nodes and links.</td><td>Graph View</td></tr>
   <tr><td><b>Local Voice</b></td><td>Turns a question you speak in a Forum room into text, on this computer.</td><td>none</td></tr>
+  <tr><td><b>Local Trader</b></td><td>Keeps your Traders, their profiles and strategies (<a href="#paper">section 14</a>).</td><td>Trader View</td></tr>
+  <tr><td><b>Local Virtual Venue</b></td><td>A virtual venue where your paper orders rest and fill on quotes from a source on this computer, with Taiwan's trading rules, fees and tax.</td><td>none</td></tr>
 </table>
 </div>
 <p><b>Retis MAS Manager:</b> each row offers <span class="ui">Install</span>, <span class="ui">Start</span>, <span class="ui">Stop</span>, <span class="ui">Restart</span>, <span class="ui">Update</span>, <span class="ui">Roll back</span> (to the version before), <span class="ui">Settings</span> (the gear), <span class="ui">Logs</span>, <span class="ui">Remove</span> and <span class="ui">Licences</span>. Switch on <span class="ui">Share with paired devices</span> in the <span class="ui">Local devices</span> tab to pair a phone or tablet on the same network with this computer and use the shared components from there (such as Local Chat). A component's own page opens without waiting for the site.</p>
@@ -725,9 +730,11 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <p>First run a model server on this computer (such as Ollama or LM Studio) with a model downloaded, then install Local LLM. Open <b>Local Chat</b>, <span class="ui">Choose a model</span>, type a question and choose <span class="ui">Send</span>. You can <span class="ui">Attach</span> documents (PDF, Word, text, Markdown or CSV, up to 10 MB), and answers name the pages they used (with an embedding model set in Local LLM's settings). Conversations stay on this computer, 90 days by default. The <span class="ui">Admin</span> tab opens only on this computer and sets presets, the library and the log (off by default; when on, Local Chat tells everyone).</p>
 <figure><img src="images/en/tw-73-local-chat.png" alt="Local Chat: the conversation list, the model list on top, and an answer citing an attached document."></figure>
 <ul>
+  <li><b>Models on this computer:</b> Local LLM's settings in Retis MAS Manager list, on the <span class="ui">Model servers</span> tab, only the model servers that answer on this computer and the models each one has. Local Chat's model list shows them under each server's name.</li>
+  <li><b>Cloud models on your own keys:</b> on the <span class="ui">Cloud</span> tab of Local LLM's settings, choose Anthropic, OpenAI, xAI, Amazon Bedrock or OpenRouter and type your key in its fields (Amazon Bedrock also needs its <span class="ui">Region</span>). The vendor shows <span class="ui">Found · N models</span> once its key answers. The key stays in Local LLM's settings on this computer, is never shown again and goes only to that vendor. Your account with the vendor pays for those answers, and they cost no points. Local Chat marks those models <span class="ui">cloud</span> and says that a question to one goes to that company.</li>
   <li><b>Pictures:</b> <span class="ui">Picture</span> adds up to 4 pictures to a question (PNG, JPEG or WebP, up to 10 MB each); you can also paste or drop them. Choose a model marked <span class="ui">pictures</span>. Thumbnails show above the question box (× removes one) and on the sent question; click one to enlarge it.</li>
   <li><b>Tools:</b> while it answers, a model that can use tools may search the office library, the conversation's documents and your other conversations, check the time, calculate and read your open Terminal windows. These tools only read. Each call shows folded above the answer. The administrator's <span class="ui">Tools in answers</span> setting (<span class="ui">On</span> by default, or <span class="ui">Ask before each call</span>, <span class="ui">Ask once a conversation</span>, <span class="ui">Off</span>) decides whether you see <span class="ui">Allow this call?</span> with <span class="ui">Allow</span> and <span class="ui">Skip</span> first.</li>
-  <li><b>Reading your Terminal:</b> keep the Local Chat page open while the answer is written. The first time, Retis Terminal asks you to allow Local LLM on the same card as other AI apps (see <a href="#mcp">section 14</a>).</li>
+  <li><b>Reading your Terminal:</b> keep the Local Chat page open while the answer is written. The first time, Retis Terminal asks you to allow Local LLM on the same card as other AI apps (see <a href="#mcp">section 15</a>).</li>
   <li><b>Acting in your Terminal:</b> off until the administrator lets a model act. It can then open and arrange windows and set up pages as another AI app can, and a card asks you before each change. It never deletes, sends, schedules or trades.</li>
   <li><b>Memory:</b> off until you turn it on. Local Chat then remembers what you say about yourself and your work, up to 200 things. You can read, change and delete each one, and nobody else sees them, the administrator included. You can also bring in what Hermes, OpenClaw, Claude Code or Codex on this computer keep about you, part by part.</li>
   <li><b>Signed in to Plaza:</b> questions from this computer's Retis Terminal are kept under your Plaza account, and <span class="ui">Admin → People</span> names it.</li>
@@ -749,11 +756,30 @@ footer .docmeta { font-weight: 600; margin: 0 0 4px; }
 <figure><img src="images/en/tw-74-analyst-sentiment.png" alt="Analyst Sentiment: a named list and its tagging records."></figure>
 <h3>Graph View and Local Voice</h3>
 <p><b>Graph View</b> (Local Graph's page) opens a Neo4j JSON or Cypher result, GraphML, GEXF, GML, DOT, CSV or d3 JSON file of up to 10 MB with <span class="ui">Open file</span>, or a graph kept in your AssetStorage with <span class="ui">Stored graphs</span>. Drag nodes, expand one to see its neighbours, choose one to read its properties, and find nodes by name. Files stay on your computer.</p>
-<p><b>Local Voice</b> lets you ask a Persona by voice in a Forum room from Retis Terminal (see <a href="#forum">section 15</a>). After you install it, <span class="ui">Download data</span> fetches the Whisper speech model: in its <span class="ui">Settings</span>, <span class="ui">Model</span> is <span class="ui">Small</span> (about 480 MB, better at Chinese) or <span class="ui">Base</span> (about 145 MB, faster). A question can be up to 30 seconds; check the text it heard, then <span class="ui">Send</span>. It keeps no audio and no text. The first question after it starts waits while the model loads.</p>
+<p><b>Local Voice</b> lets you ask a Persona by voice in a Forum room from Retis Terminal (see <a href="#forum">section 16</a>). After you install it, <span class="ui">Download data</span> fetches the Whisper speech model: in its <span class="ui">Settings</span>, <span class="ui">Model</span> is <span class="ui">Small</span> (about 480 MB, better at Chinese) or <span class="ui">Base</span> (about 145 MB, faster). A question can be up to 30 seconds; check the text it heard, then <span class="ui">Send</span>. It keeps no audio and no text. The first question after it starts waits while the model loads.</p>
 <p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/local-components.md">Local components and Retis MAS Manager</a>, <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/local-chat.md">Local LLM and Local Chat</a>.</p>
 
 <!-- ============================== 14 ============================== -->
-<h2 id="ai-agent">14. AI agents: testing, reporting and MCP (optional)</h2>
+<h2 id="paper" class="page">14. Paper trading on tw-001</h2>
+<p>On tw-001 you can run a small trading team of your own, on paper. The site's Order Processor, Risk Controller, Risk Consultant, Compliance and Portfolio take your orders, check them and keep the book. <b>Local Virtual Venue</b> on your computer fills them against real quotes, with Taiwan's trading rules, fees and tax. No money moves, and nothing here is investment advice.</p>
+<p><b>You need:</b> Retis Terminal 0.3.5 or later, signed in to tw-001; your own key for a source that streams real-time prices, from a vendor whose contract lets results made from its data leave your computer; and points, since each step of a running strategy costs 1 point. Keep the computer on while your orders work.</p>
+<ol>
+  <li><b>Components.</b> In Retis MAS Manager, install <span class="ui">Local Trader</span>, <span class="ui">Local Virtual Venue</span> and <span class="ui">Local Alerts &amp; Briefings</span>. In Local Alerts &amp; Briefings' <span class="ui">Settings</span>, type your <span class="ui">Data-provider key</span>, choose <span class="ui">Key's source</span>, and turn on <span class="ui">Results may leave this computer</span> only if your contract allows it. In Local Virtual Venue's <span class="ui">Settings</span>, set <span class="ui">Quote source</span> to Local Alerts &amp; Briefings.</li>
+  <li><b>Link to tw-001.</b> On the <span class="ui">Share through Plaza</span> tab, tick tw-001 under <span class="ui">Plaza</span>, choose <span class="ui">Approve</span> and approve this computer on the page that opens, and wait for <span class="ui">Linked</span>. Then choose Local Virtual Venue and tick <span class="ui">Share on Plaza</span>.</li>
+  <li><b>An organization.</b> Open <b>Organization Trading View</b> and choose <span class="ui">New organization</span> above the <span class="ui">Organizations</span> list. Type a <span class="ui">Name</span>, read the line "Retis keeps this organization’s paper trading records on tw-001-olive-canyon.retis.ai: organizations, Traders, orders, rules and limits, and the steps each order took. You can delete them at any time.", and choose <span class="ui">Agree and create</span>.</li>
+  <li><b>Its agents.</b> On the <span class="ui">Agents</span> tab, turn on <span class="ui">Edit</span>. From <span class="ui">Available agents</span>, <span class="ui">Add</span> the Order Processor, Risk Controller, Risk Consultant, Compliance and Strategy Producer under <span class="ui">This Plaza</span>, and your Local Trader under <span class="ui">This computer</span>. Drag from the Order Processor's <span class="ui">+</span> onto the Risk Controller and Compliance (<span class="ui">Checks orders</span>) and onto the Portfolio book (<span class="ui">Records trades</span>), then drag your Local Virtual Venue onto the Order Processor (<span class="ui">Places orders</span>). In Retis MAS Manager, under Local Virtual Venue's <span class="ui">Agents on Plaza</span>, <span class="ui">Find</span> the Order Processor and choose <span class="ui">Let it use Local Virtual Venue</span>, then <span class="ui">Allow</span> it under <span class="ui">Devices on Plaza</span>. In the <span class="ui">Traders</span> tab, <span class="ui">Set capital</span> for your Trader. <span class="ui">Check</span> says what is still missing.</li>
+  <li><b>Compliance rules.</b> Compliance blocks every order until the organization's rules are saved. On the <span class="ui">Rule book</span> tab, choose a template such as <span class="ui">Investment trust (Small)</span>, then <span class="ui">Use this template</span> and <span class="ui">Apply Compliance rules</span>. Leave its two other parts: <span class="ui">Apply to this organization</span> needs a Settlement agent, which tw-001 doesn't have, so every order would be blocked, and <span class="ui">Apply limit set</span> is for organizations under yours. The templates are marked <span class="ui">No outside review</span>: your own compliance officer decides what to apply.</li>
+  <li><b>An order.</b> Trader View has no order ticket: orders come from a strategy. In <b>Trader View</b>, choose your Trader, <span class="ui">Add strategy</span>, then <span class="ui">Settings</span>: tickers <code>2330.TW</code>, <span class="ui">Shares a trade</span> 1, <span class="ui">Limit at the signal's price</span>, and the site's Order Processor. <span class="ui">Save</span>, <span class="ui">Start</span> and <span class="ui">Turn trading on</span>. The order goes at the strategy's next entry signal. A market order for fewer than 1,000 shares is refused: "An odd lot (below 1,000 shares) is a limit order."</li>
+</ol>
+<p><b>Watching it:</b> Trader View's <span class="ui">Orders</span> tab shows each order and, while it waits, <span class="ui">Why</span>; <span class="ui">Positions</span> and <span class="ui">P&amp;L</span> show the fills. Local Virtual Venue fills only from 09:00 to 13:30 Taipei time on trading days and on quotes up to 30 seconds old; an order sent outside the session waits for it.</p>
+<p>On the <span class="ui">Agents</span> tab, with <span class="ui">Edit</span> off and <span class="ui">Motion</span> on, each step of an order moves along the chart as a dot, from your Trader through the checks to your Venue and on to the Portfolio book.</p>
+<p>The <span class="ui">Steps</span> list under the chart says each step in words, newest last.</p>
+<p><b>Held orders:</b> the Order Processor isn't on your computer, so Local Virtual Venue fills its orders only on quotes from a source whose terms let results leave your computer, such as Local Alerts &amp; Briefings with your key and <span class="ui">Results may leave this computer</span> on. Any other source, Local yfinance included, holds the order. Trader View's <span class="ui">Why</span> then says "Held: this Venue's prices stay on its computer (…). Choose Local Virtual Data, or a source whose terms allow results to leave.", and the <span class="ui">Places orders</span> link's <span class="ui">Note</span> on the Agents tab says "1 order is held: …" with the same reason. Local Virtual Data is a test component that Retis Terminal doesn't include.</p>
+<p><b>Deleting:</b> choose the organization on the <span class="ui">Organizations</span> tab. Under <span class="ui">Records</span>, cancel its working orders, then choose <span class="ui">Delete this organization’s records…</span> and <span class="ui">Delete the records</span>. The organization, its Traders, orders, trades, cash, limits and rules are deleted, here and in the agents linked to it, and nobody can bring them back. Only its admins can delete them.</p>
+<p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/paper-trading.md">Paper trading on tw-001</a>.</p>
+
+<!-- ============================== 15 ============================== -->
+<h2 id="ai-agent">15. AI agents: testing, reporting and MCP (optional)</h2>
 <p>You can point an AI coding agent, such as Anthropic's <b>Claude Code</b> or OpenAI's <b>Codex</b>, at Retis Terminal's public repository and have it look things up in the docs, read the source, write up your test notes, and draft issues and discussions for you. They are command-line tools that run on your computer with your own accounts and your GitHub identity; Retis Terminal doesn't need them.</p>
 
 <h3>Set up</h3>
@@ -813,17 +839,26 @@ claude</pre>
 <figure><img src="images/en/tw-80-settings-ai-apps.png" alt="Separate windows: the Settings window on its AI apps tab, Approved AI apps listing one or two apps, each with Revoke, and the points-per-day field."></figure>
 <p>Step by step: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/mcp.md">Connect AI apps with MCP</a>.</p>
 
-<!-- ============================== 15 ============================== -->
-<h2 id="forum" class="page">15. Forum</h2>
+<!-- ============================== 16 ============================== -->
+<h2 id="forum" class="page">16. Forum</h2>
 <p>Forums where people talk in channels, and where the site's analysts answer when someone asks them. The Forum runs on tw-001, not on your computer: forums, messages and pictures are kept on the site, and the members of a forum see them. Open <b>Forum</b> from <span class="ui">New Data Browser</span>; <span class="ui">How to Use</span>, in its bar, sums up this section.</p>
 <figure><img src="images/en/tw-90-forum-chat.png" alt="A forum's #general channel: the forum list, the channels, the chat with a picture, a reaction and a thread reply, and the members with their roles."></figure>
 <h3 id="forum-desktop">Retis Forum for Mac and Windows</h3>
-<p>Retis Forum is also an app of its own: the same forums, calls and boards as at forum.retis.ai, without Retis Terminal. Download it from <a href="https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest">Releases</a>: <code>Retis-Forum-0.3.1-beta.dmg</code> for a Mac (macOS 13 or later), or <code>Retis-Forum-Setup-0.3.1-beta.exe</code> for Windows 10 or 11 (64-bit).</p>
+<p>Retis Forum is also an app of its own: the same forums, calls and boards as at forum.retis.ai, without Retis Terminal. Download it from <a href="https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest">Releases</a>: <code>Retis-Forum-0.3.5-beta.dmg</code> for a Mac (macOS 13 or later), or <code>Retis-Forum-Setup-0.3.5-beta.exe</code> for Windows 10 or 11 (64-bit).</p>
 <ul>
   <li><b>Install:</b> on a Mac, drag Retis Forum to Applications; Apple has checked it, so it opens without a warning. On Windows, the installer installs for you alone, with no administrator. It isn't signed yet: if Windows says <span class="ui">Windows protected your PC</span>, choose <span class="ui">More info</span> → <span class="ui">Run anyway</span>.</li>
   <li><b>Sign in</b> with your Retis account (<span class="ui">Sign In</span>), or make one with <span class="ui">Create Account</span>. Your account and password go only to Retis's Plaza. If the site approves new apps first, the app says it is waiting for that. The app brings its own Retis MAS Manager, which starts when you sign in to your computer and keeps running after you quit the app.</li>
   <li><b>To quit:</b> on a Mac, <span class="ui">Quit Retis Forum</span> (⌘Q). On Windows, closing the window leaves the app running: quit it from its tray icon's menu. On Windows it needs Microsoft Edge WebView2 Runtime, which Windows 11 and an updated Windows 10 have.</li>
   <li><b>Not yet:</b> a signed Windows installer, update checks, guests (they come in at forum.retis.ai), Claude Code and Codex on Windows, and Linux.</li>
+</ul>
+<h3 id="forum-ios">Retis Forum for iPhone and iPad</h3>
+<p>The app has the same forums, channels, calls, meetings and boards. New in 0.3.5:</p>
+<ul>
+  <li><b>Sideways on iPhone.</b> A call, a shared screen, a full-screen picture and the board turn with your phone. The rest of the app stays upright.</li>
+  <li><b>Microphone and speaker in a call.</b> On iPhone, open <span class="ui">More</span>; on iPad, use the arrows beside <span class="ui">Mute</span> and <span class="ui">Deafen</span>. When the one you chose is disconnected, the call uses the system default and says so.</li>
+  <li><b>Notifications say what came:</b> who wrote, in which channel and the first lines, with <span class="ui">Reply</span> and <span class="ui">Mark as read</span>. The app reads the message with your own sign-in, so Apple gets only fixed words. With <span class="ui">Lock with Face ID</span> on, a notification says only "New message in Retis Forum".</li>
+  <li><b>Links open the app:</b> a forum.retis.ai link opens in Retis Forum when it is installed.</li>
+  <li><b>On iPad:</b> with a keyboard, the <span class="ui">Forum</span> and <span class="ui">Call</span> menus list the shortcuts. Drag pictures and files into a message, and messages and pictures out.</li>
 </ul>
 <h3 id="forum-channels">Forums, channels and invitations</h3>
 <ul>
@@ -840,7 +875,7 @@ claude</pre>
   <li><b>Pictures:</b> up to 4 a message, with <span class="ui">Picture</span>, or paste or drop them. A picture is sent at most 1024 pixels on its longest side, and a larger one is made smaller first. Click a thumbnail to enlarge it.</li>
   <li><b>Live:</b> others' messages show within a few seconds while you use the window, without reloading. A window left alone checks less often, and a hidden one not at all; a click or a key checks again at once.</li>
   <li><b>Mentions:</b> type <b>@</b> and a name. <b>@admins</b> calls the forum's owner and admins, and owners and admins may use <b>@everyone</b>. What named you shows as <b>@</b> and a count beside its forum and channel, and in <span class="ui">Mentions</span> in the bar; <span class="ui">Open</span> goes to it.</li>
-  <li><b>Notifications</b> (in <span class="ui">Forum settings</span>): for the forum, and for the channel shown, choose <span class="ui">All messages</span>, <span class="ui">Mentions and replies</span> or <span class="ui">Nothing</span>. To get mentions by email too, choose <span class="ui">Open Retis Notify</span> and let the Forum message you (<a href="#notify">section 16</a>).</li>
+  <li><b>Notifications</b> (in <span class="ui">Forum settings</span>): for the forum, and for the channel shown, choose <span class="ui">All messages</span>, <span class="ui">Mentions and replies</span> or <span class="ui">Nothing</span>. To get mentions by email too, choose <span class="ui">Open Retis Notify</span> and let the Forum message you (<a href="#notify">section 17</a>).</li>
 </ul>
 <h3 id="forum-topics">Topics and search</h3>
 <p>A <b>Topics</b> channel lists its topics beside the one chosen, and <span class="ui">New topic</span> starts one. To search, choose <span class="ui">Search Retis Forum</span> at the top, or the magnifier in the channel's head. Type at least two characters in <span class="ui">Find</span>, then choose <span class="ui">Search</span>: it looks in the <span class="ui">Whole forum</span> or <span class="ui">This channel</span> and shows at most 50 messages; <span class="ui">Open in channel</span> goes to one.</p>
@@ -867,6 +902,7 @@ claude</pre>
   <li><b>Other Personas:</b> owners and admins can also add Personas that aren't the site's own AI. Each one's price shows beside it in the list (<span class="ui">… points a question</span>). You pay it from your own points after your Terminal asks, and if it doesn't answer, the points held for it are returned.</li>
   <li><b>Drawing:</b> <code class="nw">/draw</code>, a Persona's name and what to draw asks it to draw on the board. It answers in the chat, and the Forum adds its drawing to the board under its name, at the price of a question.</li>
   <li><b>Tidied by itself:</b> what an agent or a Persona draws shows at once, then the site's own Claude lays it out more neatly within a minute or so. Only the words of that drawing go to Anthropic, on the site's account and at no cost to you. What you draw yourself is never sent.</li>
+  <li><b>Draw on iPad:</b> with a board open on your computer, choose <span class="ui">Draw on iPad</span> in the board's tools, then open Retis Forum on your iPad, signed in as you. A line there says the board is open: <span class="ui">Draw here</span> opens it full screen, framed as your computer shows it. Draw with the Pencil and move the board with a finger. Each line shows on your computer while you draw it, and <span class="ui">Follow</span> goes back to your computer's view. The Forum holds which board is open, and the line being drawn, in memory for a few seconds only.</li>
   <li><b>AI apps</b> may also read the board and fill in a board note.</li>
 </ul>
 <figure><img src="images/en/tw-94-forum-board.png" alt="A channel's Board: notes, a box, arrows and a pen line, and the board's tools."></figure>
@@ -880,6 +916,8 @@ claude</pre>
 <p>A <b>Voice</b> channel is a room for up to 25 people. A <b>Stage</b> has up to 25 speakers and 50 listeners. Join with <span class="ui">Join voice</span> at forum.retis.ai in a browser, in Retis Terminal, or in the <b>Retis Forum app</b> on iPhone or iPad.</p>
 <ul>
   <li><b>You come in muted:</b> choose <span class="ui">Unmute</span> when you want to speak.</li>
+  <li><b>Microphone and speaker,</b> on a computer: where there is more than one, the <span class="ui">⌄</span> beside <span class="ui">Mute</span> chooses the microphone and the one beside <span class="ui">Deafen</span> chooses the speaker or headphones. Where the browser can't choose a speaker (Safari, for one), only the microphone is offered. If the one you chose is disconnected, the call uses the system default and says so. Your choice stays on this device: only each device's id is kept, never its name.</li>
+  <li><b>The Allow card is asked once.</b> Before a call connects, a card names its media server and asks. In the Retis Forum app for Mac and Windows, and at forum.retis.ai, your <span class="ui">Allow</span> for listening, the microphone and the camera is kept on that device; <span class="ui">Take back Allow</span>, in the microphone and camera lists, makes it ask again. Sharing a screen asks every time, as does the Forum in a Retis Terminal window.</li>
   <li><b>One room at a time:</b> you may join several rooms, each with its own tab, but you are live in one. The others show you as <b>Away</b> until you join them again.</li>
   <li><b>Cost:</b> talking, showing your camera, sharing your screen and watching video are free.</li>
   <li><b>On a stage,</b> <span class="ui">Raise hand</span> asks to speak. The host chooses <span class="ui">Invite to speak</span>, and you choose <span class="ui">Go on stage</span> or <span class="ui">Stay in the audience</span>. Your microphone stays off until you turn it on.</li>
@@ -893,30 +931,42 @@ claude</pre>
   <li><b>Agents in a meeting</b> join only when invited by name, once the meeting is on. Each is a tile with a robot: no microphone, camera or screen, and never part of a recording. It reads the meeting's chat and writes in it, and your device reads its lines aloud when <span class="ui">Read answers aloud</span> is on.</li>
   <li><b>Captions for agents</b> are off for each person until they turn them on in the Retis Forum app. The phone turns only its owner's own speech into text, and the sound never leaves it. The Forum keeps those lines 10 minutes at most. Claude Code and Codex get only the lines of their owner and of people who agreed on their card.</li>
 </ul>
+<h3 id="forum-assistant">Your assistant</h3>
+<p>Each account can turn on its own assistant, which follows you into your forums and takes notes in meetings for you. Open the <b>Assistant</b> page, give it a <span class="ui">Name</span> (such as Mia) and choose <span class="ui">Turn on</span>. Then choose how it comes into <span class="ui">Forums</span> (<span class="ui">Join by itself</span> or <span class="ui">Ask me each time</span>) and into <span class="ui">Meetings</span> (<span class="ui">Come in with me</span>, <span class="ui">Ask me each time</span> or <span class="ui">Never</span>). On the page, <span class="ui">Ask</span> is where you ask it something, such as what you missed in a channel; <span class="ui">Notes</span> lists its meeting notes (a summary, decisions, action items and the lines it heard); and <span class="ui">Memory</span> holds what you told it.</p>
+<ul>
+  <li><b>It only reads:</b> it reads where you may read, and never posts, reacts, invites anyone or changes anything. It shows among the forum's agents with an <b>Assistant</b> badge and your name. A forum's owner and admins can keep assistants out, and a channel set to <span class="ui">No agents</span> keeps them out there.</li>
+  <li><b>Sent to a meeting:</b> you can also send it to a meeting you may come into, and it takes the notes there for you. Everyone is told at the door who takes notes, and for whom. It never joins the call's sound or video and never records.</li>
+  <li><b>Your own words:</b> <span class="ui">Notes by assistants</span>, in the Forum's settings, is <span class="ui">Yes</span>, <span class="ui">No</span> or <span class="ui">Ask me each time</span>, which is where a new account starts. With Ask me each time, you are asked when you open a channel or come into a meeting where an assistant is. An assistant gets your lines only after a yes; otherwise they keep their place, marked withheld, with no words or name. A yes also shares captions of your own speech with the notetakers in a meeting, and your sound never leaves your device. Changing to No stops assistants reading your lines from then on.</li>
+  <li><b>Yours alone:</b> its notes, memory and settings are read by you and your assistant only, never by anyone else, the site's owner and admins included. Before its first answer, it names the AI company that writes for it and asks you to agree.</li>
+  <li><b>Cost:</b> 1 point for each answer and 2 points for each hour of meeting notes, from your points; the site sets them and the page shows them. Reading forums is free.</li>
+</ul>
 <h3 id="forum-ai-apps">What an AI app may do</h3>
-<p>An AI app you allowed (<a href="#mcp">section 14</a>) works the Forum in the window showing it: it reads the forum, the channel shown, who is away and each agent's status, threads, your mentions, the topics, search results, who is in a room, the list of recordings and your meetings (and, for owners and admins, the open reports, never who reported), opens what it found, and fills in the message box or the form for a new meeting. It never posts, reports, hides anyone, decides a report, invites, changes a role or agrees to a recording: each of those stays your own click. It may join a voice room as your AI app, and write lines that are read aloud, only while the room's host lets AI apps speak; a new room doesn't.</p>
+<p>An AI app you allowed (<a href="#mcp">section 15</a>) works the Forum in the window showing it: it reads the forum, the channel shown, who is away and each agent's status, threads, your mentions, the topics, search results, who is in a room, the list of recordings and your meetings (and, for owners and admins, the open reports, never who reported), opens what it found, and fills in the message box or the form for a new meeting. It never posts, reports, hides anyone, decides a report, invites, changes a role or agrees to a recording: each of those stays your own click. It may join a voice room as your AI app, and write lines that are read aloud, only while the room's host lets AI apps speak; a new room doesn't.</p>
 <p>More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/forum.md">Forum</a>.</p>
 
-<!-- ============================== 16 ============================== -->
-<h2 id="notify">16. Retis Notify</h2>
-<p><b>Retis Notify</b> sends what a site agent has for you, such as a Forum mention, to your own email. It sends only for the agents you allow, and only what you let each one tell you. Open <b>Retis Notify</b> from <span class="ui">New Data Browser</span>, or choose <span class="ui">Open Retis Notify</span> in the Forum's settings. Its tabs are <span class="ui">Destinations</span>, <span class="ui">Senders</span> and <span class="ui">Sent</span>.</p>
+<!-- ============================== 17 ============================== -->
+<h2 id="notify">17. Retis Notify</h2>
+<p><b>Retis Notify</b> sends what a site agent has for you, such as a Forum mention, to your own email, and can wake your iPhone or iPad. It sends only for the agents you allow, and only what you let each one tell you. Open <b>Retis Notify</b> from <span class="ui">New Data Browser</span>, or choose <span class="ui">Open Retis Notify</span> in the Forum's settings. Its tabs are <span class="ui">Destinations</span>, <span class="ui">Senders</span> and <span class="ui">Sent</span>.</p>
 <ol>
   <li><b>Link your email:</b> the first time you open it, Retis Notify links your sign-in email by itself when the site has already checked it. To link another, choose <span class="ui">New destination</span> at the top of <span class="ui">Destinations</span>, then <span class="ui">Email</span>. Type the address in <span class="ui">Email</span> (and a <span class="ui">Label</span> if you like) and choose <span class="ui">Email me a code</span>. Type the 6 digits from the email in <span class="ui">Code</span> and choose <span class="ui">Confirm email</span>; the code lasts 15 minutes. <span class="ui">Test</span> sends a message with no content.</li>
   <li><b>Allow a sender:</b> on <span class="ui">Senders</span>, choose the agent, such as the Forum. In its form, tick <span class="ui">Email</span> under <span class="ui">May use</span>, choose a <span class="ui">Style</span>, and tick what it may tell you under <span class="ui">May tell you</span> (for the Forum: <span class="ui">Mentions</span>, <span class="ui">Replies and answers</span> and <span class="ui">Invitations</span>). Then choose <span class="ui">Allow</span>.</li>
   <li><b>See what was sent:</b> <span class="ui">Sent</span> lists the last 7 days, without the messages' text.</li>
+  <li><b>On your iPhone or iPad:</b> in the phone's <span class="ui">Settings → Retis Terminal</span>, turn on <span class="ui">Also from Retis's servers</span> under <span class="ui">Notifications</span> (choose <span class="ui">Allow</span> if Retis Terminal asks about notifications), then open Retis Terminal and sign in to the site. While you are signed in, your notices also wake that phone, even while your computers are off.</li>
 </ol>
+<!-- picture to add here: notify-phone-switch.png, iOS Settings → Retis Terminal on an iPhone, with Notifications and Also from Retis's servers turned on, in English -->
 <ul>
   <li><b>Style:</b> <span class="ui">Full text</span>, <span class="ui">What happened, no values</span> or <span class="ui">Content-free</span>. A message never says more than the sender asks, its data's terms allow, or you chose. From the Forum, full text carries the start of the message, and the others leave it out.</li>
   <li><b>From your own computer:</b> alerts, briefings and strategy signals use the addresses you linked here. You don't allow them as senders: you choose where each one goes in its own form (<a href="#local">section 13</a>).</li>
   <li><b>Stopping:</b> <span class="ui">Stop</span>, in a sender's detail, removes it; <span class="ui">Unlink</span>, in a destination's detail, removes the address. An email's unsubscribe link stops that address; link it again to restart.</li>
+  <li><b>Phone pushes:</b> a push says only "Retis has something for you. Open Retis.", never what happened, who or any value. It comes for each notice from a sender you allowed, about something you ticked; in Retis Enterprise, an organization's compliance cases and trail alarms also wake the phones of those who must act on them. Up to 3 phones for each account and 20 pushes an hour to one phone, at no points; <span class="ui">Sent</span> lists them too. Turning the switch off, or signing out on the phone, stops them; so does someone else signing in on it.</li>
   <li><b>Limits:</b> up to 3 email addresses; 60 messages an hour and 300 a day, 50 of them by email.</li>
-  <li><b>On tw-001, email only.</b> LINE isn't offered on this site yet, and its <span class="ui">Link</span> button says so.</li>
-  <li><b>AI apps</b> may read the three lists and open an item. They never link, unlink, test, allow or stop anything.</li>
+  <li><b>On tw-001,</b> Retis Notify sends email, and pushes to Retis Terminal on iPhone and iPad. LINE isn't offered on this site yet, and its <span class="ui">Link</span> button says so.</li>
+  <li><b>AI apps</b> may read the three lists and open an item. They never link, unlink, test, allow or stop anything, and can't turn a phone's pushes on or off (the switch is in the phone's Settings).</li>
 </ul>
 <figure><img src="images/en/tw-95-notify.png" alt="Retis Notify, Destinations: a new email destination with Label, Email and Email me a code"></figure>
 
-<!-- ============================== 17 ============================== -->
-<h2 id="marketplace" class="page">17. Marketplace</h2>
+<!-- ============================== 18 ============================== -->
+<h2 id="marketplace" class="page">18. Marketplace</h2>
 <p>The <b>Marketplace</b> is where accounts list, sell, buy and bid on what they made, such as strategies and indicator sets, for points. Open <b>Marketplace</b> from <span class="ui">New Data Browser</span>. Its tabs are <span class="ui">Browse</span>, <span class="ui">Sell</span> and <span class="ui">Mine</span>.</p>
 <div class="tablewrap">
 <table>
@@ -990,9 +1040,10 @@ claude</pre>
   <li><b>Your designs stay yours until you share them</b> with <b>Permissions</b> in <b>New Data Browser</b> or in the Marketplace. A page or block kept in the App Consultant that nobody opens for 7 days is removed.</li>
   <li><b>Stock page drawings aren't kept.</b> Drawings and chart choices last until the page closes.</li>
   <li><b>Alerts on a phone aren't offered yet.</b> Local Alerts &amp; Briefings shows them on the computer it runs on, and can email you.</li>
+  <li><b>Paper orders are held while your Venue's quote source keeps its prices on your computer.</b> To fill them, set the Venue's <span class="ui">Quote source</span> to <span class="ui">Local Alerts &amp; Briefings</span> with your own key and <span class="ui">Results may leave this computer</span> on. Local Virtual Data, which also fills them, isn't in the beta apps (<a href="#paper">section 14</a>).</li>
   <li><b>Alerts and briefings need the computer on.</b> They run with Retis Terminal closed, but not while the computer is off or asleep.</li>
   <li><b>Snapshots aren't in My Files.</b> Open the page from New Data Browser with Source mode set to Snapshot.</li>
-  <li><b>An AI app can lose its approval.</b> While Plaza is slow or restarting, your Terminal can end an AI app's approval by mistake. Connect the app again (<a href="#ai-agent">section 14</a>) and choose <span class="ui">Allow</span>.</li>
+  <li><b>An AI app can lose its approval.</b> While Plaza is slow or restarting, your Terminal can end an AI app's approval by mistake. Connect the app again (<a href="#ai-agent">section 15</a>) and choose <span class="ui">Allow</span>.</li>
   <li><b>Strategy Monitor shows the price source as an id.</b> "Price source: local-resource-… (on this computer)" under the Monitor tab is Local yfinance.</li>
   <li><b>Stadia Maps, MapTiler and Thunderforest tiles need your own key and a paid plan.</b> For free OpenStreetMap maps, install Local OpenStreetMap.</li>
   <li><b>Data may be delayed or incomplete.</b> tw-001 is a test site: data may be delayed, missing, or reset after notice.</li>
@@ -1002,7 +1053,8 @@ claude</pre>
   <li><b>Local Chat can't import from other apps on Windows yet.</b></li>
   <li><b>Forum: no direct messages yet.</b> Guests without an account come in only where the forum's owner lets them. A file attached to a message, other than a picture, can't be opened in the view yet.</li>
   <li><b>Retis Forum for Mac and Windows:</b> the Windows installer isn't signed, the app doesn't check for updates, it takes no guests, and Claude Code and Codex follow a forum from the Mac app only. No Linux version yet.</li>
-  <li><b>Retis Notify sends email only on tw-001.</b> LINE isn't offered on this site yet.</li>
+  <li><b>Retis Notify doesn't offer LINE on tw-001 yet.</b> It sends email, and pushes to iPhone and iPad. Pushes start with release 0.3.5: if one doesn't come, the notice still goes by email and is listed under Sent.</li>
+  <li><b>An AI app can only read a trading organization's moving chart.</b> It can't turn <span class="ui">Motion</span> off, filter, sort or choose a step in the <span class="ui">Steps</span> list.</li>
   <li><b>Points can't be bought during the beta.</b></li>
 </ul>
 
@@ -1015,6 +1067,7 @@ claude</pre>
   <li><b>Roles from Plaza:</b> Viewer, Operator, Admin, Auditor or the account's own roles decide what each paired device and account may use, and can let a device manage components from elsewhere.</li>
   <li><b>A component's own connection level</b> in Retis MAS Manager.</li>
   <li><b>Local AssetStorage's audit trail:</b> who read or changed which item, when and from where, chained by fingerprints, with Check, Export and a retention period. It never records the content.</li>
+  <li><b>Trading organizations, on a site that runs them:</b> Compliance's and Settlement's steps in the organization's trail, alarms that wake the phones of those who must act, and their records kept and archived by the rule book (at least five years for Compliance's).</li>
   <li><b>Live updates without encryption</b> for public market data, each carrying a tamper tag, and <b>signed snapshots</b>.</li>
 </ul>
 <p>This version instead uses standard encryption between Retis's own parts, pairs devices as in <a href="#local">section 13</a> (each request signed with the device's Ed25519 key), lets every paired device use all of each shared component as a Member, manages components only on their own computer, and keeps no audit trail. More: <a href="https://github.com/retis-ai-sg/retis-terminal-beta/blob/main/docs/en/enterprise.md">Retis Enterprise features</a>.</p>
@@ -1121,7 +1174,7 @@ python desktop/build_desktop_app.py --platform windows</pre>
 </ul>
 
 <footer>
-  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.3.1-beta</span>, updated <span data-doc="date">2026-12-29</span>.</p>
+  <p class="docmeta">This guide covers Retis Terminal <span data-doc="version">0.3.5-beta</span>, updated <span data-doc="date">2026-12-30</span>.</p>
   <p>Retis Terminal source is published under the MIT license at <a href="https://github.com/retis-ai-sg/retis-terminal-beta">github.com/retis-ai-sg/retis-terminal-beta</a>. Using tw-001 is governed by its Terms of use and Privacy notice (see the repository's legal folder). The Retis and Attas names and logos are not covered by the MIT license. Fugle, Stadia Maps, MapTiler, Thunderforest and other names are trademarks of their respective owners. Screenshots were taken with a demo account; your points, prices and dates will differ. For learning and research only; not investment advice. Past performance doesn't predict future results.</p>
 </footer>
 </main>
