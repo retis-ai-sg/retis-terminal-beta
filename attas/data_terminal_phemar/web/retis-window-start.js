@@ -2,7 +2,8 @@
 // several windows open at once, so this plain script, which runs at once:
 // - takes the window's Browser lock, so the Terminal page sees the window open while it loads (window-bus.js then uses
 //   this lock, retisEarlyHold, instead of taking its own);
-// - counts the seconds on the loading line until the page draws itself (AGENTS.md: every wait shows its seconds).
+// - counts the seconds on the loading line until the page draws itself (AGENTS.md: every wait shows its seconds), in
+//   the line's own language (start-language.js, just before this).
 (() => {
   const params = new URLSearchParams(location.search);
   const terminal = params.get('terminalWindow') || '', key = params.get('browser') || '';
@@ -20,7 +21,7 @@
     const line = document.querySelector('#app .terminal-startup small');
     if (!line) return;
     if (!line.dataset.text) line.dataset.text = line.textContent;
-    line.textContent = line.dataset.text + ' ' + Math.floor((Date.now() - started) / 1000) + ' s';
+    line.textContent = line.dataset.text + ' ' + Math.floor((Date.now() - started) / 1000) + (/^zh/.test(line.parentElement.lang) ? ' 秒' : ' s');
     setTimeout(tick, 1000);
   };
   // This script comes after the loading line in phema-window.html; DOMContentLoaded would wait for the modules.

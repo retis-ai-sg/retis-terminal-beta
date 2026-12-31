@@ -107,6 +107,12 @@ When an AI app changes a window, the window says what it did and on which page, 
 
 It can't read keys, approve access, change its own points budget, or take an agent view's delete, send or schedule actions.
 
+Some things it can only read, or can't reach at all:
+
+- **A trading organization's moving chart:** it reads the Agents chart and its **Steps** list, but can't turn **Motion** off, filter, sort or choose a step there. In the rule book, it can fill in a draft's **Keeping records**, as any other part of a draft; a person saves the draft and an admin applies it.
+- **Persona Ask:** its cancel is refused once a Steps answer is ready and being fetched, with the reason, as the page's own **Cancel** is gone then.
+- **Phone pushes:** it can't turn **Also from Retis's servers** on or off. That switch is in the phone's own Settings.
+
 Local LLM on your computer asks for the same approval when a model in Local Chat first uses your Terminal windows. After that it may read them; each change it asks for, such as opening a page, waits for your **Allow** on a card of its own. See [Let a model act in your Terminal](local-chat.md#let-a-model-act-in-your-terminal).
 
 ## Manage access and points

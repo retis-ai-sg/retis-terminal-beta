@@ -127,7 +127,7 @@ export function mountAgentView(root,reference,context,{request,presentation,comp
  const client=call?.client||callClientLoader(hostRelease);
  const node=new AgentViewNode(target,{request,context:presentation(root,context),hostRelease,runtimeDigest,onPresentation,openPhema,places,openPlace,startTimeoutMs,onSettled:settled,
   ...(typeof viewTitle==='function'?{viewTitle}:{}),
-  call:client?{client,...(call?.consent?{consent:call.consent}:{}),...(call?.speech||speech?{speech:call?.speech||speech}:{}),
+  call:client?{client,...(call?.consent?{consent:call.consent}:{}),...(call?.allowKeep?{allowKeep:call.allowKeep}:{}),...(call?.speech||speech?{speech:call?.speech||speech}:{}),
    // Background and noise: the container's own, else this release's; `call.keep` keeps the choice for an app's window.
    ...((call?.effects||callEffects(hostRelease,undefined,call?.keep))?{effects:call?.effects||callEffects(hostRelease,undefined,call?.keep)}:{})}:null,
   onUnsaved:state=>{if(!closed&&root.isConnected)root.dispatchEvent(new CustomEvent(VIEW_UNSAVED,{bubbles:true,detail:state?{...state}:null}));},

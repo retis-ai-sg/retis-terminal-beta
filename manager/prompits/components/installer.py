@@ -228,7 +228,7 @@ def platform_requirements(folder: Path, platform: str, scratch: Path) -> tuple[P
     # Each requirement ends at its last hash line, so none runs on into the next.
     lines = [line for block in blocks for line in [*block[:-1], block[-1].rstrip(" \\")]]
     wanted = Path(scratch) / LOCK
-    wanted.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    wanted.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return wanted, source
 
 

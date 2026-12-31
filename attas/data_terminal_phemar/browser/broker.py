@@ -75,6 +75,12 @@ class NetworkBroker:
         self.live = {}
         from .live import LiveHub
         self.live_hub = LiveHub()  # rows kept current for open views (live requests), in memory only
+        # Subscriptions open views keep (phemacast:subscribe/1), in memory only: (id(child), path) -> its view's, and one
+        # long wait to the site's Notify for each window with any (notify_wait.py).
+        from .notify_wait import NotifyWaits
+        self.subscribed = {}
+        self.notify_waits = NotifyWaits(network, self.subscribed, following=self.following)
+        self.subscription_hub = self.notify_waits.hub
 
     async def call(self, child, method, args):
         user = dict(child.user)
@@ -144,7 +150,9 @@ class NetworkBroker:
             if paths:self.stream(child,paths[0],ref,inputs,user)
         if child is not None and isinstance(result,dict) and isinstance(result.get('value'),dict):
             paths=[p for p,r in reference_paths(root).items() if r['id']==ref['id'] and reference_contract(r)==reference_contract(reviewed)]
-            if paths:self.keep_live(child,paths[0],result['value'].get('live'),user)
+            if paths:
+                self.keep_live(child,paths[0],result['value'].get('live'),user)
+                self.keep_subscribed(child,paths[0],result['value'].get('subscribe'),user)
         return result
 
     def keep_live(self, child, path, request, user):
@@ -185,6 +193,45 @@ class NetworkBroker:
         task=asyncio.create_task(run());task.live_streams=streams
         self.live[key]=task
         task.add_done_callback(lambda done,key=key:self.live.pop(key,None) if self.live.get(key) is done else None)
+
+    def keep_subscribed(self, child, path, request, user):
+        """Keep the subscriptions an answer names (phemacast:subscribe/1) for the view that asked, as keep_live keeps
+        streams. Only an answer that carries a subscribe request changes them (the release lead's reading of the approved
+        text, 2026-12-26): it ends the ones it no longer names, so one naming none ends them all, and the view is told
+        `closed`; the same ones again change nothing. An answer without one, or with a malformed one, which is refused,
+        leaves them as they are. At most MAX_SUBSCRIPTIONS in this Terminal; one more is refused and the view reads for
+        itself."""
+        from phemacast.core.data_requests import checked_subscribe
+        from .notify_wait import MAX_SUBSCRIPTIONS, TOO_MANY
+        if request is None:
+            return
+        try:subscriptions=checked_subscribe(request)
+        except ValueError:return
+        key=(id(child),path)
+        kept=self.subscribed.get(key)
+        if kept is not None and kept['subscriptions']==subscriptions:
+            return
+        self.subscribed.pop(key,None)
+        window=(user.get('id'),user.get('terminalWindow',''))
+        if not subscriptions:
+            self.subscription_hub.tell(child,path,state='closed')
+        elif sum(len(view['subscriptions']) for view in self.subscribed.values())+len(subscriptions)>MAX_SUBSCRIPTIONS:
+            self.subscription_hub.start(child,path,subscriptions)
+            self.subscription_hub.tell(child,path,state='closed',error=TOO_MANY)
+        else:
+            self.subscribed[key]={'child':child,'path':path,'subscriptions':subscriptions,'window':window}
+            self.subscription_hub.start(child,path,subscriptions)
+            self.notify_waits.changed(window,user)
+        # The window that had them waits again with what is left, or stops (after the new set, so a window that keeps
+        # subscribing keeps its wait and Notify's cursor).
+        if kept is not None and (kept['window']!=window or key not in self.subscribed):
+            self.notify_waits.changed(kept['window'])
+
+    def drop_subscribed(self, child):
+        """A closed Browser's subscriptions end, with what was kept for its views; its window's wait follows."""
+        windows={self.subscribed.pop(key)['window'] for key in [k for k in self.subscribed if k[0]==id(child)]}
+        self.subscription_hub.drop(child)
+        for window in windows:self.notify_waits.changed(window)
 
     def stream(self, child, path, reference, inputs, user):
         """Keep one live delivery per stream reference, pushed into the mounted Browser."""
@@ -240,3 +287,4 @@ class NetworkBroker:
         for task in tasks:task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
         self.live_hub.drop(child)
+        self.drop_subscribed(child)

@@ -39,10 +39,12 @@ The P4 security review's fixes (docs/plans/agents-across-computers-security-revi
 
 Both ways, and files (Alvin, 2026-12-15: "the pairing should let the second device choose one way or both ways", then
 "Build, both ways preset, and make file transfer allowed", "Sessions and the page" and "assigned assetstorage"):
-- asking to pair, this Manager says how its own door is reached (`offer`: its id and its door's pin), in the request its
-  key signs. The other computer's owner may approve it both ways there; its Manager then pairs with this one
+- asking to pair, this Manager says how its own door is reached (`offer`: its id, its door's pin and port), in the
+  request its key signs. The other computer's owner may approve it both ways there; its Manager then pairs with this one
   (`pair_back`, checking that pin), and its answer to `/pair/status` gives the key it pairs with (`back_key`), which this
-  computer approves by itself once its owner confirms the first pairing here (`expect`, devices.py);
+  computer approves by itself once its owner confirms the first pairing here (`expect`, devices.py). When Bonjour there
+  doesn't find this computer, it pairs back at the address this one asked from, on the offered port, still only with a
+  door that has the offered pin (a Mac whose Bonjour heard no answer from a MacBook on Wi-Fi, 2026-12-29);
 - `send_file` sends a file of this computer to a paired computer that takes files from this one, in parts, into the
   AssetStorage its owner chose there (files.py).
 """
@@ -92,6 +94,11 @@ STATES = ('pending', 'approved', 'denied', 'revoked')
 # plainly, never as the library's error (once the page said only "The source failed before
 # returning a verified result.").
 NOT_REACHED = "Couldn't reach that computer. Check this computer's network and try again in a moment."
+# How often a computer marked away (a check that failed, paired.py `refresh`) is tried on this network again when
+# Pipeline could carry the call instead. With no Pipeline it is tried every time: the network is the only way there.
+# One failed check never stops the next one (a pairing approved there went unseen until this Manager restarted,
+# 2026-12-29).
+NETWORK_RETRY_SECONDS = 60
 
 
 class ComputerError(ValueError):
@@ -107,13 +114,17 @@ class CappedSession(paired.PairedSession):
         headers = self.sign(method, path, content)
         if body is not None:
             headers['content-type'] = 'application/json'
-        async with await self.client(timeout, level) as client:
-            async with client.stream(method, self.base + path, content=content or None, headers=headers) as answer:
-                status, data = answer.status_code, bytearray()
-                async for chunk in answer.aiter_bytes():
-                    data.extend(chunk)
-                    if len(data) > MAX_ANSWER:
-                        raise paired.PairingError('That computer answered with more than this computer takes.', 502)
+        try:
+            async with await self.client(timeout, level) as client:
+                async with client.stream(method, self.base + path, content=content or None, headers=headers) as answer:
+                    status, data = answer.status_code, bytearray()
+                    async for chunk in answer.aiter_bytes():
+                        data.extend(chunk)
+                        if len(data) > MAX_ANSWER:
+                            raise paired.PairingError('That computer answered with more than this computer takes.', 502)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            self.broken = True  # not answering at this address: the next call walks every address again (`_session`)
+            raise
         try:
             value = json.loads(bytes(data) or b'{}')
         except ValueError:
@@ -132,11 +143,20 @@ class ManagerPairings(paired.Pairings):
     def __init__(self, owner: 'OtherComputers', *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.owner = owner
+        # A computer being paired back with at the address it asked from (`OtherComputers.pair`), only for that pairing:
+        # {manager id: its row, as Bonjour would give it}.
+        self.offered: dict[str, dict] = {}
+
+    def found(self) -> list[dict]:
+        offered = dict(self.offered)  # set only when what Bonjour lists under that id, if anything, isn't its door
+        return [row for row in super().found() if row['id'] not in offered] + list(offered.values())
 
     async def _session(self, computer: dict) -> paired.PairedSession:
+        if getattr(self.sessions.get(computer.get('id')), 'broken', False):
+            self.sessions.pop(computer['id'], None)  # it stopped answering where it was reached: try every address
         session = await super()._session(computer)
         if type(session) is paired.PairedSession:
-            session.__class__ = CappedSession  # the same session, its answers read capped (it keeps no other state)
+            session.__class__ = CappedSession  # the same session, its answers read capped (and `broken`)
         return session
 
     async def check(self, manager_id: str) -> dict:
@@ -147,6 +167,22 @@ class ManagerPairings(paired.Pairings):
         computer's owner can pair both ways (`offer`)."""
         offer = self.owner.offer()
         return {**super().told(), **({'computer': offer} if offer else {})}
+
+
+def _offered_row(manager_id: str, pin: str, at, name) -> dict | None:
+    """A computer's door at the address it asked from and the port it offered, as Bonjour would list it
+    (paired.manager_row: a private address on this network), or None. Only its pin is trusted: the connection is pinned
+    to it, so whatever else answers there gets nothing."""
+    if not isinstance(at, dict):
+        return None
+    label = ' '.join(str(name or '').split())
+    if label.startswith(f'{PLATFORM} on '):
+        label = label[len(f'{PLATFORM} on '):]  # the name it asked under; the Computers tab names the computer
+    try:
+        return paired.manager_row({'protocol': paired.PROTOCOL, 'id': manager_id, 'name': label[:80] or 'Another computer',
+                                   'pin': pin, 'addresses': [at.get('address')], 'port': at.get('port')})
+    except (ValueError, TypeError):
+        return None
 
 
 def confirmed(computer: dict) -> bool:
@@ -162,18 +198,23 @@ class OtherComputers:
     keeps it to this network."""
 
     def __init__(self, folder: Path, manager_id: str, computer, *, browse: bool = True, relays=None, door_pin=None,
-                 expect=None):
+                 door_port=None, expect=None):
         self.file = Path(folder) / 'computers.json'
         self.manager_id, self.computer = manager_id, computer
         self.relays = relays
-        # This computer's own door's pin, which a pairing offers for both ways (`offer`), and what approves by itself
-        # the request a computer that paired both ways sends back (devices.Devices.expect).
-        self.door_pin, self.expect = door_pin, expect
+        # This computer's own door's pin and port, which a pairing offers for both ways (`offer`), and what approves by
+        # itself the request a computer that paired both ways sends back (devices.Devices.expect).
+        self.door_pin, self.door_port, self.expect = door_pin, door_port, expect
         # Files the owner's page sends now: {manager id: how far it got} (`send_file`).
         self.sending: dict[str, dict] = {}
         self.pairings = ManagerPairings(self, self._load, self._save, platform_name=PLATFORM, browse=browse)
         self.loop = None
         self.shared: dict[str, tuple[float, dict]] = {}  # {manager id: (when, what it shares)}
+        # How each paired computer last answered and when, in memory only (`reach`): {manager id: ('network' or
+        # 'pipeline', seconds since the epoch)}. A Manager that restarts knows none until each answers again.
+        self.reached: dict[str, tuple[str, float]] = {}
+        # When each computer was last tried on this network, in memory only (`_on_network`): {manager id: seconds}.
+        self.network_tried: dict[str, float] = {}
 
     # ----- records
     def _load(self) -> dict:
@@ -274,45 +315,53 @@ class OtherComputers:
                               **({'sending': dict(self.sending[row['id']])} if row['id'] in self.sending else {})})
         return {'found': found, 'computers': computers}
 
-    def pair(self, manager_id: str, *, pin: str | None = None) -> dict:
+    def pair(self, manager_id: str, *, pin: str | None = None, at: dict | None = None, name: str | None = None) -> dict:
         """Ask another computer's Manager to pair; its owner approves it there when both pages show the same code. On
         this network when it is found there and answers; else through Pipeline, when a site this Manager is connected to
         lists it (P3, D6).
 
         `pin`: pairing back with a computer this one approved both ways (`pair_back`): its door must have that pin, and
-        the pairing needs no confirmation here, where the owner already chose it."""
+        the pairing needs no confirmation here, where the owner already chose it. `at` ({address, port}): where its
+        door may answer on this network, tried when Bonjour doesn't find it here; `name`, the name it asked under."""
         if manager_id == self.manager_id:
             raise ComputerError('This is this computer.')
-        name = f'{PLATFORM} on {self.computer() or "this computer"}'[:80]
+        mine = f'{PLATFORM} on {self.computer() or "this computer"}'[:80]
         try:
             row = next((row for row in self.pairings.found() if row['id'] == manager_id), None)
             if row is not None and pin is not None and row.get('pin') != pin:
                 row = None  # what answers here under its id isn't its door: only through Plaza, if a site lists it
+            if row is None and pin is not None:
+                row = _offered_row(manager_id, pin, at, name)
+                if row is not None:
+                    self.pairings.offered[manager_id] = row  # only for this pairing (`ManagerPairings.found`)
             if row is not None:
                 try:
-                    return self._wait(self._ask_here(manager_id, name, back=pin is not None))
+                    return self._wait(self._ask_here(manager_id, mine, back=pin is not None))
                 except paired.PairingError as error:
                     if error.status is not None or self.relays is None:
                         raise
                 except (httpx.ConnectError, httpx.ConnectTimeout):  # found here, but not answering here: through Plaza
                     if self.relays is None:
                         raise paired.PairingError('That computer is not answering on this network.') from None
-            return self._wait(self._ask_through_plaza(manager_id, name, pin=pin))
+                finally:
+                    self.pairings.offered.pop(manager_id, None)
+            return self._wait(self._ask_through_plaza(manager_id, mine, pin=pin))
         except paired.PairingError as error:
             raise ComputerError(str(error)) from None
         except httpx.HTTPError:
             raise ComputerError(NOT_REACHED) from None
 
-    def pair_back(self, manager_id: str, pin: str) -> dict:
+    def pair_back(self, manager_id: str, pin: str, *, at: dict | None = None, name: str | None = None) -> dict:
         """Pair with a computer the owner approved here both ways (devices.Devices.approve): its Manager offered its id
-        and its door's pin in the request its key signed, which the code the owner compared vouches for. Its owner's
-        confirmation there approves this request by itself (devices.Devices.expect)."""
+        and its door's pin (and port) in the request its key signed, which the code the owner compared vouches for; `at`
+        is where it called from on this network, with that port. Its owner's confirmation there approves this request
+        by itself (devices.Devices.expect)."""
         if not isinstance(pin, str) or not paired.PIN.fullmatch(pin):
             raise ComputerError("That computer didn't say how its door is reached.")
         kept = self.pairings.state()['computers'].get(manager_id)
         if isinstance(kept, dict) and kept.get('pin') == pin and kept.get('state') in ('pending', 'approved'):
             return {'id': manager_id, 'state': kept['state']}
-        return self.pair(manager_id, pin=pin)
+        return self.pair(manager_id, pin=pin, at=at, name=name)
 
     async def _ask_here(self, manager_id: str, name: str, *, back: bool = False) -> dict:
         """Pair on this network, as a Terminal does; the pairing waits for the owner's confirmation here too (not one
@@ -443,10 +492,14 @@ class OtherComputers:
     async def _send(self, computer: dict, method: str, path: str, body=None, *, timeout: float = 10) -> dict:
         """One signed request to a paired computer: on this network when it was found there and answers, else through
         Pipeline. Only a failure to connect falls over; a refusal is that computer's answer."""
-        if computer.get('addresses') and self.pairings.online.get(computer['id']) is not False:
+        if self._on_network(computer):
+            self.network_tried[computer['id']] = time.time()
             try:
                 session = await self.pairings._session(computer)
-                return await session.send(method, path, body, timeout=timeout)
+                answer = await session.send(method, path, body, timeout=timeout)
+                self.reached[computer['id']] = ('network', time.time())
+                self.pairings.online[computer['id']] = True  # it answers here again
+                return answer
             except paired.PairingError as error:
                 if error.status is not None or self.relays is None:
                     raise
@@ -457,8 +510,19 @@ class OtherComputers:
             raise paired.PairingError(f"{computer.get('name') or 'That computer'} isn't answering on this network.")
         signer = self.pairings.signer(computer)
         device_key = {}
-        return await self._relayed(computer['id'], method, path, body, timeout=timeout, **device_key,
-                                   sign=lambda method, path, content: signer.sign(method, path, content)[paired.HEADER])
+        answer = await self._relayed(computer['id'], method, path, body, timeout=timeout, **device_key,
+                                     sign=lambda method, path, content: signer.sign(method, path, content)[paired.HEADER])
+        self.reached[computer['id']] = ('pipeline', time.time())
+        return answer
+
+    def _on_network(self, computer: dict) -> bool:
+        """Whether a call to `computer` tries this network first: it was found here, and it isn't marked away, or
+        nothing else could carry the call (no Pipeline), or it was last tried here NETWORK_RETRY_SECONDS ago or more."""
+        if not computer.get('addresses'):
+            return False
+        if self.pairings.online.get(computer['id']) is not False or self.relays is None:
+            return True
+        return time.time() - self.network_tried.get(computer['id'], 0.0) >= NETWORK_RETRY_SECONDS
 
     async def _check(self, manager_id: str) -> dict:
         """Ask a computer asked to pair whether its owner decided, on this network or through Pipeline."""
@@ -487,13 +551,20 @@ class OtherComputers:
         return {'id': manager_id, 'state': decided, 'role': answer.get('role')}
 
     def offer(self) -> dict | None:
-        """How this computer's own door is reached, for a computer that pairs both ways: this Manager's id and the
-        door's pin. None without a door."""
+        """How this computer's own door is reached, for a computer that pairs both ways: this Manager's id, the door's
+        pin and, once it is open, its port. None without a door."""
         try:
             pin = self.door_pin() if callable(self.door_pin) else None
         except Exception:
             pin = None
-        return {'manager': self.manager_id, 'pin': pin} if isinstance(pin, str) and paired.PIN.fullmatch(pin) else None
+        if not isinstance(pin, str) or not paired.PIN.fullmatch(pin):
+            return None
+        try:
+            port = self.door_port() if callable(self.door_port) else None
+        except Exception:
+            port = None
+        port = port if isinstance(port, int) and not isinstance(port, bool) and 1024 <= port <= 65535 else None
+        return {'manager': self.manager_id, 'pin': pin, **({'port': port} if port else {})}
 
     def _expect_back(self, kept: dict):
         """A computer approved this one both ways, and the owner confirmed it here: the request it pairs back with is
@@ -525,9 +596,18 @@ class OtherComputers:
         peers ([] for none). `wanted` keeps only those components. Only computers the owner confirmed here; each is
         asked at once, for LISTING_SECONDS at most, and read for its first MAX_LISTED rows. Two computers that give the
         same place are told apart (`_told_apart`), in `location` too."""
-        return self._wait(self._components(set(wanted or ())), LISTING_SECONDS + 5)
+        return self._wait(self._components(set(wanted or ())), LISTING_SECONDS + 5)[0]
 
-    async def _components(self, wanted: set) -> list[dict]:
+    def reach(self, wanted=()) -> dict:
+        """`components(wanted)`, and how each paired computer is reached now (`computers`, for a page that says so, such
+        as Files' place menu; Alvin, 2026-12-29, release 0.3.5): one row a computer the owner confirmed here, with its
+        id, name and place as the components' rows give them, `reach` ('network', 'pipeline' or 'offline') and, for one
+        that doesn't answer now, `seen`, when it last answered (seconds since the epoch), while this Manager remembers it.
+        With `wanted`, a computer that doesn't answer is listed only when what it shared last held one of them."""
+        rows, computers = self._wait(self._components(set(wanted or ())), LISTING_SECONDS + 5)
+        return {'components': rows, 'computers': computers}
+
+    async def _components(self, wanted: set) -> tuple[list[dict], list[dict]]:
         computers = [dict(computer) for computer in self.pairings.state()['computers'].values()
                      if isinstance(computer, dict) and computer.get('id') != self.manager_id and confirmed(computer)
                      and computer.get('state') in ('pending', 'approved')]
@@ -569,7 +649,28 @@ class OtherComputers:
                              'resourceId': _clean(item.get('resourceId'), 80),
                              'name': f'{label.removeprefix("Local ")}@{place}' if place else label,
                              'kind': _clean(item.get('kind'), 48), 'peers': peer_names(item)})
-        return rows
+        # How each is reached: the way its answer just came, or, for one that didn't answer, when one last came.
+        reach = []
+        for computer, shared in zip(computers, answers):
+            if computer['id'] not in places:
+                continue
+            location, name = entries[computer['id']]
+            place = places[computer['id']]
+            row = {'computer': computer['id'], 'computerName': name,
+                   'location': place if place != (location or name[:40]) else location}
+            last = self.reached.get(computer['id'])
+            if isinstance(shared, dict):
+                row['reach'] = last[0] if last else 'network'
+            else:
+                kept = self.shared.get(computer['id'])
+                items = kept[1].get('components') if kept and isinstance(kept[1].get('components'), list) else []
+                if wanted and not wanted & {item.get('component') for item in items[:MAX_LISTED] if isinstance(item, dict)}:
+                    continue
+                row['reach'] = 'offline'
+                if last:
+                    row['seen'] = int(last[1])
+            reach.append(row)
+        return rows, reach
 
     async def _shared(self, computer: dict, *, fresh: bool = False) -> dict:
         kept = self.shared.get(computer['id'])

@@ -43,7 +43,16 @@
  * own press, opens the container's own list of this device's cameras (an iPhone's camera on a Mac, or an iPhone's front
  * and back cameras), where they choose the one the call takes. A camera already on switches in place. The view hears
  * only how many cameras there are (`cameras` in the state), never their names. The choice lasts while this page is open
- * and is kept nowhere. */
+ * and is kept nowhere.
+ *
+ * Microphone and speaker (Alvin, 2026-12-29: "add voice input/output device in voice and meeting", release 0.3.5):
+ * `devices({open: true, kind})`, after the person's own press, opens the container's own list of this device's
+ * microphones (`kind: 'microphone'`) or speakers and headphones (`kind: 'speaker'`). A microphone switches in place, with
+ * its noise removal, without leaving the room; a speaker takes every voice of the call at once (`setSinkId`). Speakers are
+ * offered only where this browser can choose one, never a choice that does nothing. The view hears only how many there are
+ * (`microphones`, `speakers` in the state), never their names. The choice stays on this device, as the call's effects do
+ * (AGENTS.md, Forum call devices): only each device's own id, in this browser's own storage (`deviceKeep`). A chosen one
+ * that is taken away during the call gives way to the system's default, and the state says so (`unplugged`). */
 import {CAPTION_LIMITS,captionRequest,loudness,Sentences} from './captions.mjs';
 import {BACKGROUNDS,Slowness,browserKeep,effectWord,effectsChoice,effectsPanel,effectsRequest,pictureData} from './effects.mjs';
 const UNSAFE=/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g;
@@ -63,7 +72,9 @@ export const CALL_LIMITS={people:250,tiles:12,name:80,key:128,ticket:4096,minTil
  // stops; an answer from the speech program within 25 seconds, before the frame's 35-second wait; 1,000 characters read.
  listenMs:30000,clipBytes:700000,clipHoldMs:10000,transcribeMs:25000,text:4000,say:1000,voicesMs:1000,
  // Cameras the container lists for the person, at most.
- cameras:12};
+ cameras:12,devices:12,deviceId:256,
+ // Media servers whose Allow one site's account keeps on this device, at most.
+ allowHosts:20};
 /** How the call's pictures are taken and sent in their own room: a camera at most 540p, a shared screen at most 1080p. */
 const SENDS={camera:{source:'Camera',capture:{audio:false,video:{resolution:{width:960,height:540,frameRate:24}}},
   publish:{simulcast:true,videoEncoding:{maxBitrate:800000,maxFramerate:24}}},
@@ -90,6 +101,9 @@ const WORDS={
  listen:{en:'listening only','zh-Hant':'僅收聽','zh-Hans':'仅收听',ja:'聞くだけ',es:'solo escuchar',fr:'écoute seule'},
  allow:{en:'Allow','zh-Hant':'允許','zh-Hans':'允许',ja:'許可',es:'Permitir',fr:'Autoriser'},
  deny:{en:"Don't Allow",'zh-Hant':'不允許','zh-Hans':'不允许',ja:'許可しない',es:'No permitir',fr:'Ne pas autoriser'},
+ kept:{en:"Your Allow is kept on this device, so you won't be asked again here. Take it back in the microphone or camera list.",'zh-Hant':'您的允許會保留在此裝置，之後不會再詢問。可在麥克風或鏡頭清單中收回。','zh-Hans':'您的允许会保留在此设备，之后不会再询问。可在麦克风或相机列表中收回。',ja:'許可はこのデバイスに保存され、ここで再び確認されることはありません。マイクまたはカメラの一覧で取り消せます。',es:'Tu permiso se guarda en este dispositivo y aquí no se te volverá a preguntar. Puedes retirarlo en la lista de micrófonos o cámaras.',fr:'Votre autorisation est gardée sur cet appareil : elle ne vous sera plus demandée ici. Vous pouvez la retirer dans la liste des micros ou des caméras.'},
+ forget:{en:'Take back Allow','zh-Hant':'收回允許','zh-Hans':'收回允许',ja:'許可を取り消す',es:'Retirar permiso',fr:'Retirer l’autorisation'},
+ forgotten:{en:"Taken back: you'll be asked next time.",'zh-Hant':'已收回，下次會再詢問您。','zh-Hans':'已收回，下次会再询问您。',ja:'取り消しました。次回は確認されます。',es:'Retirado: se te preguntará la próxima vez.',fr:'Retirée : elle vous sera demandée la prochaine fois.'},
  inCall:{en:'In a call','zh-Hant':'通話中','zh-Hans':'通话中',ja:'通話中',es:'En llamada',fr:'En appel'},
  mute:{en:'Mute','zh-Hant':'靜音','zh-Hans':'静音',ja:'ミュート',es:'Silenciar',fr:'Couper le micro'},
  unmute:{en:'Unmute','zh-Hant':'取消靜音','zh-Hans':'取消静音',ja:'ミュート解除',es:'Activar micrófono',fr:'Activer le micro'},
@@ -109,6 +123,15 @@ const WORDS={
  cameraN:{en:'Camera {n}','zh-Hant':'鏡頭 {n}','zh-Hans':'相机 {n}',ja:'カメラ {n}',es:'Cámara {n}',fr:'Caméra {n}'},
  cameraFailed:{en:"That camera couldn't start. Choose another.",'zh-Hant':'這個鏡頭無法啟動，請選擇其他鏡頭。','zh-Hans':'这个相机无法启动，请选择其他相机。',ja:'このカメラを開始できませんでした。別のカメラを選んでください。',es:'Esa cámara no pudo iniciarse. Elige otra.',fr:'Cette caméra n’a pas pu démarrer. Choisissez-en une autre.'},
  noCameras:{en:'No camera found on this device.','zh-Hant':'這部裝置上沒有找到鏡頭。','zh-Hans':'这台设备上没有找到相机。',ja:'このデバイスにカメラが見つかりません。',es:'No se encontró ninguna cámara en este dispositivo.',fr:'Aucune caméra trouvée sur cet appareil.'},
+ chooseMicrophone:{en:'Choose a microphone','zh-Hant':'選擇麥克風','zh-Hans':'选择麦克风',ja:'マイクを選択',es:'Elige un micrófono',fr:'Choisir un micro'},
+ chooseSpeaker:{en:'Choose a speaker','zh-Hant':'選擇揚聲器','zh-Hans':'选择扬声器',ja:'スピーカーを選択',es:'Elige un altavoz',fr:'Choisir un haut-parleur'},
+ systemDefault:{en:'System default','zh-Hant':'系統預設','zh-Hans':'系统默认',ja:'システムの既定',es:'Predeterminado del sistema',fr:'Par défaut du système'},
+ systemDefaultOf:{en:'System default ({name})','zh-Hant':'系統預設（{name}）','zh-Hans':'系统默认（{name}）',ja:'システムの既定（{name}）',es:'Predeterminado del sistema ({name})',fr:'Par défaut du système ({name})'},
+ microphoneN:{en:'Microphone {n}','zh-Hant':'麥克風 {n}','zh-Hans':'麦克风 {n}',ja:'マイク {n}',es:'Micrófono {n}',fr:'Micro {n}'},
+ speakerN:{en:'Speaker {n}','zh-Hant':'揚聲器 {n}','zh-Hans':'扬声器 {n}',ja:'スピーカー {n}',es:'Altavoz {n}',fr:'Haut-parleur {n}'},
+ deviceFailed:{en:"That device couldn't start. Choose another.",'zh-Hant':'這個裝置無法啟動，請選擇其他裝置。','zh-Hans':'这个设备无法启动，请选择其他设备。',ja:'このデバイスを開始できませんでした。別のデバイスを選んでください。',es:'Ese dispositivo no pudo iniciarse. Elige otro.',fr:'Cet appareil n’a pas pu démarrer. Choisissez-en un autre.'},
+ noMicrophones:{en:'No microphone found on this device.','zh-Hant':'這部裝置上沒有找到麥克風。','zh-Hans':'这台设备上没有找到麦克风。',ja:'このデバイスにマイクが見つかりません。',es:'No se encontró ningún micrófono en este dispositivo.',fr:'Aucun micro trouvé sur cet appareil.'},
+ noSpeakers:{en:'No speaker found on this device.','zh-Hant':'這部裝置上沒有找到揚聲器。','zh-Hans':'这台设备上没有找到扬声器。',ja:'このデバイスにスピーカーが見つかりません。',es:'No se encontró ningún altavoz en este dispositivo.',fr:'Aucun haut-parleur trouvé sur cet appareil.'},
  cameraDone:{en:'Done','zh-Hant':'完成','zh-Hans':'完成',ja:'完了',es:'Listo',fr:'Terminé'},
  slow:{en:"Local Voice didn't answer in time. Try again.",'zh-Hant':'Local Voice 未及時回應，請再試一次。','zh-Hans':'Local Voice 未及时响应，请再试一次。',ja:'Local Voice が時間内に応答しませんでした。もう一度お試しください。',es:'Local Voice no respondió a tiempo. Inténtalo de nuevo.',fr:'Local Voice n’a pas répondu à temps. Réessayez.'},
  captions:{en:'Captions on','zh-Hant':'字幕開啟','zh-Hans':'字幕开启',ja:'字幕オン',es:'Subtítulos activados',fr:'Sous-titres activés'},
@@ -191,32 +214,83 @@ export function cameraList(devices,locale){
 }
 // The camera the person chose, for the rest of this page's calls: kept nowhere else.
 let chosenCamera='';
+/** What the view may ask of the microphones and speakers: open the container's own list of one kind, after the person's
+ * own press in the view. */
+export function devicesRequest(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!['open','kind','pressed'].includes(key))||value.open!==true||!['microphone','speaker'].includes(value.kind))
+  throw Error('Say open: true and kind: microphone or speaker to show the list.');
+ return {open:true,kind:value.kind};
+}
+// A browser's own entries that stand for another device: the system's default (Chrome, Edge) and Windows's
+// communications device. The default is listed first under the system's name; the communications device is left out.
+const STANDS_FOR=new Set(['default','communications']);
+/** This device's microphones (`audioinput`) or speakers (`audiooutput`) as the container lists them for the person: the
+ * system's default first where the browser names one, then each device by its name, in the device's order. A device with
+ * no name yet (before the person first allowed the microphone) is numbered. Never sent to the view. */
+export function deviceList(devices,kind,locale){
+ const all=(Array.isArray(devices)?devices:[]).filter(d=>d?.kind===kind&&typeof d.deviceId==='string'&&d.deviceId&&d.deviceId.length<=CALL_LIMITS.deviceId);
+ const fallback=kind==='audioinput'?'microphoneN':'speakerN',system=all.find(d=>d.deviceId==='default');
+ const own=all.filter(d=>!STANDS_FOR.has(d.deviceId)).slice(0,CALL_LIMITS.devices).map((d,i)=>({id:d.deviceId,name:plain(d.label,CALL_LIMITS.name)||callWord(fallback,locale,{n:i+1})}));
+ if(!system)return own;
+ const named=plain(String(system.label||'').replace(/^Default\s*-\s*/i,''),CALL_LIMITS.name);
+ return [{id:'default',name:named?callWord('systemDefaultOf',locale,{name:named}):callWord('systemDefault',locale),system:true},...own];
+}
+/** The system's own device in a list: its `default` entry, else the first, which Safari and Firefox list first. */
+export const systemDevice=list=>(list.find(d=>d.system)||list[0])?.id||'';
+/** How many devices of one kind the person may choose between: the system's default isn't one of its own. */
+export const deviceCount=list=>list.filter(d=>!d.system).length;
+const DEVICES_KEY='phemacast.call.devices';
+const deviceId=value=>typeof value==='string'&&value&&value.length<=CALL_LIMITS.deviceId&&!/[\u0000-\u001f\u007f-\u009f]/.test(value)?value:'';
+/** Where the chosen microphone and speaker are kept: only their ids, in this browser's own storage (AGENTS.md, Forum call
+ * devices). A browser that refuses its storage keeps them for this page only. */
+export function deviceKeep(storage=globalThis.localStorage){
+ let page={microphone:'',speaker:''};
+ const read=()=>{try{const kept=JSON.parse(storage?.getItem(DEVICES_KEY)||'null');return {microphone:deviceId(kept?.microphone),speaker:deviceId(kept?.speaker)};}catch{return {...page};}};
+ return {read,write:change=>{const next={...read(),...Object.fromEntries(Object.entries(change).map(([key,value])=>[key,deviceId(value)]))};page=next;
+  try{storage?.setItem(DEVICES_KEY,JSON.stringify(next));}catch{}}};
+}
+/** Whether this browser can send a call's voices to a chosen speaker. Safari and its web views can't. */
+export const canChooseSpeaker=()=>typeof globalThis.HTMLMediaElement==='function'&&'setSinkId' in globalThis.HTMLMediaElement.prototype;
 /** A list of this device's cameras, in the container's own dialog: one is chosen at a time, and Done or Esc closes it. */
-export function cameraPanel({locale,cameras,chosen,choose,onClose=()=>{}}){
- const dialog=document.createElement('dialog');dialog.className='pc-call-camera';dialog.setAttribute('aria-label',callWord('chooseCamera',locale));
+export function cameraPanel({locale,cameras,chosen,choose,onClose=()=>{},kept,forget}){
+ return devicePanel({locale,kind:'camera',items:cameras,chosen,choose,onClose,kept,forget});
+}
+const PANELS={camera:{title:'chooseCamera',failed:'cameraFailed',none:'noCameras'},microphone:{title:'chooseMicrophone',failed:'deviceFailed',none:'noMicrophones'},
+ speaker:{title:'chooseSpeaker',failed:'deviceFailed',none:'noSpeakers'}};
+/** A list of this device's cameras, microphones or speakers, in the container's own dialog: one is chosen at a time, and
+ * Done or Esc closes it. `kept()` says whether this device keeps an Allow for calls here; `forget()` takes it back. */
+export function devicePanel({locale,kind,items,chosen,choose,onClose=()=>{},kept=()=>false,forget=null}){
+ const words=PANELS[kind];
+ const dialog=document.createElement('dialog');dialog.className='pc-call-'+kind;dialog.setAttribute('aria-label',callWord(words.title,locale));
  const css=(node,style)=>{Object.assign(node.style,style);return node;};
  css(dialog,{font:'13px system-ui,sans-serif',color:'CanvasText',background:'Canvas',border:'1px solid GrayText',borderRadius:'8px',padding:'10px 12px',
   width:'min(340px,92vw)',maxHeight:'80vh',overflow:'auto',boxShadow:'0 6px 24px rgba(0,0,0,.25)'});
- const head=css(document.createElement('h3'),{margin:'0 0 8px',font:'600 14px system-ui,sans-serif'});head.textContent=callWord('chooseCamera',locale);
+ const head=css(document.createElement('h3'),{margin:'0 0 8px',font:'600 14px system-ui,sans-serif'});head.textContent=callWord(words.title,locale);
  const note=css(document.createElement('p'),{margin:'0 0 6px',color:'#b3261e'});note.setAttribute('role','status');
- const list=css(document.createElement('div'),{display:'grid',gap:'2px'});list.setAttribute('role','radiogroup');list.setAttribute('aria-label',callWord('chooseCamera',locale));
+ const list=css(document.createElement('div'),{display:'grid',gap:'2px'});list.setAttribute('role','radiogroup');list.setAttribute('aria-label',callWord(words.title,locale));
  const done=document.createElement('button');done.type='button';done.textContent=callWord('cameraDone',locale);
  css(done,{font:'inherit',fontWeight:'600',padding:'3px 14px',borderRadius:'6px',cursor:'pointer'});
- const foot=css(document.createElement('div'),{display:'flex',justifyContent:'flex-end',marginTop:'8px'});foot.append(done);
+ const foot=css(document.createElement('div'),{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:'8px',marginTop:'8px'});
+ // Take back the Allow this device keeps: each call after asks again. Shown only while one is kept.
+ const back=document.createElement('button');back.type='button';back.className='pc-call-forget';back.textContent=callWord('forget',locale);
+ css(back,{font:'inherit',padding:'3px 10px',borderRadius:'6px',cursor:'pointer',marginRight:'auto'});back.hidden=!(forget&&kept());
+ const told=css(document.createElement('span'),{marginRight:'auto',color:'GrayText'});told.setAttribute('role','status');told.hidden=true;
+ back.onclick=()=>{forget();back.hidden=true;told.hidden=false;told.textContent=callWord('forgotten',locale);done.focus();};
+ foot.append(back,told,done);
  let closed=false,busy=false;
  const close=()=>{if(closed)return;closed=true;if(dialog.open)dialog.close();dialog.remove();onClose();};
  done.onclick=close;dialog.oncancel=event=>{event.preventDefault();close();};
  function refresh(){
-  if(closed)return;const all=cameras(),now=chosen();
+  if(closed)return;const all=items(),now=chosen();
   list.replaceChildren(...all.map(camera=>{
    const row=css(document.createElement('label'),{display:'flex',gap:'8px',alignItems:'center',padding:'5px 6px',borderRadius:'6px',cursor:'pointer',
     background:camera.id===now?'rgba(47,111,223,.14)':'transparent'});
-   const pick=document.createElement('input');pick.type='radio';pick.name='pc-call-camera';pick.value=camera.id;pick.checked=camera.id===now;pick.disabled=busy;
+   const pick=document.createElement('input');pick.type='radio';pick.name='pc-call-'+kind;pick.value=camera.id;pick.checked=camera.id===now;pick.disabled=busy;
    const name=css(document.createElement('span'),{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'});name.textContent=camera.name;
    pick.onchange=async()=>{if(!pick.checked)return;busy=true;note.textContent='';refresh();
-    try{await choose(camera.id);}catch{note.textContent=callWord('cameraFailed',locale);}busy=false;refresh();};
+    try{await choose(camera.id);}catch{note.textContent=callWord(words.failed,locale);}busy=false;refresh();};
    row.append(pick,name);return row;}));
-  if(!all.length)list.textContent=callWord('noCameras',locale);
+  if(!all.length)list.textContent=callWord(words.none,locale);
  }
  dialog.append(head,note,list,foot);document.body.append(dialog);refresh();dialog.showModal();
  (list.querySelector('input:checked')||done).focus();
@@ -282,8 +356,22 @@ export function pictureBoxes(values,frame){
 }
 // The room a ticket is for, as the media server reads it; the server checks the ticket itself.
 const roomOf=ticket=>{try{return String(JSON.parse(atob(ticket.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).video?.room||'');}catch{return '';}};
-/** The container's own card: the person allows or refuses before any media turns on. Answers true or false. */
-export function consentCard({view,host,media,locale,company=''}){
+// The camera and microphone a person allowed, which a container may keep for its site and account on this device
+// (`allowKeep`: {read() -> {host: kinds}, write({host: kinds})}). Only an Allow is kept, never a refusal; a screen share
+// and captions are never kept, so they ask every time. `listen` is joining the call at all.
+const KEPT=['listen','microphone','camera'];
+export function keptAllows(value){
+ const kept={};
+ if(!value||typeof value!=='object'||Array.isArray(value))return kept;
+ for(const [host,kinds] of Object.entries(value).slice(0,CALL_LIMITS.allowHosts)){
+  if(!/^[A-Za-z0-9.-]{1,253}(?::\d{1,5})?$/.test(host)||!Array.isArray(kinds))continue;
+  const allowed=KEPT.filter(kind=>kinds.includes(kind));if(allowed.length)kept[host]=allowed;
+ }
+ return kept;
+}
+/** The container's own card: the person allows or refuses before any media turns on. Answers true or false. With
+ * `keeps`, the container keeps an Allow on this device, and the card says so. */
+export function consentCard({view,host,media,locale,company='',keeps=false}){
  return new Promise(resolve=>{
   const dialog=document.createElement('dialog');dialog.className='pc-call-consent';
   const kinds=media.length?media.map(kind=>callWord(kind,locale)).join(callWord('and',locale)):callWord('listen',locale);
@@ -294,6 +382,9 @@ export function consentCard({view,host,media,locale,company=''}){
   Object.assign(dialog.style,{font:'13px system-ui,sans-serif',color:'CanvasText',background:'Canvas',border:'1px solid GrayText',borderRadius:'8px',
    padding:'12px 14px',maxWidth:'min(420px,90vw)',boxShadow:'0 6px 24px rgba(0,0,0,.25)'});
   Object.assign(text.style,{margin:'0 0 10px',lineHeight:'1.4'});
+  const kept=document.createElement('p');kept.className='pc-call-kept';kept.textContent=callWord('kept',locale);
+  Object.assign(kept.style,{margin:'-4px 0 10px',lineHeight:'1.4',fontSize:'12px',color:'GrayText'});
+  kept.hidden=!(keeps&&!company&&(!media.length||media.some(kind=>kind!=='screen')));
   const row=document.createElement('div');Object.assign(row.style,{display:'flex',justifyContent:'flex-end',gap:'8px'});
   for(const button of [no,yes])Object.assign(button.style,{font:'inherit',padding:'3px 12px',borderRadius:'6px',cursor:'pointer'});
   yes.style.fontWeight='600';row.append(no,yes);
@@ -301,7 +392,7 @@ export function consentCard({view,host,media,locale,company=''}){
   const done=value=>{if(!dialog.isConnected)return;clearTimeout(timer);dialog.close();dialog.remove();resolve(value);};
   timer=setTimeout(()=>done(false),CALL_LIMITS.consentMs);
   yes.onclick=()=>done(true);no.onclick=()=>done(false);dialog.oncancel=event=>{event.preventDefault();done(false);};
-  dialog.append(text,row);document.body.append(dialog);dialog.showModal();no.focus();
+  dialog.append(text,kept,row);document.body.append(dialog);dialog.showModal();no.focus();
  });
 }
 /** One of the release's pictures (an SVG), drawn once at 1280×720 into a JPEG, which every browser's processor reads. */
@@ -317,16 +408,34 @@ export class CallSession {
  // `synth`, `Recorder` and `Utterance`: the page's own speech and recording (replaced in tests).
  // `through`: hands one sentence of captions to the view's own agent ({reference, input}) and answers its result, or none.
  constructor({root,frame,client,consent=consentCard,locale=()=>'en',title=()=>'',onState=()=>{},speech=null,through=null,meter=loudness,
-  synth=globalThis.speechSynthesis,Recorder=globalThis.MediaRecorder,Utterance=globalThis.SpeechSynthesisUtterance,effects=null}){
-  this.root=root;this.frame=frame;this.client=client;this.consent=consent;this.locale=locale;this.title=title;this.onState=onState;
+  synth=globalThis.speechSynthesis,Recorder=globalThis.MediaRecorder,Utterance=globalThis.SpeechSynthesisUtterance,effects=null,devicesKeep=null,allowKeep=null}){
+  this.root=root;this.frame=frame;this.client=client;this.consent=consent;
+  // `allowKeep`: the container's keep of this site's account's Allow on this device (keptAllows); none, and every call asks.
+  this.allowKeep=typeof allowKeep?.read==='function'&&typeof allowKeep?.write==='function'?allowKeep:null;this.locale=locale;this.title=title;this.onState=onState;
   this.speech=speech;this.through=through;this.meter=meter;this.captions=null;this.agreed=new Set();this.synth=synth;this.Recorder=Recorder;this.Utterance=Utterance;this.listening=null;this.reading=null;
   // Background and noise: `effects` is the container's {loader(), base, keep?}; none, and the call has no effects.
   this.fx={adapter:effects?.loader&&effects?.base?effects:null,keep:effects?.keep||browserKeep(),kept:null,module:null,loading:0,can:null,off:'',
    video:null,audio:null,context:null,paused:false,slowness:new Slowness(),panel:null,preview:null,images:new Map(),noiseTurn:0,noiseOff:false,since:0};
   this.room=null;this.at='';this.status='idle';this.reason=null;this.allowed=new Set();this.deafened=false;this.volumes=new Map();this.box=null;this.boxes=null;this.pictures=null;this.picturing=Promise.resolve();this.tiles=new Map();this.sounds=new Map();this.timer=null;
   this.cameraList=[];this.cameraMenu=null;this.onDevices=null;
+  // Microphones and speakers: this device's lists, the one menu open, the speaker the voices play on, and what was taken away.
+  this.inputs=[];this.outputs=[];this.deviceMenu=null;this.speakerId='';this.speakerKept=false;this.unplugged=new Set();this.devicesKeep=devicesKeep||deviceKeep();
  }
  static get active(){return active;}
+ /** The kinds this device kept an Allow for at one media server. */
+ keptAt(host){if(!this.allowKeep)return new Set();try{return new Set(keptAllows(this.allowKeep.read())[host]||[]);}catch{return new Set();}}
+ hasKept(){if(!this.allowKeep)return false;try{return Object.keys(keptAllows(this.allowKeep.read())).length>0;}catch{return false;}}
+ /** Keep an Allow the person just gave, beside what was kept. A screen share is never kept. */
+ keepAllow(host,kinds){
+  if(!this.allowKeep||!kinds.some(kind=>KEPT.includes(kind)))return;
+  try{
+   const all=keptAllows(this.allowKeep.read()),now=new Set([...(all[host]||[]),...kinds]);
+   if(!all[host]&&Object.keys(all).length>=CALL_LIMITS.allowHosts)return;
+   this.allowKeep.write({...all,[host]:KEPT.filter(kind=>now.has(kind))});
+  }catch{}
+ }
+ /** Take back every Allow kept for this site's account: each call after asks again. What is on in this call stays on. */
+ forgetAllows(){if(this.allowKeep)try{this.allowKeep.write({});}catch{}}
  /** Join a room: ask the person, connect, then turn on what they allowed. Answers the call's state. In a call already,
   * another room is a move: the person stays where they are until the card, if one is needed, is answered. */
  async join(value,declaration){
@@ -334,19 +443,24 @@ export class CallSession {
   if(active&&active!==this)throw Error(callWord('busy',locale));
   const host=new URL(server.replace(/^ws/,'http')).host,at=roomOf(ticket),from=this.status==='joined'&&at!==this.at?this.room:null;
   if(this.room&&!from)return this.state();
-  const known=!!from&&host===this.host,asking=known?wanted.filter(kind=>!this.allowed.has(kind)):wanted;
-  if((!known||asking.length)&&!await this.consent({view:this.title(),host,media:asking,locale}))throw Error(callWord('declined',locale));
+  // Asked unless this call already had this media server, or this device kept an Allow for it, and each medium wanted was allowed.
+  const kept=this.keptAt(host),known=!!from&&host===this.host;
+  const asking=wanted.filter(kind=>!(known&&this.allowed.has(kind))&&!kept.has(kind)),asked=!known&&!kept.has('listen')||asking.length>0;
+  if(asked&&!await this.consent({view:this.title(),host,media:asking,locale,keeps:!!this.allowKeep}))throw Error(callWord('declined',locale));
+  if(asked)this.keepAllow(host,['listen',...asking]);
   // While the card was open the call may have ended, or another press may have joined: that one stands.
   if(this.room!==from){if(this.room)return this.state();throw Error(callWord('failed',locale));}
   if(from){this.status='joining';this.clear();this.agreed.clear();if(!known)this.allowed.clear();}
-  wanted.forEach(kind=>this.allowed.add(kind));this.host=host;this.at=at;
+  wanted.forEach(kind=>this.allowed.add(kind));kept.forEach(kind=>kind!=='listen'&&this.allowed.add(kind));this.host=host;this.at=at;
   active=this;this.status='joining';this.emit();
   // Noise removal's audio context is made here, within the person's click, so the page lets it run.
   if(wanted.includes('microphone'))this.audioContext();
   try{
    const client=await this.client();
    if(!client?.Room)throw Error(callWord('unavailable',locale));
-   const room=new client.Room({adaptiveStream:true,dynacast:true});this.room=room;this.events=client.RoomEvent;this.Track=client.Track;
+   // The microphone kept on this device, where it is still here; else the system's own.
+   const microphone=this.devicesKeep.read().microphone;
+   const room=new client.Room({adaptiveStream:true,dynacast:true,...(microphone?{audioCaptureDefaults:{deviceId:{ideal:microphone}}}:{})});this.room=room;this.events=client.RoomEvent;this.Track=client.Track;
    for(const name of Object.values(client.RoomEvent))room.on(name,()=>this.changed());
    room.on(client.RoomEvent.TrackSubscribed,(track,publication,participant)=>this.attach(track,participant));
    room.on(client.RoomEvent.TrackUnsubscribed,track=>this.detach(track));
@@ -369,8 +483,9 @@ export class CallSession {
   const locale=this.locale(),change=callChange(value,declaration,locale);
   if(!this.room)throw Error(callWord('none',locale));
   // A screen share asks every time, so the screen is chosen right after the person's own click in the container's page.
-  const asking=MEDIA.filter(kind=>change[kind]===true&&(kind==='screen'||!this.allowed.has(kind)));
-  if(asking.length){if(!await this.consent({view:this.title(),host:this.host,media:asking,locale}))throw Error(callWord('declined',locale));asking.forEach(kind=>kind!=='screen'&&this.allowed.add(kind));}
+  const kept=this.keptAt(this.host),asking=MEDIA.filter(kind=>change[kind]===true&&(kind==='screen'||!this.allowed.has(kind)&&!kept.has(kind)));
+  if(asking.length){if(!await this.consent({view:this.title(),host:this.host,media:asking,locale,keeps:!!this.allowKeep}))throw Error(callWord('declined',locale));asking.forEach(kind=>kind!=='screen'&&this.allowed.add(kind));this.keepAllow(this.host,asking);}
+  kept.forEach(kind=>change[kind]===true&&kind!=='listen'&&this.allowed.add(kind));
   for(const kind of MEDIA)if(Object.hasOwn(change,kind))await this.turn(kind,change[kind]);
   if(Object.hasOwn(change,'deafen')){this.deafened=change.deafen;if(this.deafened)this.hush();}
   for(const [key,level] of Object.entries(change.volumes||{}))this.volumes.set(key,level);
@@ -380,7 +495,7 @@ export class CallSession {
   const me=this.room.localParticipant;
   try{
    // Noise removal follows without holding the call: until it runs, the microphone is sent as it is.
-   if(kind==='microphone'){await me.setMicrophoneEnabled(on);if(on)this.withNoise();}
+   if(kind==='microphone'){await me.setMicrophoneEnabled(on);if(on){this.withNoise();this.findCameras();}}
    // A camera with a chosen background gets it before it is sent, as in the pictures' room (take).
    else if(kind==='camera'&&on&&this.fx.adapter&&this.kept().choice.background!=='none'&&!this.cameraTrack()){
     const track=await this.take('camera');
@@ -394,9 +509,12 @@ export class CallSession {
  async video(value,declaration){
   const locale=this.locale(),{change,server,ticket}=videoRequest(value,declaration,locale);
   if(!this.room||this.status!=='joined')throw Error(callWord('none',locale));
-  const wanted=['camera','screen'].filter(kind=>change[kind]&&!this.sent(kind)),asking=wanted.filter(kind=>kind==='screen'||!this.allowed.has(kind));
-  if(asking.length&&!await this.consent({view:this.title(),host:new URL(server.replace(/^ws/,'http')).host,media:asking,locale}))throw Error(callWord('declined',locale));
-  if(asking.includes('camera'))this.allowed.add('camera');
+  // Turning a picture off names no media server: there is nothing to ask or keep then.
+  const pictures=server?new URL(server.replace(/^ws/,'http')).host:'',kept=this.keptAt(pictures);
+  const wanted=['camera','screen'].filter(kind=>change[kind]&&!this.sent(kind)),asking=wanted.filter(kind=>kind==='screen'||!this.allowed.has(kind)&&!kept.has(kind));
+  if(asking.length&&!await this.consent({view:this.title(),host:pictures,media:asking,locale,keeps:!!this.allowKeep}))throw Error(callWord('declined',locale));
+  if(asking.includes('camera')&&pictures)this.keepAllow(pictures,['camera']);
+  if(asking.includes('camera')||wanted.includes('camera')&&kept.has('camera'))this.allowed.add('camera');
   const taken=[],room=this.room;
   try{
    // Taken right after the person's own click, before anything else is waited for: a browser asks for that.
@@ -584,8 +702,11 @@ export class CallSession {
  }
  /** This device's cameras now. Their names come once the person has allowed a camera. */
  async findCameras(){
-  try{this.cameraList=cameraList(await globalThis.navigator?.mediaDevices?.enumerateDevices?.(),this.locale());}catch{this.cameraList=[];}
-  this.cameraMenu?.refresh();this.emit();return this.cameraList;
+  let devices=[];try{devices=await globalThis.navigator?.mediaDevices?.enumerateDevices?.();}catch{}
+  const locale=this.locale();this.cameraList=cameraList(devices,locale);
+  this.inputs=deviceList(devices,'audioinput',locale);this.outputs=canChooseSpeaker()?deviceList(devices,'audiooutput',locale):[];
+  await this.followDevices();
+  this.cameraMenu?.refresh();this.deviceMenu?.refresh();this.emit();return this.cameraList;
  }
  // A camera plugged in or taken away (an iPhone coming near the Mac or leaving) changes the list at once.
  watchCameras(){
@@ -594,7 +715,8 @@ export class CallSession {
  }
  unwatchCameras(){
   if(this.onDevices)globalThis.navigator?.mediaDevices?.removeEventListener?.('devicechange',this.onDevices);
-  this.onDevices=null;this.cameraMenu?.close();this.cameraMenu=null;
+  this.onDevices=null;this.cameraMenu?.close();this.cameraMenu=null;this.deviceMenu?.close();this.deviceMenu=null;
+  this.speakerId='';this.speakerKept=false;this.unplugged.clear();
  }
  // The camera on now: the one its track was taken from, else the one chosen, else the device's first.
  cameraNow(){
@@ -607,7 +729,9 @@ export class CallSession {
   if(!this.room||this.status!=='joined')throw Error(callWord('none',locale));
   if(!pressed)throw Error('Open the list of cameras from your own press in the view.');
   if(!this.cameraMenu){
-   this.cameraMenu=cameraPanel({locale,cameras:()=>this.cameraList,chosen:()=>this.cameraNow(),choose:id=>this.useCamera(id),onClose:()=>{this.cameraMenu=null;this.emit();}});
+   this.deviceMenu?.close();
+   this.cameraMenu=cameraPanel({locale,cameras:()=>this.cameraList,chosen:()=>this.cameraNow(),choose:id=>this.useCamera(id),onClose:()=>{this.cameraMenu=null;this.emit();},
+    kept:()=>this.hasKept(),forget:()=>this.forgetAllows()});
    this.findCameras();
   }
   return {open:true,cameras:this.cameraList.length};
@@ -622,6 +746,70 @@ export class CallSession {
    if(moved===false)throw Error(callWord('cameraFailed',this.locale()));}
   catch(error){chosenCamera=before;throw error;}
   this.changed();
+ }
+ // --- microphones and speakers --------------------------------------------------------------------------------------
+ micTrack(){return this.room?.localParticipant?.getTrackPublication?.(this.Track?.Source?.Microphone)?.track||null;}
+ /** The microphone on now: the one its track was taken from, else the one the call would take, else the system's. */
+ microphoneNow(){
+  const listed=id=>id&&this.inputs.some(device=>device.id===id)?id:'';
+  return listed(this.micTrack()?.mediaStreamTrack?.getSettings?.().deviceId)||listed(this.room?.getActiveDevice?.('audioinput'))
+   ||listed(this.devicesKeep.read().microphone)||systemDevice(this.inputs);
+ }
+ speakerNow(){return this.speakerId&&this.outputs.some(device=>device.id===this.speakerId)?this.speakerId:systemDevice(this.outputs);}
+ /** Follow what this device has now: the speaker kept on it, once the browser names its devices; and a microphone or
+  * speaker taken away during the call gives way to the system's default, which the state says (`unplugged`). */
+ async followDevices(){
+  if(!this.room||this.status==='left'||this.status==='failed')return;
+  const kept=this.devicesKeep.read();
+  if(!this.speakerKept&&this.outputs.length){this.speakerKept=true;
+   if(kept.speaker&&kept.speaker!==systemDevice(this.outputs)&&this.outputs.some(device=>device.id===kept.speaker))await this.moveSpeaker(kept.speaker).catch(()=>{});}
+  const on=this.micTrack()?.mediaStreamTrack?.getSettings?.().deviceId||'';
+  if(on&&this.inputs.length&&!STANDS_FOR.has(on)&&!this.inputs.some(device=>device.id===on)){
+   this.unplugged.add('microphone');await this.moveMicrophone(systemDevice(this.inputs)).catch(()=>{});}
+  if(this.speakerId&&this.outputs.length&&!this.outputs.some(device=>device.id===this.speakerId)){
+   this.unplugged.add('speaker');await this.moveSpeaker(systemDevice(this.outputs)).catch(()=>{this.speakerId='';});}
+ }
+ /** The microphone the call sends, switched in place: its noise removal goes with it. Answers false when it didn't move. */
+ async moveMicrophone(id){
+  const room=this.room,track=this.micTrack();
+  if(room?.switchActiveDevice)return room.switchActiveDevice('audioinput',id);
+  return track?.setDeviceId?track.setDeviceId(id):true;
+ }
+ /** Every voice of the call on one speaker: the media client's, and each voice this page plays. */
+ async moveSpeaker(id){
+  if(this.room?.switchActiveDevice)await this.room.switchActiveDevice('audiooutput',id);
+  await Promise.all([...this.sounds.values()].map(sound=>typeof sound.setSinkId==='function'?sound.setSinkId(id):null));
+  this.speakerId=id;
+ }
+ /** Open the container's own list of microphones or speakers, after the person's own press in the view, in the call. */
+ async devices(value,pressed){
+  const locale=this.locale(),{kind}=devicesRequest(value);
+  if(!this.room||this.status!=='joined')throw Error(callWord('none',locale));
+  if(!pressed)throw Error('Open the list of devices from your own press in the view.');
+  if(kind==='speaker'&&!canChooseSpeaker())throw Error(callWord('noSpeakers',locale));
+  if(this.deviceMenu?.kind!==kind){
+   this.cameraMenu?.close();this.deviceMenu?.close();
+   const microphone=kind==='microphone';
+   const menu=devicePanel({locale,kind,items:()=>microphone?this.inputs:this.outputs,chosen:()=>microphone?this.microphoneNow():this.speakerNow(),
+    choose:id=>microphone?this.useMicrophone(id):this.useSpeaker(id),onClose:()=>{if(this.deviceMenu===menu){this.deviceMenu=null;this.emit();}},
+    ...(microphone?{kept:()=>this.hasKept(),forget:()=>this.forgetAllows()}:{})});
+   menu.kind=kind;this.deviceMenu=menu;this.findCameras();
+  }
+  return {open:true,kind,count:deviceCount(kind==='microphone'?this.inputs:this.outputs)};
+ }
+ /** The person's microphone: taken at once by the call, and kept on this device for the calls after. */
+ async useMicrophone(id){
+  if(!this.inputs.some(device=>device.id===id))throw Error(callWord('deviceFailed',this.locale()));
+  if(await this.moveMicrophone(id)===false)throw Error(callWord('deviceFailed',this.locale()));
+  this.devicesKeep.write({microphone:id});this.unplugged.delete('microphone');this.changed();
+ }
+ /** The person's speaker: every voice of the call moves to it at once, and it is kept on this device for the calls after.
+  * One that won't play keeps the one before. */
+ async useSpeaker(id){
+  if(!canChooseSpeaker()||!this.outputs.some(device=>device.id===id))throw Error(callWord('deviceFailed',this.locale()));
+  const before=this.speakerNow();
+  try{await this.moveSpeaker(id);}catch{await this.moveSpeaker(before).catch(()=>{});throw Error(callWord('deviceFailed',this.locale()));}
+  this.devicesKeep.write({speaker:id});this.unplugged.delete('speaker');this.changed();
  }
  // --- background and noise (effects.mjs; call-effects.mjs does the work) -------------------------------------------
  /** What is kept on this device: the choice and the person's own picture, read once. */
@@ -795,6 +983,7 @@ export class CallSession {
  attach(track,participant){
   if(track.kind!=='audio')return this.changed();
   const sound=track.attach();sound.hidden=true;sound.dataset.key=participant.identity;this.sounds.set(track.sid||track,sound);this.root.append(sound);this.levels();
+  if(this.speakerId&&typeof sound.setSinkId==='function')sound.setSinkId(this.speakerId).catch(()=>{});
  }
  detach(track){const sound=this.sounds.get(track.sid||track);if(sound){track.detach(sound);sound.remove();this.sounds.delete(track.sid||track);}this.changed();}
  levels(){
@@ -825,6 +1014,9 @@ export class CallSession {
    listens:typeof this.speech?.transcribe==='function',moves:true,effects:this.effectsState(),
    // `cameras`: how many cameras this device has, so the view offers a choice when there is more than one (`camera`).
    cameras:this.cameraList.length,
+   // `microphones`, `speakers`: how many of each this device has to choose between (`devices`); speakers only where this
+   // browser can choose one. `unplugged`: a chosen one taken away during the call, now the system's default.
+   microphones:deviceCount(this.inputs),speakers:deviceCount(this.outputs),unplugged:[...this.unplugged],
    // `device`, `service`: where this container can turn speech into captions; the last lines heard, each with its number.
    captions:this.captionState()};
  }

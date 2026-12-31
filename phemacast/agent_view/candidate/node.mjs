@@ -86,7 +86,10 @@ export class AgentViewNode {
   // Rows the container keeps current for this view's references reach it as agent events (`phemacast:event`). Only a
   // release that declares live rows (`phemacast:live-rows`, spec.live) listens: each stream holds one of the six
   // connections a browser keeps per host for as long as the view is open, and the other views' calls wait behind them.
-  if(spec.live===true)channel?.listen?.(event=>{if(this.view.compositionChannel===channel)this.view.pushEvent(event);});
+  // Entries a release subscribes to (`phemacast:subscribe`, spec.subscribe, release 0.3.5) come the same way, each as an
+  // event of kind `subscribed`, and only to a release that declares them.
+  const live=spec.live===true,subscribe=spec.subscribe===true;
+  if(live||subscribe)channel?.listen?.(event=>{if(this.view.compositionChannel===channel)this.view.pushEvent(event);},{live,subscribe});
   // The page's values as they change reach it as `phemacast:parameters` (release 0.3.1, H3): a view that subscribes
   // follows its page at once instead of on its next look; one that doesn't keeps reading as before.
   channel?.watchValues?.(value=>{if(this.view.compositionChannel===channel)this.view.pushParameters(value);});

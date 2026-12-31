@@ -243,6 +243,8 @@ _OPERATIONS = {
     # agents on other computers"). Only programs on this computer ask, never a paired device or Plaza; nothing of it is
     # kept here. A call goes only for a sender that declares the operation it calls (`meta.remote_calls` in the
     # descriptor it serves this computer; P4 security review, finding 11); the listing stays open to every program here.
+    # The listing also says how each paired computer is reached now (`computers`: 'network', 'pipeline' or 'offline' with
+    # when it last answered; Files' place menu, release 0.3.5).
     'mas_remote_components': record({'sender': COMPONENT, 'components': {'type': 'array', 'maxItems': 16, 'items': COMPONENT}},
                                     ['sender']),
     'mas_remote_call': record({'sender': COMPONENT, 'computer': MANAGER, 'component': COMPONENT,

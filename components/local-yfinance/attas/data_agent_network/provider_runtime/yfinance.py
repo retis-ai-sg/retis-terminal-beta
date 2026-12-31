@@ -47,6 +47,18 @@ def symbols(value):
     return sorted(set(v.upper() for v in values))
 
 
+# Yahoo's live messages name no currency for a US listing, only its exchange (seen 2026-12-30: NVDA and AAPL, NMS). Each of
+# these, as Yahoo names them, quotes in US dollars only: Nasdaq's three tiers, NYSE, NYSE American, NYSE Arca, Cboe BZX and
+# the OTC tiers. A message that names a currency keeps it, and any other exchange's stays unknown.
+US_DOLLAR_EXCHANGES = frozenset(('NMS', 'NGM', 'NCM', 'NYQ', 'ASE', 'PCX', 'BTS', 'PNK', 'OQB', 'OQX', 'OEM', 'OGM'))
+
+
+def with_currency(message):
+    if message.get('currency') or message.get('exchange') not in US_DOLLAR_EXCHANGES:
+        return message
+    return {**message, 'currency': 'USD'}
+
+
 async def yahoo_events(tickers, sequence=None, factory=None, *, models):
     if factory is None:
         import certifi
@@ -80,7 +92,7 @@ async def yahoo_events(tickers, sequence=None, factory=None, *, models):
             message = socket._decode_message(envelope.get('message', ''))
             if not isinstance(message, dict) or message.get('id') not in rows:
                 continue
-            row = live.row(message['id'], message)
+            row = live.row(message['id'], with_currency(message))
             if row is None:
                 continue
             row = {**row, 'marketHours': message.get('market_hours')}

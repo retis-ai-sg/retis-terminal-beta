@@ -1060,6 +1060,9 @@ function mount(root,bridge){
   };
   const details=row.health&&row.health.details||{},found=details.groups||{},entries=details.items||{},suggested=details.suggestions||{};
   const form=el('div','mm-settings'),controls=[],browser=el('div','mm-browser');browser.hidden=true;
+  // The fields of the form each listed entry shows among its own (`in_entry`), by the records' id: made once, so what is
+  // typed in one stays while another entry is chosen, and saved with the form.
+  const inEntry={};
   const fieldName=field=>field.name+(field.required?' *':'');
   const said=(detail,name)=>{
    if(!detail)return '';
@@ -1105,7 +1108,11 @@ function mount(root,bridge){
    * used now (`unavailable`: its tool isn't installed) can't be switched on. */
   function layout(fields,into,state){
   const groups=new Map(),single=[];
+  // A field that names its list's entry (a cloud vendor's key) is drawn in that entry's fields, never on its own: made
+  // first, so the entry the list chooses at once already has it.
+  for(const field of fields)if(field.in_entry)(inEntry[field.in_entry.records]||(inEntry[field.in_entry.records]=[])).push({field,label:labelled(field,state)});
   for(const field of fields){
+   if(field.in_entry)continue;
    if(field.group){if(!groups.has(field.group.id))groups.set(field.group.id,{group:field.group,fields:[]});groups.get(field.group.id).fields.push(field);}
    else single.push(field);
   }
@@ -1125,7 +1132,17 @@ function mount(root,bridge){
    }
    into.append(table);
   }
-  for(const field of single){
+  for(const field of single)into.append(labelled(field,state));
+  // One whose entry isn't listed now (the component isn't running) stays on the tab, so it can still be set.
+  for(const {field,label} of Object.values(inEntry).flat()){
+   const listed=(details.records||{})[field.in_entry.records];
+   if(fields.includes(field)&&!(Array.isArray(listed)&&listed.some(row=>Object.entries(field.in_entry.when)
+     .every(([id,value])=>String(row&&row.values&&row.values[id]||'')===value))))into.append(label);
+  }
+  }
+  /** One field of the form under its name, with its description, what the component found for it and the values it
+   * suggests. */
+  function labelled(field,state){
    // A folder's field holds buttons: a label around it would press the first one wherever it is clicked.
    // A folder's field and a list of entries hold buttons: a label around them would press the first one.
    const label=el(field.type==='folder'||field.type==='records'?'div':'label',field.type==='boolean'?'mm-field mm-check':field.type==='records'?'mm-records-field':'mm-field'),
@@ -1150,8 +1167,7 @@ function mount(root,bridge){
     if(list.children.length)label.append(list);
    }
    if(state&&state.state==='unavailable'&&field.type==='boolean'&&!control.checked){control.disabled=true;label.classList.add('mm-off');}
-   into.append(label);
-  }
+   return label;
   }
   // Tabs, when the fields name sections (General, a tab for each tool, Projects), each with what the component says of
   // it while it runs (its health details' `sections`).
@@ -1478,6 +1494,9 @@ function mount(root,bridge){
     if(sub.description)holder.append(el('small',null,sub.description));
     partBox.append(holder);
    }
+   // The form's own fields that belong to this entry (its key), under its fields.
+   for(const {field,label} of inEntry[item.field.id]||[])
+    if(Object.entries(field.in_entry.when).every(([id,value])=>String(entry.values[id]??'')===value))box.append(label);
    if(entry.fixed){pane.replaceChildren(box);return;}  // a listed entry is neither added nor removed here
    const remove=button('Remove',()=>{
     item.entries=item.entries.filter(other=>other!==entry);item.ld.update(item.entries);

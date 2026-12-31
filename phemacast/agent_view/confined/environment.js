@@ -77,7 +77,10 @@
    actionReply(id,{ok:true,value:saved?{saved:true}:{saved:false,reason:String(value.reason||'')}});},
    error=>actionReply(id,{ok:true,value:{saved:false,reason:String(error&&error.message||error||'')}}));
  };
+ const takenKeys=Object.freeze(JSON.parse(typeof __keys==='function'?__keys():'[]'));
  globalThis.phemacastAgentView=Object.freeze({get context(){return context;},requestKey:()=>__random(),
+  // The keys this view takes from the browser (its release's phemacast:keys): an empty list where the frame takes none.
+  keys:takenKeys,
   onEvent:fn=>{if(typeof fn!=='function')throw Error('Give onEvent a function');agentHandlers.add(fn);return ()=>{agentHandlers.delete(fn);};},
   onParameters:fn=>{if(typeof fn!=='function')throw Error('Give onParameters a function');parameterHandlers.add(fn);return ()=>{parameterHandlers.delete(fn);};},invoke:value=>__operation('invoke',JSON.stringify(value)),pickImage:options=>__operation('pick-image',JSON.stringify(options&&typeof options==='object'?{maxEdge:options.maxEdge}:{})),readImage:(file,options)=>__operation('read-image',JSON.stringify({file:String(file??''),maxEdge:options&&typeof options==='object'?options.maxEdge:undefined})),pickTextFile:()=>__operation('pick-text-file','{}'),pickDocument:()=>__operation('pick-document','{}'),pickGraphFile:()=>__operation('pick-document','{"kind":"graph"}'),readDocument:(file,part)=>__operation('read-document',JSON.stringify({file:String(file??''),part})),dropDocument:file=>__operation('drop-document',JSON.stringify({file:String(file??'')})),newFile:(name,type,size)=>__operation('new-file',JSON.stringify({name:String(name??''),type:String(type??''),size:Number(size)})),writeFile:(file,part,content)=>__operation('write-file',JSON.stringify({file:String(file??''),part:Number(part),content_base64:String(content??'')})),saveFile:(file,options)=>__operation('save-file',JSON.stringify({file:String(file??''),...(options?.open===true?{open:true}:{})})),playSound:value=>__operation('play-sound',JSON.stringify(value?.stop===true?{stop:true}:value&&typeof value==='object'&&!value.ready?{data:String(value.data??'')}:{ready:true})),copyText:text=>__operation('copy-text',JSON.stringify({text:String(text??'')})),setMode:value=>__operation('set-mode',JSON.stringify(value)),status:value=>__operation('status',JSON.stringify(value)),setPresentation:value=>__operation('presentation',JSON.stringify(value)),
   parameters:()=>__operation('parameters','{}'),setParameters:value=>__operation('set-parameters',JSON.stringify(value)),
@@ -104,6 +107,9 @@
    effects:value=>__operation('call-effects',JSON.stringify({open:value?.open===true})),
    // Cameras: the container's own list of this device's cameras, from the person's own press; the state says how many (cameras).
    camera:value=>__operation('call-camera',JSON.stringify({open:value?.open===true})),
+   // Microphones and speakers: the container's own list of one kind, from the person's own press; the state says how many
+   // of each there are (microphones, speakers) and which one was taken away (unplugged).
+   devices:value=>__operation('call-devices',JSON.stringify({open:value?.open===true,kind:value?.kind==='speaker'?'speaker':'microphone'})),
    // The call's pictures, in a room of their own beside the voices: show this person's camera or screen, or watch the others'.
    video:value=>__operation('call-video',JSON.stringify(value&&typeof value==='object'?{server:value.server,ticket:value.ticket,camera:value.camera,screen:value.screen,watch:value.watch}:{})),
    // One element: every picture in it, as a grid. A list of {element, key, what}: each picture over its own element, where

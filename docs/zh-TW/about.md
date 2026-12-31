@@ -7,7 +7,7 @@
 ## 產品
 
 - [Retis Terminal](products/terminal.md)：您工作的應用程式，其他產品都在這裡開啟。
-- [交易流程](products/trading.md)：由代理組成的交易團隊，從策略到委託。
+- [交易流程](products/trading.md)：由代理組成的交易團隊，從策略到委託。可以先模擬交易：[在 tw-001 模擬交易](paper-trading.md)。
 - [策略](products/strategies.md)：建立策略、回測，並進行模擬交易。
 - [Retis MAS 管理員](products/mas-manager.md)：在您自己的電腦上執行 Retis 的程式。
 

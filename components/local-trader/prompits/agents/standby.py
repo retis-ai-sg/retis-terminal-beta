@@ -1,0 +1,78 @@
+"""
+Standby module for `prompits.agents.standby`.
+
+Prompits provides the core HTTP-native agent runtime, Plaza coordination layer, and
+pool/practice infrastructure for FinMAS. Within Prompits, these modules provide reusable
+agent hosts and user-facing agent variants.
+
+Core types exposed here include `StandbyAgent`, which carry the main behavior or state
+managed by this module.
+"""
+
+import logging
+import time
+from typing import Dict, Any, List
+from prompits.agents.base import BaseAgent
+from prompits.core.message import Message
+
+logger = logging.getLogger(__name__)
+
+class StandbyAgent(BaseAgent):
+    """
+    Generic worker-style agent.
+
+    This concrete agent consumes incoming `Message` envelopes and dispatches
+    them to practices by `msg_type`.
+    """
+
+    def __init__(self, name: str, host: str = "127.0.0.1", port: int = 8000, plaza_url: str = None, agent_card: Dict[str, Any] = None, pool: Any = None):
+        """Initialize the standby agent."""
+        super().__init__(name, host, port, plaza_url, agent_card, pool=pool)
+        with self._runtime_lock:
+            if self._runtime_status_message == f"Idle; {self.name} is ready.":
+                self._runtime_status_message = f"Idle; {self.name} is standing by."
+        self.logger.info(f"Standing by for tasks at {self.host}:{self.port}...")
+
+    @property
+    def status(self) -> str:
+        """Return the generic live status for standby-style agents."""
+        return self._current_runtime_status(default=f"Idle; {self.name} is standing by.")
+
+    @property
+    def working_list(self) -> List[Dict[str, Any]]:
+        """Return generic live work tracked by the base runtime."""
+        return self._runtime_working_items()
+
+    @property
+    def work_history(self) -> List[Dict[str, Any]]:
+        """Return the generic work log tracked by the base runtime."""
+        return self._runtime_work_history_items()
+
+    def receive(self, message: Message):
+        """Handle incoming messages."""
+        self.logger.info(f"Message Received via A2A Protocol:")
+        self.logger.info(f"    - Type: {message.msg_type}")
+        self.logger.info(f"    - From: {message.sender}")
+        self.logger.info(f"    - Content: {message.content}")
+
+        # Generic Practice Routing
+        for practice in self.practices:
+            if practice.id == message.msg_type:
+                self.logger.info(f"Routing message to practice: {practice.name}")
+                # For our simple framework, we'll try to execute the practice with content
+                # Practices might need to be updated to handle this, but for now we'll 
+                # check if there's a specific 'receive' handler or just use execute
+                if hasattr(practice, "handle_message"):
+                    return practice.handle_message(message)
+                else:
+                    # Fallback to execute if it's a dict
+                    if isinstance(message.content, dict):
+                        return practice.execute(**message.content)
+                    return practice.execute(content=message.content)
+        
+        return None
+
+    def run(self):
+        # BaseAgent uses uvicorn now
+        """Run the value."""
+        pass

@@ -171,8 +171,10 @@ export function joinGroup(b,group){
 export const nextGroup=group=>{const i=GROUPS.indexOf(group);return i<0?GROUPS[0]:i===GROUPS.length-1?null:GROUPS[i+1];};
 
 // ---- The list of open Phemas, across this account's windows in this browser. ---------------------------------
+// At most 64: the shown workspace's pages first, so a page just opened there is always listed.
 function panelsHere(){
- return host.allBrowsers().slice(0,64).map(b=>{
+ const shown=new Set(host.shownBrowsers?.()||[]),all=host.allBrowsers();
+ return [...all.filter(b=>shown.has(b)),...all.filter(b=>!shown.has(b))].slice(0,64).map(b=>{
   const ports=portsOf(b),values={};
   for(const [name,value] of Object.entries(b.parameterValues||{}))if(shareOf(b,name)!=='none')values[name]=value;
   return {panel:windowId+'|'+b.id,title:String(b.customLayout?.name||b.ticker||'Browser').slice(0,120),phema:b.customLayout?.id||null,

@@ -16,23 +16,30 @@ doesn't say, gets 4,096 tokens, the window Ollama and LM Studio load a model wit
 `abilities` says whether a model reads pictures and calls tools (Local Chat phase 4), as Ollama (`/api/show`) and LM
 Studio (`/api/v1/models`) say; the other servers don't, so Local Chat tries and `learn` keeps what a refusal showed.
 
+`CloudVendors` are the cloud model vendors whose key the owner typed in Local LLM's settings (release 0.3.5, Alvin,
+2026-12-29, the exception in AGENTS.md): Anthropic, OpenAI, xAI, Amazon Bedrock and OpenRouter, each asked for the models
+it lists for that key. A key is held in memory only and goes only to its vendor's own host, over HTTPS, with no redirects
+or proxies; what a vendor says back is shown without the key. A question to one of their models goes to that company.
+
 `LocalLLMPulser` is an `LLMProvidersPulser` (llm_providers.py) whose local providers are the servers that answer now,
-one provider per server. A call goes to the server that lists the requested model; with no model named, to the
-preferred model or the first one found. Vendor providers in its configuration are published for the viewer's own key only and never called here.
+one provider per server, and whose cloud providers are the vendors found on the owner's keys. A call goes to the server
+or vendor that lists the requested model; with no model named, to the preferred model or the first one found, on this
+computer first. Vendor providers in its configuration are published for the viewer's own key only and never called here.
 """
 from __future__ import annotations
 
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 import httpx
 from fastapi import HTTPException
 
-from phemacast.pulsers.llm_providers import LOOPBACK, LLMProvidersPulser
-from phemacast.pulsers.local_servers import KNOWN_SERVERS, default_url
+from phemacast.pulsers.llm_providers import LOOPBACK, LLMProvidersPulser, hide_key
+from phemacast.pulsers.local_servers import CLOUD_VENDORS, DEFAULT_REGION, KNOWN_SERVERS, REGION, default_url
 
 # What a model list's `owned_by` says about the product that serves it.
 OWNED_BY = {'vllm': ('vllm', 'vLLM'), 'llamacpp': ('llamacpp', 'llama.cpp'), 'sglang': ('sglang', 'SGLang'),
@@ -85,6 +92,8 @@ def _name(server: Mapping[str, Any], language: str) -> str:
     """A server's name; one the user added without a name is called after its address."""
     if language == 'zh-Hant' and server.get('unnamed'):
         return f"{server['unnamed']} 的模型伺服器"
+    if server.get('cloud'):
+        return CLOUD_MARK.get(language, CLOUD_MARK['en']).format(server['name'])
     return server['name']
 
 
@@ -132,14 +141,228 @@ def _tokens(value: Any) -> Optional[int]:
     return value if isinstance(value, int) and not isinstance(value, bool) and 256 <= value <= 100_000_000 else None
 
 
+# A row of the settings form's Model servers list (release 0.3.5): what Local LLM found at its address, in each language.
+ROW_STATES = {
+    'ready': ({'en': 'Found · {0} model', 'zh-Hant': '已找到 · {0} 個模型'}, {'en': 'Found · {0} models', 'zh-Hant': '已找到 · {0} 個模型'}),
+    'empty': {'en': 'Found · no model ready', 'zh-Hant': '已找到 · 尚無可用的模型'},
+    'key': {'en': 'Found · asks for a key', 'zh-Hant': '已找到 · 需要金鑰'},
+    'off': {'en': 'Off · not asked', 'zh-Hant': '已關閉 · 不詢問'},
+    'missing': {'en': 'Not found now', 'zh-Hant': '目前找不到'},
+}
+NOT_FOUND = {'en': '{0} · not found', 'zh-Hant': '{0} · 找不到'}
+
+
+def _row_state(server: Optional[Mapping[str, Any]], on: bool) -> Dict[str, str]:
+    """A Model servers row's state: off (never asked), found with its models, or not found now (a choice kept)."""
+    if not on:
+        return dict(ROW_STATES['off'])
+    if server is None:
+        return dict(ROW_STATES['missing'])
+    if server['state'] == 'ready':
+        count = len(server['models'])
+        return {language: text.format(count) for language, text in ROW_STATES['ready'][count != 1].items()}
+    return dict(ROW_STATES.get(server['state']) or ROW_STATES['empty'])
+
+
+def _menu(servers: Iterable[Mapping[str, Any]], kind: str, saved: Any) -> List[Dict[str, Any]]:
+    """A settings menu of the models (`models` or `embeddings`) the servers found have, each once, under its server's
+    name. The `saved` value comes first: under the server that has it (with or without Ollama's `:latest`, and an
+    embedding model whose name doesn't say so among its chat models), or, when no server has it now, as not found: kept
+    chosen, but not offered again once another is chosen."""
+    servers = list(servers)
+    options, seen = [], set()
+    for server in servers:
+        for model in server.get(kind) or []:
+            if model not in seen:
+                seen.add(model)
+                options.append({'value': model, 'name': model, 'group': server['name']})
+    saved = saved.strip() if isinstance(saved, str) else ''
+    if not saved:
+        return options
+    names = {saved, saved + ':latest', saved.removesuffix(':latest')}
+    options = [option for option in options if option['value'] not in names]
+    holder = next((server for server in servers
+                   if names & {*(server.get('models') or ()), *(server.get('embeddings') or ())}), None)
+    if holder is not None:
+        return [{'value': saved, 'name': saved, 'group': holder['name']}, *options]
+    return [{'value': saved, 'names': {language: text.format(saved) for language, text in NOT_FOUND.items()},
+             'disabled': True}, *options]
+
+
+# The cloud vendors (release 0.3.5): a vendor's list is asked again after CLOUD_CACHE_SECONDS, or at a Refresh once it is
+# CLOUD_REFRESH_SECONDS old, each for at most CLOUD_SECONDS.
+CLOUD_CACHE_SECONDS = 300.0
+CLOUD_REFRESH_SECONDS = 30.0
+CLOUD_SECONDS = 8.0
+CLOUD_MAX_MODELS = 500
+ANTHROPIC_VERSION = '2023-06-01'
+# What a vendor lists that can't answer a chat: pictures, sound, video, embeddings, moderation and old completions.
+NOT_CHAT = re.compile(r'embed|image|imagine|video|sora|dall-e|tts|whisper|transcribe|audio|realtime|moderation|'
+                      r'(^|[/.])(davinci|babbage)', re.IGNORECASE)
+CLOUD_STATES = {
+    'ready': ({'en': 'Found · {0} model', 'zh-Hant': '已找到 · {0} 個模型'}, {'en': 'Found · {0} models', 'zh-Hant': '已找到 · {0} 個模型'}),
+    'empty': {'en': 'Found · no model listed', 'zh-Hant': '已找到 · 沒有列出模型'},
+    'refused': {'en': 'Key refused', 'zh-Hant': '金鑰遭拒'},
+    'unreached': {'en': 'Not reached', 'zh-Hant': '無法連線'},
+    'off': {'en': 'Off · not asked', 'zh-Hant': '已關閉 · 不詢問'},
+    'nokey': {'en': 'No key', 'zh-Hant': '沒有金鑰'},
+}
+CLOUD_MARK = {'en': '{0} (cloud)', 'zh-Hant': '{0}（雲端）'}
+class CloudVendors:
+    """The cloud vendors whose key the owner typed in Local LLM's settings, and the models each lists for that key.
+
+    `keys`: {vendor id: key}, held here only; `region`: Amazon Bedrock's; `off`: the vendors the owner switched off,
+    never asked. A vendor is listed (`servers`) once its key is set: ready with its models, refused, or not reached."""
+
+    def __init__(self, keys: Optional[Mapping[str, Any]] = None, *, region: str = '', off: Iterable[str] = (),
+                 client: Optional[httpx.Client] = None, cache_seconds: float = CLOUD_CACHE_SECONDS,
+                 refresh_seconds: float = CLOUD_REFRESH_SECONDS):
+        keys = keys or {}
+        region = region.strip() if isinstance(region, str) and re.fullmatch(REGION, region.strip()) else DEFAULT_REGION
+        self.vendors = [{**vendor, 'url': vendor['base'].format(region=region)} for vendor in CLOUD_VENDORS
+                        if isinstance(keys.get(vendor['id']), str) and keys[vendor['id']].strip()]
+        self._keys = {vendor['id']: keys[vendor['id']].strip() for vendor in self.vendors}
+        self.off = {str(item) for item in off}
+        # No redirects, no proxies from the environment: a key goes only to its vendor's own host.
+        self.client = client or httpx.Client(follow_redirects=False, trust_env=False)  # tls: third-party (cloud model vendors)
+        self.cache_seconds, self.refresh_seconds = cache_seconds, refresh_seconds
+        self._lock = threading.Lock()
+        self._found: Optional[List[Dict[str, Any]]] = None
+        self._at = 0.0
+        self._renewing = False
+
+    def __repr__(self) -> str:  # never the keys
+        return f'CloudVendors({[vendor["id"] for vendor in self.vendors]})'
+
+    def vendor_at(self, url: str) -> Optional[Dict[str, Any]]:
+        return next((vendor for vendor in self.vendors if vendor['url'] == url), None)
+
+    def key(self, vendor_id: str) -> str:
+        return self._keys.get(vendor_id, '')
+
+    def headers(self, url: str) -> Dict[str, str]:
+        """The key for a call to the vendor at `url` (its own base address), and no key for any other address."""
+        vendor = self.vendor_at(url)
+        return {'Authorization': 'Bearer ' + self._keys[vendor['id']]} if vendor else {}
+
+    def hide(self, url: str, text: Any) -> str:
+        vendor = self.vendor_at(url)
+        return hide_key(text, self._keys[vendor['id']] if vendor else '')
+
+    def ask(self, vendor: Mapping[str, Any]) -> Dict[str, Any]:
+        """What one vendor lists for its key: its chat models, or that it refused the key or wasn't reached."""
+        server = {'id': vendor['id'], 'slot': '', 'name': vendor['name'], 'url': vendor['url'], 'added': False,
+                  'cloud': True, 'models': [], 'embeddings': [], 'windows': {}, 'state': 'unreached', 'note': ''}
+        key = self._keys[vendor['id']]
+        if vendor['id'] == 'anthropic':
+            headers, address = {'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION}, vendor['url'] + '/models?limit=1000'
+        else:
+            headers, address = {'Authorization': 'Bearer ' + key}, vendor['url'] + '/models'
+        try:
+            if vendor['id'] == 'openrouter':  # its model list is public: the key is checked on its own
+                checked = self.client.get(vendor['url'] + '/key', headers=headers, timeout=CLOUD_SECONDS)
+                if checked.status_code in (401, 403):
+                    return {**server, 'state': 'refused'}
+            reply = self.client.get(address, headers=headers, timeout=CLOUD_SECONDS)
+        except httpx.HTTPError:
+            return server
+        if reply.status_code in (401, 403):
+            return {**server, 'state': 'refused'}
+        try:
+            body = reply.json()
+        except ValueError:
+            body = None
+        rows = body.get('data') if isinstance(body, dict) and reply.status_code == 200 else None
+        if not isinstance(rows, list):
+            return {**server, 'note': f'answered {reply.status_code}'}
+        rows = [row for row in rows if isinstance(row, dict)]
+        if vendor['id'] == 'openai':  # its list isn't in order: the newest first
+            rows.sort(key=lambda row: row.get('created') if isinstance(row.get('created'), int) else 0, reverse=True)
+        models, windows = [], {}
+        for row in rows[:CLOUD_MAX_MODELS * 2]:
+            model = row.get('id')
+            if not isinstance(model, str) or not model.strip() or len(model) > 200 or NOT_CHAT.search(model):
+                continue
+            outputs = (row.get('architecture') or {}).get('output_modalities') if isinstance(row.get('architecture'), dict) else None
+            if isinstance(outputs, list) and 'text' not in outputs:
+                continue
+            models.append(model.strip())
+            window = _tokens(row.get('context_length')) or _tokens(row.get('context_window')) or _tokens(row.get('max_input_tokens'))
+            if window:
+                windows[model.strip()] = window
+        server['models'] = list(dict.fromkeys(models))[:CLOUD_MAX_MODELS]
+        server['windows'] = windows
+        server['state'] = 'ready' if server['models'] else 'empty'
+        return server
+
+    def _ask_all(self) -> List[Dict[str, Any]]:
+        asked = [vendor for vendor in self.vendors if vendor['id'] not in self.off]
+        if not asked:
+            return []
+        with ThreadPoolExecutor(max_workers=len(asked)) as pool:
+            return list(pool.map(self.ask, asked))
+
+    def _renew(self):
+        try:
+            found = self._ask_all()
+            with self._lock:
+                self._found, self._at = found, time.monotonic()
+        finally:
+            self._renewing = False
+
+    def servers(self, refresh: bool = False) -> List[Dict[str, Any]]:
+        """The vendors switched on whose key is set, all asked at once: the first time, and at a Refresh once the last
+        answer is `refresh_seconds` old. After `cache_seconds` the last answer is still given while they are asked again
+        in the background, so no question waits on a vendor's list."""
+        with self._lock:
+            age = time.monotonic() - self._at
+            if self._found is None or (refresh and age > self.refresh_seconds):
+                self._found, self._at = self._ask_all(), time.monotonic()
+            elif age > self.cache_seconds and not self._renewing:
+                self._renewing = True
+                threading.Thread(target=self._renew, name='local-llm-cloud', daemon=True).start()
+            return [dict(server, models=list(server['models'])) for server in self._found]
+
+    def window(self, url: str, model: str) -> int:
+        """A cloud model's context window: as its vendor's list says, else the vendor's usual."""
+        vendor = self.vendor_at(url) or {}
+        found = next((server for server in (self._found or []) if server['url'] == url), {})
+        return (found.get('windows') or {}).get(model) or int(vendor.get('window') or UNSTATED_WINDOW)
+
+    def rows(self) -> List[Dict[str, Any]]:
+        """The Cloud vendors list of the settings form: every vendor, with its state (No key until one is set), so the
+        owner chooses one to type its key in its fields."""
+        found = {server['id']: server for server in self.servers()}
+        keyed = {vendor['id'] for vendor in self.vendors}
+        rows = []
+        for vendor in CLOUD_VENDORS:
+            on = vendor['id'] not in self.off
+            server = found.get(vendor['id'])
+            if vendor['id'] not in keyed:
+                states = dict(CLOUD_STATES['nokey'])
+            elif not on:
+                states = dict(CLOUD_STATES['off'])
+            elif server is not None and server['state'] == 'ready':
+                count = len(server['models'])
+                states = {language: text.format(count) for language, text in CLOUD_STATES['ready'][count != 1].items()}
+            else:
+                states = dict(CLOUD_STATES[server['state'] if server is not None else 'unreached'])
+            rows.append({'values': {'vendor': vendor['id'], 'on': on}, 'name': vendor['name'], 'state': states['en'],
+                         'states': states, 'locked': ['vendor']})
+        return rows
+
+
 class LocalModels:
-    """The model servers that answer on this computer, asked again at most every `cache_seconds`."""
+    """The model servers that answer on this computer, asked again at most every `cache_seconds`, and the cloud vendors
+    on the owner's keys (`cloud`)."""
 
     def __init__(self, servers: Iterable[Mapping[str, Any]] = (), *, scan: bool = True, client: Optional[httpx.Client] = None,
                  cache_seconds: float = CACHE_SECONDS, probe_seconds: float = PROBE_SECONDS,
-                 known: Optional[Mapping[str, Mapping[str, Any]]] = None):
+                 known: Optional[Mapping[str, Mapping[str, Any]]] = None, cloud: Optional[CloudVendors] = None):
         """`servers`: addresses the user added. `known`: per known server id, `enabled` (false: never asked) and its
-        `url` when it runs on another address than its usual one (loopback only; anything else keeps the usual)."""
+        `url` when it runs on another address than its usual one (loopback only; anything else keeps the usual).
+        `cloud`: the cloud vendors on the owner's keys (none without)."""
+        self.cloud = cloud if cloud is not None else CloudVendors()
         self.added = []
         for entry in servers:
             url = loopback_url(entry.get('url') if isinstance(entry, Mapping) else entry)
@@ -266,6 +489,8 @@ class LocalModels:
     def context_window(self, url: str, model: str) -> int:
         """How many tokens `model` on the server at `url` reads at once, its question and its answer together: the
         loaded model's own window where its server says it, else UNSTATED_WINDOW. Asked again after WINDOW_SECONDS."""
+        if self.cloud.vendor_at(url):
+            return self.cloud.window(url, model)
         key = (url, model)
         with self._lock:
             kept = self._windows.get(key)
@@ -344,6 +569,8 @@ class LocalModels:
             learned = dict(self._learned.get(key) or {})
         if kept and time.monotonic() - kept[1] < ABILITY_SECONDS:
             return {**kept[0], **learned}
+        if self.cloud.vendor_at(url):  # a vendor's list doesn't say: Local Chat tries, and learns from a refusal
+            return {'vision': None, 'tools': None, **learned}
         server = next((s for s in self.servers() if s['url'] == url), {})
         root = url[:-len('/v1')] if url.endswith('/v1') else url
         found: Dict[str, Optional[bool]] = {'vision': None, 'tools': None}
@@ -382,30 +609,65 @@ class LocalModels:
 
     # --- what a pulser and the manager use ----------------------------------------------------------------
 
-    def provider_entries(self, refresh: bool = False) -> List[Dict[str, Any]]:
-        """One `LLMProvidersPulser` provider per server that has models: OpenAI-compatible, on loopback, free."""
-        return [{'id': server['id'], 'name': server['name'], 'adapter': 'openai-chat', 'local': True,
-                 'base_url': server['url'], 'max_tokens_field': 'max_tokens', 'points': 0,
-                 'models': [{'id': model, 'name': model, 'points': 0} for model in server['models']]}
-                for server in self.servers(refresh) if server['models']]
+    def cloud_servers(self, refresh: bool = False) -> List[Dict[str, Any]]:
+        """The cloud vendors on the owner's keys, as `servers` lists the ones on this computer."""
+        return self.cloud.servers(refresh)
 
-    def details(self) -> Dict[str, Any]:
-        """What the settings form shows beside each server (prompits.components.health `details`): each usual server's
-        state by its own id, each added server's by its address, and the models found, to suggest as the default."""
-        servers = self.servers()
-        groups = {candidate['slot']: {'state': 'off', 'count': 0} for candidate in self.candidates() if candidate['slot']}
+    def headers(self, url: str) -> Dict[str, str]:
+        """What a call to `url` carries: the owner's key for a cloud vendor at its own address, nothing for a server here."""
+        return self.cloud.headers(url)
+
+    def provider_entries(self, refresh: bool = False) -> List[Dict[str, Any]]:
+        """One `LLMProvidersPulser` provider per server that has models: OpenAI-compatible, on loopback, free; then one
+        per cloud vendor found on the owner's key, free here too (the owner's account with it pays), and never published
+        for a viewer's own key."""
+        local = [{'id': server['id'], 'name': server['name'], 'adapter': 'openai-chat', 'local': True,
+                  'base_url': server['url'], 'max_tokens_field': 'max_tokens', 'points': 0,
+                  'models': [{'id': model, 'name': model, 'points': 0} for model in server['models']]}
+                 for server in self.servers(refresh) if server['models']]
+        vendors = {vendor['id']: vendor for vendor in CLOUD_VENDORS}
+        cloud = [{'id': server['id'], 'name': server['name'], 'adapter': 'openai-chat', 'cloud': True, 'published': False,
+                  'base_url': server['url'], 'max_tokens_field': vendors[server['id']]['tokens'], 'points': 0,
+                  'models': [{'id': model, 'name': model, 'points': 0} for model in server['models']]}
+                 for server in self.cloud_servers(refresh) if server['models']]
+        return [*local, *cloud]
+
+    def details(self, chosen: Optional[Mapping[str, Any]] = None, refresh: bool = False) -> Dict[str, Any]:
+        """What the settings form shows (prompits.components.health `details`), only what is on this computer (release
+        0.3.5): the rows of its Model servers list (`records`), each usual server that answers at its address and each
+        the owner saved a choice for; each added server's state by its address (`items`); and the menus of the default
+        model and the embedding model (`options`), the models the servers found have under each server's name. A value
+        saved in `chosen` that no server has now stays first in its menu, as not found, so nothing changes by itself."""
+        servers = self.servers(refresh)
+        found = {server['slot']: server for server in servers if server['slot']}
+        rows = []
+        for known in KNOWN_SERVERS:
+            saved = self.known.get(known['id'], {})
+            url = loopback_url(saved.get('url')) or default_url(known)
+            on = saved.get('enabled') is not False
+            server = found.get(known['id'])
+            if server is None and on and url == default_url(known):
+                continue  # not on this computer, and the owner chose nothing for it
+            name = known['name']
+            if server is not None and server['name'] != known['name']:  # another product at its address (owned_by)
+                name = f"{server['name']} · {httpx.URL(url).netloc.decode()}"
+            states = _row_state(server, on)
+            rows.append({'values': {'server': known['id'], 'on': on, 'url': url}, 'name': name, 'state': states['en'],
+                         'states': states, 'locked': ['server']})
         items = {entry['url']: {'state': 'off', 'count': 0} for entry in self.added}
         for server in servers:
-            state = {'state': server['state'], 'count': len(server['models'])}
-            if server['slot']:
-                groups[server['slot']] = {**state, 'name': server['name']}
-            else:
-                items[server['url']] = state
-        models = list(dict.fromkeys(model for server in servers for model in server['models']))[:MAX_MODELS]
-        return {'groups': groups, 'items': {'servers': items}, 'suggestions': {'model': models}}
+            if not server['slot']:
+                items[server['url']] = {'state': server['state'], 'count': len(server['models'])}
+        chosen = chosen or {}
+        # The default model's menu: this computer's models first, then each cloud vendor's under its name. Documents'
+        # embeddings stay on this computer.
+        everything = [*servers, *self.cloud_servers(refresh)]
+        return {'records': {'model_servers': rows, 'cloud_vendors': self.cloud.rows()}, 'items': {'servers': items},
+                'options': {'model': _menu(everything, 'models', chosen.get('model')),
+                            'embedding_model': _menu(servers, 'embeddings', chosen.get('embedding_model'))}}
 
     def has_model(self, model: str) -> bool:
-        return any(model in server['models'] for server in self.servers())
+        return any(model in server['models'] for server in [*self.servers(), *self.cloud_servers()])
 
     def status(self) -> Dict[str, Any]:
         """For the component health check: ready when some server has a model; `needs` data when servers run with
@@ -413,7 +675,8 @@ class LocalModels:
         Starting, then Unhealthy); a short line naming what was found, in English (`reason`) and in each of LANGUAGES
         (`reasons`)."""
         servers = self.servers()
-        ready = [s for s in servers if s['models']]
+        # A cloud vendor found on the owner's key counts too, marked as cloud.
+        ready = [s for s in servers if s['models']] + [s for s in self.cloud_servers() if s['models']]
         empty = [] if ready else [s for s in servers if s['state'] == 'empty']
         keyed = [] if ready or empty else [s for s in servers if s['state'] == 'key']
         failed = [] if ready or empty or keyed else [s for s in servers if s['state'] == 'error']
@@ -427,11 +690,14 @@ MODELS = 'llm_models'
 # call names none. Free, and only on this computer (a local resource's operation).
 MODELS_PULSE = {
     'party': 'System', 'name': MODELS, 'pulse_address': 'local://' + MODELS, 'tags': ['llm'], 'cost': 0,
-    'description': 'The models the servers on this computer can answer with now, and the one a call without a model uses.',
+    'description': 'The models the servers on this computer can answer with now, then those of the cloud vendors on the '
+                   'owner\'s keys (marked cloud: a question to one goes to that company), and the one a call without a '
+                   'model uses.',
     'input_schema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
     'output_schema': {'type': 'object', 'properties': {
         'models': {'type': 'array', 'items': {'type': 'object', 'properties': {
-            'provider': {'type': 'string'}, 'server': {'type': 'string'}, 'model': {'type': 'string'}}}},
+            'provider': {'type': 'string'}, 'server': {'type': 'string'}, 'model': {'type': 'string'},
+            'cloud': {'type': 'boolean'}}}},
         'default': {'type': 'object', 'properties': {'provider': {'type': 'string'}, 'model': {'type': 'string'}}},
         'reason': {'type': 'string'},
         'reasons': {'type': 'object', 'description': 'The reason in other languages: {language: text}.',
@@ -447,7 +713,8 @@ ANSWER_BEFORE = 10
 
 
 class LocalLLMPulser(LLMProvidersPulser):
-    """`llm_chat` on the model servers running on this computer, one provider per server, and `llm_models` listing them."""
+    """`llm_chat` on the model servers running on this computer, one provider per server, and on the cloud vendors
+    found on the owner's keys, one provider per vendor; `llm_models` lists them."""
 
     def __init__(self, *args, local_models: LocalModels, preferred_model: str = '', **kwargs):
         # Set before LLMProvidersPulser's own start-up, which already lists the providers to publish them.
@@ -471,20 +738,33 @@ class LocalLLMPulser(LLMProvidersPulser):
     def local_providers(self) -> List[Dict[str, Any]]:
         return [p for p in self.providers() if p.get('local') is True]
 
+    def answering_providers(self) -> List[Dict[str, Any]]:
+        """The providers a call may go to: the servers on this computer, then the cloud vendors on the owner's keys."""
+        providers = self.providers()
+        return [p for p in providers if p.get('local') is True] + [p for p in providers if p.get('cloud') is True]
+
+    def site_key(self, provider: Mapping[str, Any]) -> str:
+        """A cloud vendor's key, as the owner typed it in Local LLM's settings; a server here has none."""
+        return self.local_models.cloud.key(provider['id']) if provider.get('cloud') is True else ''
+
     def site_choice(self) -> Dict[str, str]:
-        """The preferred model where a server has it, else the first model of the first server found."""
-        local = self.local_providers()
+        """The preferred model where a server or vendor has it, else the first model of the first server found, else of
+        the first cloud vendor."""
+        providers = self.answering_providers()
         wanted = self.preferred_model
-        for provider in local:
+        for provider in providers:
             for model in provider['models']:
                 if wanted and model['id'] in (wanted, wanted + ':latest'):
                     return {'provider': provider['id'], 'model': model['id']}
-        return {'provider': local[0]['id'], 'model': local[0]['default_model']} if local else {}
+        return {'provider': providers[0]['id'], 'model': providers[0]['default_model']} if providers else {}
 
     def models(self) -> Dict[str, Any]:
-        """`llm_models`: looked up afresh, since a person asks it when they are about to choose."""
+        """`llm_models`: looked up afresh, since a person asks it when they are about to choose. A cloud model is marked
+        so: a question to it goes to that company."""
         self.local_models.servers(refresh=True)
-        rows = [{'provider': p['id'], 'server': p['name'], 'model': m['id']} for p in self.local_providers() for m in p['models']]
+        self.local_models.cloud_servers(refresh=True)
+        rows = [{'provider': p['id'], 'server': p['name'], 'model': m['id'], **({'cloud': True} if p.get('cloud') else {})}
+                for p in self.answering_providers() for m in p['models']]
         status = {} if rows else self.local_models.status()
         return {'models': rows, 'default': self.site_choice(), 'reason': status.get('reason', ''),
                 **({'reasons': status['reasons']} if status else {})}
@@ -501,9 +781,10 @@ class LocalLLMPulser(LLMProvidersPulser):
         model = data.get('model')
         if isinstance(model, str) and model.strip() and not self.local_models.has_model(model.strip()):
             self.local_models.servers(refresh=True)  # a model loaded or downloaded since the last look
-        if not self.local_providers():
+        if not self.answering_providers():
             raise HTTPException(status_code=503, detail=self.local_models.status()['reason'])
         provider, chosen = super().resolve(data)
-        if provider.get('local') is not True:
-            raise HTTPException(status_code=404, detail=f"{provider['name']} is called from your Terminal with your own key, not through Local LLM.")
+        if provider.get('local') is not True and provider.get('cloud') is not True:
+            raise HTTPException(status_code=404, detail=f"{provider['name']} is called from your Terminal with your own key, "
+                                                        "or through Local LLM once its owner adds a key on its Cloud tab.")
         return provider, chosen

@@ -23,6 +23,18 @@ Pushes (Plaza's device push, prompits/core/device_push.py): the phone app writes
 window signs in to its Plaza, the device asks that Plaza for a grant for its token with the window's own session, and
 hands the token and grant to each computer it paired with (`mas_device_push`). The computer's Manager then has Plaza
 send a fixed push when a program there notifies, and the phone reads the details from the computer.
+
+Pushes from Retis's servers (release 0.3.5, the second Terminal change; Alvin, 2026-12-26: "Approve the change"): when
+the person also turned on "Also from Retis's servers" (`servers` in PUSH_FILE; a file without it reads as off), the same
+sign-in hands the token and that same grant to the site's Retis Notify, as the signed-in person (`notify_phone`, through
+the `notify` the Terminal gives). Otherwise it tells Notify, once, to forget the phone. It hands them again only when the
+token, the account or the grant changes, or the switch moves, and keeps only a hash of what it handed. Notify's refusal
+is told once in the Terminal's notices (`refused`) and not asked again until one of those changes. A tap on a push only
+opens the app.
+
+A phone that changes hands (release 0.3.5, the third Terminal change; Alvin, 2026-12-26: "Approve the change"): when a
+window signs out, the Terminal first tells Notify to forget the phone, as the person still signed in (`push_off`), then
+ends the session. It waits at most PUSH_OFF_WAIT for Notify, and a failure doesn't stop the sign-out.
 """
 from __future__ import annotations
 
@@ -31,6 +43,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import time
@@ -269,11 +282,13 @@ class ManagerAdvert:
 # The iPhone app browses for Managers itself (python-zeroconf needs Apple's multicast entitlement there) and writes
 # what it finds to this file; a Terminal that runs zeroconf browses on its own.
 MANAGERS_FILE = 'PHEMACAST_LAN_MANAGERS_FILE'
-# The phone app writes its push token here ({"token", "environment", "on"}); a Terminal without one never pushes.
+# The phone app writes its push token here ({"token", "environment", "on", "servers"}); a Terminal without one never
+# pushes.
 PUSH_FILE = 'PHEMACAST_PUSH_TOKEN_FILE'
 PUSH_TOKEN = re.compile(r'^[0-9a-f]{64,200}$')
 GRANT_AGAIN = 30 * 86400   # a grant is asked again this long before it ends
 PUSH_LOOK = 600            # seconds between two looks at the token for one signed-in account
+PUSH_OFF_WAIT = 5          # seconds a window's sign-out waits for Notify to forget the phone
 REFRESH_SECONDS = 30
 # After someone asks to look for computers on this network (the Terminal's Discover, the MAS Manager's Computers), the
 # device browses for them this long; it keeps browsing while it has asked or paired with a computer it reaches on this
@@ -471,6 +486,10 @@ def device_details(*, model=None, system=None, app_version=None) -> dict:
     return {key: value for key, value in told.items() if value}
 
 
+class PushRefused(Exception):
+    """The site's Retis Notify refused this phone, in its own words."""
+
+
 class Pairings:
     """This device's pairings: its key, the computers it asked or paired with (kept by its Terminal through `load` and
     `save`), the Managers it finds on the LAN, and the resources each paired computer shares with it now (`rows`).
@@ -479,7 +498,7 @@ class Pairings:
     app_version), or a function that answers it then; without it, the model and system this device reports."""
 
     def __init__(self, load, save, *, platform_name=None, details=None, browse=True, managers_file=None, push_file=None,
-                 grant=None, clock=time.time):
+                 grant=None, notify=None, refused=None, clock=time.time):
         import sys
         self._load, self._save = load, save
         self.platform = (platform_name or sys.platform)[:80]
@@ -500,6 +519,11 @@ class Pairings:
         self.push_file, self.grant = push_file, grant
         self.push_looked: dict[str, float] = {}
         self.push_task = None
+        self.push_seen = None  # the push file as last looked at (its time and size), so a moved switch is seen at once
+        # Pushes from Retis's servers: `notify(parameters, access_token)` hands this phone to the site's Retis Notify as
+        # the signed-in person (None: no Notify on this site; PushRefused: Notify said no), and `refused(account,
+        # words)` tells the person in the Terminal's notices.
+        self.notify, self.refused = notify, refused
 
     # ----- records
     def state(self) -> dict:
@@ -643,7 +667,8 @@ class Pairings:
 
     # ----- pushes
     def push_token(self) -> dict | None:
-        """What the phone app wrote: {token, environment, on}; None without a file or a valid token."""
+        """What the phone app wrote: {token, environment, on, servers}; None without a file or a valid token. A file
+        without `servers` ("Also from Retis's servers") reads as off."""
         if not self.push_file:
             return None
         try:
@@ -654,18 +679,27 @@ class Pairings:
         if not isinstance(token, str) or not PUSH_TOKEN.fullmatch(token):
             return None
         return {'token': token, 'environment': 'sandbox' if told.get('environment') == 'sandbox' else 'production',
-                'on': told.get('on') is not False}
+                'on': told.get('on') is not False, 'servers': told.get('servers') is True}
 
     def signed_in(self, account: str, access_token: str):
         """A window signed in to its Plaza as `account`: get a grant for the push token, if one is needed, and hand
-        it to the paired computers, in the background, at most once in PUSH_LOOK for an account."""
+        it to the paired computers and the site's Notify, in the background, at most once in PUSH_LOOK for an account,
+        or at once when the phone app wrote its file again (a switch moved)."""
         if not self.push_file or self.grant is None or not account or not access_token:
             return
-        now = time.monotonic()
-        if now - self.push_looked.get(account, float('-inf')) < PUSH_LOOK or (self.push_task and not self.push_task.done()):
+        now, seen = time.monotonic(), self._push_file_seen()
+        if (now - self.push_looked.get(account, float('-inf')) < PUSH_LOOK and seen == self.push_seen) \
+                or (self.push_task and not self.push_task.done()):
             return
-        self.push_looked[account] = now
+        self.push_looked[account], self.push_seen = now, seen
         self.push_task = asyncio.ensure_future(self._push(account, access_token))
+
+    def _push_file_seen(self):
+        try:
+            found = os.stat(self.push_file)
+        except (OSError, TypeError):
+            return None
+        return (found.st_mtime_ns, found.st_size)
 
     async def _push(self, account, access_token):
         try:
@@ -673,6 +707,66 @@ class Pairings:
             await self.push_send()
         except Exception:  # tried again when a window next signs in, or at the next refresh
             pass
+        try:
+            await self.push_notify(account, access_token)
+        except Exception:  # not refused, only not reached: tried again when a window next signs in
+            pass
+
+    async def push_off(self, account: str, access_token: str):
+        """A window signs out: before its session ends, tell the site's Notify, as the person still signed in, to forget
+        this phone (`{pushes: false, token}`). It waits at most PUSH_OFF_WAIT, and nothing it meets stops the sign-out.
+        A sign-in's hand-over still on its way is stopped first, so it can't land after this; the next sign-in looks
+        again at once and hands what the switch says."""
+        told = self.push_token() if self.push_file else None
+        if told is None or self.notify is None or not account or not access_token:
+            return
+        if self.push_task is not None and not self.push_task.done():
+            self.push_task.cancel()
+        self.push_looked.clear()
+        parameters = {'pushes': False, 'token': told['token']}
+        try:
+            answer = await asyncio.wait_for(self.notify(parameters, access_token), PUSH_OFF_WAIT)
+        except PushRefused:
+            answer = True
+        except Exception:  # Notify didn't answer in time, or wasn't reached: the sign-out goes on
+            answer = None
+        try:
+            state = self.state()
+            # Not told: no mark, so the next sign-in hands what the switch says again.
+            state['push_notify'] = None if answer is None else _hash(json.dumps({**parameters, 'account': account}, sort_keys=True))
+            self._save(state)
+        except Exception:
+            pass
+
+    async def push_notify(self, account: str, access_token: str):
+        """Hand this phone to the site's Retis Notify as the signed-in person: its token and the grant Plaza gave it,
+        when the person turned on pushes and "Also from Retis's servers", else pushes off, once. Handed again only when
+        the token, the account, the grant or the switch changes; only a hash of what was handed is kept."""
+        told = self.push_token()
+        if told is None or self.notify is None or not account or not access_token:
+            return
+        state = self.state()
+        kept = state.get('push') if isinstance(state.get('push'), dict) else {}
+        servers = told['on'] and told['servers']
+        grant = kept.get('grant') if (kept.get('token_hash') == _hash(told['token']) and kept.get('account') == account
+                                      and isinstance(kept.get('grant'), str)) else None
+        if servers and grant is None:
+            return  # no grant for this token and account yet: it comes when a window signs in
+        parameters = {'pushes': True, 'token': told['token'], 'grant': grant} if servers else {'pushes': False, 'token': told['token']}
+        mark = _hash(json.dumps({**parameters, 'account': account}, sort_keys=True))
+        if state.get('push_notify') == mark:
+            return
+        try:
+            answer, words = await self.notify(parameters, access_token), None
+        except PushRefused as refusal:
+            answer, words = True, str(refusal) or 'Retis Notify refused this phone.'
+        if answer is None:
+            return  # no Notify on this site: looked for again when a window next signs in
+        state = self.state()
+        state['push_notify'] = mark
+        self._save(state)
+        if words and self.refused is not None:
+            self.refused(account, words)
 
     async def push_grant(self, account: str, access_token: str):
         """Ask Plaza for a grant when the token, the account or the environment changed, or the grant ends soon."""

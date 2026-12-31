@@ -189,10 +189,11 @@ async def serve(path, runtime=None):
     # The owner's other computers this Manager pairs with, on this network or through Pipeline by the sites it is
     # connected to (P3), for programs here (computers.py).
     from .computers import OtherComputers
-    # Both ways (devices.py): it offers this door's pin when it asks, and a computer that paired both ways is approved
-    # here by itself once the owner confirms the first pairing.
+    # Both ways (devices.py): it offers this door's pin and port when it asks, and a computer that paired both ways is
+    # approved here by itself once the owner confirms the first pairing.
     agent.computers = computers = OtherComputers(state / 'computers', agent.devices.manager_id, door.computer, relays=link,
-                                                 door_pin=lambda: door.pin, expect=agent.devices.expect)
+                                                 door_pin=lambda: door.pin, door_port=lambda: door.port,
+                                                 expect=agent.devices.expect)
     agent.run_background()
     def stop():  # the channel's shutdown ends the listener, and with it this process
         if resource.server:

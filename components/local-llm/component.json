@@ -4,14 +4,14 @@
     "THIRD_PARTY_NOTICES.txt": "314fb776e8f290d7e948c50d85389713661f61ffb44c84e657442503c037b7ff",
     "attas/configs/local_chat/memory_kinds.json": "4882a47b017d916215c2ac4c714eee9e2d06f4396ce4432f59e636e699b4f42f",
     "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
-    "phemacast/agent_view/__init__.py": "d0c47edc60c40b030ba4e18f23f2f3425a47036c2da1dacd57c7d6b165e29dde",
+    "phemacast/agent_view/__init__.py": "4a32bd50155ce3c62e95d09c2220c32c954d6c40ce0e3ee1cc58e23f53db5365",
     "phemacast/agent_view/broker.py": "970f800e8ddc23685e3d1868f938fa482f0281bcb1ce89c417ac284485adad40",
-    "phemacast/agent_view/contracts.py": "0862c22e8f592a888d9a84515e6b1d96fe08b24953ed6707955f4afe30ca9161",
+    "phemacast/agent_view/contracts.py": "ef40333c4034b5fd3e29cce10533e72b1cb29a20f45c7550922b8430b7d8870d",
     "phemacast/agent_view/kit/list-detail.css": "787f7e1041dc5beed8057db69c893dda7090e894be4be407e25a8e1fa46fbf26",
     "phemacast/agent_view/kit/list-detail.mjs": "ddacfaf33d047df68c45b6612d7aa1fd07231b8727812188ca692b3d4ac22ab2",
     "phemacast/agent_view/list_detail.py": "633e96057910c5453a6a4c409795ab58590e34b04878e64899367b031950865f",
     "phemacast/agent_view/list_detail_script.py": "045a59c90eb1a9eb0f8cc5c1dd949ed5e6dd93bbd4a0b4800b42aefa7cff3882",
-    "phemacast/agent_view/release.py": "db4e3e00e8d2436ffcd7b5b1c54c1b6c99ed797e77da39dfc8debb2868d9f0ee",
+    "phemacast/agent_view/release.py": "8a5825d0866f37494d2af42946ce2ed5727fa586771b92468efec6f048431f99",
     "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
     "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
     "phemacast/configs/llm.pulser": "3b3a6a9d49923b0c746b337c5249ff14e6cc22e4b73ec74ad7f729c3c95ee2fc",
@@ -20,7 +20,7 @@
     "phemacast/core/composition_media.py": "4f291cc64cfd97a61a8ec3995d4d8bd2d50b37259106d37406e144581847d579",
     "phemacast/core/composition_permissions.py": "33c925d7e62485cbc6dfe61ed1823a3c388f3076d70421070f8ed34d6365d684",
     "phemacast/core/controls.py": "9b32bcb5d1c62a906377ccabdbfb7f7bdb3d95a277902c8d274e1b5349f2e461",
-    "phemacast/core/data_requests.py": "d40c1c176e02c2caa9d82b7568f1301fc5950f133733ef463665444d16fc4a84",
+    "phemacast/core/data_requests.py": "b46f3fdfac9b976e039bbb21df3fb16436cf417c1fb329d2d1f764e6c2bef231",
     "phemacast/core/display_format.py": "df986cc0c9656415215877e5a9ac5fee9441c30cb61b346881973534f2352480",
     "phemacast/core/layout.py": "8ccfbdf6b9529ff24c506ff6ca9431ca122003813b73a1e40938b5a7f0db9f7f",
     "phemacast/core/llm_content.py": "130e7b11f2d1d3348189f9da964ce43cc50cd16535b661d924e4a326d2cb4531",
@@ -41,10 +41,10 @@
     "phemacast/llm_chat/previews/local-chat.webp": "64ae5697f5590f67193302c30f763e96f39042fbeca8f997f1a7be9cde467982",
     "phemacast/llm_chat/release.py": "a507a34d011d34d37b58aba1c2e003bfedfae46792bcbe1ed50e87843444dca6",
     "phemacast/llm_chat/tools.py": "91da422961d9d796a9453866bedc6aa8348b09019321acf54d29f651ba83e788",
-    "phemacast/llm_chat/view/admin.js": "1a5c08dd1b12440f9fac2390e0ebc1c1a73e7f56dcae7b5cca17ff9aa0d4cd52",
-    "phemacast/llm_chat/view/chat.js": "1e54b6213b2944ed380aa57c6a8a5bd7571cce88b79972489ae08c340b95798e",
+    "phemacast/llm_chat/view/admin.js": "40bc49c2d451fc53e6da8170662316fac10cf2344c1ba991160e042307f3828a",
+    "phemacast/llm_chat/view/chat.js": "99f270dad62fa5070c6cbbe97639fa6914a89c62dea85bf11d2156438bd042d2",
     "phemacast/llm_chat/view/import.js": "cf33f3cf0ee64b15ebfdc714b9550fcbb79434e07b23f56ae7787540347f65f6",
-    "phemacast/llm_chat/view/local-chat.css": "0b8c8418890edaa6da3af34eb60d1a591fb78d42ab5ec5d17bf72e8845f4419a",
+    "phemacast/llm_chat/view/local-chat.css": "42fd2768b3e35e3dad2b7403f89f7ffd2efdcc1cd8ff58e04577392d4e457cca",
     "phemacast/llm_chat/view/markdown.js": "23ee56d33c3f79921567da7986ede30aaa4eefd61d646890ee74755d132e43f4",
     "phemacast/llm_chat/view/memory.js": "a47deb90f7529d8aea6662b8f99b99e63951b656fe8ed5602103d41b20ddb00d",
     "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
@@ -62,13 +62,13 @@
     "phemacast/practices/pulser.py": "74e1ffeaa91f85e08741c134c7a77c5a242d63a18137d17cb0ad58e317252de3",
     "phemacast/practices/quote.py": "5d360c09f7ad5753bf39f24bb7b7c3ebada6e224eac85f4c217acf1b42b5302e",
     "phemacast/pulsers/anthropic_wire.py": "294af61939913eecbd7099f891028d873be1fbdebc96c93450f7efdd7629bf84",
-    "phemacast/pulsers/llm_providers.py": "f1f0b6ce863f3c9980949f92629f74ff06ebcbc5dfdda54a276727e0c43bc8b0",
-    "phemacast/pulsers/local_chat.py": "b45d75eee78c21b8de6d1286cee5027e01da45d2fc650e602acf6563577df1d7",
-    "phemacast/pulsers/local_models.py": "ae3b6504f0b544dc24311d2d4254b9826c2f2343aad33aee0e6a78a0533ac0b2",
-    "phemacast/pulsers/local_servers.py": "b13f17c88ef1b83ae7cc467a72391ebd16ef8013099299c1fd19a94186158e93",
+    "phemacast/pulsers/llm_providers.py": "15fd3e130e68d3a952836062f0410fb981f1795e95824c263d41aa51acb52d88",
+    "phemacast/pulsers/local_chat.py": "44644fc5b6af9b2f8e595d547f3b5d9abbff2010eadb39513891b8f011f07dd3",
+    "phemacast/pulsers/local_models.py": "2c1b83143219f823ff0dfb2597bb1ad4908af21f6367730ea0269f6eed0e9551",
+    "phemacast/pulsers/local_servers.py": "11e6c87a23a834f5f3eec25c4fc31a1644e43d0f95342e481ce711c237c4dbce",
     "phemacast/schemas/phema/layout.schema.json": "8719bd3df422680244b25c08a489efde9aabf40f98651bff8e22181756c13c6a",
     "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
-    "prompits/agents/base.py": "e457d77d0da0f29b1a0ad41185f8bb3ce7e6afc9782594fd07fed2267453e270",
+    "prompits/agents/base.py": "6a3130820a05a2dc181066abff74c968b6b693d74bfcae9e10374dd5a642abcf",
     "prompits/agents/standby.py": "bfd9a4035b4f214aa21609ef297ef1193ebd8835d14913ba738acdb95b9dad24",
     "prompits/channels/__init__.py": "b9717a01979ea61fc82466d9b976ec31e9a3919333be549b60bcaccfa37af82c",
     "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
@@ -76,7 +76,7 @@
     "prompits/components/computer.py": "c71de438305fe24060e8cc2284334414cfc69f24b9ad6c33cc45bc2323962b1a",
     "prompits/components/health.py": "03db692d36a2facb894ea52a81b4fdc91987996def9ac834ee40e5ce5a57821e",
     "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
-    "prompits/components/settings.py": "11756525ed63fd933cd9a8ea2d177f649165d278d012eae445311dac81d024c6",
+    "prompits/components/settings.py": "9118402ac8be8a6306a849e68eb6bd47ab26ca2c70437da344de9c7b77198a4a",
     "prompits/core/access_roles.py": "4882f3e80ca7044835bc93c96e0f18d07ea871d3ae587dfd4fece8b80fd9cba1",
     "prompits/core/blueprint.py": "34c7f60e73b7a750f717aac46ad91e005d2ba1480789d7f197c88b5ef6621188",
     "prompits/core/call_grants.py": "87e8a5f7bb4b660d1501a440c2a04aa850e740d7941812e4d56d8fc8958b6cc1",
@@ -86,6 +86,7 @@
     "prompits/core/free_ports.py": "41c9b59031747f0bf5a0db6bd9daa00e5abfedf6fda165433ab38f9d0fc30242",
     "prompits/core/init_schema.py": "12bc9f3d8f9adfc112292954d86e6582355fa75a75da584760631dd30dd3c379",
     "prompits/core/job_history.py": "6522f302538c46341eae1c2c6ba28ee30305ad06bf4462facd579990b2d47887",
+    "prompits/core/local_names.py": "6adfd35e951f5a78dda8d10d571af79d4e335bb2cf5eee606f38d2cd790b93ca",
     "prompits/core/log_rotation.py": "a4799de9d5c084a4d034329fb430660364da42ef829c0ff18d83a5987c236c7c",
     "prompits/core/message.py": "84ea326d812d9243c39650175fc5dbb8df4ae3185258842523f0fb83bfc6c241",
     "prompits/core/observability.py": "bd74dccea11ec091a318868abf8b6cf0ac6d50b94c790f2de9f6a59dcdcee89a",
@@ -108,7 +109,7 @@
     "requirements-macos-x86_64-source.lock": "99c5df52af0dc8451c932371d205d0dda69441a7b394f9d66e9c213c4b459323",
     "requirements-macos-x86_64.lock": "8ccceeb84c5078d6737a9440e856e2ba07b900046b30e7cf87ac31e7e379edc0",
     "requirements.lock": "7e8319afa34affd7a20252b47ec1aa80a6866da56e83408dbed76829fe33ac06",
-    "scripts/run_local_llm.py": "76361b24755708dc6793ecceda69e296fbe4ecdc8ebe712320787f97d40a5db4",
+    "scripts/run_local_llm.py": "49131ed90e34525202cdf58d0782404c5598614f397e5349db6262bf91e7004b",
     "start.py": "350f70faa5224c80c90f9678981e5a9f64a0207df1fafeb6ec70c51bb60f009c"
   },
   "id": "local-llm",
@@ -123,8 +124,8 @@
       }
     ],
     "descriptions": {
-      "en": "Chat with the models on this computer (Ollama, LM Studio, vLLM, llama.cpp and others), or with your own vendor key from your Terminal.",
-      "zh-Hant": "使用這台電腦上的模型（Ollama、LM Studio、vLLM、llama.cpp 等），或以您終端中的金鑰使用供應商的模型。"
+      "en": "Chat with the models on this computer (Ollama, LM Studio, vLLM, llama.cpp and others), with cloud vendors on your own keys (Anthropic, OpenAI, xAI, Amazon Bedrock, OpenRouter), or with your own vendor key from your Terminal.",
+      "zh-Hant": "使用這台電腦上的模型（Ollama、LM Studio、vLLM、llama.cpp 等）、以您自己的金鑰使用雲端廠商（Anthropic、OpenAI、xAI、Amazon Bedrock、OpenRouter），或以您終端中的金鑰使用供應商的模型。"
     },
     "id": "local-llm",
     "names": {
@@ -456,394 +457,67 @@
     },
     "settings": [
       {
-        "default": true,
-        "group": {
-          "id": "ollama",
+        "descriptions": {
+          "en": "The model servers Local LLM finds on this computer. None found: start one, such as Ollama or LM Studio, or add its address below.",
+          "zh-Hant": "本機 LLM 在這台電腦上找到的模型伺服器。若找不到：請啟動一個，例如 Ollama 或 LM Studio，或在下方加入它的位址。"
+        },
+        "fields": [
+          {
+            "id": "server",
+            "max_length": 40,
+            "names": {
+              "en": "Server",
+              "zh-Hant": "伺服器"
+            },
+            "pattern": "[a-z][a-z0-9-]{0,39}",
+            "type": "text"
+          },
+          {
+            "default": true,
+            "id": "on",
+            "names": {
+              "en": "Use",
+              "zh-Hant": "使用"
+            },
+            "type": "boolean"
+          },
+          {
+            "descriptions": {
+              "en": "Its address on this computer.",
+              "zh-Hant": "它在這台電腦上的位址。"
+            },
+            "id": "url",
+            "max_length": 200,
+            "names": {
+              "en": "Address",
+              "zh-Hant": "位址"
+            },
+            "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
+            "type": "text"
+          }
+        ],
+        "id": "model_servers",
+        "listed": true,
+        "max_items": 12,
+        "names": {
+          "en": "Model servers",
+          "zh-Hant": "模型伺服器"
+        },
+        "section": {
+          "id": "servers",
           "names": {
-            "en": "Ollama"
+            "en": "Model servers",
+            "zh-Hant": "模型伺服器"
           }
         },
-        "id": "ollama_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:11434/v1",
-        "group": {
-          "id": "ollama",
-          "names": {
-            "en": "Ollama"
-          }
-        },
-        "id": "ollama_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "lmstudio",
-          "names": {
-            "en": "LM Studio"
-          }
-        },
-        "id": "lmstudio_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:1234/v1",
-        "group": {
-          "id": "lmstudio",
-          "names": {
-            "en": "LM Studio"
-          }
-        },
-        "id": "lmstudio_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "vllm",
-          "names": {
-            "en": "vLLM"
-          }
-        },
-        "id": "vllm_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:8000/v1",
-        "group": {
-          "id": "vllm",
-          "names": {
-            "en": "vLLM"
-          }
-        },
-        "id": "vllm_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "llamacpp",
-          "names": {
-            "en": "llama.cpp"
-          }
-        },
-        "id": "llamacpp_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:8080/v1",
-        "group": {
-          "id": "llamacpp",
-          "names": {
-            "en": "llama.cpp"
-          }
-        },
-        "id": "llamacpp_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "jan",
-          "names": {
-            "en": "Jan"
-          }
-        },
-        "id": "jan_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:1337/v1",
-        "group": {
-          "id": "jan",
-          "names": {
-            "en": "Jan"
-          }
-        },
-        "id": "jan_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "gpt4all",
-          "names": {
-            "en": "GPT4All"
-          }
-        },
-        "id": "gpt4all_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:4891/v1",
-        "group": {
-          "id": "gpt4all",
-          "names": {
-            "en": "GPT4All"
-          }
-        },
-        "id": "gpt4all_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "textgen",
-          "names": {
-            "en": "Text Generation WebUI"
-          }
-        },
-        "id": "textgen_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:5000/v1",
-        "group": {
-          "id": "textgen",
-          "names": {
-            "en": "Text Generation WebUI"
-          }
-        },
-        "id": "textgen_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "koboldcpp",
-          "names": {
-            "en": "KoboldCpp"
-          }
-        },
-        "id": "koboldcpp_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:5001/v1",
-        "group": {
-          "id": "koboldcpp",
-          "names": {
-            "en": "KoboldCpp"
-          }
-        },
-        "id": "koboldcpp_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "xinference",
-          "names": {
-            "en": "Xinference"
-          }
-        },
-        "id": "xinference_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:9997/v1",
-        "group": {
-          "id": "xinference",
-          "names": {
-            "en": "Xinference"
-          }
-        },
-        "id": "xinference_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "docker",
-          "names": {
-            "en": "Docker Model Runner"
-          }
-        },
-        "id": "docker_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:12434/engines/v1",
-        "group": {
-          "id": "docker",
-          "names": {
-            "en": "Docker Model Runner"
-          }
-        },
-        "id": "docker_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "sglang",
-          "names": {
-            "en": "SGLang"
-          }
-        },
-        "id": "sglang_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:30000/v1",
-        "group": {
-          "id": "sglang",
-          "names": {
-            "en": "SGLang"
-          }
-        },
-        "id": "sglang_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
-      },
-      {
-        "default": true,
-        "group": {
-          "id": "exo",
-          "names": {
-            "en": "exo"
-          }
-        },
-        "id": "exo_on",
-        "names": {
-          "en": "Use",
-          "zh-Hant": "使用"
-        },
-        "type": "boolean"
-      },
-      {
-        "default": "http://127.0.0.1:52415/v1",
-        "group": {
-          "id": "exo",
-          "names": {
-            "en": "exo"
-          }
-        },
-        "id": "exo_url",
-        "max_length": 200,
-        "names": {
-          "en": "Address",
-          "zh-Hant": "位址"
-        },
-        "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
-        "type": "text"
+        "title": "server",
+        "type": "records"
       },
       {
         "default": [],
         "descriptions": {
-          "en": "OpenAI-compatible servers on this computer that are not listed above, one address per line, such as http://127.0.0.1:9000/v1.",
-          "zh-Hant": "上方未列出、這台電腦上的 OpenAI 相容伺服器，每行一個位址，例如 http://127.0.0.1:9000/v1。"
+          "en": "OpenAI-compatible servers on this computer that are not found above, one address per line, such as http://127.0.0.1:9000/v1.",
+          "zh-Hant": "上方未找到、這台電腦上的 OpenAI 相容伺服器，每行一個位址，例如 http://127.0.0.1:9000/v1。"
         },
         "id": "servers",
         "max_items": 8,
@@ -853,13 +527,20 @@
           "zh-Hant": "其他模型伺服器"
         },
         "pattern": "https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?",
+        "section": {
+          "id": "servers",
+          "names": {
+            "en": "Model servers",
+            "zh-Hant": "模型伺服器"
+          }
+        },
         "type": "list"
       },
       {
         "default": "",
         "descriptions": {
-          "en": "Used when a call names no model, such as qwen3:8b. Empty: the first model found.",
-          "zh-Hant": "呼叫未指定模型時使用，例如 qwen3:8b。留空則使用找到的第一個模型。"
+          "en": "Used when a call names no model.",
+          "zh-Hant": "呼叫未指定模型時使用。"
         },
         "id": "model",
         "max_length": 200,
@@ -867,7 +548,227 @@
           "en": "Default model",
           "zh-Hant": "預設模型"
         },
+        "options": [
+          {
+            "names": {
+              "en": "First model found",
+              "zh-Hant": "找到的第一個模型"
+            },
+            "value": ""
+          }
+        ],
+        "options_from": {
+          "source": "component"
+        },
         "pattern": "[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,199}",
+        "section": {
+          "id": "servers",
+          "names": {
+            "en": "Model servers",
+            "zh-Hant": "模型伺服器"
+          }
+        },
+        "type": "choice"
+      },
+      {
+        "descriptions": {
+          "en": "Choose a vendor to type your own key for it; each lists its models for that key. A question to one of their models goes to that company, and your account with it pays.",
+          "zh-Hant": "選擇廠商後輸入您自己的金鑰；各廠商會列出該金鑰可用的模型。向這些模型提問時，問題會傳送到該公司，費用由您在該公司的帳戶支付。"
+        },
+        "fields": [
+          {
+            "id": "vendor",
+            "max_length": 40,
+            "names": {
+              "en": "Vendor",
+              "zh-Hant": "廠商"
+            },
+            "pattern": "[a-z][a-z0-9-]{0,39}",
+            "type": "text"
+          },
+          {
+            "default": true,
+            "id": "on",
+            "names": {
+              "en": "Use",
+              "zh-Hant": "使用"
+            },
+            "type": "boolean"
+          }
+        ],
+        "id": "cloud_vendors",
+        "listed": true,
+        "max_items": 5,
+        "names": {
+          "en": "Cloud vendors",
+          "zh-Hant": "雲端廠商"
+        },
+        "section": {
+          "id": "cloud",
+          "names": {
+            "en": "Cloud",
+            "zh-Hant": "雲端"
+          }
+        },
+        "title": "vendor",
+        "type": "records"
+      },
+      {
+        "descriptions": {
+          "en": "Your own Anthropic API key. It goes only to api.anthropic.com.",
+          "zh-Hant": "您自己的 Anthropic API 金鑰，只會傳送到 api.anthropic.com。"
+        },
+        "id": "anthropic_key",
+        "in_entry": {
+          "records": "cloud_vendors",
+          "when": {
+            "vendor": "anthropic"
+          }
+        },
+        "max_length": 400,
+        "names": {
+          "en": "Anthropic key",
+          "zh-Hant": "Anthropic 金鑰"
+        },
+        "section": {
+          "id": "cloud",
+          "names": {
+            "en": "Cloud",
+            "zh-Hant": "雲端"
+          }
+        },
+        "type": "secret"
+      },
+      {
+        "descriptions": {
+          "en": "Your own OpenAI API key. It goes only to api.openai.com.",
+          "zh-Hant": "您自己的 OpenAI API 金鑰，只會傳送到 api.openai.com。"
+        },
+        "id": "openai_key",
+        "in_entry": {
+          "records": "cloud_vendors",
+          "when": {
+            "vendor": "openai"
+          }
+        },
+        "max_length": 400,
+        "names": {
+          "en": "OpenAI key",
+          "zh-Hant": "OpenAI 金鑰"
+        },
+        "section": {
+          "id": "cloud",
+          "names": {
+            "en": "Cloud",
+            "zh-Hant": "雲端"
+          }
+        },
+        "type": "secret"
+      },
+      {
+        "descriptions": {
+          "en": "Your own xAI API key. It goes only to api.x.ai.",
+          "zh-Hant": "您自己的 xAI API 金鑰，只會傳送到 api.x.ai。"
+        },
+        "id": "xai_key",
+        "in_entry": {
+          "records": "cloud_vendors",
+          "when": {
+            "vendor": "xai"
+          }
+        },
+        "max_length": 400,
+        "names": {
+          "en": "xAI (Grok) key",
+          "zh-Hant": "xAI (Grok) 金鑰"
+        },
+        "section": {
+          "id": "cloud",
+          "names": {
+            "en": "Cloud",
+            "zh-Hant": "雲端"
+          }
+        },
+        "type": "secret"
+      },
+      {
+        "descriptions": {
+          "en": "Your own Amazon Bedrock API key. It goes only to bedrock-mantle.<region>.api.aws.",
+          "zh-Hant": "您自己的 Amazon Bedrock API 金鑰，只會傳送到 bedrock-mantle.<region>.api.aws。"
+        },
+        "id": "bedrock_key",
+        "in_entry": {
+          "records": "cloud_vendors",
+          "when": {
+            "vendor": "bedrock"
+          }
+        },
+        "max_length": 400,
+        "names": {
+          "en": "Amazon Bedrock key",
+          "zh-Hant": "Amazon Bedrock 金鑰"
+        },
+        "section": {
+          "id": "cloud",
+          "names": {
+            "en": "Cloud",
+            "zh-Hant": "雲端"
+          }
+        },
+        "type": "secret"
+      },
+      {
+        "descriptions": {
+          "en": "Your own OpenRouter API key. It goes only to openrouter.ai.",
+          "zh-Hant": "您自己的 OpenRouter API 金鑰，只會傳送到 openrouter.ai。"
+        },
+        "id": "openrouter_key",
+        "in_entry": {
+          "records": "cloud_vendors",
+          "when": {
+            "vendor": "openrouter"
+          }
+        },
+        "max_length": 400,
+        "names": {
+          "en": "OpenRouter key",
+          "zh-Hant": "OpenRouter 金鑰"
+        },
+        "section": {
+          "id": "cloud",
+          "names": {
+            "en": "Cloud",
+            "zh-Hant": "雲端"
+          }
+        },
+        "type": "secret"
+      },
+      {
+        "default": "us-east-1",
+        "descriptions": {
+          "en": "The AWS Region of your Bedrock models, such as us-east-1.",
+          "zh-Hant": "您的 Bedrock 模型所在的 AWS 區域，例如 us-east-1。"
+        },
+        "id": "bedrock_region",
+        "in_entry": {
+          "records": "cloud_vendors",
+          "when": {
+            "vendor": "bedrock"
+          }
+        },
+        "max_length": 30,
+        "names": {
+          "en": "Amazon Bedrock Region",
+          "zh-Hant": "Amazon Bedrock 區域"
+        },
+        "pattern": "[a-z]{2}(-[a-z]+)+-[0-9]{1,2}",
+        "section": {
+          "id": "cloud",
+          "names": {
+            "en": "Cloud",
+            "zh-Hant": "雲端"
+          }
+        },
         "type": "text"
       },
       {
@@ -884,6 +785,13 @@
           "zh-Hant": "可使用的模型"
         },
         "pattern": "[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,199}",
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "list"
       },
       {
@@ -899,6 +807,13 @@
         "names": {
           "en": "Keep conversations (days)",
           "zh-Hant": "對話保留天數"
+        },
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
         },
         "type": "number"
       },
@@ -916,6 +831,13 @@
           "en": "Answers at a time per server",
           "zh-Hant": "每台伺服器同時回答數"
         },
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "number"
       },
       {
@@ -931,6 +853,13 @@
         "names": {
           "en": "Longest answer (seconds)",
           "zh-Hant": "最長回答時間（秒）"
+        },
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
         },
         "type": "number"
       },
@@ -948,6 +877,13 @@
           "en": "Longest wait in line (seconds)",
           "zh-Hant": "最長排隊時間（秒）"
         },
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "number"
       },
       {
@@ -964,6 +900,13 @@
           "en": "Recent messages sent with a question (characters)",
           "zh-Hant": "每次提問附帶的近期訊息（字元）"
         },
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "number"
       },
       {
@@ -977,6 +920,13 @@
           "en": "Log questions and answers",
           "zh-Hant": "記錄問題與回答"
         },
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "boolean"
       },
       {
@@ -988,6 +938,13 @@
         "names": {
           "en": "Keep the log (days)",
           "zh-Hant": "紀錄保留天數"
+        },
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
         },
         "type": "number"
       },
@@ -1032,6 +989,13 @@
             "value": "off"
           }
         ],
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "choice"
       },
       {
@@ -1061,6 +1025,13 @@
             "value": "off"
           }
         ],
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "choice"
       },
       {
@@ -1077,6 +1048,13 @@
           "zh-Hant": "可操作終端機的模型"
         },
         "pattern": "[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,199}",
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "list"
       },
       {
@@ -1113,6 +1091,13 @@
             "value": "on"
           }
         ],
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "choice"
       },
       {
@@ -1142,13 +1127,20 @@
             "value": "off"
           }
         ],
+        "section": {
+          "id": "chat",
+          "names": {
+            "en": "Local Chat",
+            "zh-Hant": "本機對話"
+          }
+        },
         "type": "choice"
       },
       {
         "default": "",
         "descriptions": {
-          "en": "For documents in Local Chat: an embedding model a model server on this computer has, such as nomic-embed-text or bge-m3. Empty: a document is read only when it fits whole.",
-          "zh-Hant": "供本機對話的文件使用：這台電腦上模型伺服器已有的嵌入模型，例如 nomic-embed-text 或 bge-m3。留空則只在文件能整份放入時才讀取。"
+          "en": "For documents in Local Chat: an embedding model a model server on this computer has, such as nomic-embed-text or bge-m3. None: a document is read only when it fits whole.",
+          "zh-Hant": "供本機對話的文件使用：這台電腦上模型伺服器已有的嵌入模型，例如 nomic-embed-text 或 bge-m3。不使用則只在文件能整份放入時才讀取。"
         },
         "id": "embedding_model",
         "max_length": 200,
@@ -1156,8 +1148,27 @@
           "en": "Embedding model",
           "zh-Hant": "嵌入模型"
         },
+        "options": [
+          {
+            "names": {
+              "en": "None",
+              "zh-Hant": "不使用"
+            },
+            "value": ""
+          }
+        ],
+        "options_from": {
+          "source": "component"
+        },
         "pattern": "[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,199}",
-        "type": "text"
+        "section": {
+          "id": "documents",
+          "names": {
+            "en": "Documents",
+            "zh-Hant": "文件"
+          }
+        },
+        "type": "choice"
       },
       {
         "default": "",
@@ -1171,10 +1182,17 @@
           "en": "Office library folder",
           "zh-Hant": "辦公室文件庫資料夾"
         },
+        "section": {
+          "id": "documents",
+          "names": {
+            "en": "Documents",
+            "zh-Hant": "文件"
+          }
+        },
         "type": "folder"
       }
     ],
-    "version": "0.3.1-beta"
+    "version": "0.3.5-beta"
   },
-  "version": "0.3.1-beta"
+  "version": "0.3.5-beta"
 }

@@ -47,6 +47,14 @@ Terminal change"). Each stream names one source (`agentId`, as the host's `model
 and its instruments. The host opens the stream itself, with the person's own key or from a program on their computer,
 and pushes the canonical rows to that view; the processor is not called again for each change. A request carries no
 symbol limit of its own: the source's published allowance is the limit.
+
+A subscribe request (`phemacast:subscribe/1`, release 0.3.5) works the same way for entries a site agent publishes
+through the site's Retis Notify: a processor's final answer may carry one under `subscribe`, naming 1 to 4
+subscriptions, each `id`, `publisher` (an agent id), `topic` and `scope`. The host keeps the view that asked told of new
+entries instead of the view reading again and again (Alvin, 2026-12-26: "Approve the change"). A request naming none
+(`subscriptions: []`) ends the view's subscriptions; an answer without one leaves them as they are (the release lead's
+reading of the approved text, 2026-12-26). The host never reads the entries; Notify asks the publisher whether the person
+may read each scope.
 """
 from __future__ import annotations
 
@@ -120,6 +128,40 @@ def checked_live(value):
             raise ValueError('A live stream names its id, one source agent, one canonical model and its instruments.')
         seen.add(stream['id'])
     return [{**copy.deepcopy(stream), 'instruments': list(dict.fromkeys(stream['instruments']))} for stream in streams]
+
+
+SUBSCRIBE = 'phemacast:subscribe/1'
+MAX_SUBSCRIPTIONS = 4
+MAX_SUBSCRIBE_BYTES = 64_000
+# As Retis Notify takes them (phemacast/notify/contracts.py): a publisher's agent id, a page topic it declares on its
+# card, and a scope such as an organization's id.
+PUBLISHER = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
+TOPIC = re.compile(r'[a-z][a-z0-9_-]{0,31}')
+SCOPE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}')
+
+
+def checked_subscribe(value):
+    """The subscriptions of one subscribe request, checked (none: it ends the view's subscriptions); anything else is
+    refused."""
+    if not isinstance(value, dict) or value.get('schema') != SUBSCRIBE or set(value) - {'schema', 'subscriptions'}:
+        raise ValueError('Malformed subscribe request.')
+    subscriptions = value.get('subscriptions')
+    if not isinstance(subscriptions, list) or len(subscriptions) > MAX_SUBSCRIPTIONS:
+        raise ValueError(f'A subscribe request names {MAX_SUBSCRIPTIONS} subscriptions at most, or none to end them.')
+    if len(json.dumps(value, separators=(',', ':'), default=str)) > MAX_SUBSCRIBE_BYTES:
+        raise ValueError('A subscribe request is limited to 64 KB.')
+    ids, named = set(), set()
+    for item in subscriptions:
+        if (not isinstance(item, dict) or set(item) != {'id', 'publisher', 'topic', 'scope'}
+                or not isinstance(item['id'], str) or not IDENTIFIER.fullmatch(item['id']) or item['id'] in ids
+                or not isinstance(item['publisher'], str) or not PUBLISHER.fullmatch(item['publisher'])
+                or not isinstance(item['topic'], str) or not TOPIC.fullmatch(item['topic'])
+                or not isinstance(item['scope'], str) or not SCOPE.fullmatch(item['scope'])
+                or (item['publisher'], item['topic'], item['scope']) in named):
+            raise ValueError('A subscription names its id, one publisher agent, one topic and one scope, each once.')
+        ids.add(item['id'])
+        named.add((item['publisher'], item['topic'], item['scope']))
+    return copy.deepcopy(subscriptions)
 
 
 def is_request(value):

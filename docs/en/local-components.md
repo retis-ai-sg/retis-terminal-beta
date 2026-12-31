@@ -15,6 +15,8 @@ Local components are programs that run on your own computer. **Retis MAS Manager
 | [Local Alerts & Briefings](#local-alerts--briefings) | Watches prices, calculations and your analysts' sentiment and tags, tells you when your conditions are met, and sends you briefings at set times | **Local Alerts & Briefings** |
 | [Local Graph](#local-graph) | Opens graph files and graphs you keep, to explore their nodes and links | **Graph View** |
 | [Local Voice](#local-voice) | Turns a question you speak in a Forum room into text | none |
+| [Local Trader](#local-trader) | Keeps your Traders, their profiles and strategies | **Trader View** |
+| [Local Virtual Venue](#local-virtual-venue) | A virtual venue where your paper orders rest and fill | none |
 
 All of them run on Macs with Apple silicon and on Windows. On a Mac with an Intel chip, Retis MAS Manager shows **Not offered for this computer**.
 
@@ -137,6 +139,7 @@ While no new price comes, an alert can't fire. Its state then says **No new pric
 - You can keep up to 200 alerts, of which up to 20 with calculations and 20 analyst alerts.
 - When an alert fires, Retis MAS Manager shows a desktop notification and Retis Terminal's **Notifications** bell lists it. The **Fired** tab keeps the history. **Test notification** shows what a notice looks like.
 - Prices come from a source on this computer, such as Local yfinance. For real-time prices, open Retis MAS Manager → **Local Alerts & Briefings** → **Settings**, type your own **Data-provider key** and choose, in **Key's source**, the source it is for: one on this computer, or one a site this computer is linked to lists. The symbols that source streams then come from it; the key goes only to that source's vendor. Each alert's **Source** picks where its prices come from: **Automatic**, the key's source, or a source on this computer.
+- **Results may leave this computer**, beside the key, is off at first. Off, what other components here make from the prices read with your key, such as [paper fills](paper-trading.md), stays on this computer unless the source allows more. Turn it on only if your contract with the vendor lets those results leave.
 - Alerts on a phone are not offered yet: **Paired phone** in **Send to** shows **Not linked**.
 
 If Local Alerts & Briefings isn't running, the chart says so and offers to look for it again.
@@ -175,3 +178,20 @@ Local Voice turns a question you speak in a Forum voice room into text on this c
 - A question can be up to 30 seconds. Check the text it heard, then **Send**.
 - It runs on the computer's processor. The first question after it starts takes longer while the model loads; later ones take about a second.
 - Install downloads faster-whisper and the libraries it needs. One of them, PyAV, includes FFmpeg, x264 and x265, which are under the GNU General Public License; the component's third-party notices list them.
+
+## Local Trader
+
+Local Trader keeps the Traders you make on this computer: their profile, style, Strategy Producer and strategies. You edit them in **Trader View**: choose **New Trader**, then **On this computer** and **Create**. A Trader runs its strategies through your Terminal, and its orders go to the Order Processor you choose. See [Paper trading on tw-001](paper-trading.md). Its only setting is its **Name**.
+
+## Local Virtual Venue
+
+Local Virtual Venue is a virtual venue on this computer. Paper orders rest here and fill against quotes from a source on this computer, with Taiwan's trading rules, fees and tax. Every fill is a signed virtual ticket that names its source and says whether its quote was live or delayed. It has no page of its own; you set it up in Retis MAS Manager → **Local Virtual Venue** → **Settings**:
+
+| Setting | What it does |
+| --- | --- |
+| **Quote source**, **Order book source** | Where its quotes and order book come from: **First one running**, or a source streaming here now. An Order Processor that isn't on this computer, such as the one on tw-001, gets fills only from a source whose terms let results leave |
+| **Oldest quote (seconds)** | Nothing fills on a quote older than this; 30 at first. 0 takes any age |
+| **Taiwan market rules** | On at first: Taiwan listings fill only 09:00–13:30 on trading days, at their tick sizes, within ±10%, and odd lots are limit orders only |
+| Fees and taxes | **Fee rate**, **Fee discount**, **Minimum fee (NT$)** and the transaction taxes each fill pays |
+
+An Order Processor on a site reaches it through Plaza once you share it there: **Share through Plaza** → **Local Virtual Venue** → **Share on Plaza**, then let that Order Processor in under **Agents on Plaza**. See [Paper trading on tw-001](paper-trading.md#4-link-its-agents).

@@ -44,7 +44,7 @@
     "phemacast/practices/quote.py": "5d360c09f7ad5753bf39f24bb7b7c3ebada6e224eac85f4c217acf1b42b5302e",
     "phemacast/pulsers/catalog_pulser.py": "c9dea20603a71e06ed62ed5537ce9a75c1870f3242bc60215b956809b27fd933",
     "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
-    "prompits/agents/base.py": "e457d77d0da0f29b1a0ad41185f8bb3ce7e6afc9782594fd07fed2267453e270",
+    "prompits/agents/base.py": "6a3130820a05a2dc181066abff74c968b6b693d74bfcae9e10374dd5a642abcf",
     "prompits/agents/standby.py": "bfd9a4035b4f214aa21609ef297ef1193ebd8835d14913ba738acdb95b9dad24",
     "prompits/channels/__init__.py": "b9717a01979ea61fc82466d9b976ec31e9a3919333be549b60bcaccfa37af82c",
     "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
@@ -59,6 +59,7 @@
     "prompits/core/free_ports.py": "41c9b59031747f0bf5a0db6bd9daa00e5abfedf6fda165433ab38f9d0fc30242",
     "prompits/core/init_schema.py": "12bc9f3d8f9adfc112292954d86e6582355fa75a75da584760631dd30dd3c379",
     "prompits/core/job_history.py": "6522f302538c46341eae1c2c6ba28ee30305ad06bf4462facd579990b2d47887",
+    "prompits/core/local_names.py": "6adfd35e951f5a78dda8d10d571af79d4e335bb2cf5eee606f38d2cd790b93ca",
     "prompits/core/log_rotation.py": "a4799de9d5c084a4d034329fb430660364da42ef829c0ff18d83a5987c236c7c",
     "prompits/core/message.py": "84ea326d812d9243c39650175fc5dbb8df4ae3185258842523f0fb83bfc6c241",
     "prompits/core/observability.py": "bd74dccea11ec091a318868abf8b6cf0ac6d50b94c790f2de9f6a59dcdcee89a",
@@ -343,7 +344,7 @@
         "version": "2026-11-18"
       }
     ],
-    "version": "0.3.1-beta"
+    "version": "0.3.5-beta"
   },
-  "version": "0.3.1-beta"
+  "version": "0.3.5-beta"
 }

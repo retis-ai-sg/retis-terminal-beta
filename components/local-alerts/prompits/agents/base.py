@@ -42,6 +42,7 @@ from prompits.channels.store_forward import store_forward_summary_from_card
 from prompits.core.message import Message
 from prompits.core.access_roles import OPEN_GROUPS, normalize_groups as normalize_permission_groups
 from prompits.core import directory_search as directory_search_rule
+from prompits.core import local_names
 from prompits.core import tls  # links to Plaza; loaded with the agent, so every package that carries it uses it
 from prompits.core.init_schema import agent_practices_table_schema
 from prompits.core.pit import Pit, PitAddress
@@ -727,6 +728,8 @@ class BaseAgent(Pit, ABC):
 
     def __init__(self, name: str, host: str = "127.0.0.1", port: int = 8000, plaza_url: Optional[str] = None, agent_card: Dict[str, Any] = None, pool: Optional[Pool] = None):
         """Initialize the base agent."""
+        # A `.local` name that resolved once answers from memory when multicast DNS misses a lookup (release 0.3.5).
+        local_names.install()
         self.AGENT_RUNTIME_VERSION = self._runtime_version_from_environment()
         seed_card = agent_card or {"name": name, "role": "generic", "tags": []}
         super().__init__(

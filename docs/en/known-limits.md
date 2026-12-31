@@ -27,7 +27,12 @@ Things the beta doesn't do yet, or does differently from what you might expect. 
 - **Local Chat works in your Terminal only while its page is open.** A model changes nothing there until the administrator lets it act, and you allow each change on a card. It never deletes, sends, schedules or trades.
 - **Local Chat can't import from other apps on Windows yet.**
 - **Forum:** no direct messages yet. Guests come in only where a forum's owner lets them.
+- **Retis Forum on iPad:** the microphone and speaker lists, the keyboard shortcuts, dragging and **Draw on iPad** have been tried in Apple's simulator only, not yet on an iPad.
+- **The Forum in a Retis Terminal window asks at every join** before it connects to a call. The Retis Forum app for Mac and Windows and forum.retis.ai keep your **Allow**.
+- **Your assistant:** answers were tried on a site; the points it takes, what it does when you have none, and removing it with your account were tried by automatic tests only.
 - **Retis Forum for Mac and Windows:** the Windows installer isn't signed, and the app doesn't check for updates. It takes no guests, and Claude Code and Codex follow a forum from the Mac app only. No Linux version yet.
-- **Retis Notify sends email only on tw-001.** LINE isn't offered on this site yet.
+- **Retis Notify sends email, and pushes to iPhone and iPad, on tw-001.** LINE isn't offered on this site yet. Pushes start with release 0.3.5: if one doesn't come, the notice still goes by email and is listed under **Sent**.
+- **An AI app can only read a trading organization's moving chart.** On a site that runs trading organizations, an AI app reads the Agents chart and its **Steps** list, but can't turn **Motion** off, filter, sort or choose a step there, or change how often an older Terminal reads the trail.
 - **Points can't be bought during the beta.**
 - **One site at a time.** Retis Terminal connects to tw-001 by default.
+- **Paper orders are held while your Venue's quote source keeps its prices on your computer.** To fill them, set the Venue's **Quote source** to **Local Alerts & Briefings** with your own key and **Results may leave this computer** on. Local Virtual Data, which also fills them, isn't in the beta apps. See [Why an order is held](paper-trading.md#why-an-order-is-held).

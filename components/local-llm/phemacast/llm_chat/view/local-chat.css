@@ -41,6 +41,8 @@ body>main{height:100%}
 .lc-menu{position:absolute;z-index:5;top:calc(100% + 4px);left:0;min-width:220px;max-width:340px;max-height:50vh;overflow:auto;
  background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .lc-menu h4{margin:6px 6px 2px;font-size:11px;font-weight:600;color:var(--muted);text-transform:none}
+.lc-menu .lc-menu-note{margin:0 6px 2px;font-size:11px;color:var(--muted)}
+.lc-picker .lc-cloud-tag{align-self:center;white-space:nowrap}
 #local-chat .lc-menu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px 8px;border-radius:4px;
  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #local-chat .lc-menu button:hover,#local-chat .lc-menu .lc-chosen{background:var(--accent-bg);color:var(--accent)}

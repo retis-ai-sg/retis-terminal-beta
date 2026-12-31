@@ -27,7 +27,9 @@ or this computer, each with their own history, answered in turn.
 - Administrators' operations (contracts.ADMIN_OPERATIONS): the models people may use and the default, what is running
   and waiting (stop any), who has used it (delete a person's history), the log, and the settings. Settings go to the
   same file as Retis MAS Manager's form (prompits.components.settings) and take effect at once.
-Never a cloud model: it calls only the model servers on this computer that Local LLM found.
+It calls the model servers on this computer that Local LLM found, and, from release 0.3.5, the cloud vendors on the
+owner's keys (Local LLM's Cloud tab; Alvin, 2026-12-29): a question to a cloud model, with what goes with it, goes to
+that company, the page says so beside the model, and the key never leaves Local LLM (`_request`).
 
 Phases 1 to 3 (Alvin, 2026-12-09, "Continue till the phase of rag finished"):
 - A conversation is a tree: each message names the one before it (`parent`) and the conversation its last (`leaf`).
@@ -619,6 +621,8 @@ class LocalChat:
         self.home, self.imports, self.importing = Path.home(), os.name != 'nt', threading.Lock()
         self.state_dir = Path(state_dir)
         self.fields = component_settings.parse_fields('local-llm', list(llm_settings()))
+        # The cloud vendors' keys (release 0.3.5) are never held here: written back as they were saved, never shown.
+        self.secrets = {field['id'] for field in self.fields if field['type'] == 'secret'}
         self.store = ChatStore(self.state_dir / 'chat')
         self.clock = clock
         self.named = computer  # a name given here (tests, screenshots) stays; else the Manager's, read at each call
@@ -682,11 +686,15 @@ class LocalChat:
             self.library.start()
 
     def fresh_settings(self) -> Dict[str, Any]:
-        """The settings as Retis MAS Manager keeps them now (the library folder and embedding model are set there)."""
+        """The settings as Retis MAS Manager keeps them now (the library folder and embedding model are set there),
+        without the cloud vendors' keys, which only Local LLM's CloudVendors holds."""
         try:
-            return {**self.values, **component_settings.read(self.state_dir, self.fields)}
+            return self._keyless({**self.values, **component_settings.read(self.state_dir, self.fields)})
         except component_settings.SettingsError:
             return dict(self.values)
+
+    def _keyless(self, values: Mapping[str, Any]) -> Dict[str, Any]:
+        return {key: value for key, value in values.items() if key not in self.secrets}
 
     def embedder(self) -> docs.Embedder:
         return docs.Embedder(self.pulser.local_models, str(self.fresh_settings().get('embedding_model') or ''))
@@ -711,7 +719,7 @@ class LocalChat:
     def apply(self, values: Mapping[str, Any], *, model: bool = True):
         """New settings, in effect at once (a new default model, a narrower list, more answers at a time)."""
         with self.lock:
-            self.values = dict(values)
+            self.values = self._keyless(values)
             if model:
                 self.pulser.preferred_model = str(self.values.get('model') or '').strip()
             self.lock.notify_all()
@@ -737,15 +745,29 @@ class LocalChat:
         return model in names or model.removesuffix(':latest') in names or model + ':latest' in names
 
     def servers(self, refresh: bool = False) -> List[Dict[str, Any]]:
-        """The model servers on this computer that have models now, each with its models."""
+        """The model servers on this computer that have models now, each with its models, then the cloud vendors found
+        on the owner's keys (`cloud`: a question to one goes to that company)."""
         if refresh:
             self.pulser.local_models.servers(refresh=True)
+            self.pulser.local_models.cloud_servers(refresh=True)
         # The embedding model chosen for documents can't chat, whatever its name.
         embedding = str(self.values.get('embedding_model') or '').strip()
         skip = {embedding, embedding + ':latest', embedding.removesuffix(':latest')} - {'', ':latest'}
         return [{'id': provider['id'], 'name': provider['name'], 'url': provider['base_url'],
-                 'models': [model['id'] for model in provider['models'] if model['id'] not in skip]}
-                for provider in self.pulser.local_providers()]
+                 'models': [model['id'] for model in provider['models'] if model['id'] not in skip],
+                 **({'cloud': True} if provider.get('cloud') is True else {})}
+                for provider in self.pulser.answering_providers()]
+
+    def _request(self, url: str, body: Dict[str, Any]) -> tuple:
+        """What a call to `url` sends: to a cloud vendor, the owner's key in its header and the answer's length in the
+        vendor's own field; to a server here, the body as it is and no key."""
+        vendor = self.pulser.local_models.cloud.vendor_at(url)
+        if vendor is None:
+            return body, {}
+        if vendor['tokens'] != 'max_tokens' and 'max_tokens' in body:
+            body = {**body, vendor['tokens']: body['max_tokens']}
+            body.pop('max_tokens')
+        return body, self.pulser.local_models.headers(url)
 
     def default(self, servers: List[Dict[str, Any]]) -> Dict[str, str]:
         """The model a question without one uses: the default model where it is allowed, else the first allowed."""
@@ -766,11 +788,16 @@ class LocalChat:
         person_of(caller)
         servers = self.servers(refresh=parameters.get('refresh') is True)
         shown = [{'id': server['id'], 'name': server['name'], 'url': server['url'],
-                  'models': [m for m in server['models'] if self.allowed(m)]} for server in servers]
+                  'models': [m for m in server['models'] if self.allowed(m)],
+                  **({'cloud': True} if server.get('cloud') else {})} for server in servers]
         shown = [server for server in shown if server['models']]
         # Which models read pictures, and which can't, as their servers say (phase 4): the picker marks the first, and
         # the page says at once when a picture waits for one of the second.
         for server in shown:
+            if server.get('cloud'):  # a vendor's list doesn't say: Local Chat tries, and learns from a refusal
+                server['pictures'], server['blind'] = [], []
+                server.pop('url')
+                continue
             abilities = {model: self.pulser.local_models.abilities(server['url'], model) for model in server['models']}
             server['pictures'] = [model for model, said in abilities.items() if said.get('vision') is True]
             server['blind'] = [model for model, said in abilities.items() if said.get('vision') is False]
@@ -2024,6 +2051,8 @@ class LocalChat:
         tools is asked again without them; one that takes no `stream_options` again without those. What it refused is
         remembered for the model (local_models.learn). One that can't be asked not to think gives nothing."""
         options, tools = True, list(tools)
+        vendor = self.pulser.local_models.cloud.vendor_at(run.base_url)
+        length = vendor['tokens'] if vendor else 'max_tokens'
         for attempt in range(4):
             if run.cancel.is_set():
                 return []
@@ -2039,11 +2068,18 @@ class LocalChat:
             if run.unthinking:
                 body['reasoning_effort'] = 'none'
             pictured = any(isinstance(m.get('content'), list) for m in body['messages'])
+            headers = {}
+            if vendor:  # a cloud vendor: the owner's key, and the answer's length in the field it takes
+                body, headers = self._request(run.base_url, body)
+                body[length] = body.pop(vendor['tokens'])
             with self.pulser.local_models.answering() as client, client.stream(
-                    'POST', run.base_url.rstrip('/') + '/chat/completions', json=body, timeout=timeout,
+                    'POST', run.base_url.rstrip('/') + '/chat/completions', json=body, timeout=timeout, headers=headers,
                     extensions={'trace': self._watch(run)}) as response:
                 if attempt < 3 and response.status_code in (400, 422, 500):
                     said = self._said(response)
+                    if vendor and response.status_code == 400 and length in said:
+                        length = 'max_tokens' if length != 'max_tokens' else 'max_completion_tokens'
+                        continue
                     if pictured and PICTURES_REFUSED.search(said):
                         self.pulser.local_models.learn(run.base_url, run.model, vision=False)
                         run.vision = False
@@ -2152,7 +2188,7 @@ class LocalChat:
                 continue
             if chunk.get('error'):
                 error = chunk['error']
-                message = error.get('message') if isinstance(error, dict) else error
+                message = self.pulser.local_models.cloud.hide(run.base_url, error.get('message') if isinstance(error, dict) else error)
                 with self.lock:
                     self._end(run, 'error', f'{run.server}: {str(message)[:200]}')
                 return None
@@ -2462,6 +2498,9 @@ class LocalChat:
             data = {}
         error = data.get('error') if isinstance(data, dict) else None
         message = error.get('message') if isinstance(error, dict) else error
+        cloud = self.pulser.local_models.cloud
+        if cloud.vendor_at(run.base_url):  # never the owner's key, nor a piece of it a vendor echoed
+            message = 'It refused the key.' if response.status_code in (401, 403) else cloud.hide(run.base_url, message)
         with self.lock:
             self._end(run, 'error', f'{run.server} answered {response.status_code}: {str(message or response.reason_phrase)[:200]}')
 
@@ -2692,9 +2731,10 @@ class LocalChat:
     def _ask_once(self, job: Mapping[str, Any], messages: List[Dict[str, str]], extra: Mapping[str, Any]) -> Any:
         body = {'model': job['model'], 'messages': messages, 'stream': True, 'max_tokens': mem.LEARN_TOKENS,
                 'temperature': 0, **extra}
+        body, headers = self._request(str(job['url']), body)  # a cloud model learns with the same key it answered with
         started, text = self.clock(), ''
         try:
-            with self.pulser.http().stream('POST', str(job['url']).rstrip('/') + '/chat/completions', json=body,
+            with self.pulser.http().stream('POST', str(job['url']).rstrip('/') + '/chat/completions', json=body, headers=headers,
                                            timeout=httpx.Timeout(SILENCE_SECONDS, connect=CONNECT_SECONDS)) as response:
                 if response.status_code in (400, 422):
                     return REFUSED
@@ -2989,14 +3029,38 @@ class LocalChat:
         chat = [field for field in self.fields if field['id'] in ADMIN_SETTINGS and field['id'] not in ('allowed_models', toolkit.MODELS_SETTING, 'model')]
         counted = self.store.rows('SELECT COUNT(*) AS n FROM log')[0]['n']
         return {'computer': self.computer,
-                'servers': [{'id': s['id'], 'name': s['name'], 'models': [self._admin_model(s, m) for m in s['models']]}
-                            for s in servers],
+                'servers': [{'id': s['id'], 'name': s['name'], 'models': [self._admin_model(s, m) for m in s['models']],
+                             **({'cloud': True} if s.get('cloud') else {})} for s in servers],
+                # Every server found, one with no model ready too, and the models saved here that none has now
+                # (release 0.3.5): the page names them, and nothing saved changes by itself.
+                'found': [{'id': s['id'], 'name': s['name'], 'state': s['state'], 'count': len(s['models']),
+                           **({'cloud': True} if s.get('cloud') else {})}
+                          for s in [*self.pulser.local_models.servers(), *self.pulser.local_models.cloud_servers()]],
+                'missing': self._missing_models(),
                 'allowed': list(self.setting('allowed_models') or []), 'default': self.default(servers),
                 'acting': list(self.setting(toolkit.MODELS_SETTING) or []),
                 'actions': str(self.setting(toolkit.ACTIONS_SETTING)),
                 'preferred': str(self.setting('model') or ''), 'now': now,
                 'log': {'on': self.setting('log_on') is True, 'days': int(self.setting('log_days')), 'count': counted},
                 'settings': component_settings.shown(chat, self.values, language)}
+
+    def _missing_models(self) -> List[Dict[str, Any]]:
+        """The models saved here (the default, those offered, those that may act) that no server on this computer has
+        now, each with what it is saved as: shown as not found, and removed only when the owner chooses to."""
+        here = set()
+        for server in [*self.pulser.local_models.servers(), *self.pulser.local_models.cloud_servers()]:
+            for model in (*server['models'], *(server.get('embeddings') or ())):
+                here |= {model, model.removesuffix(':latest')}
+        missing: Dict[str, List[str]] = {}
+        saved = [('default', [str(self.setting('model') or '').strip()]),
+                 ('offered', list(self.setting('allowed_models') or [])),
+                 ('acts', list(self.setting(toolkit.MODELS_SETTING) or []))]
+        for kind, names in saved:
+            for name in names:
+                name = str(name).strip()
+                if name and name.removesuffix(':latest') not in here and kind not in missing.setdefault(name, []):
+                    missing[name].append(kind)
+        return [{'model': name, 'saved': kinds} for name, kinds in missing.items() if kinds]
 
     def _admin_model(self, server: Mapping[str, Any], model: str) -> Dict[str, Any]:
         """A model's row: whether people may use it, whether it may act in their Terminal, and whether its server says

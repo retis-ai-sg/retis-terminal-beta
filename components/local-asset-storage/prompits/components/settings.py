@@ -37,7 +37,11 @@ follow that field of the same entry: an option the component gives with `when` (
 while the entry holds that value, such as a session listed only for its app. An option it gives with `group` (a
 heading) is listed under that heading, one menu in two layers (the place an option comes from first), and a records
 field's `filter_by` (one of its entries' choice fields) draws a filter above its entries by those headings, with
-`filter_connect` adding Other site…, which connects this computer to one more site. A manager shows them as ordinary form controls, never as JSON. What the component says about them while it runs (its health
+`filter_connect` adding Other site…, which connects this computer to one more site. A field of the form (text, secret,
+number, boolean or choice) may name the entry of a `listed` records it belongs to with `in_entry` (`{"records": "<its
+id>", "when": {entry field id: value}}`, both on the same tab), such as a cloud vendor's key beside that vendor: the form
+draws it in that entry's fields, never on its own, and it is saved as every field of the form is (a secret still
+write-only). A manager shows them as ordinary form controls, never as JSON. What the component says about them while it runs (its health
 answer's `details`: each group's state, each list entry's state, values to suggest, each section's state with
 `sections: {id: {"state": "ready" | "attention" | "unavailable", "text", "texts": {language: text}}}`) shows beside
 them; a section that is unavailable can't be switched on. The values live beside the component's data, in `component-settings.json` in
@@ -56,6 +60,8 @@ from typing import Any, Iterable, Mapping
 SCHEMA = 'prompits.component-settings/1'
 FILE = 'component-settings.json'
 TYPES = ('text', 'secret', 'list', 'boolean', 'number', 'choice', 'folder', 'records')
+# The fields of the form that may show in an entry of a listed records (`in_entry`).
+IN_ENTRY_TYPES = ('text', 'secret', 'number', 'boolean', 'choice')
 # The fields an entry of `records` may have.
 RECORD_TYPES = ('text', 'boolean', 'number', 'choice', 'folder')
 # Where a choice's options may come from (`options_from`): the branches of a folder field's git project, the other
@@ -131,6 +137,15 @@ def parse_fields(component_id: str, raw: Any, *, entry: bool = False, nested: bo
             if not entry:
                 raise SettingsError(f'{where}: only an entry\'s field names a part')
             field['part'] = _named(item['part'], where, 'part')
+        if item.get('in_entry') is not None:
+            shown = item['in_entry']
+            if (entry or kind not in IN_ENTRY_TYPES or item.get('group') is not None or not isinstance(shown, Mapping)
+                    or set(shown) != {'records', 'when'} or not isinstance(shown['records'], str)
+                    or not isinstance(shown['when'], Mapping) or not shown['when']
+                    or not all(isinstance(key, str) and isinstance(value, str) for key, value in shown['when'].items())):
+                raise SettingsError(f'{where}: in_entry names a listed records of the form and the entry ({{field id: '
+                                    f'value}}) a {", ".join(IN_ENTRY_TYPES)} field of the form shows in')
+            field['in_entry'] = {'records': shown['records'], 'when': dict(shown['when'])}
         if item.get('required') is not None:
             if item['required'] is not True or kind in ('boolean', 'number', 'secret'):
                 raise SettingsError(f'{where}: only a text, folder, list, choice or records may be required')
@@ -234,6 +249,16 @@ def parse_fields(component_id: str, raw: Any, *, entry: bool = False, nested: bo
         follows = (field.get('options_from') or {}).get('by')
         if follows is not None and (follows not in choices or follows == field['id']):
             raise SettingsError(f"{component_id}/{field['id']}: options_from follows {follows}, which is not another choice")
+    for field in fields:
+        shown = field.get('in_entry')
+        if shown is None:
+            continue
+        records = next((other for other in fields if other['id'] == shown['records']), None)
+        if (records is None or records['type'] != 'records' or records.get('listed') is not True
+                or not set(shown['when']) <= {sub['id'] for sub in records['fields']}
+                or (field.get('section') or {}).get('id') != (records.get('section') or {}).get('id')):
+            raise SettingsError(f"{component_id}/{field['id']}: in_entry names {shown['records']}, which is not a listed "
+                                'records on the same tab with those entry fields')
     if not entry and any('section' in field for field in fields) and not all('section' in field for field in fields):
         raise SettingsError(f'{component_id}: when one setting names a section, every setting does')
     return tuple(fields)
@@ -453,6 +478,8 @@ def shown(fields: Iterable[Mapping[str, Any]], values: Mapping[str, Any], langua
                 row[key] = field[key]
         if 'options_from' in field:
             row['options_from'] = dict(field['options_from'])
+        if 'in_entry' in field:
+            row['in_entry'] = {'records': field['in_entry']['records'], 'when': dict(field['in_entry']['when'])}
         for part in ('group', 'section', 'part'):
             if part in field:
                 row[part] = {'id': field[part]['id'], 'name': say(field[part]['names']) or field[part]['id']}

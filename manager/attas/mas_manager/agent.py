@@ -716,7 +716,8 @@ class MasManager(Pulser):
             raise ManagerError(REMOTE_BUSY)
         try:
             if operation == 'mas_remote_components':
-                return {'components': computers.components(parameters.get('components') or [])}
+                # The agents they share, and how each computer is reached now (`computers`; Files' place menu says so).
+                return computers.reach(parameters.get('components') or [])
             if operation == 'mas_file_send':
                 LOG.info('%s sends a file to another computer', parameters['sender'])
                 return computers.send_file(parameters['computer'], parameters['path'], parameters.get('note') or '')
@@ -753,7 +754,7 @@ class MasManager(Pulser):
             try:
                 if computers is None:
                     raise ManagerError('This Manager pairs with no other computers.')
-                computers.pair_back(back['manager'], back['pin'])
+                computers.pair_back(back['manager'], back['pin'], at=back.get('at'), name=back['name'])
                 self.devices.back_result(device, None)
             except Exception as error:  # the owner's page says why, and offers to try again
                 self.devices.back_result(device, str(error) or 'That computer did not answer.')
@@ -770,7 +771,10 @@ class MasManager(Pulser):
             if operation == 'mas_computers':
                 return computers.listing()
             if operation == 'mas_computer_pair':
-                return computers.pair(parameters['manager'])
+                answer = computers.pair(parameters['manager'])
+                if self.devices is not None:
+                    self.devices.back_asked(parameters['manager'])  # a failed pairing back with it no longer shows
+                return answer
             if operation == 'mas_computer_confirm':
                 return computers.confirm(parameters['manager'])
             if operation == 'mas_computer_send_file':

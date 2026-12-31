@@ -1,5 +1,10 @@
 """The usual model servers on this computer and the address of each, and Local LLM's settings: data alone.
 
+The settings list only what Local LLM finds on this computer while it runs (release 0.3.5): the servers that answer
+at their address, and the models they have, in the MAS Manager's listed rows and menus (prompits.components.settings).
+They also take the owner's own keys for cloud model vendors (`CLOUD_VENDORS`, Alvin, 2026-12-29, the exception in
+AGENTS.md): a vendor is listed once its key is set and it answers, with the models it lists for that key.
+
 `phemacast.pulsers.local_models` asks these servers; a build that only describes them, such as Local LLM's settings in
 scripts/build_components.py, reads them from here, without the pulser's libraries (Anthropic's SDK, httpx, FastAPI).
 Local LLM reads the same settings (`settings()`) and its Local Chat admin page writes them
@@ -117,12 +122,15 @@ CHAT_SETTINGS = (
 # passages into vectors (a model a server on this computer already has; nothing is downloaded), and the office
 # library's folder (each folder in it a collection).
 LIBRARY_SETTINGS = (
-    {'id': 'embedding_model', 'type': 'text', 'max_length': 200, 'default': '', 'pattern': MODEL_NAME,
+    # A menu of the embedding models the servers found have (release 0.3.5), as the default model is.
+    {'id': 'embedding_model', 'type': 'choice', 'max_length': 200, 'default': '', 'pattern': MODEL_NAME,
+     'options_from': {'source': 'component'},
+     'options': [{'value': '', 'names': {'en': 'None', 'zh-Hant': '不使用'}}],
      'names': {'en': 'Embedding model', 'zh-Hant': '嵌入模型'},
      'descriptions': {'en': 'For documents in Local Chat: an embedding model a model server on this computer has, such '
-                            'as nomic-embed-text or bge-m3. Empty: a document is read only when it fits whole.',
+                            'as nomic-embed-text or bge-m3. None: a document is read only when it fits whole.',
                       'zh-Hant': '供本機對話的文件使用：這台電腦上模型伺服器已有的嵌入模型，例如 nomic-embed-text 或 bge-m3。'
-                                 '留空則只在文件能整份放入時才讀取。'}},
+                                 '不使用則只在文件能整份放入時才讀取。'}},
     # Chosen in the MAS Manager's folder browser, never typed (Alvin, 2026-12-14: "browse the folder no manual input").
     {'id': 'library_folder', 'type': 'folder', 'max_length': 400, 'default': '',
      'names': {'en': 'Office library folder', 'zh-Hant': '辦公室文件庫資料夾'},
@@ -133,24 +141,112 @@ LIBRARY_SETTINGS = (
 )
 
 
+SERVER_ID = r'[a-z][a-z0-9-]{0,39}'
+# The servers Local LLM found on this computer (release 0.3.5, Alvin, 2026-12-29: "the model provider should be detected
+# and only installed provider and models should be listed in settings"): a list Local LLM fills while it runs, one row
+# per usual server that answers at its address, and one the owner saved a choice for that isn't found now. The owner
+# switches each on or off and moves it to another address here; one at an address of its own is added below.
+MODEL_SERVERS = {
+    'id': 'model_servers', 'type': 'records', 'listed': True, 'max_items': len(KNOWN_SERVERS), 'title': 'server',
+    'names': {'en': 'Model servers', 'zh-Hant': '模型伺服器'},
+    'descriptions': {'en': 'The model servers Local LLM finds on this computer. None found: start one, such as Ollama or '
+                           'LM Studio, or add its address below.',
+                     'zh-Hant': '本機 LLM 在這台電腦上找到的模型伺服器。若找不到：請啟動一個，例如 Ollama 或 LM Studio，'
+                                '或在下方加入它的位址。'},
+    'fields': [{'id': 'server', 'type': 'text', 'max_length': 40, 'pattern': SERVER_ID,
+                'names': {'en': 'Server', 'zh-Hant': '伺服器'}},
+               {'id': 'on', 'type': 'boolean', 'default': True, 'names': {'en': 'Use', 'zh-Hant': '使用'}},
+               {'id': 'url', 'type': 'text', 'max_length': 200, 'pattern': LOOPBACK_URL,
+                'names': {'en': 'Address', 'zh-Hant': '位址'},
+                'descriptions': {'en': 'Its address on this computer.', 'zh-Hant': '它在這台電腦上的位址。'}}],
+}
+
+
+# Cloud model vendors (release 0.3.5, Alvin, 2026-12-29: "also add other cloud providers with key, including Anthropic,
+# OpenAI, Grok, AWS, and OpenRoute"), each on the owner's own key, typed on the Cloud tab and kept as a `secret` setting:
+# it goes only to `host`, over HTTPS. Each speaks Chat Completions at `base` (Anthropic through its OpenAI SDK
+# compatibility, Amazon Bedrock through bedrock-mantle with a Bedrock API key, in the Region chosen) and lists its models
+# at `<base>/models`. `tokens`: the field an answer's length goes in; `window`: the context a model gets when its list
+# doesn't say.
+CLOUD_VENDORS = (
+    {'id': 'anthropic', 'name': 'Anthropic', 'base': 'https://api.anthropic.com/v1', 'tokens': 'max_tokens', 'window': 200_000},
+    {'id': 'openai', 'name': 'OpenAI', 'base': 'https://api.openai.com/v1', 'tokens': 'max_completion_tokens', 'window': 128_000},
+    {'id': 'xai', 'name': 'xAI (Grok)', 'base': 'https://api.x.ai/v1', 'tokens': 'max_completion_tokens', 'window': 128_000},
+    {'id': 'bedrock', 'name': 'Amazon Bedrock', 'base': 'https://bedrock-mantle.{region}.api.aws/v1', 'tokens': 'max_tokens',
+     'window': 128_000},
+    {'id': 'openrouter', 'name': 'OpenRouter', 'base': 'https://openrouter.ai/api/v1', 'tokens': 'max_tokens', 'window': 128_000},
+)
+REGION = r'[a-z]{2}(-[a-z]+)+-[0-9]{1,2}'
+DEFAULT_REGION = 'us-east-1'
+
+
+def cloud_host(vendor: Mapping[str, Any], region: str = DEFAULT_REGION) -> str:
+    """The one host a vendor's key goes to."""
+    return vendor['base'].format(region=region).split('/')[2]
+
+
+VENDOR_ID = r'[a-z][a-z0-9-]{0,39}'
+# The cloud vendors whose key is set, as Local LLM finds them while it runs: whether each answers the key, and how many
+# models it lists for it. The owner switches each on or off here; a key is typed below it.
+CLOUD_LIST = {
+    'id': 'cloud_vendors', 'type': 'records', 'listed': True, 'max_items': len(CLOUD_VENDORS), 'title': 'vendor',
+    'names': {'en': 'Cloud vendors', 'zh-Hant': '雲端廠商'},
+    'descriptions': {'en': 'Choose a vendor to type your own key for it; each lists its models for that key. A question '
+                           'to one of their models goes to that company, and your account with it pays.',
+                     'zh-Hant': '選擇廠商後輸入您自己的金鑰；各廠商會列出該金鑰可用的模型。向這些模型提問時，問題會傳送到該公司，'
+                                '費用由您在該公司的帳戶支付。'},
+    'fields': [{'id': 'vendor', 'type': 'text', 'max_length': 40, 'pattern': VENDOR_ID,
+                'names': {'en': 'Vendor', 'zh-Hant': '廠商'}},
+               {'id': 'on', 'type': 'boolean', 'default': True, 'names': {'en': 'Use', 'zh-Hant': '使用'}}],
+}
+
+
+def cloud_settings() -> list:
+    """The Cloud tab: the five vendors, each with its key box (write-only) in its own fields when it is chosen (Alvin,
+    2026-12-29: "cloud key should input in right pane when selected"), and Amazon Bedrock's with its Region."""
+    fields = [dict(CLOUD_LIST)]
+    for vendor in CLOUD_VENDORS:
+        host = cloud_host(vendor, '<region>')
+        product = 'Amazon Bedrock API' if vendor['id'] == 'bedrock' else vendor['name'].split(' (')[0] + ' API'
+        fields.append({'id': vendor['id'] + '_key', 'type': 'secret', 'max_length': 400,
+                       'in_entry': {'records': CLOUD_LIST['id'], 'when': {'vendor': vendor['id']}},
+                       'names': {'en': vendor['name'] + ' key', 'zh-Hant': vendor['name'] + ' 金鑰'},
+                       'descriptions': {'en': f'Your own {product} key. It goes only to {host}.',
+                                        'zh-Hant': f'您自己的 {product} 金鑰，只會傳送到 {host}。'}})
+    fields.append({'id': 'bedrock_region', 'type': 'text', 'max_length': 30, 'pattern': REGION, 'default': DEFAULT_REGION,
+                   'in_entry': {'records': CLOUD_LIST['id'], 'when': {'vendor': 'bedrock'}},
+                   'names': {'en': 'Amazon Bedrock Region', 'zh-Hant': 'Amazon Bedrock 區域'},
+                   'descriptions': {'en': 'The AWS Region of your Bedrock models, such as us-east-1.',
+                                    'zh-Hant': '您的 Bedrock 模型所在的 AWS 區域，例如 us-east-1。'}})
+    return fields
+
+
 def settings() -> tuple:
-    """Local LLM's settings: one row per usual model server (asked or not, and its address), then the servers added by
-    address, the default model, and Local Chat's. The page shows each server's state beside its row (the pulser's
-    health details)."""
-    fields = []
-    for server in KNOWN_SERVERS:
-        group = {'id': server['id'], 'names': {'en': server['name']}}
-        fields.append({'id': server['id'] + '_on', 'type': 'boolean', 'default': True, 'group': group,
-                       'names': {'en': 'Use', 'zh-Hant': '使用'}})
-        fields.append({'id': server['id'] + '_url', 'type': 'text', 'max_length': 200, 'pattern': LOOPBACK_URL,
-                       'default': default_url(server), 'group': group, 'names': {'en': 'Address', 'zh-Hant': '位址'}})
+    """Local LLM's settings: the model servers found (a list Local LLM fills while it runs), the servers added by
+    address, the default model (a menu of the models installed), and Local Chat's. The page shows each server's state
+    beside its row (the pulser's health details)."""
+    fields = [dict(MODEL_SERVERS)]
     fields.append({'id': 'servers', 'type': 'list', 'max_items': 8, 'max_length': 200, 'default': [], 'pattern': LOOPBACK_URL,
                    'names': {'en': 'Other model servers', 'zh-Hant': '其他模型伺服器'},
-                   'descriptions': {'en': 'OpenAI-compatible servers on this computer that are not listed above, one address per '
+                   'descriptions': {'en': 'OpenAI-compatible servers on this computer that are not found above, one address per '
                                           'line, such as http://127.0.0.1:9000/v1.',
-                                    'zh-Hant': '上方未列出、這台電腦上的 OpenAI 相容伺服器，每行一個位址，例如 http://127.0.0.1:9000/v1。'}})
-    fields.append({'id': 'model', 'type': 'text', 'max_length': 200, 'default': '', 'pattern': MODEL_NAME,
+                                    'zh-Hant': '上方未找到、這台電腦上的 OpenAI 相容伺服器，每行一個位址，例如 http://127.0.0.1:9000/v1。'}})
+    # A menu of the models the servers found have (Local LLM lists them while it runs); a model saved that no server has
+    # now stays chosen, shown as not found.
+    fields.append({'id': 'model', 'type': 'choice', 'max_length': 200, 'default': '', 'pattern': MODEL_NAME,
+                   'options_from': {'source': 'component'},
+                   'options': [{'value': '', 'names': {'en': 'First model found', 'zh-Hant': '找到的第一個模型'}}],
                    'names': {'en': 'Default model', 'zh-Hant': '預設模型'},
-                   'descriptions': {'en': 'Used when a call names no model, such as qwen3:8b. Empty: the first model found.',
-                                    'zh-Hant': '呼叫未指定模型時使用，例如 qwen3:8b。留空則使用找到的第一個模型。'}})
-    return (*fields, *(dict(field) for field in CHAT_SETTINGS), *(dict(field) for field in LIBRARY_SETTINGS))
+                   'descriptions': {'en': 'Used when a call names no model.', 'zh-Hant': '呼叫未指定模型時使用。'}})
+    # Four tabs (release 0.3.5): the servers and the default model, the cloud vendors and their keys, Local Chat's, and its
+    # documents'. On a tab of its own each list takes the form's whole width, the list beside the chosen row.
+    return (*({**field, 'section': SECTIONS['servers']} for field in fields),
+            *({**field, 'section': SECTIONS['cloud']} for field in cloud_settings()),
+            *({**field, 'section': SECTIONS['chat']} for field in CHAT_SETTINGS),
+            *({**field, 'section': SECTIONS['documents']} for field in LIBRARY_SETTINGS))
+
+
+SECTIONS = {'servers': {'id': 'servers', 'names': {'en': 'Model servers', 'zh-Hant': '模型伺服器'}},
+            'cloud': {'id': 'cloud', 'names': {'en': 'Cloud', 'zh-Hant': '雲端'}},
+            'chat': {'id': 'chat', 'names': {'en': 'Local Chat', 'zh-Hant': '本機對話'}},
+            'documents': {'id': 'documents', 'names': {'en': 'Documents', 'zh-Hant': '文件'}}}

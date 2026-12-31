@@ -38,6 +38,8 @@ const ZH={'Something went wrong.':'發生錯誤。','Local Chat':'本機對話',
  'Conversation':'對話','Changed':'更新','Search conversations':'搜尋對話','No conversations yet.':'還沒有對話。','answering':'回答中',
  'Model':'模型','Choose a model':'選擇模型','No model':'沒有模型','Send':'送出','Stop':'停止','Copy':'複製','Copied':'已複製',
  'Delete':'刪除','Confirm delete':'確認刪除','Cancel':'取消','You':'您','Loading…':'載入中…','Loading… {0} s':'載入中… {0} 秒','Ask anything. The answer comes from {0} on {1}; nothing leaves that computer.':'問任何問題。回答來自 {1} 上的 {0}，內容不會離開那台電腦。',
+ 'Ask anything. The answer comes from {0} at {1}; your question goes to {1}.':'問任何問題。回答來自 {1} 的 {0}；您的問題會傳送到 {1}。',
+ '{0} · cloud':'{0} · 雲端','{0} · key refused':'{0} · 金鑰遭拒','{0} · not reached':'{0} · 無法連線','{0} · no model listed':'{0} · 沒有列出模型','Your question goes to {0}.':'您的問題會傳送到 {0}。','Goes to {0}':'傳送到 {0}',
  'Waiting · {0} ahead · {1} s':'排隊中 · 前面 {0} 位 · {1} 秒','Waiting · {0} s':'排隊中 · {0} 秒','Thinking… {0} s':'思考中… {0} 秒',
  'Writing… {0} s':'回答中… {0} 秒','Stopped':'已停止','Write a question first.':'請先輸入問題。','waiting':'排隊中',
  'Sending… {0} s':'送出中… {0} 秒','Waiting for Local LLM… {0} s':'等待本機 LLM… {0} 秒',
@@ -100,6 +102,15 @@ const ZH={'Something went wrong.':'發生錯誤。','Local Chat':'本機對話',
  'The log was already on.':'紀錄原本就已開啟。','The log was already off.':'紀錄原本就已關閉。',
  'Which devices may use Local LLM is set in Retis MAS Manager (Sharing).':'哪些裝置可使用本機 LLM 由 Retis MAS Manager（共用）決定。',
  'No model server with models is running on this computer.':'這台電腦上沒有提供模型的模型伺服器在執行。',
+ // Release 0.3.5: only the servers found and their models, and the models saved here that no server has now.
+ 'Found: {0}.':'已找到：{0}。','{0} · 1 model':'{0} · 1 個模型','{0} · {1} models':'{0} · {1} 個模型',
+ '{0} · asks for a key':'{0} · 需要金鑰','{0} · not found now':'{0} · 目前找不到','{0} · not a model server':'{0} · 不是模型伺服器',
+ '{0} · no model ready':'{0} · 尚無可用的模型','No model server found on this computer.':'這台電腦上找不到模型伺服器。',
+ 'Not found on this computer':'這台電腦上找不到','not found':'找不到','Saved as':'儲存為',
+ 'No model server on this computer has it now.':'這台電腦上目前沒有模型伺服器提供這個模型。',
+ 'Stop using it as the default':'不再設為預設','It was already not the default.':'這個模型原本就不是預設模型。',
+ 'Offer another model first.':'請先提供另一個模型。',
+ 'Kept until you choose otherwise; it is offered again once a server here has it.':'在您變更之前都會保留；這台電腦上的伺服器再次提供它時就會恢復。',
  'Presets':'預設提示','Search presets':'搜尋預設提示','No presets yet.':'還沒有預設提示。','New preset':'新增預設提示','Prompt':'提示',
  'Temperature':'溫度','Answer length':'回答長度',"The model's own":'模型預設','As long as the model allows':'模型允許的最長長度',
  '{0} tokens at most':'最多 {0} 個詞元','Delete preset':'刪除預設提示','Delete the preset {0}? Conversations that use it keep their own system prompt.':'要刪除預設提示 {0} 嗎？使用它的對話會保留自己的系統提示。',
@@ -246,20 +257,20 @@ const SAID_ZH={'Local LLM could not check who asked. Restart Local LLM from Reti
  'None of your other conversations holds those words.':'您的其他對話中沒有這些字詞。',
  'That is not an arithmetic expression.':'這不是算式。','It divides by zero.':'除以零。'};
 const HELP={en:['Ask in the box at the foot of the conversation; Ctrl+Enter or ⌘+Enter sends. The answer comes in as it is written; Stop ends it. If the model server is busy, your question waits in line and the page shows how many are ahead.',
-  'Each conversation is yours alone and stays on the computer that runs the models. Choose a model from the menu at the top; New conversation starts afresh.',
+  'Each conversation is yours alone and stays on the computer that runs the models. Choose a model from the menu at the top; a cloud vendor’s model (marked cloud) sends your question, with what goes with it, to that company. New conversation starts afresh.',
   'Edit a question to send it again, or answer it again: each makes another version, and ‹ › moves between them. Settings gives a conversation its own system prompt, a preset and library collections; My instructions apply to all of yours.',
   'Attach a PDF, Word or text file (up to 10 MB): the model reads it whole when it fits, else the passages nearest your question, and cites them by number.',
   'Picture adds up to four pictures (PNG, JPEG or WebP) to a question, for a model marked “pictures” in the menu. While it answers, a model may search the library, this conversation’s documents and your other conversations, check the time, calculate, and read your Terminal windows; each call shows folded above the answer, and the administrator decides whether you are asked first.',
   'A model may also look for news in your data sources and, when the administrator turns it on, search the web with the search key saved in your Terminal (the words go to that search provider). A model the administrator lets act can open pages, set parameters and use controls in your Terminal: you allow each change on a card there. It never deletes, sends, schedules or trades.',
-  'Turn memory on and Local Chat remembers what you tell it about yourself, such as what you hold, the risk you accept and your goals: the model on that computer picks it from your own questions, never from answers or documents, and “Remembered” under an answer shows what it took, with Undo. The Memory tab lists it all to change, delete or add to. It is yours alone, AI apps get it only if you share it, and while a question carries it each web search asks you first.',
+  'Turn memory on and Local Chat remembers what you tell it about yourself, such as what you hold, the risk you accept and your goals: the model that answered picks it from your own questions, never from answers or documents, and “Remembered” under an answer shows what it took, with Undo. The Memory tab lists it all to change, delete or add to. It is yours alone, AI apps get it only if you share it, and while a question carries it each web search asks you first.',
   'At the computer that runs Local LLM, Import from another app on the Memory tab brings in what Hermes, OpenClaw, Claude Code or Codex keep about you: open a file, then choose each part to keep as a memory, a long note or in My instructions.'],
  zh:['在對話下方的輸入框提問；按 Ctrl+Enter 或 ⌘+Enter 送出。回答會邊寫邊顯示；按「停止」可結束。模型伺服器忙碌時，您的問題會排隊，頁面會顯示前面還有幾位。',
-  '每個對話只屬於您，並保存在執行模型的那台電腦上。從上方選單選擇模型；「新對話」會重新開始。',
+  '每個對話只屬於您，並保存在執行模型的那台電腦上。從上方選單選擇模型；標示「雲端」的廠商模型會把您的問題與隨附的內容傳送到該公司。「新對話」會重新開始。',
   '可編輯問題後重新送出，或讓模型重新回答：每次都會產生新版本，用 ‹ › 切換。「設定」可為對話指定系統提示、預設提示與文件庫集合；「我的指示」會套用到您所有的對話。',
   '可附加 PDF、Word 或文字檔（10 MB 以內）：放得下時模型會讀取整份文件，否則讀取與問題最相關的段落，並以編號標示出處。',
   '「圖片」可為問題附加最多四張圖片（PNG、JPEG 或 WebP），給選單中標示「可讀圖片」的模型讀取。回答時，模型可以搜尋文件庫、這個對話的文件與您的其他對話，查看時間、計算，以及讀取您的終端機視窗；每次呼叫都摺疊顯示在回答上方，是否先詢問您由管理員決定。',
   '模型也可在您的資料來源中尋找新聞；管理員開啟後，還可用您保存在終端機的搜尋金鑰搜尋網路（搜尋字詞會傳送給該搜尋服務商）。管理員允許操作的模型可在您的終端機中開啟頁面、設定參數與使用控制項：每次變更都由您在終端機的卡片上同意。它絕不刪除、傳送、排程或交易。',
-  '開啟記憶後，本機對話會記住您提到的自身資訊，例如持有的資產、可接受的風險與目標：由那台電腦上的模型從您自己的問題中整理，絕不取自回答或文件；回答下方的「已記住」會列出它記下的內容，並可復原。「記憶」分頁列出全部內容，可修改、刪除或新增。這些內容只屬於您，只有您分享時 AI 應用程式才會取得；問題帶有記憶時，每次網路搜尋都會先詢問您。',
+  '開啟記憶後，本機對話會記住您提到的自身資訊，例如持有的資產、可接受的風險與目標：由回答的模型從您自己的問題中整理，絕不取自回答或文件；回答下方的「已記住」會列出它記下的內容，並可復原。「記憶」分頁列出全部內容，可修改、刪除或新增。這些內容只屬於您，只有您分享時 AI 應用程式才會取得；問題帶有記憶時，每次網路搜尋都會先詢問您。',
   '在執行本機 LLM 的電腦上，「記憶」分頁的「從其他應用程式匯入」可匯入 Hermes、OpenClaw、Claude Code 或 Codex 保存的關於您的內容：開啟檔案後，逐段選擇保存為記憶、長篇備註或「我的指示」。']};
 const context=bridge.context||{};
 let locale=String(context.locale||'en'),disposed=false;
@@ -274,6 +285,7 @@ const SAID_PATTERNS=[
  [/^Memory keeps at most (\d+) long notes\. Delete some first\.$/,'記憶最多保存 {0} 篇長篇備註。請先刪除一些。'],
  [/^The model did not start answering within (\d+) seconds\. It may be too slow for this computer: choose a smaller model\.$/,'模型在 {0} 秒內沒有開始回答。這台電腦執行它可能太慢，請選擇較小的模型。'],
  [/^Could not reach (.+)\.$/,'無法連線到 {0}。'],
+ [/^(.+) answered (\d+): It refused the key\.$/,'{0} 回應 {1}：它拒絕了金鑰。'],
  [/^(.+) answered (\d+): (.*)$/s,'{0} 回應 {1}：{2}'],
  [/^Unknown settings: (.+)$/,'未知的設定：{0}'],
  [/^([a-z0-9_]+): must be on or off$/,'{0}：必須是開啟或關閉。'],
@@ -416,7 +428,9 @@ const picker=el('div','lc-picker'),pickerButton=btn('','lc-picker-button',()=>to
 // With no model server, Refresh beside the button reads the servers again (#1095): no need to reload the page.
 const modelsRefresh=btn('Refresh','lc-ghost lc-models-refresh',()=>run(async()=>{
  modelsRefresh.disabled=true;try{await loadModels(true);}finally{modelsRefresh.disabled=false;}}));
-menu.hidden=true;modelsRefresh.hidden=true;picker.append(pickerButton,modelsRefresh,menu);
+// A cloud model (release 0.3.5): the company the question goes to, beside the button.
+const cloudTag=el('span','lc-tag lc-cloud-tag');cloudTag.hidden=true;
+menu.hidden=true;modelsRefresh.hidden=true;picker.append(pickerButton,cloudTag,modelsRefresh,menu);
 const newButton=btn('New conversation','',()=>newConversation()),helpButton=btn('How to Use','lc-ghost',()=>{state.help=!state.help;drawHelp();});
 const mineButton=btn('My instructions','lc-ghost',()=>run(()=>toggleMine()));
 const status=el('p','lc-status'),help=el('section','lc-help'),mineBox=el('section','lc-help');status.setAttribute('role','status');mineBox.hidden=true;
@@ -470,10 +484,14 @@ const offered=model=>servers().some(s=>s.models.includes(model));
 function serverOf(model){return servers().find(s=>s.models.includes(model));}
 // Whether a model's server says it can't read pictures (it says nothing for some servers: then Local LLM tries).
 const blind=model=>!!model&&servers().some(s=>(s.blind||[]).includes(model));
+// A cloud vendor's models (release 0.3.5): a question to one goes to that company, on the owner's key.
+const cloudOf=model=>{const server=model&&serverOf(model);return server?.cloud?server:null;};
 function drawPicker(){
  const model=state.model&&offered(state.model)?state.model:'';
  pickerButton.textContent=(model||(servers().length?t('Choose a model'):t('No model')))+' ▾';
- pickerButton.title=model?(state.models.computer+' · '+(serverOf(model)?.name||'')):'';
+ const cloud=cloudOf(model);
+ pickerButton.title=model?(cloud?f('Your question goes to {0}.',cloud.name):state.models.computer+' · '+(serverOf(model)?.name||'')):'';
+ cloudTag.hidden=!cloud;cloudTag.textContent=cloud?f('Goes to {0}',cloud.name):'';cloudTag.title=cloud?f('Your question goes to {0}.',cloud.name):'';
  pickerButton.disabled=!servers().length;
  modelsRefresh.hidden=!!servers().length;
 }
@@ -482,7 +500,8 @@ function drawMenu(){
  if(!state.menu)return;
  const parts=[];
  for(const server of servers()){
-  parts.push(el('h4',null,state.models.computer+' · '+server.name));
+  if(server.cloud){parts.push(el('h4',null,f('{0} · cloud',server.name)),el('p','lc-menu-note',f('Your question goes to {0}.',server.name)));}
+  else parts.push(el('h4',null,state.models.computer+' · '+server.name));
   for(const model of server.models){const b=btn('',model===state.model?'lc-chosen':'',()=>{choose(model);state.menu=false;drawMenu();});b.textContent=model;
    if((server.pictures||[]).includes(model))b.append(el('span','lc-tag',t('pictures')));parts.push(b);}
  }
@@ -505,7 +524,8 @@ function toggleMenu(){
  run(async()=>{try{await loadModels(true);}finally{line.stop();}if(state.menu)drawMenu();});
 }
 // A new conversation's opening line names the model that will answer.
-const emptyLine=model=>model?f('Ask anything. The answer comes from {0} on {1}; nothing leaves that computer.',model,state.models?.computer||''):'';
+const emptyLine=model=>!model?'':cloudOf(model)?f('Ask anything. The answer comes from {0} at {1}; your question goes to {1}.',model,cloudOf(model).name)
+ :f('Ask anything. The answer comes from {0} on {1}; nothing leaves that computer.',model,state.models?.computer||'');
 function choose(model){
  if(!offered(model))throw Error(t('Choose a model')+': '+servers().flatMap(s=>s.models).join(', '));
  const changed=model!==state.model;
@@ -515,7 +535,7 @@ function choose(model){
  if(changed&&thread?.conversation)run(()=>reloadThread());
  if(changed&&thread)drawPending(thread);
  if(changed&&thread&&!thread.conversation&&thread.messages.querySelector('.lc-empty'))thread.messages.replaceChildren(el('p','lc-empty',emptyLine(model)));
- return {model,server:serverOf(model)?.name||'',computer:state.models.computer};
+ return {model,server:serverOf(model)?.name||'',computer:state.models.computer,...(cloudOf(model)?{cloud:true,goesTo:cloudOf(model).name}:{})};
 }
 async function loadModels(refresh=false,quiet=false){
  const had=servers().length;

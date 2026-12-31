@@ -208,9 +208,16 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
                 response = await client.post(plaza_url + '/api/device-push/grant', json={'token': token, 'environment': environment},
                                              headers={'Authorization': 'Bearer ' + access_token})
                 return response.json() if response.is_success else None
+            # The same sign-in also hands the token and that grant to the site's Retis Notify, as the signed-in person,
+            # when the person turned on "Also from Retis's servers" (release 0.3.5, the second Terminal change; Alvin,
+            # 2026-12-26: "Approve the change"); Notify's refusal is told once in this Terminal's notices.
+            from .browser.notify_wait import hand_phone, phone_refused
+            async def notify_phone(parameters, access_token):
+                return await hand_phone(network, parameters, access_token)
             network.pairings = Pairings(*pairing_records(store), details=lambda: device_details(VERSION), managers_file=listed,
                                         browse=not listed, push_file=os.environ.get('PHEMACAST_PUSH_TOKEN_FILE') or None,
-                                        grant=push_grant)
+                                        grant=push_grant, notify=notify_phone,
+                                        refused=lambda account, said: phone_refused(store, account, said))
             # A computer that approves this device, is forgotten, comes back or goes away changes the agents this
             # window can use: the next directory read lists them as they are now, not 15 seconds late (Alvin,
             # 2026-12-03: "it should refresh once the device paired local computer").
@@ -377,6 +384,12 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
             # the Strategy Monitor showed "Source authentication expired" after about 40 minutes).
             ends = (session or {}).get('expires_at')
             lapsing = bool(session and session.get('refresh_token')) and isinstance(ends, (int, float)) and ends - time.time() < WINDOW_RENEW_BEFORE
+            # A token never outlasts its sign-in. One that already lasts to the sign-in's own end can't be made longer, so
+            # renewing it early would only be done again on every request until then (2026-12-29: 527 renewals in 11
+            # minutes, once a day, which filled the account's limit at the site). Both ends are whole seconds.
+            sign_in_ends = (session or {}).get('plaza_expires_at')
+            if lapsing and isinstance(sign_in_ends, (int, float)) and ends >= sign_in_ends - 2:
+                lapsing = False
             reused = bool(checked and checked[0] > time.monotonic()) and not lapsing
             if reused:
                 response, reported_at = checked[1], checked[2]
@@ -954,6 +967,13 @@ def create_app(kind='data-terminal', agent_id='data-terminal', port=28400, *, st
         scope=window_scope(terminal_scope,window)
         with store.connect() as db:
             shared=bool(db.execute('SELECT 1 FROM terminal_logins WHERE session_id=? AND terminal!=? AND expires>?',(sid,scope,time.time())).fetchone())
+        pairings = getattr(network, 'pairings', None) if window and user else None
+        if pairings is not None:
+            # A phone that changes hands (release 0.3.5, the third Terminal change; Alvin, 2026-12-26: "Approve the
+            # change"): first tell the site's Notify, as the person still signed in, to forget this phone. At most 5 s;
+            # a failure doesn't stop the sign-out.
+            try:await pairings.push_off(str(user['id']), user['token'])
+            except Exception:pass
         if not shared and session and session.get('client_session_id') and user:
             revoked = await client.post(plaza_url+'/api/client-auth/revoke',json={'id':session['client_session_id']},headers={'Authorization':'Bearer '+user['token']})
             revoked.raise_for_status()

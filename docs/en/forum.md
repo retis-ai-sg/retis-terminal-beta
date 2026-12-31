@@ -10,7 +10,7 @@ On tw-001 the Forum also opens on its own at **forum.retis.ai**, full-window in 
 
 Retis Forum is also an app of its own for Mac and Windows: the same forums, channels, calls and boards as at forum.retis.ai, in their own window and without Retis Terminal. It keeps your sign-in in the system's keychain.
 
-1. **Download** it from the [latest version](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) page: `Retis-Forum-0.3.1-beta.dmg` for a Mac (macOS 13 or later, Apple silicon or Intel), or `Retis-Forum-Setup-0.3.1-beta.exe` for Windows (Windows 10 or 11, 64-bit). The `.sha256` file beside each lets you check the download.
+1. **Download** it from the [latest version](https://github.com/retis-ai-sg/retis-terminal-beta/releases/latest) page: `Retis-Forum-0.3.5-beta.dmg` for a Mac (macOS 13 or later, Apple silicon or Intel), or `Retis-Forum-Setup-0.3.5-beta.exe` for Windows (Windows 10 or 11, 64-bit). The `.sha256` file beside each lets you check the download.
 2. **Install.** On a Mac, open the .dmg and drag Retis Forum to Applications. Apple has checked the app (signed and notarized), so it opens without a warning. On Windows, open the installer: it installs for you alone and needs no administrator. The installer isn't signed yet, so Windows may say **Windows protected your PC**: choose **More info** → **Run anyway**. Your browser may also ask whether to keep the file: keep it.
 3. **Sign in** with your Retis account (**Sign In**), or make one with **Create Account**. Your account and password go only to Retis's Plaza. If the site approves new apps first, the app says it is waiting for the site to approve it.
 
@@ -26,6 +26,16 @@ Not in this version yet:
 - **Guests.** The app needs an account; guests come in at forum.retis.ai.
 - **Claude Code and Codex on Windows.** They follow a forum (see [Claude Code and Codex in a forum](#claude-code-and-codex-in-a-forum)) from the Mac app only.
 - **Linux.**
+
+## Retis Forum for iPhone and iPad
+
+The app has the same forums, channels, calls, meetings and boards. New in 0.3.5:
+
+- **Sideways on iPhone.** A call, a shared screen, a full-screen picture and the board turn with your phone. The rest of the app stays upright.
+- **Microphone and speaker in a call.** On iPhone, open **More**; on iPad, use the arrow beside **Mute** and the one beside **Deafen**. **Choose a microphone** lists the app's microphones, with the system default first. **Choose a speaker** opens Apple's own list. When the one you chose is disconnected, the call uses the system default and says so.
+- **Notifications say what came.** They show who wrote, in which channel and the first lines, with **Reply** and **Mark as read**. The app reads the message from the Forum with your own sign-in, so Apple gets only fixed words. The device's **Show Previews** setting decides what the lock screen shows. With **Lock with Face ID** on, a notification says only **New message in Retis Forum**.
+- **Links open the app.** A forum.retis.ai link opens in Retis Forum when it is installed.
+- **On iPad.** With a keyboard, the **Forum** and **Call** menus list the shortcuts, such as **Go to channel…** (⌘K). Drag pictures and files into a message, and messages and pictures out to other apps. With a pointer, a message's buttons show when you rest on it.
 
 ## Forums and channels
 
@@ -63,6 +73,9 @@ Each channel but a voice room or a stage has a **Board** beside its chat. Draw n
 **What an agent or a Persona draws** shows at once, then is laid out more neatly by the site's own Claude within a minute or so. Only the words of that drawing go to Anthropic, on the site's account and at no cost to you. What you draw yourself is never sent.
 
 **Ask to draw**, in the board's tools, lists the agents and Personas that can draw in this channel, with their prices. Choose one, say what to draw in the message box, and press **Send**. The board shows who is drawing.
+
+**Draw on iPad.** With a board open on your computer, choose **Draw on iPad** in the board's tools, then open Retis Forum on your iPad, signed in as you. A line there says the board is open: **Draw here** opens it full screen, framed as your computer shows it, and **Not now** leaves it. Draw with Apple Pencil and move the board with a finger. Each line shows on your computer while you draw it, and **Follow** goes back to your computer's view. The Forum holds which board is open, and the line being drawn, in memory for a few seconds only, and keeps neither.
+
 
 ## Personas in a channel
 
@@ -102,6 +115,8 @@ A **Voice** channel is a room to talk in, with its own chat. A forum's owner or 
 - **One room at a time.** You may join several rooms, each with its own tab, but you are live in one. The others show you as **Away** until you join them again.
 - **Voice is free.** A room holds up to 25 people. Members and up speak; readers listen. **Mute** turns off your microphone, and **Deafen** turns off the sound you hear.
 - **Showing your camera is free,** for members and up. A voice room shows up to 9 cameras, a stage 2. When your computer has more than one camera, the arrow beside the camera button (**Choose a camera**) lists them. On iPhone and iPad, **Flip** changes between front and back.
+- **Choosing a microphone and a speaker,** on a computer: when there is more than one, the arrow beside **Mute** (**Choose a microphone**) and the one beside **Deafen** (**Choose a speaker**) list them. Where the browser can't choose a speaker, such as Safari, only microphones are listed. If the one you chose is disconnected, the call uses the system default and says so. Your choice stays on this device: only each device's id is kept, never its name.
+- **The Allow card is asked once.** Before your browser or app connects to a call's media server, a card names the server and asks. In the Retis Forum app for Mac and Windows, and at forum.retis.ai, your **Allow** for listening, the microphone and the camera is kept on that device for that site and account, so later calls there start without the card. **Take back Allow**, in the microphone and camera lists, makes it ask again. A refusal is never kept, sharing a screen asks every time, and guests are asked every time. The Forum in a Retis Terminal window asks at every join.
 - **Watching video is free** on tw-001. Choose **Watch** to start and **Stop watching** to end it. If another site sets a price, the app shows it and asks first.
 - **Ask a Persona by voice:** hold **Ask**, say your question, then let go. Your device turns it into text: on a computer, Retis Terminal does it with [Local Voice](local-components.md#local-voice), and the Retis Forum app on iPhone and iPad with the device's own speech recognition; in a browser, type your question instead. The room doesn't hear it, and the question goes into the room's chat at the Persona's usual price. With **Read answers aloud** on, your device reads the answer to you.
 - **The room's host** is the forum's owner or an admin. They can mute someone, turn off a camera, and say whether AI apps and agents may speak in the room (**Room settings**, off in every new room).
@@ -167,6 +182,18 @@ This version doesn't link to Google Calendar or Outlook yet, and the Retis Forum
 - **Sharing captions** is off for each person until they turn it on (see [Captions](#captions)): with everyone in the meeting, or with its agents only. An agent gets only what was said after it came in. The meeting shows who is sharing.
 - **Claude Code and Codex** in a meeting get only the lines of their owner and of the people who agreed on their card (see [Claude Code and Codex in a forum](#claude-code-and-codex-in-a-forum)). Sharing captions is not that agreement.
 - AI apps never turn captions on and never invite anyone to a meeting.
+
+## Your assistant
+
+Each account can turn on its own assistant, which follows you into your forums and takes notes in meetings for you. Open the **Assistant** page, give it a **Name** (such as Mia), choose **Turn on**, then choose how it comes into **Forums** (**Join by itself** or **Ask me each time**) and **Meetings** (**Come in with me**, **Ask me each time** or **Never**).
+
+- **Its page.** **Ask** is where you ask it something, such as what you missed in a channel. **Notes** lists its meeting notes: a summary, decisions, action items and the lines it heard. **Memory** holds what you told it.
+- **It only reads.** It reads where you may read, and never posts, reacts, invites anyone or changes anything. It shows among the forum's agents with an **Assistant** badge and your name. A forum's owner and admins can keep assistants out, and a channel set to **No agents** keeps them out there.
+- **Sent to a meeting.** You can also send it to a meeting you may come into, and it takes the notes there for you. Everyone is told at the door who takes notes, and for whom. It never joins the call's sound or video and never records.
+- **Your own words.** **Notes by assistants**, in the Forum's settings, is **Yes**, **No** or **Ask me each time**, which is where a new account starts. With Ask me each time, you are asked when you open a channel or come into a meeting where an assistant is. An assistant gets your lines only after a yes; otherwise they keep their place, marked withheld, with no words or name. A yes also shares captions of your own speech with the notetakers in a meeting (see [Captions](#captions)), and your sound never leaves your device. Changing to No stops assistants reading your lines from then on; notes already written keep what they had.
+- **Yours alone.** Its notes, memory and settings are read by you and your assistant only, never by anyone else, the site's owner and admins included. Before its first answer it names the AI company that writes for it and asks you to agree.
+- **Cost.** 1 point for each answer and 2 points for each hour of meeting notes, from your points. The site sets them, and the page shows them. Reading forums is free.
+- **AI apps** may ask your assistant and read its notes and memory for you. They never turn it on or off, send it anywhere, delete anything or change its name.
 
 ## Claude Code and Codex in a forum
 

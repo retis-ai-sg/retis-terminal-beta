@@ -9,7 +9,9 @@ as they are, for a page whose socket can't open (docs/plans/terminal-multi-tab-c
 2026-12-17: "Approve step 1").
 
 The socket is transport only. An AI command is the same object `commands/next` returns, answered with the same
-`POST /api/mcp/commands/<id>`; a live line is the same line `/live` sends.
+`POST /api/mcp/commands/<id>`; a live line is the same line `/live` sends. A Phema window whose views subscribe to a
+site agent's entries (phemacast:subscribe/1, browser/notify_wait.py; release 0.3.5, Alvin, 2026-12-26: "Approve the
+change") also gets each of their lines here, as a `subscribed` event beside `live`; no other connection is opened.
 
 - The handshake comes from the Terminal's own page: its `Origin` is this Terminal's own, and on this computer its Host
   is the Terminal's loopback address and port, as for every request (runtime.py `boundary`). The window is named in
@@ -18,8 +20,8 @@ The socket is transport only. An AI command is the same object `commands/next` r
   its browser key and its page name. The window's login cookie and the key are checked exactly as an HTTP request's
   are (the Terminal's `principal`), and again every CHECK_SECONDS. A window whose sign-in ended closes with
   SIGNED_OUT, and the page does what it does for a 401.
-- Page to Terminal: follow or stop following a Phema window's live rows, visible or hidden, ping.
-  Terminal to page: an AI command, a live line, a heartbeat every HEARTBEAT seconds.
+- Page to Terminal: follow or stop following a Phema window's live rows and subscribed lines, visible or hidden, ping.
+  Terminal to page: an AI command, a live line, a subscribed line, a heartbeat every HEARTBEAT seconds.
 """
 from __future__ import annotations
 
@@ -154,17 +156,32 @@ class PageSocket:
         hub = getattr(getattr(child, 'broker', None), 'live_hub', None)
         if hub is None:
             return {'status': 409, 'detail': 'This Terminal keeps no live rows.'}
-        self.follows[instance_id] = asyncio.ensure_future(self.lines(instance_id, child, hub))
+        subscribed = getattr(child.broker, 'subscription_hub', None)
+        self.follows[instance_id] = asyncio.ensure_future(self.lines(instance_id, child, hub, subscribed))
         return None
 
-    async def lines(self, instance_id, child, hub):
+    async def lines(self, instance_id, child, hub, subscribed=None):
         def is_open():
             return not child.closed and self.engine.instances.get(instance_id) is child
-        try:
+
+        async def live():
             async for event in hub.follow(child, is_open):
                 child.lease_until = time.time() + 90  # as /live: a followed Browser stays open
                 await self.send({'type': 'live', 'id': instance_id,
                                  'line': event if event is not None else {'heartbeat': True}})
+
+        async def entries():
+            # Its views' subscribed lines (browser/notify_wait.py), beside the live lines; the live part's heartbeat
+            # serves both.
+            async for line in subscribed.follow(child, is_open):
+                child.lease_until = time.time() + 90
+                await self.send({'type': 'subscribed', 'id': instance_id, 'line': line})
+        parts = [asyncio.ensure_future(live()), *([asyncio.ensure_future(entries())] if subscribed is not None else [])]
+        try:
+            # Either part ends only when the Phema window closed (or failed): the other ends with it.
+            done, _ = await asyncio.wait(parts, return_when=asyncio.FIRST_COMPLETED)
+            for part in done:
+                part.result()
             # The Phema window closed: the page's view asks again, as it does when `/live` ends.
             await self.send({'type': 'ended', 'id': instance_id})
         except asyncio.CancelledError:
@@ -172,6 +189,9 @@ class PageSocket:
         except Exception:
             self.close(AGAIN, 'The page stopped taking its messages.')
         finally:
+            for part in parts:
+                part.cancel()
+            await asyncio.gather(*parts, return_exceptions=True)
             if self.follows.get(instance_id) is asyncio.current_task():
                 self.follows.pop(instance_id, None)
 

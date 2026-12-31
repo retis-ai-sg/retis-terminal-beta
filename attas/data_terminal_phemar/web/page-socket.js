@@ -4,7 +4,9 @@
 // all six, and every other read waited in the browser until it gave up. A WebSocket is not one of the six, so the page
 // takes both over this one socket. While it can't open (a Terminal or gateway that refuses it, or one that keeps
 // closing), the page uses the HTTP routes as before: ai-commands.js long-polls and connected.js apiLines reads /live.
-// The socket carries no business logic: the same AI commands and the same live lines as those routes.
+// The socket carries no business logic: the same AI commands and the same live lines as those routes. A Phema window
+// whose views subscribe to a site agent's entries (phemacast:subscribe/1, release 0.3.5) also gets their lines here, as
+// a `subscribed` event beside `live`; they come over this socket only.
 export const SOCKET_PATH='/api/page-socket';
 export const RETRY_FIRST=1000,RETRY_MAX=30000;  // reconnect after 1 s, doubling to 30 s
 export const FAILURES=3,FAILURE_WINDOW=60000,REST=120000;  // closing 3 times in a minute: HTTP for 2 minutes
@@ -75,6 +77,8 @@ export function createPageSocket(options={}){
   const follow=typeof value.id==='string'?follows.get(value.id):null;
   if(!follow)return;
   if(value.type==='live'){for(const each of [...follow.listeners])try{each.onLine(value.line);}catch{}return;}
+  // A subscribed line goes to the same listeners, marked so the view runtime tells it from a live line.
+  if(value.type==='subscribed'){if(value.line&&typeof value.line==='object')for(const each of [...follow.listeners])try{each.onLine({subscribed:value.line});}catch{}return;}
   if(value.type==='ended')end(value.id,null);
   else if(value.type==='refused'){
    const error=new Error(String(value.detail||value.status||'Refused'));error.status=Number(value.status)||0;error.detail=value.detail;
@@ -131,7 +135,7 @@ export function createPageSocket(options={}){
   onOpen(listener){const on=next=>{if(next==='open')listener();};changes.add(on);return ()=>changes.delete(on);},
   /** A Phema window's live lines, as connected.js apiLines reads them from /live: each line to `onLine`; resolves when
    * they end (the window closed, or the socket did) and rejects when the Terminal refuses them, with its status.
-   * `signal` stops them. */
+   * `signal` stops them. Its views' subscribed lines reach `onLine` too, each as {subscribed: line}. */
   follow(id,{signal,onLine}={}){
    return new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(signal.reason);return;}

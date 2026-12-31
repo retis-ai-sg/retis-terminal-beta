@@ -41,11 +41,21 @@ UI = 'phemacast:ui'
 # live stream: each one holds a connection for as long as the view is open, and a browser keeps only six per host.
 LIVE_ROWS = 'phemacast:live-rows'
 LIVE_ROWS_DECLARATION = {'version': '1.0.0'}
+# A view that takes the entries its owner's answers subscribe it to (phemacast:subscribe/1, release 0.3.5): entries a
+# site agent publishes through the site's Retis Notify. Only a view that declares it is given them, as for live rows.
+SUBSCRIBE = 'phemacast:subscribe'
+SUBSCRIBE_DECLARATION = {'version': '1.0.0'}
 # A view that joins calls through its container (docs/plans/forum-agent.md "Voice and video", V8): the media servers it
 # may join, each a wss:// origin (or ws:// on this computer's own 127.0.0.1), and the media it may ask the person for. The
 # container holds the call outside the view's frame and asks the person before any media turns on; the view hears only
 # the call's state. Only a view whose reviewed manifest declares a server may join it.
 CALLS = 'phemacast:calls'
+# Keys a view takes from the browser while focus is in it (phemacast:keys): the frame stops the browser's own action for
+# them, such as F5 reloading the whole Terminal tab, so a two-pane file manager can use F5 to copy. Only these may be
+# taken; the keys that leave, close, quit, find or open the developer tools (F11, F12, Ctrl+W, Ctrl+T, Ctrl+L, Cmd+Q)
+# always stay the browser's. A key with Shift is the same key (F6 takes Shift+F6 too).
+KEYS = 'phemacast:keys'
+VIEW_KEYS = ('F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'Tab', 'Space', 'Ctrl+Q')
 CALL_MEDIA = ('microphone', 'camera', 'screen')
 CALL_SERVER = re.compile(r'wss://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?|ws://127\.0\.0\.1:[0-9]{1,5}')
 AI_TITLE_LANGUAGES = ('zh-Hant','zh-Hans','ja','es','fr')
@@ -170,6 +180,16 @@ def live_rows_extension():
     return {LIVE_ROWS: dict(LIVE_ROWS_DECLARATION)}
 
 
+def subscribes(manifest):
+    """Whether a reviewed manifest takes subscribed entries (`phemacast:subscribe`); only such a view is given them."""
+    return (manifest.get('extensions') or {}).get(SUBSCRIBE) == SUBSCRIBE_DECLARATION
+
+
+def subscribe_extension():
+    """The manifest extension a view declares when its owner's answers name subscriptions."""
+    return {SUBSCRIBE: dict(SUBSCRIBE_DECLARATION)}
+
+
 def validate_calls(value):
     """A `phemacast:calls` declaration: version 1.0.0, one to eight media servers, and the media, the microphone among them."""
     exact(value, ['version', 'servers', 'media'])
@@ -193,6 +213,29 @@ def calls(manifest):
 def calls_extension(servers, media=('microphone',)):
     """The manifest extension a view declares to join calls on these media servers with these media."""
     return {CALLS: validate_calls({'version': '1.0.0', 'servers': list(servers), 'media': list(media)})}
+
+
+def validate_keys(value):
+    """A `phemacast:keys` declaration: version 1.0.0 and one or more keys from VIEW_KEYS, each once."""
+    exact(value, ['version', 'keys'])
+    keys = value['keys']
+    if value['version'] != '1.0.0':
+        raise ValueError('Declare keys as version 1.0.0.')
+    if (not isinstance(keys, list) or not 1 <= len(keys) <= len(VIEW_KEYS) or len(set(map(str, keys))) != len(keys)
+            or any(key not in VIEW_KEYS for key in keys)):
+        raise ValueError('Declare the keys a view takes from: ' + ', '.join(VIEW_KEYS) + '.')
+    return deepcopy(value)
+
+
+def view_keys(manifest):
+    """The keys a reviewed manifest takes (`phemacast:keys`), as a list; empty when it takes none."""
+    value = (manifest.get('extensions') or {}).get(KEYS)
+    return list(validate_keys(value)['keys']) if value is not None else []
+
+
+def keys_extension(keys):
+    """The manifest extension a view declares to take these keys from the browser."""
+    return {KEYS: validate_keys({'version': '1.0.0', 'keys': list(keys)})}
 
 
 def ai_actions(manifest):
@@ -395,7 +438,9 @@ def validate_manifest(value, *, allow_local=False):
     if AI_ACTION_MARKS in extensions:validate_ai_action_marks(extensions[AI_ACTION_MARKS],ai_actions(value))
     if UI in extensions:validate_ui_catalog(extensions[UI])
     if LIVE_ROWS in extensions and extensions[LIVE_ROWS]!=LIVE_ROWS_DECLARATION:raise ValueError('Declare live rows as {"version": "1.0.0"}.')
+    if SUBSCRIBE in extensions and extensions[SUBSCRIBE]!=SUBSCRIBE_DECLARATION:raise ValueError('Declare subscribed entries as {"version": "1.0.0"}.')
     if CALLS in extensions:validate_calls(extensions[CALLS])
+    if KEYS in extensions:validate_keys(extensions[KEYS])
     if INTRO in extensions:validate_intro(extensions[INTRO])
     if len(canonical(value).encode())>512_000:raise ValueError('Manifest too large.')
     return deepcopy(value)

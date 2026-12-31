@@ -232,6 +232,9 @@ class AssetStoragePulser(Pulser):
         claims = (delegation.get('authority') or {}) if isinstance(delegation, Mapping) else {}
         if isinstance(claims, Mapping) and claims.get('serviceOwnerId'):
             return str(claims['serviceOwnerId'])
+        # An account agent (prompits account_agents.py) is its account's own: Plaza names that account in its grant.
+        if isinstance(delegation, Mapping) and delegation.get('child') == agent_id and delegation.get('child_owner'):
+            return str(delegation['child_owner'])
         now = time.monotonic()
         with self._accounts_lock:
             known = self._accounts.get(agent_id)

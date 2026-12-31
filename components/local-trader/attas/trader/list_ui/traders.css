@@ -1,0 +1,132 @@
+/* Trader View. The page fills its window; the list-detail kit's panes (list-detail.css, before this) take the height
+   the view leaves and scroll inside themselves (AGENTS.md "Fill the window"). */
+:root,html{height:100%}
+body{height:100%;margin:0}
+body>main{height:100%}
+#trader-list{--bg:#12151b;--surface:#181c24;--raised:#1f2430;--line:#2c3342;--text:#e6e9ef;--muted:#9aa3b2;--accent:#5aa9ff;
+ --accent-bg:rgba(90,169,255,.16);--danger:#ff6b6b;
+ height:100%;box-sizing:border-box;display:flex;flex-direction:column;padding:6px 8px;background:var(--bg);color:var(--text);
+ font:13px/1.4 system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;overflow:hidden}
+#trader-list[data-theme=light]{--bg:#f6f7f9;--surface:#fff;--raised:#eef1f5;--line:#d7dce4;--text:#1d2330;--muted:#5d6676;
+ --accent:#1f6fd1;--accent-bg:rgba(31,111,209,.12);--danger:#c62828}
+#trader-list{--chip:var(--accent-bg);--bad:var(--danger)}
+#trader-list *{box-sizing:border-box}
+#trader-list .tl{flex:1;min-height:0;display:flex;flex-direction:column}
+#trader-list .tl>.ld-box{flex:1;min-height:0}
+#trader-list button{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:5px;padding:2px 9px;cursor:pointer}
+#trader-list button:disabled{opacity:.5;cursor:default}
+#trader-list .data-view-control-input{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:2px 6px;min-width:0;max-width:100%}
+.tl-muted{color:var(--muted)}
+.tl-error{color:var(--danger);margin:2px 0}
+.tl-notice{color:var(--accent);margin:2px 0}
+.tl-make{flex:1 1 100%;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--surface)}
+.tl-make h4{margin:0 0 4px;font-size:13px}
+.tl-none{margin:0 0 6px}
+.tl-place{margin:4px 0}
+.tl-place p{margin:2px 0 0;color:var(--muted);font-size:12px}
+.tl-head{display:flex;align-items:center;gap:10px;padding:4px 2px 6px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.tl-portrait{flex:none;width:56px;aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--raised)}
+.tl-portrait svg{display:block;width:100%;height:100%}
+.tl-portrait .ld-wait{font-size:11px;padding:4px}
+.tl-title{flex:1 1 auto;min-width:0}
+.tl-title h3{margin:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-title p{margin:1px 0 0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-actions{flex:none;display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.tl-foot{font-size:12px;margin:8px 2px 2px}
+.tl-alerts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;margin:6px 2px 2px}
+.tl-alerts>.tl-muted{flex:1 1 200px;min-width:0}
+.tl-status{margin:4px 2px;font-size:12px;color:var(--muted)}
+.tl-edit{display:flex;flex-direction:column;gap:6px}
+.tl-group{border:1px solid var(--line);border-radius:6px;padding:4px 8px 6px;background:var(--surface)}
+.tl-group-title{margin:0 0 2px;font-size:12px;color:var(--muted);font-weight:600}
+.tl-group .data-view-control{display:flex;align-items:center;gap:6px;margin:2px 0}
+.tl-group .data-view-control-textBox .data-view-control-input{flex:1}
+.tl-group .data-view-control-label{margin-top:4px}
+.tl-strategy{border-top:1px solid var(--line);padding:4px 0}
+.tl-strategy:first-of-type{border-top:0}
+.tl-strategy-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-strategy-fields{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.tl-strategy-fields .data-view-control-textBox{flex:1 1 140px}
+.tl-add{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding-top:4px}
+.tl-save{justify-content:flex-start}
+.tl-bar{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.tl-create{flex:1 1 100%;border:1px solid var(--line);border-radius:6px;padding:4px 8px 6px;background:var(--surface);margin-top:4px}
+.tl-create .data-view-control{display:flex;align-items:center;gap:6px;margin:2px 0}
+.tl-create .data-view-control-textBox .data-view-control-input{flex:1}
+.tl-confirm{border:1px solid var(--danger);border-radius:6px;padding:4px 8px;margin:4px 0;background:var(--surface)}
+.tl-confirm p{margin:2px 0}
+/* Fields inside a raised group take the page's background, so they read as fields. */
+#trader-list .tl-group .data-view-control-input,#trader-list .tl-create .data-view-control-input{background:var(--bg)}
+/* Profile and Org tabs over the chosen Trader's detail. */
+.tl-tabs{display:flex;gap:4px;margin:0 0 6px}
+.tl-tabs .tl-tab-on button{background:var(--accent-bg);border-color:var(--accent);opacity:1}
+.tl-org{display:flex;flex-direction:column;gap:6px}
+.tl-org-pick .data-view-control{display:flex;align-items:center;gap:6px}
+.tl-org-pick .data-view-control-input{flex:1}
+#trader-list .tl-org .tl-group .data-view-control-input{background:var(--bg)}
+/* Release 0.3 T9: the Strategies section of a Trader on this computer. */
+.tl-strats{margin-top:6px}
+.tl-switch{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 4px}
+.tl-on{color:var(--accent);font-weight:600}
+.tl-strategy-head{display:flex;align-items:center;gap:8px}
+.tl-strategy-head .tl-strategy-name{flex:1 1 auto;min-width:0}
+.tl-run{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-run-running{color:var(--accent)}
+.tl-run-paused,.tl-run-notHere{color:var(--danger)}
+.tl-signals,.tl-orders{margin:2px 0 0;padding-left:16px;font-size:12px}
+.tl-orders{color:var(--muted)}
+#trader-list .tl-orders .ld-wait{display:inline;margin:0 0 0 6px}
+.tl-settings{border-top:1px dashed var(--line);margin-top:4px;padding-top:4px}
+.tl-settings .data-view-control{display:flex;align-items:center;gap:6px;margin:2px 0}
+.tl-settings .data-view-control-textBox .data-view-control-input{flex:1}
+#trader-list .tl-settings .data-view-control-input{background:var(--bg)}
+/* Release 0.3 T10: Positions and P&L, from the Portfolio's ledger. */
+.tl-book-tab{display:flex;flex-direction:column;gap:6px}
+.tl-book-bar{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.tl-book-bar .tl-muted{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tl-warn{margin:2px 0;padding:3px 8px;border-left:3px solid var(--danger);background:var(--surface);font-size:12px}
+.tl-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.tl-table th,.tl-table td{padding:2px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+.tl-table th:first-child,.tl-table td:first-child{text-align:left}
+.tl-table .tl-t{text-align:left}
+.tl-table thead th{color:var(--muted);font-weight:600}
+.tl-book{overflow-x:auto}
+.tl-live td{transition:background .4s}
+/* Gains read red where the viewer's locale reads them so (as the chart kit's candles), green elsewhere. */
+#trader-list[data-rises=red] .tl-up,#trader-list[data-rises=green] .tl-down{color:#e0524f}
+#trader-list[data-rises=red] .tl-down,#trader-list[data-rises=green] .tl-up{color:#2fa36b}
+.tl-cash{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.tl-sub{margin:6px 0 2px;font-size:12px;color:var(--muted);font-weight:600}
+.tl-chart{min-height:320px}
+/* Trader View in two parts (traders.mjs PARTS): the list part beside the tabs shows only the Traders, and the detail
+   part on a tab only the chosen one. Each takes its whole frame, at every width (the kit's stacking left out). */
+#trader-list .tl[data-part] .ld-box>.ld{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}
+#trader-list .tl[data-part=list] .ld-box>.ld>:is(.ld-bar,.ld-detail,.ld-secondary){display:none!important}
+#trader-list .tl[data-part=detail] .ld-box>.ld>:is(.ld-bar,.ld-list){display:none!important}
+#trader-list .tl[data-part=detail] .ld-box>.ld>.ld-detail{border-left:0;border-top:0}
+#trader-list .tl-choose{margin:8px 4px;flex:none}
+#trader-list .tl[data-part=detail]:has(.ld[data-empty]){flex:0 0 auto}
+/* Release 0.3 T13: each position's resting exits on the Positions tab, with Move and Cancel. */
+.tl-exit-set{padding:2px 0 4px;border-bottom:1px solid var(--line)}
+.tl-exit-set:last-child{border-bottom:none}
+.tl-exit-head{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-exit{display:flex;align-items:center;gap:8px;font-size:12px;padding:1px 0 1px 10px}
+.tl-exit-role{flex:0 0 84px;color:var(--muted)}
+.tl-exit-level{flex:1 1 auto;min-width:0;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-exit-edit{margin-left:10px}
+.tl-exit-fields{display:flex;align-items:center;gap:6px}
+/* Release 0.3 T14: the Orders tab's algo orders. The chosen row's detail follows the table. */
+.tl-algo-table tbody tr{cursor:pointer}
+.tl-algo-table tbody tr:hover{background:var(--raised)}
+.tl-algo-table tbody tr.tl-chosen{background:var(--accent-bg)}
+.tl-algo-table tbody tr:focus{outline:1px solid var(--accent);outline-offset:-1px}
+.tl-algo-detail{margin-top:6px}
+.tl-algo-detail .ld-groups{margin:2px 0 4px}
+.tl-algo-actions{margin:2px 0 4px}
+.tl-algo-fields{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 8px;max-width:340px}
+.tl-algo-fields .data-view-control{margin:0;min-width:0}
+.tl-algo-fields .data-view-control-input,.tl-algo-fields select{width:100%;box-sizing:border-box}
+.tl-scroll{overflow-x:auto;max-width:100%}
+.tl-algos{min-width:0}
+.tl-children td.tl-why{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.tl-worse{color:var(--danger)}

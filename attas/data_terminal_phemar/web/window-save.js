@@ -17,8 +17,9 @@ let api=null,remoteIdOf=()=>null,browserOf=()=>null,notice=()=>{},show=()=>{};
 const busy=new Set();
 // How long the picture's copy may still take once the snapshot is saved, and how long the saved list's picture may
 // take; neither holds up the other (else a copy that never answers keeps "Saving… 602 s" on screen with the snapshot
-// saved in its first 4 s). Tests shorten them.
-export const windowSaveForTests={copyWaitMs:15000,previewWaitMs:20000};
+// saved in its first 4 s). `busyWaitMs`: how long the copied picture waits for a view that is only busy, so a view with
+// its data on screen isn't an empty box. Tests shorten them.
+export const windowSaveForTests={copyWaitMs:15000,previewWaitMs:20000,busyWaitMs:5000};
 const TOO_LONG=Symbol('too long');
 const within=(promise,ms)=>Promise.race([promise,new Promise(resolve=>setTimeout(()=>resolve(TOO_LONG),ms))]);
 
@@ -37,10 +38,11 @@ export function savedLabel(b,now=new Date()){
  return (name.slice(0,90)+' · '+stamp).slice(0,120);
 }
 
-/** A PNG of the window as it is on screen, its agent views drawn by themselves; no password fields. A view that can't
- * draw itself now shows a box saying its picture isn't available, and the others still show. */
+/** A PNG of the window as it is on screen, its agent views drawn by themselves; no password fields. A view that is only
+ * busy is asked again for a few seconds; one that still can't draw itself shows a box saying its picture isn't
+ * available, and the others still show. */
 export async function windowPicture(node){
- const overlays=await eachFramePicture(node);
+ const overlays=await eachFramePicture(node,{waitMs:windowSaveForTests.busyWaitMs});
  const width=node.clientWidth,height=node.clientHeight;
  if(!node.isConnected||!width||!height)throw new Error(t('Nothing is showing to copy; bring the window to the front first.'));
  const ratio=Math.max(1,Math.min(2,window.devicePixelRatio||1,MAX_SIDE/width,MAX_SIDE/height));

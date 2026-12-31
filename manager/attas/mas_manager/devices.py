@@ -346,8 +346,12 @@ class Devices:
         device = paired.device_id(key)
         platform = _label(platform or 'unknown', 'platform')
         told = _details(details)
-        # Another computer's Manager says how its own door is reached, for pairing both ways (`approve`).
+        # Another computer's Manager says how its own door is reached, for pairing both ways (`approve`), and on this
+        # network the address it asked from is kept with it: pairing back tries there when this network's Bonjour
+        # doesn't find that computer (`back`).
         offer = _offer(computer) if platform == MANAGER_PLATFORM else None
+        if offer is not None and via == 'network' and (address := _lan_address(source)):
+            offer['address'] = address
         if not isinstance(commitment, str) or len(commitment) != 64 or any(c not in '0123456789abcdef' for c in commitment):
             raise DeviceError('The pairing request needs a commitment.')
         source = str(source)[:200] if source else None
@@ -542,11 +546,18 @@ class Devices:
         return self.status(device)
 
     def back(self, device: str) -> dict | None:
-        """For a device approved both ways: its Manager's id and its door's pin, which this computer pairs back with."""
+        """For a device approved both ways: its Manager's id and its door's pin, which this computer pairs back with, and
+        where its door may answer on this network (`at`): the address it last called from, else the one it asked from,
+        with the port it offered."""
         with self.lock:
             entry = self.data['devices'].get(device) or {}
             both = entry.get('both') if isinstance(entry.get('both'), dict) else None
-            return {'manager': both['manager'], 'pin': both['pin'], 'name': entry['name']} if both else None
+            if not both:
+                return None
+            address = _lan_address(entry.get('last_address')) or _lan_address(both.get('address'))
+            port = both.get('port')
+            at = {'address': address, 'port': port} if address and isinstance(port, int) else None
+            return {'manager': both['manager'], 'pin': both['pin'], 'name': entry['name'], **({'at': at} if at else {})}
 
     def back_result(self, device: str, error: str | None):
         """How pairing back with that computer went: None when it asked, else why it didn't, for the owner's page."""
@@ -559,6 +570,18 @@ class Devices:
             else:
                 both.pop('error', None)
             self._write()
+
+    def back_asked(self, manager: str):
+        """The owner asked `manager` to pair from the Computers tab: that is pairing back too, so a device approved both
+        ways from it stops saying why pairing back failed before (its pairing shows there now, 2026-12-29)."""
+        with self.lock:
+            cleared = False
+            for entry in self.data['devices'].values():
+                both = entry.get('both') if isinstance(entry, dict) else None
+                if isinstance(both, dict) and both.get('manager') == manager and both.pop('error', None) is not None:
+                    cleared = True
+            if cleared:
+                self._write()
 
     def expect(self, key: str, name: str, *, files: bool, manager: str):
         """The owner confirmed here a pairing that computer approved both ways: the request signed with `key` (its
@@ -756,13 +779,27 @@ def _details(value) -> dict:
 
 
 def _offer(value) -> dict | None:
-    """How the asking computer's own door is reached ({manager, pin}), when it says so well formed; else None."""
+    """How the asking computer's own door is reached ({manager, pin}, and its port when it says it), when it says so
+    well formed; else None. Never an address: only the connection says where it asked from (`request`)."""
     if not isinstance(value, dict):
         return None
     manager, pin = value.get('manager'), value.get('pin')
     if not isinstance(manager, str) or not MANAGER_ID.fullmatch(manager) or not isinstance(pin, str) or not paired.PIN.fullmatch(pin):
         return None
-    return {'manager': manager, 'pin': pin}
+    port = value.get('port')
+    port = port if isinstance(port, int) and not isinstance(port, bool) and 1024 <= port <= 65535 else None
+    return {'manager': manager, 'pin': pin, **({'port': port} if port else {})}
+
+
+def _lan_address(value) -> str | None:
+    """`value` when it is a private address on this network (as a door's Bonjour advert must give, paired.manager_row),
+    else None."""
+    import ipaddress
+    try:
+        address = ipaddress.ip_address(str(value or '').split('%')[0])
+    except ValueError:
+        return None
+    return str(address) if address.is_private and not address.is_loopback and not address.is_link_local else None
 
 
 def _device_name(value) -> str:

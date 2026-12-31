@@ -35,6 +35,8 @@ function drawView(handle,limits){
  drawing.set(handle,next);return next;
 }
 const TOO_LONG=Symbol('too long');
+// A view in the middle of a request, or of another picture, or still starting, can usually draw itself a moment later.
+const LATER=new Set(['This view is busy.','This view is not ready.','A preview is already being drawn.']),ASK_AGAIN_MS=250;
 // What a frame whose view can't draw itself now shows in a picture: a box in the Terminal's colours saying so.
 function unavailable(){
  const root=getComputedStyle(document.documentElement),value=(name,fallback)=>root.getPropertyValue(name).trim()||fallback;
@@ -44,24 +46,35 @@ function unavailable(){
  * `preview`), placed in the node's own CSS pixels: {image, x, y, width, height}. A frame whose view can't draw one now
  * (busy, starting, failed, too large, or past `timeoutMs`) has {image: null, label, fill, line, color}, which the
  * rasterizer draws as a box saying its picture isn't available: one view no longer takes the
- * others' pictures with it. `limits` narrow the picture's size; a frame `skip` names gets the box without being asked. */
-export async function eachFramePicture(node,{frames=null,limits={},timeoutMs=0,skip=()=>false}={}){
+ * others' pictures with it. With `waitMs` a view that is only busy or starting is asked again until then.
+ * `limits` narrow the picture's size; a frame `skip` names gets the box without being asked. */
+export async function eachFramePicture(node,{frames=null,limits={},timeoutMs=0,waitMs=0,skip=()=>false}={}){
  const asked=frames||[...node.querySelectorAll('iframe[sandbox]')];if(!asked.length)return [];
  const views=mountedAgentViews(node),box=node.getBoundingClientRect();
  // A browser drawn scaled keeps its own size in the capture.
  const kx=box.width?node.offsetWidth/box.width:1,ky=box.height?node.offsetHeight/box.height:1;
- return Promise.all(asked.map(async frame=>{
+ const until=Date.now()+waitMs;
+ const draw=async frame=>{
   const r=frame.getBoundingClientRect(),place={x:(r.left-box.left)*kx,y:(r.top-box.top)*ky,width:r.width*kx,height:r.height*ky};
+  if(skip(frame))return {...place,...unavailable()};
   try{
-   if(skip(frame))throw new Error('Not asked.');
    const view=views.find(v=>v.root.contains(frame));
    if(typeof view?.handle?.preview!=='function')throw new Error('This view cannot draw a preview.');
    const drawn=drawView(view.handle,{maxWidth:960,maxHeight:600,maxBytes:240_000,...limits,...backdrop(frame)});
    const value=timeoutMs?await Promise.race([drawn,new Promise(resolve=>setTimeout(()=>resolve(TOO_LONG),timeoutMs))]):await drawn;
-   if(value===TOO_LONG||typeof value?.image!=='string'||!value.image)throw new Error('No picture.');
+   if(value===TOO_LONG)throw new Error('The view took too long to draw.');
+   if(typeof value?.image!=='string'||!value.image)throw new Error('No picture.');
    return {...place,image:value.image};
-  }catch{return {...place,...unavailable()};}
- }));
+  }catch(error){
+   const why=error?.message||String(error),later=LATER.has(why);
+   if(later&&frame.isConnected&&Date.now()<until){await new Promise(resolve=>setTimeout(resolve,ASK_AGAIN_MS));return draw(frame);}
+   // Why, for the browser's console only: the picture says just that there is none. A picture nobody waits for (New Data
+   // Browser's, workspace history's) is taken again by itself, so a view that was only busy isn't worth a line.
+   if(waitMs||!later)console.warn('Page picture:',why);
+   return {...place,...unavailable()};
+  }
+ };
+ return Promise.all(asked.map(draw));
 }
 /** The pictures the agent views in `node` draw of their own frames, placed in the node's own CSS pixels; null when a
  * sandboxed frame has no view that draws one or a view declines (busy, starting or failed), so New Data Browser keeps

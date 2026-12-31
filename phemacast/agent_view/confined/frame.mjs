@@ -67,7 +67,7 @@ export async function readImage(value){
  try{if(image.width*image.height>40000000)throw Error('Choose an image up to 40 megapixels.');return await layoutPicture(image,edge);}
  finally{image.close();}
 }
-export async function createConfinedRuntime(root,{script,style='',html='',context,invoke,post=()=>{},onError=()=>{}}){
+export async function createConfinedRuntime(root,{script,style='',html='',context,invoke,post=()=>{},onError=()=>{},keys=[]}){
  const appearance=value=>{document.documentElement.dataset.theme=value.theme||'light';
   for(const [key,color]of Object.entries(value.colors||{}))if(/^[-a-z]{1,40}$/.test(key)&&/^#[a-f0-9]{3,8}$/i.test(color))document.documentElement.style.setProperty('--'+key,color);};
  appearance(context);
@@ -78,7 +78,7 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
  const run=code=>{deadline=Date.now()+15000;const result=vm.evalCode(code,'owner-view.js');if(result.error){const e=error(result.error);result.error.dispose();throw e;}result.value.dispose();drain();};
  const drain=()=>{if(closed)return;deadline=Date.now()+15000;for(let i=0;i<100&&runtime.hasPendingJob();i++){const result=runtime.executePendingJobs(100);if(result.error){const e=error(result.error);result.error.dispose();onError(e);break;}}};
  const deliver=(fn,args)=>{if(closed)return;try{run(fn+'(...'+boundedJSON(args)+')');}catch(e){onError(e);}};
- const surface=new DrawingSurface(root,(id,event)=>deliver('__deliverEvent',[id,event]));
+ const surface=new DrawingSurface(root,(id,event)=>deliver('__deliverEvent',[id,event]),undefined,keys);
  // Where the view marks its call tiles (call.place): this trusted frame measures that element in its own viewport and
  // tells the container, which draws the tiles in its own layer over it. The view never gets a video element or media.
  // The view may mark a place for each picture instead ({element, key, what}): then each is measured with the part of it
@@ -111,6 +111,8 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
  bind('__surface',(method,json)=>vm.newString(JSON.stringify(surface.call(method,JSON.parse(json)))));
  bind('__context',()=>vm.newString(boundedJSON(context)));
  bind('__random',()=>vm.newString(crypto.randomUUID()));
+ // The keys this view takes (its release's phemacast:keys, as the surface kept them), so it can say which to press.
+ bind('__keys',()=>vm.newString(JSON.stringify([...surface.keys])));
  bind('__timer',(id,ms)=>{if(timers.size>=100)throw Error('Timer limit exceeded');const timer=setTimeout(()=>{timers.delete(timer);deliver('__deliverTimer',[id]);},Math.max(4,Math.min(30000,Number(ms)||0)));timers.add(timer);return vm.undefined;});
  bind('__format',(type,json)=>{if(json.length>4000)throw Error('Format request exceeds its limit');const [requestedLocale,requestedOptions,value]=JSON.parse(json);const locale=requestedLocale??undefined,options=requestedOptions??undefined;let result;
   if(type==='number')result=new Intl.NumberFormat(locale,options).format(value);
@@ -124,7 +126,7 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
  const actionReplies=new Map();
  bind('__actionReply',(id,json)=>{const settle=actionReplies.get(id);if(settle){actionReplies.delete(id);settle(json);}return vm.undefined;});
  bind('__operation',(type,json)=>{
-  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','new-file','write-file','play-sound','save-file','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','notify-destinations','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','call-effects','call-camera','call-place','copy-text'].includes(type)||json.length>300000||pending.size>=16)throw Error(channelText(UNAVAILABLE,context.locale,script));
+  if(!['invoke','status','set-mode','pick-image','read-image','pick-text-file','pick-document','read-document','drop-document','new-file','write-file','play-sound','save-file','presentation','parameters','set-parameters','save-snapshot','snapshots','read-snapshot','schedule','runs','run-now','stop-run','notify-destinations','kept-read','kept-write','kept-drop','image-put','panels','panel-parameters','set-panel-parameters','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','call-effects','call-camera','call-devices','call-place','copy-text'].includes(type)||json.length>300000||pending.size>=16)throw Error(channelText(UNAVAILABLE,context.locale,script));
   // A page opens only right after the person's own click or key press in the view, as a link's new tab does.
   if((type==='open-phema'||type==='open-place')&&!navigator.userActivation?.isActive)throw Error('Open a page from your own click in the view.');
   // A call starts, and a microphone, camera or screen turns on, only right after the person's own click or key press.
@@ -137,7 +139,7 @@ export async function createConfinedRuntime(root,{script,style='',html='',contex
   const promise=vm.newPromise();pending.add(promise);
   // A picture is decoded here, in the frame: nothing leaves it (raster.mjs).
   // A document the person chose stays in the frame; the view reads it in bounded parts (text_file.mjs).
-  const action=type==='copy-text'?copyText(JSON.parse(json).text):type==='play-sound'?playSound(JSON.parse(json),pressed):type==='call-caption'||type==='call-effects'||type==='call-camera'?Promise.resolve().then(()=>invoke(type,{...JSON.parse(json),pressed})):type==='call-place'?placeCall(JSON.parse(json)):type==='image-put'?surface.images.put(JSON.parse(json)):type==='pick-image'?pickImage(root,JSON.parse(json)):type==='read-image'?readImage(JSON.parse(json)):type==='pick-text-file'?pickTextFile(root)
+  const action=type==='copy-text'?copyText(JSON.parse(json).text):type==='play-sound'?playSound(JSON.parse(json),pressed):type==='call-caption'||type==='call-effects'||type==='call-camera'||type==='call-devices'?Promise.resolve().then(()=>invoke(type,{...JSON.parse(json),pressed})):type==='call-place'?placeCall(JSON.parse(json)):type==='image-put'?surface.images.put(JSON.parse(json)):type==='pick-image'?pickImage(root,JSON.parse(json)):type==='read-image'?readImage(JSON.parse(json)):type==='pick-text-file'?pickTextFile(root)
    :type==='pick-document'?pickDocument(root,JSON.parse(json)):type==='read-document'?readDocument(JSON.parse(json)):type==='drop-document'?dropDocument(JSON.parse(json))
    // A file the view hands the person is written here in parts, then given whole to the container, which asks the person.
    :type==='new-file'?newFile(JSON.parse(json)):type==='write-file'?writeFile(JSON.parse(json))
@@ -241,7 +243,7 @@ if(typeof window!=='undefined'){
   const spec=event.data.spec,context=event.data.context;
   if(typeof context?.locale==='string')locale=context.locale;if(typeof spec?.assets?.script?.text==='string')script=spec.assets.script.text;
   if(Number.isInteger(context.operationTimeoutMs)&&context.operationTimeoutMs>=1000&&context.operationTimeoutMs<=630000)operationTimeoutMs=context.operationTimeoutMs;
-  try{view=await createConfinedRuntime(document.querySelector('main'),{script:spec.assets.script.text,style:spec.assets.style?.text||'',html:spec.html,context,invoke,post:(type,value)=>port.postMessage({schema:PROTOCOL,type,value}),onError:error=>{faulted=true;const status=document.querySelector('[role=status]');if(status)status.textContent=error.message;}});if(update)view.updateContext(update);}
+  try{view=await createConfinedRuntime(document.querySelector('main'),{script:spec.assets.script.text,style:spec.assets.style?.text||'',html:spec.html,keys:spec.keys,context,invoke,post:(type,value)=>port.postMessage({schema:PROTOCOL,type,value}),onError:error=>{faulted=true;const status=document.querySelector('[role=status]');if(status)status.textContent=error.message;}});if(update)view.updateContext(update);}
   catch(error){failed=true;document.querySelector('main').textContent=error.message;}
  };
  addEventListener('message',receive);parent.postMessage({schema:PROTOCOL,type:'ready'},'*');

@@ -8,7 +8,7 @@
     "attas/data_agent_network/catalogs/yfinance/notes.json": "46779d34518e923f22293b69adcfdf8b45a78bfe4cc0c6146a223fa8555d5f08",
     "attas/data_agent_network/catalogs/yfinance/snapshots/20261112T17212585739-ce5a1563eafb.json": "ff82a800d2ec0e13398fa6bf52bb321157db9445ed3d5c0ffb8dfc1023fffdfa",
     "attas/data_agent_network/provider_runtime/__init__.py": "5d7ef54c5332c6b616000b47a64e8e8ecd80fd60bbeb05bf67bb484537f19c8e",
-    "attas/data_agent_network/provider_runtime/yfinance.py": "1e30f1066dcab4b63a88e55455fd8bc021b97a5f6d7d18ebc993ca2a6719ca79",
+    "attas/data_agent_network/provider_runtime/yfinance.py": "4d4268b77b7a1fe1740007bcb409a3a6fa46bd1070436592050ee6c925e01092",
     "attas/data_agent_network/scaffold/__init__.py": "3fe346367d5927b37a97515dd864c1d4ef4ccb46aa6929b0aa68e7d5b5d0cd94",
     "attas/data_agent_network/scaffold/planned_source.py": "1fdb37abb9e37a6739bff3625733e9d888351c7d91c0c8cd9b47fbbbd8fc788f",
     "attas/data_agent_network/scaffold/provider_access.py": "de819f7965ab4885ad8e5582703fa317ce5be4d30619a314d7e987618a4ff8a6",
@@ -20,7 +20,7 @@
     "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
     "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
     "phemacast/core/csv_reply.py": "af57960db7dc43e517cff7d470fffbc083b08d9766ab78c80a28f71a3e2839a4",
-    "phemacast/core/data_requests.py": "d40c1c176e02c2caa9d82b7568f1301fc5950f133733ef463665444d16fc4a84",
+    "phemacast/core/data_requests.py": "b46f3fdfac9b976e039bbb21df3fb16436cf417c1fb329d2d1f764e6c2bef231",
     "phemacast/core/llm_content.py": "130e7b11f2d1d3348189f9da964ce43cc50cd16535b661d924e4a326d2cb4531",
     "phemacast/core/model_plans.py": "127953f38bfa93a16f68817d2a37eaebb1548f133d9be68e2f896addea2ada30",
     "phemacast/core/pulse_observability.py": "e277d3b53987c66bfbab701a151f4202d40604d3e953111ffcb40101d3b2be92",
@@ -55,7 +55,7 @@
     "phemacast/practices/quote.py": "5d360c09f7ad5753bf39f24bb7b7c3ebada6e224eac85f4c217acf1b42b5302e",
     "phemacast/pulsers/catalog_pulser.py": "c9dea20603a71e06ed62ed5537ce9a75c1870f3242bc60215b956809b27fd933",
     "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
-    "prompits/agents/base.py": "e457d77d0da0f29b1a0ad41185f8bb3ce7e6afc9782594fd07fed2267453e270",
+    "prompits/agents/base.py": "6a3130820a05a2dc181066abff74c968b6b693d74bfcae9e10374dd5a642abcf",
     "prompits/agents/standby.py": "bfd9a4035b4f214aa21609ef297ef1193ebd8835d14913ba738acdb95b9dad24",
     "prompits/channels/__init__.py": "b9717a01979ea61fc82466d9b976ec31e9a3919333be549b60bcaccfa37af82c",
     "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
@@ -70,6 +70,7 @@
     "prompits/core/free_ports.py": "41c9b59031747f0bf5a0db6bd9daa00e5abfedf6fda165433ab38f9d0fc30242",
     "prompits/core/init_schema.py": "12bc9f3d8f9adfc112292954d86e6582355fa75a75da584760631dd30dd3c379",
     "prompits/core/job_history.py": "6522f302538c46341eae1c2c6ba28ee30305ad06bf4462facd579990b2d47887",
+    "prompits/core/local_names.py": "6adfd35e951f5a78dda8d10d571af79d4e335bb2cf5eee606f38d2cd790b93ca",
     "prompits/core/log_rotation.py": "a4799de9d5c084a4d034329fb430660364da42ef829c0ff18d83a5987c236c7c",
     "prompits/core/message.py": "84ea326d812d9243c39650175fc5dbb8df4ae3185258842523f0fb83bfc6c241",
     "prompits/core/observability.py": "bd74dccea11ec091a318868abf8b6cf0ac6d50b94c790f2de9f6a59dcdcee89a",
@@ -451,7 +452,7 @@
         "version": "2026-11-18"
       }
     ],
-    "version": "0.3.1-beta"
+    "version": "0.3.5-beta"
   },
-  "version": "0.3.1-beta"
+  "version": "0.3.5-beta"
 }

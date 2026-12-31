@@ -15,7 +15,7 @@ import tempfile
 
 from prompits.core.capabilities import digest
 from phemacast.agent_view.contracts import (AI_ACTION_MARKS, MANIFEST, CONFINED_CAPABILITY, INTRO, UI, ai_action_extensions, intro_extensions, merge_ui,
-                                           calls_extension, live_rows_extension,
+                                           calls_extension, keys_extension, live_rows_extension, subscribe_extension,
                                            validate_manifest, verify_assets)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,9 +54,15 @@ class ViewRelease:
     # The owner's answers name live rows (phemacast:live/1) the Terminal keeps current for this view only when its
     # manifest declares them (contracts.live_rows); a view that never streams leaves this off.
     live_rows: bool = False
+    # The owner's answers name subscriptions (phemacast:subscribe/1) whose entries the Terminal hands this view only
+    # when its manifest declares them (contracts.subscribes); a view that subscribes to nothing leaves this off.
+    subscribes: bool = False
     # Calls the view asks its container to join (contracts.CALLS): {'servers': [wss:// origins], 'media': ['microphone',
     # ...]}, the site's own media servers. A view that never joins a call leaves this empty.
     calls: dict = field(default_factory=dict)
+    # Keys the view takes from the browser while focus is in it (contracts.KEYS), such as ('F5', 'Tab'). Empty: the
+    # browser keeps every key but the arrows, Home, End and Escape, as before.
+    keys: tuple = ()
 
     files = {'script': 'view.js', 'style': 'view.css'}
 
@@ -116,7 +122,9 @@ class ViewRelease:
                           **({'aiMarks': offered[AI_ACTION_MARKS]['marks']} if self.ai_marks else {}),
                           **({'intro': offered[INTRO], 'introWords': offered[UI]['messages']} if INTRO in offered else {}),
                           **({'liveRows': True} if self.live_rows else {}),
-                          **({'calls': calls_extension(**self.calls)} if self.calls else {})})
+                          **({'subscribes': True} if self.subscribes else {}),
+                          **({'calls': calls_extension(**self.calls)} if self.calls else {}),
+                          **({'keys': list(self.keys)} if self.keys else {})})
         manifest = validate_manifest({
             'schema': MANIFEST, 'version': '1.0.0', 'publisher': {'agentId': agent_id, 'implementationDigest': implementation},
             'viewId': self.view_id, 'release': release, 'origin': origin,
@@ -129,7 +137,9 @@ class ViewRelease:
             'extensions': {BINDINGS: {'version': '1.0.0', 'bindings': self.binding_list()},
                            'phemacast:view-release': {'executionOwner': self.owner, 'sourceHashes': hashes},
                            **(live_rows_extension() if self.live_rows else {}),
-                           **(calls_extension(**self.calls) if self.calls else {}), **offered}},
+                           **(subscribe_extension() if self.subscribes else {}),
+                           **(calls_extension(**self.calls) if self.calls else {}),
+                           **(keys_extension(self.keys) if self.keys else {}), **offered}},
             allow_local=True)
         verify_assets(manifest, assets)
         target = destination / release

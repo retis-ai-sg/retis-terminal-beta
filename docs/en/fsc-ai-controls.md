@@ -2,7 +2,7 @@
 
 This page is for compliance officers at Taiwanese fund managers, trading desks and brokers. It takes each point of the Financial Supervisory Commission's (FSC) AI guidance and says what Retis does about it today: which control, where it is, what the person sees, and what stays your firm's job. You can use it when you add Retis to your firm's AI inventory.
 
-- **Checked on 2026-12-24.** It describes Retis Terminal 0.3 (beta), the site it connects to (tw-001), and the features named below.
+- **Checked on 2026-12-28.** It describes Retis Terminal 0.3.5 (beta), the site it connects to (tw-001), and the features named below.
 - **It isn't legal advice.** It says what Retis does. It never says that your firm complies with anything. Only your firm can judge that.
 - **The agentic-AI text is a consultation draft.** This page will be revised when the FSC publishes its final text.
 - **The beta paper trades only.** It never places real orders, and nothing in it is investment advice. See the [Terms of use](../../legal/TERMS.en.md).
@@ -34,7 +34,7 @@ What we couldn't read or didn't map:
 
 Each control carries one of four labels:
 
-- **Beta:** in Retis Terminal 0.3 (beta) or its local components today, on your own computer. The code is open source.
+- **Beta:** in Retis Terminal 0.3.5 (beta) or its local components today, on your own computer. The code is open source.
 - **Site:** a service Retis runs on tw-001 today, which the beta uses. What you send it is processed there, not on your computer. Its code isn't in the beta's repository.
 - **Enterprise:** in Retis Enterprise, by arrangement with Retis. It is not open source and is not in the beta. See [Retis Enterprise features](enterprise.md).
 - **Planned:** in a Retis release plan, named with its version, for example "Planned for 0.4". It isn't in any version you can use today. Plans can change.
@@ -78,6 +78,7 @@ The consultation targets agents that can act on a firm's systems. In Retis, that
 | 3.5 When a control fails, refuse | An Allow card counts down from 45 seconds. No answer counts as Deny. With the window closed, the request is refused. If the AI app stops waiting, nothing runs, and a late Allow is refused. | Beta | — |
 | 3.6 Monitoring and audit | The window says what an AI app did and on which page, and the notification center keeps it. Approved AI apps shows when each app was last used. Workspace history keeps earlier versions of a workspace, with pictures. Settings lists points spending. Local Chat can log every question and answer (off by default; while it is on, everyone is told). | Beta | Keep the AI app's own records. See Gaps below. |
 | 3.6 Audit trails | Local AssetStorage keeps an audit trail of who read or changed which item, chained so that a removed entry shows. | Enterprise | Decide who reads the trails (the **Auditor** role). |
+| 3.6 An organization's trail | On a site that runs a trading organization, the Trail agent keeps one numbered trail of the steps its agents send (orders, risk and compliance checks, fills, booked trades, settlements), with no user identifiers, and raises an alarm when a step that should follow doesn't come in time or two agents disagree. Each agent keeps the organization's records as long as its rule book says, then archives them as read-only monthly files in the site's AssetStorage; Compliance's are kept at least five years. See [Retis Enterprise features](enterprise.md#trading-organizations). | Enterprise (tw-001 doesn't run trading organizations in this version) | Set **Keeping records** in the rule book, and decide who holds the compliance duty that alarms go to. |
 | 3.7 Lifecycle | **Revoke** ends all of an app's access at once. An approval also ends when none of the account's windows is signed in. A sign-in request ends after 15 minutes if nobody allows it. A new version installs only when the person chooses it: **Download** for the Terminal, **Update** for a component, which can **Roll back**. Retis MAS Manager installs components only from a signed parts list. | Beta | Review approvals regularly. Revoke when a use ends or a person leaves. |
 
 ### Risk levels (Chapter 4)
@@ -110,6 +111,7 @@ For going live (4.3), the beta offers the safer modes the consultation names: pa
 | 5.4 Tools: 4-5, 4-6 third parties and skills | Retis is a third party to you. The Terminal's code is open source under the MIT license, with its third-party notices. The Retis Terminal skill for Hermes is scanned by Hermes before it installs. | Beta | Assess Retis and each AI app's vendor. The consultation's Appendix D.4 lists what to ask. |
 | 5.5 Data: 5-1 access bounds | An AI app sees only the approved account's windows. A source can keep its data from AI apps (see 3.5 above). | Beta | Choose which accounts allow AI apps. |
 | 5.5 Data: 5-2 memory; 5-3 documents | Local Chat keeps conversations on your computer for 90 days by default; **Delete** removes a message. Answers name the documents they used, such as **Sources: [1] report.pdf p. 3**. Its memory of what a person says about themselves is off until they turn it on, and they can read, change and delete each item. Nobody else who uses Local Chat sees it, the administrator included. | Beta | Set retention to fit your rules. |
+| 5.5 Data: phone pushes | A push from Retis's servers to a person's iPhone or iPad says only "Retis has something for you. Open Retis.", so nothing about the notice goes to Apple. It is off until the person turns it on in the phone's Settings; an AI app can't turn it on. See [Retis Notify](notify.md#on-your-iphone-or-ipad). | Site (once the site's operator has given it Apple's push key; tw-001 hasn't yet) | — |
 | 5.5 Data: 5-7 screenshots and window reading | A picture of a window draws panels from sources that keep their data from AI apps as empty boxes. | Beta | — |
 | 5.6 Behaviour: 6-1 bounds; 6-3 scale | **Points AI apps may spend per day** is set in each window (0 by default: free actions only), and spending in all of an account's windows counts together. Each page action has a points ceiling. A Persona's **Steps** costs at most 10 points. AI Phema Designer stops a turn at its **Point limit for this turn** (150 by default). | Beta; Site | Set the budget in each window. |
 | 5.6 Behaviour: 6-6 plan apart from execution; 6-7 release and review | AI apps can write, change and backtest a strategy. They can't start its paper trading, and Strategy Monitor refuses their changes while it paper trades. | Beta | — |
@@ -169,6 +171,7 @@ For going live (4.3), the beta offers the safer modes the consultation names: pa
 
 | Date | Change |
 | --- | --- |
+| 2026-12-28 | For Retis Terminal 0.3.5 (beta). New: an organization's trail and its alarms, keeping and archiving by the rule book (3.6), and content-free phone pushes (5.5). An AI app can read a trading organization's moving chart and Steps list but not use them. |
 | 2026-12-24 | For Retis Terminal 0.3 (beta). Local Chat can now act with the person's **Allow** and keep a memory. |
 | 2026-12-24 | Checked against Retis Terminal 0.2.4-beta. New: AI in the Forum, briefings, Local Chat's coming tools, and the **Site** label. Corrected: what stops an AI app from trading, points per window, and the Designer's limit. The associations' rules and the FSC's measures of 2026-11-26 are named. |
 | 2026-12-13 | First draft, against the FSC's texts of 2023-10-17, 2024-06-20 and 2026-10-13. Not published. |

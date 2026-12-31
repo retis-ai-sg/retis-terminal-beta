@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 
 from prompits.core.capabilities import digest, negotiate
 from .broker import AgentViewSession
-from .contracts import ai_action_marks, ai_action_titles, ai_actions, calls, intro, check, exact, live_rows, manifest_digest, resolve_contracts, validate_manifest, verify_assets
+from .contracts import ai_action_marks, ai_action_titles, ai_actions, calls, intro, check, exact, live_rows, subscribes, manifest_digest, resolve_contracts, validate_manifest, verify_assets, view_keys
 
 
 # A page tells the host which views it shows about once a minute (shown()). A view no page has shown for this long was
@@ -153,8 +153,12 @@ class AgentViewHost:
             **({'hostRelease':plan['hostRelease']} if plan.get('hostRelease') else {}),
             # Only a release that declares live rows is given a live stream (contracts.LIVE_ROWS).
             **({'live':True} if live_rows(manifest) else {}),
+            # Only a release that declares subscribed entries is given them (contracts.SUBSCRIBE).
+            **({'subscribe':True} if subscribes(manifest) else {}),
             # Only a release that declares calls may ask its container to join one, and only on the servers it names.
-            **({'calls':calls(manifest)} if calls(manifest) else {})}
+            **({'calls':calls(manifest)} if calls(manifest) else {}),
+            # Only a release that declares keys has the frame stop the browser's own action for them (contracts.KEYS).
+            **({'keys':view_keys(manifest)} if view_keys(manifest) else {})}
 
     def create_session(self,context,review,mount_id,value):
         manifest,plan=review['manifest'],review['plan']

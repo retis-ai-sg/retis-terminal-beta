@@ -6,7 +6,8 @@ Each provider is a configuration entry: an id and name, the adapter for its wire
 offers and their prices in points. Adapters now: `anthropic-messages` (the Claude Messages API) and `openai-chat`
 (Chat Completions, which OpenAI-compatible vendors also speak). A provider marked `"local": true` is a model server on
 this computer (an OpenAI-compatible endpoint such as Ollama's at http://127.0.0.1:11434/v1): it needs no key, only a
-loopback base URL, and is never published for own-key calls, since nothing but its pulser can reach it.
+loopback base URL, and is never published for own-key calls, since nothing but its pulser can reach it. One marked
+`"published": false` (a cloud vendor on Local LLM's owner's key) isn't published either.
 For a viewer who brings their own key, the card publishes each provider as a declarative endpoint
 (`meta.llm_providers`), and the viewer's Terminal calls the vendor itself with it; that key never reaches a pulser or
 any other agent.
@@ -67,6 +68,22 @@ def _host(url: str) -> str:
 
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+KEY_PIECE = 6
+
+
+def hide_key(text: Any, key: str, most: int = 200) -> str:
+    """What a vendor said, fit to show: the key and any run of KEY_PIECE of its characters taken out, then shortened."""
+    text = " ".join(str(text or "")[:4000].split())
+    if key:
+        text = text.replace(key, "[key]")
+        size = min(KEY_PIECE, len(key))
+        hidden = [False] * len(text)
+        for at in range(len(text) - size + 1):
+            if text[at:at + size] in key:
+                hidden[at:at + size] = [True] * size
+        if any(hidden):
+            text = re.sub("\0+", "[key]", "".join("\0" if h else c for h, c in zip(hidden, text)))
+    return text[:most].strip()
 
 
 def _base_url_allowed(entry: Mapping[str, Any], base_url: str) -> bool:
@@ -164,6 +181,7 @@ class OpenAIChat(Adapter):
         if response.status_code >= 400:
             error = data.get("error") if isinstance(data, dict) else None
             message = _text(error.get("message")) if isinstance(error, dict) else _text(error)
+            message = hide_key(message, key, 300) if key else message  # a vendor may echo part of the key
             return {**base, "error": f"{provider['name']} API error {response.status_code}: {message or response.reason_phrase}"[:400]}
         choice = (data.get("choices") or [{}])[0] if isinstance(data, dict) else {}
         text = _text(((choice or {}).get("message") or {}).get("content"))
@@ -304,8 +322,8 @@ class LLMProvidersPulser(Pulser):
         so a provider without a site key is offered on a viewer's own key alone."""
         rows = []
         for provider in self.providers():
-            if provider.get("local") is True:
-                continue  # a model on this computer is reached only through this pulser
+            if provider.get("local") is True or provider.get("published") is False:
+                continue  # a model on this computer, or a vendor on this pulser owner's key, is reached only through this pulser
             endpoint = self.adapters[provider["adapter"]].endpoint(provider)
             endpoint["timeoutSeconds"] = int(self.timeout_seconds(provider))
             served = self.serves(provider)

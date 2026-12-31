@@ -8,6 +8,8 @@ Open any page from **New Data Browser**: type its name in **Search Phemas**, cho
 | **Taiwan Semiconductor Watch** | Five Taiwan chip stocks: quotes, charts, news, chips and analysts' comments | User guide |
 | **Strategy Monitor** | Strategies, live signals, backtests and paper trading | [Strategy Monitor basics](strategy-monitor.md) |
 | **Strategy Builder** | Build a strategy from blocks and walk it bar by bar | [Strategy Builder tutorial](strategy-builder.md) |
+| **Trader View** | Your Traders, their strategies, orders, positions and P&L, on paper | [Paper trading on tw-001](paper-trading.md) |
+| **Organization Trading View** | Your paper trading organization: its agents, rule book, Traders and book | [Paper trading on tw-001](paper-trading.md) |
 | **Globe View** | Maps and data layers on a globe | [below](#globe-view) |
 | **Stock page** | One Taiwan stock with its chart and company data | [Market pages](market-pages.md#stock-page) |
 | **Taiwan Market Watch** | The day's Taiwan market | [Market pages](market-pages.md#taiwan-market-watch) |
@@ -82,6 +84,8 @@ Ask how to install, sign in, open pages, use your own keys, points and more. The
 
 A Persona is an AI agent with its own role and knowledge, such as an analyst.
 
-- **Ask:** choose a Persona and ask. **How to answer** is **Quick** or **Steps** (works through the question step by step). **New conversation** starts again; **Cancel** stops a question.
+- **Ask:** choose a Persona and ask. **How to answer** is **Quick** or **Steps** (works through the question step by step). **New conversation** starts again; **Cancel** stops a question while the Persona is still working, and nothing is charged. Once a **Steps** answer is done and on its way to you, the line says **The answer is ready. Getting it… N s** and **Cancel** is gone: the answer comes and is charged as usual. A press of **Cancel** that was already on its way says the answer had already arrived, so nothing was cancelled.
+
+  ![Persona Ask: a Steps answer that is ready and being fetched, with its seconds and no Cancel button](../images/persona-ask-ready.webp)
 - **Train:** the Persona's owner rates and corrects its answers and teaches it lessons. Anyone else can send a suggestion; the owner reviews it.
 - **Points:** the site's own Personas are free, up to 30 questions a day with each one (**Steps** counts as 3), and each answer says that AI wrote it and it is not a recommendation. Another account's Persona costs its owner's price, 1 point by default; **Steps** costs more, at most 10 points. Personas on your own computer are free.

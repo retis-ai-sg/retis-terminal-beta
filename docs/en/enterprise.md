@@ -12,6 +12,7 @@ This page says what each feature does, so you know what this version leaves out.
 - **Every paired device is a Member.** It uses all of each component the owner shares; Retis Terminal shows it as **Paired as Member**.
 - **Components are managed only on their own computer:** starting, stopping, logs, settings, updates, removal and installs.
 - **No audit trail** in Local AssetStorage.
+- **An organization's trail** shows orders, checks, fills and the book, without Compliance's and Settlement's steps.
 
 ## Post-quantum connections
 
@@ -80,3 +81,15 @@ In Enterprise, a service may send small, frequent live updates of public data wi
 - Anyone on the network path can read such a stream, so it carries only public market data and status, never orders, positions, portfolios, account details or keys.
 - It is used only where the site allows **No encryption** and the person chose it for **Data pulls**. Any stricter level keeps the stream encrypted. LLM chat is always encrypted.
 - A document that many readers fetch alike (a snapshot) comes with its publisher's signatures instead, and is good for a day at most.
+
+## Trading organizations
+
+A trading organization's agents run on a site, not in Retis Terminal or its components, and tw-001 doesn't run them in this version (see [Trading workflow](products/trading.md)). Where a site runs them, these parts are Retis Enterprise:
+
+- **Compliance's and Settlement's steps in the organization's trail.** Each agent of an organization sends its own numbered steps to the organization's Trail agent: the Order Processor its orders, the Portfolio the trades it books, Compliance its checks and cases, Settlement its tickets and settlements. The Trail agent puts them in one numbered trail, which holds no user identifiers.
+- **Alarms for those who must act.** The Trail agent raises an alarm when a step that should follow doesn't come in time (no answer from the venue within 30 s, a fill not booked within 60 s, a trade not settled by its settlement date) or two agents disagree about a fill, and clears it when the step comes. Retis Notify tells the organization's admins and the members who hold its compliance duty, and wakes their phones whatever they ticked. The rule book's **Keeping records** may change the waits for the venue's answer and for booking.
+- **Compliance's and Settlement's records kept and archived by the rule book.** In **Organization Trading View → Rule book → Keeping records**, the organization's admins set how long each agent keeps the organization's records and which of the site's AssetStorages archives them. Once a record's time is over, its agent moves it there, once a day, as a read-only file for each month, and removes it from its own store only after the archive confirms the file. Compliance's checks and cases are kept at least five years.
+
+The moving chart, the Steps list and the trail of orders, checks, fills and the book are in the open edition: see [Trading workflow](products/trading.md).
+
+![Organization Trading View, Agents: an order travels from the Order Processor to the Risk Controller, with the Steps list under the chart and one step chosen](../images/org-trail-motion.webp)

@@ -591,9 +591,12 @@ export class CompositionViewChannel{
   * each change reaches `onEvent` as an agent event naming the reference (`operationId`). The container answers on its
   * own route in JSON lines, one connection for all the views on a page (joinLive); it reconnects while the view is open
   * and waits longer after each failure. A container
-  * without the route gives the view nothing, and the view keeps reading as before. */
- listen(onEvent){
-  if(!this.lines||this.listening||typeof onEvent!=='function')return;this.listening=true;
+  * without the route gives the view nothing, and the view keeps reading as before.
+  * `kinds` says what the view's release declared: live rows (`live`, phemacast:live-rows) and entries it subscribes to
+  * (`subscribe`, phemacast:subscribe, release 0.3.5), which come on the same connection; it is given only those. */
+ listen(onEvent,{live=true,subscribe=false}={}){
+  if(!this.lines||this.listening||typeof onEvent!=='function'||!(live||subscribe))return;this.listening=true;
+  this.kinds={live:live===true,subscribe:subscribe===true};
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   (async()=>{let delay=1000;
    while(!this.closed){
@@ -609,6 +612,8 @@ export class CompositionViewChannel{
  deliverLive(line,onEvent){
   if(this.closed||!line||typeof line!=='object')return;
   this.liveRouteSeen=true;
+  if(line.subscribed&&typeof line.subscribed==='object'){if(this.kinds?.subscribe)this.deliverSubscribed(line.subscribed,onEvent);return;}
+  if(this.kinds&&!this.kinds.live)return;
   if(line.heartbeat||typeof line.reference!=='string')return;
   const prefix=this.prefix?this.prefix+'/':'';
   if(!line.reference.startsWith(prefix))return;
@@ -617,6 +622,34 @@ export class CompositionViewChannel{
   try{noSecrets(line.streams);}catch{return;}
   onEvent({schema:'phemacast:agent-event/1',operationId:id,sequence:line.sequence,revision:line.sequence,
    status:String(line.status||'unavailable'),value:{at:typeof line.at==='number'?line.at:null,streams:structuredClone(line.streams)}});
+ }
+ /** One subscribed line (phemacast:subscribe/1), as an agent event of kind `subscribed` for this view's reference:
+  * value {state?: 'open'|'closed', at, batches: [{id, entries}], refused: [{id, reason}], restarted?, error?}. A line the
+  * view already had is dropped (a follow that starts again gets what the Terminal kept again); when lines are missing
+  * before it, it says `restarted`, so the view reads what it missed from the publisher. A heartbeat (Notify answered, its
+  * wait is still open) comes as value {state: 'open', at, batches: [], refused: []}. */
+ deliverSubscribed(line,onEvent){
+  if(typeof line.reference!=='string')return;
+  const prefix=this.prefix?this.prefix+'/':'';
+  if(!line.reference.startsWith(prefix))return;
+  const id=line.reference.slice(prefix.length);
+  if(!this.bindings.has(id))return;
+  try{noSecrets(line);}catch{return;}
+  const at=typeof line.at==='number'?line.at:null,event={schema:'phemacast:agent-event/1',kind:'subscribed',operationId:id};
+  if(line.heartbeat===true){onEvent({...event,status:'open',value:{state:'open',at,batches:[],refused:[]}});return;}
+  if(!Number.isInteger(line.sequence)||line.sequence<1)return;
+  this.subscribedSeen??=new Map();
+  const key=this.remoteId+'\n'+id,last=this.subscribedSeen.get(key)||0;
+  if(line.sequence<=last)return;
+  this.subscribedSeen.set(key,line.sequence);
+  const state=line.state==='open'||line.state==='closed'?line.state:null;
+  const batches=(Array.isArray(line.batches)?line.batches:[]).filter(each=>each&&typeof each.id==='string'&&Array.isArray(each.entries))
+   .map(each=>({id:each.id,entries:structuredClone(each.entries)}));
+  const refused=(Array.isArray(line.refused)?line.refused:[]).filter(each=>each&&typeof each.id==='string')
+   .map(each=>({id:each.id,reason:typeof each.reason==='string'&&each.reason?each.reason:'refused'}));
+  const restarted=line.restarted===true||line.sequence!==last+1;
+  onEvent({...event,sequence:line.sequence,revision:line.sequence,status:state||'open',value:{...(state?{state}:{}),at,batches,refused,
+   ...(restarted?{restarted:true}:{}),...(state==='closed'&&typeof line.error==='string'?{error:line.error}:{})}});
  }
  close(){this.closed=true;this.liveAbort?.abort();this.unwatch?.();}
 }

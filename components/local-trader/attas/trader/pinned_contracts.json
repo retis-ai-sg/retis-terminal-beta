@@ -1,0 +1,27 @@
+{
+  "risk_execute": {
+    "id": "ai.attas.finance.risk.risk_execute",
+    "version": "1.0.0",
+    "digest": "1a5cb7fedb6eea7eb08d391d93f986d7befceaf0a71f70a4510a2315dbf293fa"
+  },
+  "portfolio_trader_book": {
+    "id": "ai.attas.finance.portfolio.portfolio_trader_book",
+    "version": "1.0.0",
+    "digest": "410cf225dcba0df93950c381aa3f349c09569cd4e6c59c9f14b05386d542356d"
+  },
+  "strategy_definition": {
+    "id": "ai.attas.finance.strategy.strategy_definition",
+    "version": "1.0.0",
+    "digest": "b93e49f1890a31a0b6162f22ded3a12a5845d4b45522db74c6deeb1aae7f7931"
+  },
+  "strategy_definition_check": {
+    "id": "ai.attas.finance.strategy.strategy_definition_check",
+    "version": "1.0.0",
+    "digest": "fe4f3a401481cb34831855acc1f427522d43fc041706256bde5a0b0920719bd3"
+  },
+  "strategy_catalog": {
+    "id": "ai.attas.finance.strategy.strategy_catalog",
+    "version": "1.3.0",
+    "digest": "49d71a3590f67eaa4235948ab6390790adfe5ae8629ebf04e958e74c95b4bbd7"
+  }
+}

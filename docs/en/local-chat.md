@@ -1,10 +1,10 @@
 # Local LLM and Local Chat
 
-**Local LLM** lets Retis Terminal use the AI models that run on your own computer. **Local Chat** is its chat page. Questions and answers stay on your computer, never go to a cloud model, and cost no points.
+**Local LLM** lets Retis Terminal use the AI models that run on your own computer. **Local Chat** is its chat page. Questions and answers stay on your computer and cost no points, unless you choose a cloud model on your own key (see [Cloud models on your own keys](#cloud-models-on-your-own-keys)).
 
 ## Set it up
 
-1. Install a model server on this computer and download a model in it, for example Ollama or LM Studio. Local LLM finds Ollama, LM Studio, vLLM, llama.cpp, Jan, GPT4All and other servers that work like OpenAI's API.
+1. Install a model server on this computer and download a model in it, for example Ollama or LM Studio. Local LLM finds Ollama, LM Studio, vLLM, llama.cpp, Jan, GPT4All and other servers that work like OpenAI's API, and its settings list only the servers that answer on this computer and the models each one has.
 2. In [Retis MAS Manager](local-components.md#retis-mas-manager), **Install** **Local LLM**. Until a model server is running, its row says **Needs its server**.
 3. Open **Settings** (the gear) on its row to change how it works:
 
@@ -27,6 +27,18 @@
 | **Memory**: whether each person may use it | Each person chooses |
 
 The models also appear in other pages, marked as this computer's and free: the model pickers of Taiwan Semiconductor Watch's analysts, AI Phema Designer and RSS Viewer's translation.
+
+## Cloud models on your own keys
+
+Local LLM can also use the models of Anthropic, OpenAI, xAI, Amazon Bedrock and OpenRouter, on your own key with each.
+
+1. In Local LLM's **Settings**, open the **Cloud** tab and choose the vendor. Each says **No key** until you set one.
+2. Type your key in that vendor's fields (Amazon Bedrock also needs its **Region**) and save. Once the key answers, the vendor shows **Found · N models**, or says the key was refused or the vendor wasn't reached.
+3. Its models join the model menus, after this computer's own. Local Chat marks them **cloud** and says beside the model that a question goes to that company.
+
+- **Your key stays here.** It is kept in Local LLM's settings on this computer, never shown again, and sent only to that vendor's own host. It never goes to Retis, another agent, a paired device or a log.
+- **Your vendor account pays.** Answers from a cloud model cost no points; the vendor bills your account with them.
+- **A question to a cloud model leaves your computer** and goes to that company, with the conversation's recent messages, under its own terms. Questions to this computer's models still stay here.
 
 ## Local Chat
 

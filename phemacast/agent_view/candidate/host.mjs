@@ -333,7 +333,7 @@ export class AgentView {
   // `viewTitle()` names the view as its container shows it (the window's title, in the viewer's language); the save
   // card names the view by it, else by the view's own title.
   this.saveFile=saveFile;this.viewTitle=viewTitle;this.offering=false;
-  // Calls (call.mjs): `call` is {client, consent?}; a container without it answers that it can't make calls.
+  // Calls (call.mjs): `call` is {client, consent?, allowKeep?}; a container without it answers that it can't make calls.
   this.callAdapter=call;this.callSession=null;this.unsaved=null;this.saves=new Map();this.saveSequence=0;this.root=root;this.openPhema=openPhema;this.confirmHold=confirmHold;this.transport=transport;this.compositionChannel=compositionChannel;this.context=presentationContext(context);this.confirm=confirm;this.onMode=onMode;this.onStatus=onStatus;this.onPresentation=onPresentation;this.onSettled=onSettled;this.startTimeoutMs=startTimeoutMs;this.previewTimeoutMs=previewTimeoutMs;this.epoch=0;this.frame=null;this.port=null;this.pending=new Set();
   this.spec=null;this.sourceMode=null;this.running=null;this.actionSequence=0;this.previews=new Map();this.previewSequence=0;}
  async mount(spec){
@@ -373,7 +373,7 @@ export class AgentView {
     if(data?.schema===PROTOCOL&&data.type==='save-reply'){if(this.frame===frame&&epoch===this.epoch)this.saveReply(data,frame);return;}
     // Where the view marked its call tiles, as the confined frame measured it; it answers nothing.
     if(data?.schema===PROTOCOL&&data.type==='call-surface'){if(this.frame===frame&&epoch===this.epoch&&spec.runtime)this.callSession?.place(data.value);return;}
-    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','call-effects','call-camera','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
+    if(this.frame!==frame||epoch!==this.epoch||data?.schema!==PROTOCOL||!/^request-\d+$/.test(data.id||'')||!['invoke','set-mode','status','presentation','open-link','open-phema','hold-points','allow-agent','places','open-place','invoke-at','unsaved','keeps','call-join','call-set','call-leave','call-video','call-listen','call-say','call-caption','call-effects','call-camera','call-devices','save-file',...Object.keys(INSTANCE_CALLS)].includes(data.type)||JSON.stringify(data).length>MAX)return;
     if(pending.size>=16||pending.has(data.id))return;
     pending.add(data.id);let response;
     try{
@@ -644,6 +644,8 @@ export class AgentView {
   if(type==='call-effects'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));return this.callSession.effects(value,value?.pressed===true&&!this.running);}
   // Cameras (call.mjs): the container's own list of this device's cameras, opened only from the person's own press.
   if(type==='call-camera'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));return this.callSession.camera(value,value?.pressed===true&&!this.running);}
+  // Microphones and speakers (call.mjs): the container's own list of one kind, opened only from the person's own press.
+  if(type==='call-devices'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));return this.callSession.devices(value,value?.pressed===true&&!this.running);}
   if(type==='call-listen'||type==='call-say'||type==='call-caption'){if(!this.callSession?.room||this.callSession.frame!==frame)throw Error(callWord('none',locale));
    // Captions turn on only from the person's press (frame.mjs), never by an AI app's action. While one runs, the view may
    // still say who agreed and whether anybody reads: somebody who stopped sharing is never kept.
@@ -653,7 +655,7 @@ export class AgentView {
   if(!declaration)throw Error(callWord('undeclared',locale));
   if(!this.callAdapter||typeof this.callAdapter.client!=='function')throw Error(callWord('unavailable',locale));
   if(!this.callSession||this.callSession.frame!==frame){
-   this.callSession=new CallSession({root:this.root,frame,client:this.callAdapter.client,...(this.callAdapter.consent?{consent:this.callAdapter.consent}:{}),...(this.callAdapter.speech?{speech:this.callAdapter.speech}:{}),
+   this.callSession=new CallSession({root:this.root,frame,client:this.callAdapter.client,...(this.callAdapter.consent?{consent:this.callAdapter.consent}:{}),...(this.callAdapter.allowKeep?{allowKeep:this.callAdapter.allowKeep}:{}),...(this.callAdapter.speech?{speech:this.callAdapter.speech}:{}),
     ...(this.callAdapter.effects?{effects:this.callAdapter.effects}:{}),
     // A sentence of captions for the view's own agent, through a reference its Phema declares, as the view's own call.
     ...(this.compositionChannel?{through:({reference,input})=>this.compositionChannel.invoke({compositionReference:reference,sourceMode:'parameters',input:{...input,request_key:Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('')}})}:{}),

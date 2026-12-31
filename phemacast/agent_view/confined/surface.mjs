@@ -12,8 +12,13 @@ export function safeCSS(css){
  if(typeof css!=='string'||css.length>120000||/[\\\u0000]|@import|@namespace|url\s*\(|image-set\s*\(|expression\s*\(|-moz-binding/i.test(css))throw Error('Network-capable CSS is unavailable in a confined view');return css;
 }
 const NODE_LIMIT=30000,IDLE_MS=5000;
+// The keys a view may take from the browser (contracts.py VIEW_KEYS); anything else in a release's list is dropped.
+const VIEW_KEYS=new Set(['F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','Tab','Space','Ctrl+Q']);
+// A key press as a release names it: Ctrl+ when Ctrl alone is held, Space for ' '; Shift doesn't change it.
+const keyName=event=>{if(event.metaKey||event.altKey)return '';const key=event.key===' '?'Space':event.key;
+ return event.ctrlKey?(key.length===1?'Ctrl+'+key.toUpperCase():''):key;};
 export class DrawingSurface {
- constructor(root,dispatch,now=()=>performance.now()){this.root=root;this.dispatch=dispatch;this.now=now;this.images=new ImageStore();this.nodes=new Map([[1,root]]);this.next=1;this.ids=new WeakMap([[root,1]]);this.used=new Map([[1,now()]]);this.listeners=[];this.dormant=new Map();}
+ constructor(root,dispatch,now=()=>performance.now(),keys=[]){this.keys=new Set((Array.isArray(keys)?keys:[]).filter(key=>VIEW_KEYS.has(key)));this.root=root;this.dispatch=dispatch;this.now=now;this.images=new ImageStore();this.nodes=new Map([[1,root]]);this.next=1;this.ids=new WeakMap([[root,1]]);this.used=new Map([[1,now()]]);this.listeners=[];this.dormant=new Map();}
  id(node){if(!node)return null;if(this.ids.has(node)){const id=this.ids.get(node);this.used.set(id,this.now());return id;}
   if(this.nodes.size>=NODE_LIMIT)this.sweep();if(this.nodes.size>=NODE_LIMIT)throw Error('Drawing surface node limit exceeded');
   const id=++this.next;this.nodes.set(id,node);this.ids.set(node,id);this.used.set(id,this.now());return id;}
@@ -116,6 +121,9 @@ export class DrawingSurface {
     // A text field keeps its caret keys: ArrowLeft, ArrowRight, Home and End move the caret there, as they do anywhere.
     const callback=event=>{const typing=type==='keydown'&&['ArrowLeft','ArrowRight','Home','End'].includes(event.key)&&/^(?:input|textarea)$/.test(event.target?.localName||'');
      if(type==='wheel'||type==='submit'||type==='keydown'&&!typing&&['ArrowLeft','ArrowRight','Home','End','Escape'].includes(event.key))event.preventDefault();
+     // A key the view's release takes (phemacast:keys) is the view's, not the browser's, on the element it listens on;
+     // a text field keeps every key, so Tab and Space still work in one.
+     else if(type==='keydown'&&this.keys.has(keyName(event))&&!/^(?:input|textarea|select)$/.test(event.target?.localName||''))event.preventDefault();
      let files=null;
      if(type==='paste'||type==='drop'){const transfer=type==='paste'?event.clipboardData:event.dataTransfer;
       if(type==='drop'&&Array.from(transfer?.types||[]).includes('Files'))event.preventDefault();

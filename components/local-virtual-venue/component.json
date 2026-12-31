@@ -1,0 +1,586 @@
+{
+  "entry": "scripts/run_local_virtual_venue.py",
+  "files": {
+    "THIRD_PARTY_NOTICES.txt": "4bbd2a51c2a94183870f1e7404b10c291765e4ca374d2e4e7fd6d43a6a4fc0c7",
+    "attas/venue_connector/__init__.py": "7aefea03c0c7edb299ec62a900baa54b81bbc55a21b700cfb357ffd22750a4e9",
+    "attas/venue_connector/calls.py": "ae559073d7d3f7e187779ff499e3c0bcf3534ba196a6f279014fccefdee88b88",
+    "attas/venue_connector/listing_rules.py": "323593f0e6a9e42af9ebd6250a4e80c4e78039f48768c80ff54a4baaaafccb54",
+    "attas/venue_connector/local/__init__.py": "8316f82ce487972f509bf308841734b86e98e398c043052b56b9ff111ef201a4",
+    "attas/venue_connector/local/agent.py": "2a187408ff5598a85725c046d8f7cb6864f24fcf098fda0870c06d2281497b75",
+    "attas/venue_connector/local/feed.py": "a899f2ba84a9d0067482664cd1a60871dd2a16fbcbf56771e4c90fffb8df1f8c",
+    "attas/venue_connector/order_entry.py": "85efcf4a92deb2356958ca7299fed51c438da85500c39671dc6d7080099268a3",
+    "attas/venue_connector/virtual.py": "9a7a70e6e6159bf07791ee37d3922f223cd8917e27d59376c88ff7ae3a187761",
+    "phemacast/__init__.py": "9a27ce4bccf9b6c5baa80b476616344a6b53941afa662e06e4636d34228c087a",
+    "phemacast/agents/pulser.py": "d344df4905b84e2a7e82639786f5c658a0c15e05221dd8084f73fd251b15d458",
+    "phemacast/agents/quote_cascade.py": "f23431b1176e8ee7f78af989d97714c3ee7eee2d575a9dd5634b44ec334b9b66",
+    "phemacast/core/pulse_observability.py": "e277d3b53987c66bfbab701a151f4202d40604d3e953111ffcb40101d3b2be92",
+    "phemacast/core/pulse_runtime.py": "fe291b40b8789889720ea09b7a9cfef7560eb944dc1baa45a93f912e988ad609",
+    "phemacast/network/__init__.py": "43dade91df751986721d03d08a43e48bc6894f195e61442000b5749bc656813d",
+    "phemacast/network/binding.py": "0cd0ce17d69f90a538b72aa6a43b789092b1d422a090318aa80433c2b2c3618a",
+    "phemacast/network/client.py": "808752b4acc07eeecc2fd0c2ccba018d41ecdfa7745f8fe257b0fbca4830a3e9",
+    "phemacast/network/configure.py": "cabd096a39310249d0f959f59d7c58fd1cd5783f58743c5e6d955228a1a1504c",
+    "phemacast/network/discovery.py": "168e95d7a4d9e9c18613e66536cc6251db36e2372084b7f223e29ddb1dbd2819",
+    "phemacast/network/own_programs.py": "299a73d5c93fef71704acd182929bafe274157a2b856d0eb2e06c1b968a6fba8",
+    "phemacast/network/pulser.py": "6987210d0e271d665918141e60d882aa48483a24fd341c564ea7c643b09633ac",
+    "phemacast/network/records.py": "1a066d2db774d162bf903e218ca9bc4482ebd9db44df7b3d78ce741e4a19dade",
+    "phemacast/network/resource_install.py": "f016c659fe981a42e487b230817e952f91bfba8888072ec425ca537d6c5eb4f1",
+    "phemacast/network/service.py": "114804442502ff369367b84b14dbacce6cb71ee0fb84d981f203b45205f05728",
+    "phemacast/network/terminal_key.py": "fe56f1fc212e47389223354f43eba948899dd86e0e6c44f1c5e37b1d22ffc746",
+    "phemacast/practices/__init__.py": "f13b901a34fededd0e4ae6bd21b5d72a7ec2b082a58677e863ff08a4043d5f06",
+    "phemacast/practices/pulser.py": "74e1ffeaa91f85e08741c134c7a77c5a242d63a18137d17cb0ad58e317252de3",
+    "phemacast/practices/quote.py": "5d360c09f7ad5753bf39f24bb7b7c3ebada6e224eac85f4c217acf1b42b5302e",
+    "prompits/__init__.py": "a743e32fd533d44c4802f4cff5db5416e3bd82523e7754858b07cddff5f9eb08",
+    "prompits/agents/base.py": "6a3130820a05a2dc181066abff74c968b6b693d74bfcae9e10374dd5a642abcf",
+    "prompits/agents/standby.py": "bfd9a4035b4f214aa21609ef297ef1193ebd8835d14913ba738acdb95b9dad24",
+    "prompits/channels/__init__.py": "b9717a01979ea61fc82466d9b976ec31e9a3919333be549b60bcaccfa37af82c",
+    "prompits/channels/store_forward.py": "0b6d8a988beb373ddbea4ddc4fa29e9140175f79ccd851542fc006a0b5da4ebe",
+    "prompits/components/__init__.py": "90fe79efbf4e271c18e2e96eb5a740e280e6ed1221b134a173bf6c58c92c2306",
+    "prompits/components/health.py": "03db692d36a2facb894ea52a81b4fdc91987996def9ac834ee40e5ce5a57821e",
+    "prompits/components/logs.py": "9fde83feb056e32ca25a0b840b92a01d92df87f3e2bb350f291dba60d9d1db61",
+    "prompits/components/settings.py": "9118402ac8be8a6306a849e68eb6bd47ab26ca2c70437da344de9c7b77198a4a",
+    "prompits/core/access_roles.py": "4882f3e80ca7044835bc93c96e0f18d07ea871d3ae587dfd4fece8b80fd9cba1",
+    "prompits/core/call_grants.py": "87e8a5f7bb4b660d1501a440c2a04aa850e740d7941812e4d56d8fc8958b6cc1",
+    "prompits/core/directory_runtime.py": "2df14cf60db67ea50af08c8fe22fcb8c5afd9d1f21c3d7bf1ffefe1db5cb2238",
+    "prompits/core/directory_search.py": "d8ba6a1322e1aa87dc779bda918ff387d402e5b066712fbd7adc06d1b23035c0",
+    "prompits/core/free_ports.py": "41c9b59031747f0bf5a0db6bd9daa00e5abfedf6fda165433ab38f9d0fc30242",
+    "prompits/core/init_schema.py": "12bc9f3d8f9adfc112292954d86e6582355fa75a75da584760631dd30dd3c379",
+    "prompits/core/job_history.py": "6522f302538c46341eae1c2c6ba28ee30305ad06bf4462facd579990b2d47887",
+    "prompits/core/link_removal.py": "1dfe6138f47e684cbdfe5ba33e18965c08d2a8fb6b9defb3882f4ff41de9c98e",
+    "prompits/core/local_names.py": "6adfd35e951f5a78dda8d10d571af79d4e335bb2cf5eee606f38d2cd790b93ca",
+    "prompits/core/log_rotation.py": "a4799de9d5c084a4d034329fb430660364da42ef829c0ff18d83a5987c236c7c",
+    "prompits/core/message.py": "84ea326d812d9243c39650175fc5dbb8df4ae3185258842523f0fb83bfc6c241",
+    "prompits/core/observability.py": "bd74dccea11ec091a318868abf8b6cf0ac6d50b94c790f2de9f6a59dcdcee89a",
+    "prompits/core/observability_routes.py": "6d216d55cfd0068b369504c64cea8dba8cd256a6e9672b300843fd81a37b5c3e",
+    "prompits/core/pit.py": "31903421d7c4e6f181fc745c9ebcb7bbc874a8725b0c56e8173e4dee2c82c39b",
+    "prompits/core/pit_refs.py": "9c2ff1d45306a54c38ed710fae56f938888244d74a414238a2e1f9e71cb2ebcd",
+    "prompits/core/plaza_credentials.py": "e2d50dddad58563f59b69ec138fd539bf24cff055be3558a7f4d6e5d95356d21",
+    "prompits/core/pool.py": "b68d640413b3e6338969d6bcb374dd643f5efa0019733aa7bc84ad19e52269c5",
+    "prompits/core/practice.py": "f2c78c398a502b17c5618cbc65768ce7814083a0dd0be1d0843e1ccf551fc9c7",
+    "prompits/core/record_schema.py": "b029cfc9a589dad98aaa3e07eb9ecde738d4c80969a3a7624c25c6e439ebfa95",
+    "prompits/core/schema.py": "58e7465a028fa7f28b26add0d0444e645beeea57a0363ecf581a09a1caa990af",
+    "prompits/core/signing.py": "333984ad8bc4d95037d81688f2730b13f453f755b7be97d12d1bb29bd13d297a",
+    "prompits/core/tls.py": "96f9874d5b9861c1726edfd56906a08792e73c2751c20c4b652e9d897ce616ee",
+    "requirements-macos-x86_64-source.lock": "cd2edf6bff7a22655fdf48d6cbc178e42aeeb1bbb1b0f3ffc227a9572d72fe38",
+    "requirements-macos-x86_64.lock": "495919bfebf0e4efd07e4709d2e7f75a0fb2acb90c9980d28bbd9af5228ce516",
+    "requirements.lock": "d624690ccf210c646898dd5e1556a896c0702aed6da8e02a82eca102c9d66883",
+    "scripts/run_local_virtual_venue.py": "9851d6af886bd79fb241c98d744b941e678094f04703ff688fdcf6289bdb1614",
+    "start.py": "cf94b7179e52bc29c15bb728fb35dd98ea3b75e6b2bd0be5b7f6c13634b71dcd"
+  },
+  "id": "local-virtual-venue",
+  "offer": {
+    "descriptions": {
+      "en": "A virtual venue on this computer: orders rest here and fill against quotes from a source here, with Taiwan's trading rules, fees and tax. Every fill is a signed virtual ticket that names its source and says whether its quote was live or delayed.",
+      "zh-Hant": "這台電腦上的虛擬交易所：委託在此等待，依本機來源的報價成交，適用台股交易規則、手續費與稅。每筆成交都是簽章的虛擬成交單，註明來源及報價為即時或延遲。"
+    },
+    "id": "local-virtual-venue",
+    "names": {
+      "en": "Local Virtual Venue",
+      "zh-Hant": "本機虛擬交易所"
+    },
+    "notices": [
+      {
+        "homepage": "https://github.com/fastapi/annotated-doc",
+        "license": "MIT",
+        "name": "annotated-doc",
+        "version": "0.0.5"
+      },
+      {
+        "homepage": "https://github.com/annotated-types/annotated-types",
+        "license": "MIT",
+        "name": "annotated-types",
+        "version": "0.8.0"
+      },
+      {
+        "homepage": "https://anyio.readthedocs.io/en/latest/",
+        "license": "MIT",
+        "name": "anyio",
+        "version": "4.15.1"
+      },
+      {
+        "homepage": "https://www.attrs.org/",
+        "license": "MIT",
+        "name": "attrs",
+        "version": "26.1.0"
+      },
+      {
+        "homepage": "https://github.com/certifi/python-certifi",
+        "license": "MPL-2.0",
+        "name": "certifi",
+        "version": "2026.10.23"
+      },
+      {
+        "homepage": "https://cffi.readthedocs.io/",
+        "license": "MIT-0",
+        "name": "cffi",
+        "version": "2.1.1"
+      },
+      {
+        "homepage": "https://charset-normalizer.readthedocs.io/",
+        "license": "MIT",
+        "name": "charset-normalizer",
+        "version": "3.5.1"
+      },
+      {
+        "homepage": "https://click.palletsprojects.com/",
+        "license": "BSD-3-Clause",
+        "name": "click",
+        "version": "8.5.0"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "50.0.1"
+      },
+      {
+        "homepage": "https://cryptography.io/",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "name": "cryptography",
+        "version": "48.0.1"
+      },
+      {
+        "homepage": "https://github.com/fastapi/fastapi",
+        "license": "MIT",
+        "name": "fastapi",
+        "version": "0.141.1"
+      },
+      {
+        "homepage": "https://github.com/python-hyper/h11",
+        "license": "MIT",
+        "name": "h11",
+        "version": "0.16.0"
+      },
+      {
+        "homepage": "https://www.encode.io/httpcore",
+        "license": "BSD-3-Clause",
+        "name": "httpcore",
+        "version": "1.0.9"
+      },
+      {
+        "homepage": "https://www.python-httpx.org",
+        "license": "BSD-3-Clause",
+        "name": "httpx",
+        "version": "0.27.2"
+      },
+      {
+        "homepage": "https://github.com/kjd/idna",
+        "license": "BSD-3-Clause",
+        "name": "idna",
+        "version": "3.20"
+      },
+      {
+        "homepage": "https://github.com/pydron/ifaddr",
+        "license": "MIT",
+        "name": "ifaddr",
+        "version": "0.2.0"
+      },
+      {
+        "homepage": "https://github.com/python-jsonschema/jsonschema",
+        "license": "MIT",
+        "name": "jsonschema",
+        "version": "4.23.0"
+      },
+      {
+        "homepage": "https://jsonschema-specifications.readthedocs.io/",
+        "license": "MIT",
+        "name": "jsonschema-specifications",
+        "version": "2025.9.1"
+      },
+      {
+        "homepage": "https://pillow.readthedocs.io",
+        "license": "MIT-CMU",
+        "name": "pillow",
+        "version": "13.0.0"
+      },
+      {
+        "homepage": "https://github.com/giampaolo/psutil",
+        "license": "BSD-3-Clause",
+        "name": "psutil",
+        "version": "7.2.2"
+      },
+      {
+        "homepage": "https://github.com/eliben/pycparser",
+        "license": "BSD-3-Clause",
+        "name": "pycparser",
+        "version": "3.0"
+      },
+      {
+        "homepage": "https://github.com/pydantic/pydantic",
+        "license": "MIT",
+        "name": "pydantic",
+        "version": "2.12.5"
+      },
+      {
+        "homepage": "https://github.com/pydantic/pydantic-core",
+        "license": "MIT",
+        "name": "pydantic_core",
+        "version": "2.41.5"
+      },
+      {
+        "homepage": "https://referencing.readthedocs.io/",
+        "license": "MIT",
+        "name": "referencing",
+        "version": "0.37.0"
+      },
+      {
+        "homepage": "https://requests.readthedocs.io",
+        "license": "Apache-2.0",
+        "name": "requests",
+        "version": "2.33.0"
+      },
+      {
+        "homepage": "https://rpds.readthedocs.io/",
+        "license": "MIT",
+        "name": "rpds-py",
+        "version": "2026.6.3"
+      },
+      {
+        "homepage": "https://github.com/python-trio/sniffio",
+        "license": "MIT OR Apache-2.0",
+        "name": "sniffio",
+        "version": "1.3.1"
+      },
+      {
+        "homepage": "https://github.com/Kludex/starlette",
+        "license": "BSD-3-Clause",
+        "name": "starlette",
+        "version": "1.6.0"
+      },
+      {
+        "homepage": "https://typing-extensions.readthedocs.io/",
+        "license": "PSF-2.0",
+        "name": "typing_extensions",
+        "version": "4.16.0"
+      },
+      {
+        "homepage": "https://github.com/pydantic/typing-inspection",
+        "license": "MIT",
+        "name": "typing-inspection",
+        "version": "0.4.4"
+      },
+      {
+        "homepage": "https://urllib3.readthedocs.io",
+        "license": "MIT",
+        "name": "urllib3",
+        "version": "2.8.0"
+      },
+      {
+        "homepage": "https://www.uvicorn.org/",
+        "license": "BSD-3-Clause",
+        "name": "uvicorn",
+        "version": "0.34.0"
+      },
+      {
+        "homepage": "https://github.com/python-websockets/websockets",
+        "license": "BSD-3-Clause",
+        "name": "websockets",
+        "version": "15.0.1"
+      },
+      {
+        "homepage": "https://python-zeroconf.readthedocs.io",
+        "license": "LGPL-2.1-or-later",
+        "name": "zeroconf",
+        "version": "0.151.3"
+      }
+    ],
+    "optional": true,
+    "pages": [],
+    "platforms": [
+      "macos-arm64",
+      "macos-x86_64",
+      "windows-x86_64",
+      "linux-x86_64",
+      "linux-arm64"
+    ],
+    "run": {
+      "command": [
+        "{python}",
+        "-I",
+        "-S",
+        "-X",
+        "utf8",
+        "{component_dir}/start.py",
+        "--state",
+        "{data_dir}",
+        "--port",
+        "28620",
+        "--health-port",
+        "28621"
+      ],
+      "env": {
+        "PROMPITS_ENV_FILE": "none",
+        "PYTHON_DOTENV_DISABLED": "1"
+      },
+      "health_path": "/health",
+      "port": 28621
+    },
+    "settings": [
+      {
+        "default": "",
+        "descriptions": {
+          "en": "How this computer's Terminal lists it. Empty: Local Virtual Venue.",
+          "zh-Hant": "這台電腦的 Terminal 列出這個服務時用的名字。留空就用「本機虛擬交易所」。"
+        },
+        "id": "name",
+        "max_length": 60,
+        "names": {
+          "en": "Name",
+          "zh-Hant": "名稱"
+        },
+        "pattern": "[^\\x00-\\x1f\\x7f]{1,60}",
+        "type": "text"
+      },
+      {
+        "default": "",
+        "descriptions": {
+          "en": "The source on this computer its quotes (market.quotes.v1) come from, from those streaming here now. An Order Processor that isn't on this computer, such as one on Plaza, gets fills only from a source whose terms let results leave; any other source holds its orders.",
+          "zh-Hant": "報價（market.quotes.v1）取自這台電腦上哪個來源，從目前串流中的來源選擇。不在這台電腦上的下單處理器（例如 Plaza 上的）只有在來源條款允許結果離開這台電腦時才會成交；其他來源會保留它的委託。"
+        },
+        "id": "quote_source",
+        "max_length": 60,
+        "names": {
+          "en": "Quote source",
+          "zh-Hant": "報價來源"
+        },
+        "options": [
+          {
+            "names": {
+              "en": "First one running",
+              "zh-Hant": "第一個執行中的來源"
+            },
+            "value": ""
+          }
+        ],
+        "options_from": {
+          "source": "component"
+        },
+        "pattern": "[^\\x00-\\x1f\\x7f]{1,60}",
+        "type": "choice"
+      },
+      {
+        "default": "",
+        "descriptions": {
+          "en": "The source its order book (market.orderbook.v1) comes from.",
+          "zh-Hant": "委買委賣（market.orderbook.v1）取自哪個來源。"
+        },
+        "id": "orderbook_source",
+        "max_length": 60,
+        "names": {
+          "en": "Order book source",
+          "zh-Hant": "委買委賣來源"
+        },
+        "options": [
+          {
+            "names": {
+              "en": "First one running that streams it",
+              "zh-Hant": "第一個提供它的執行中來源"
+            },
+            "value": ""
+          }
+        ],
+        "options_from": {
+          "source": "component"
+        },
+        "pattern": "[^\\x00-\\x1f\\x7f]{1,60}",
+        "type": "choice"
+      },
+      {
+        "default": 30,
+        "descriptions": {
+          "en": "Nothing fills on a quote older than this. 0: any age.",
+          "zh-Hant": "報價超過此秒數即不成交。0 表示不限。"
+        },
+        "id": "quote_max_age_seconds",
+        "integer": true,
+        "maximum": 86400,
+        "minimum": 0,
+        "names": {
+          "en": "Oldest quote (seconds)",
+          "zh-Hant": "報價最長時效（秒）"
+        },
+        "type": "number"
+      },
+      {
+        "default": true,
+        "descriptions": {
+          "en": "Taiwan listings fill only 09:00–13:30 on trading days, at their tick sizes, within ±10%, in round or odd lots.",
+          "zh-Hant": "台股僅於交易日 09:00–13:30 成交，依升降單位、±10% 漲跌幅與整股或零股規則。"
+        },
+        "id": "market_rules",
+        "names": {
+          "en": "Taiwan market rules",
+          "zh-Hant": "台股交易規則"
+        },
+        "type": "boolean"
+      },
+      {
+        "default": "0.001425",
+        "descriptions": {
+          "en": "Broker fee as a fraction of each fill, such as 0.001425.",
+          "zh-Hant": "每筆成交的券商手續費率，例如 0.001425。"
+        },
+        "id": "fee_rate",
+        "max_length": 16,
+        "names": {
+          "en": "Fee rate",
+          "zh-Hant": "手續費率"
+        },
+        "pattern": "[0-9]{1,6}(\\.[0-9]{1,8})?",
+        "type": "text"
+      },
+      {
+        "default": "1",
+        "descriptions": {
+          "en": "Multiplies the fee, such as 0.6 for 40% off. 1: no discount.",
+          "zh-Hant": "手續費乘以此數，例如 0.6 為六折。1 表示無折扣。"
+        },
+        "id": "fee_discount",
+        "max_length": 16,
+        "names": {
+          "en": "Fee discount",
+          "zh-Hant": "手續費折扣"
+        },
+        "pattern": "[0-9]{1,6}(\\.[0-9]{1,8})?",
+        "type": "text"
+      },
+      {
+        "default": "20",
+        "descriptions": {
+          "en": "The least fee a Taiwan fill pays.",
+          "zh-Hant": "台股每筆成交最低手續費。"
+        },
+        "id": "fee_minimum",
+        "max_length": 16,
+        "names": {
+          "en": "Minimum fee (NT$)",
+          "zh-Hant": "最低手續費（新台幣）"
+        },
+        "pattern": "[0-9]{1,6}(\\.[0-9]{1,8})?",
+        "type": "text"
+      },
+      {
+        "default": "0.003",
+        "descriptions": {
+          "en": "Tax on a Taiwan share sell, as a fraction, such as 0.003.",
+          "zh-Hant": "台股賣出的交易稅率，例如 0.003。"
+        },
+        "id": "tax_rate",
+        "max_length": 16,
+        "names": {
+          "en": "Transaction tax",
+          "zh-Hant": "證券交易稅率"
+        },
+        "pattern": "[0-9]{1,6}(\\.[0-9]{1,8})?",
+        "type": "text"
+      },
+      {
+        "default": "0.0015",
+        "descriptions": {
+          "en": "Tax on selling Taiwan shares bought here earlier the same day, in whole lots, such as 0.0015. Never more than the transaction tax.",
+          "zh-Hant": "同日先在此買進再賣出的台股整股交易稅率，例如 0.0015。不會高於證券交易稅率。"
+        },
+        "id": "same_day_tax_rate",
+        "max_length": 16,
+        "names": {
+          "en": "Same-day transaction tax",
+          "zh-Hant": "當沖證券交易稅率"
+        },
+        "pattern": "[0-9]{1,6}(\\.[0-9]{1,8})?",
+        "type": "text"
+      },
+      {
+        "default": "",
+        "descriptions": {
+          "en": "Its last day, such as 2027-12-31. Empty: 2027-12-31, as the law says.",
+          "zh-Hant": "適用的最後一日，例如 2027-12-31。留空則依法為 2027-12-31。"
+        },
+        "id": "same_day_tax_until",
+        "max_length": 10,
+        "names": {
+          "en": "Same-day tax until",
+          "zh-Hant": "當沖稅率適用至"
+        },
+        "pattern": "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])",
+        "type": "text"
+      },
+      {
+        "default": "0.001",
+        "descriptions": {
+          "en": "Tax on a Taiwan ETF sell, such as 0.001.",
+          "zh-Hant": "台灣 ETF 賣出的交易稅率，例如 0.001。"
+        },
+        "id": "etf_tax_rate",
+        "max_length": 16,
+        "names": {
+          "en": "ETF transaction tax",
+          "zh-Hant": "ETF 證券交易稅率"
+        },
+        "pattern": "[0-9]{1,6}(\\.[0-9]{1,8})?",
+        "type": "text"
+      },
+      {
+        "default": "0",
+        "descriptions": {
+          "en": "Tax on a Taiwan bond ETF sell. 0: none. Leveraged and inverse bond ETFs pay the ETF tax.",
+          "zh-Hant": "台灣債券 ETF 賣出的交易稅率。0 表示免徵。槓桿型與反向型債券 ETF 依 ETF 稅率。"
+        },
+        "id": "bond_etf_tax_rate",
+        "max_length": 16,
+        "names": {
+          "en": "Bond ETF transaction tax",
+          "zh-Hant": "債券 ETF 證券交易稅率"
+        },
+        "pattern": "[0-9]{1,6}(\\.[0-9]{1,8})?",
+        "type": "text"
+      },
+      {
+        "default": "",
+        "descriptions": {
+          "en": "Its last day; the ETF tax applies after it. Empty: 2026-12-31, the law in force on 2026-12-22.",
+          "zh-Hant": "適用的最後一日，之後依 ETF 稅率。留空則為 2026-12-31（2026-12-22 時的現行法）。"
+        },
+        "id": "bond_etf_tax_until",
+        "max_length": 10,
+        "names": {
+          "en": "Bond ETF tax until",
+          "zh-Hant": "債券 ETF 稅率適用至"
+        },
+        "pattern": "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])",
+        "type": "text"
+      },
+      {
+        "default": "",
+        "descriptions": {
+          "en": "The first day the bond ETF tax also covers active bond ETFs. Empty: 2027-01-01.",
+          "zh-Hant": "債券 ETF 稅率開始適用於主動式債券 ETF 的日期。留空則為 2027-01-01。"
+        },
+        "id": "active_bond_etf_tax_from",
+        "max_length": 10,
+        "names": {
+          "en": "Active bond ETFs from",
+          "zh-Hant": "主動式債券 ETF 適用自"
+        },
+        "pattern": "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])",
+        "type": "text"
+      },
+      {
+        "default": [],
+        "descriptions": {
+          "en": "Weekdays the market is closed, such as 2027-02-08, this year's and next: nothing fills on them. Compliance counts trading days by them, for each year that has one here.",
+          "zh-Hant": "市場休市的平日，例如 2027-02-08，填今年與明年：這些日子不成交。法遵依此計算交易日，以此處列有休市日的年份為準。"
+        },
+        "id": "holidays",
+        "max_items": 32,
+        "max_length": 10,
+        "names": {
+          "en": "Market holidays",
+          "zh-Hant": "休市日"
+        },
+        "pattern": "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])",
+        "type": "list"
+      }
+    ],
+    "version": "0.3.5-beta"
+  },
+  "version": "0.3.5-beta"
+}

@@ -50,22 +50,65 @@ function mount(box,ctx){
  }
  const stepsOf=node=>[...node.querySelectorAll('button')];
 
- // ---- models: each model of each server here; allowed or not, and the default -------------------------------------
+ // ---- models: each model of each server here, under its server; allowed or not, and the default -------------------
+ // Only what is on this computer (release 0.3.5): the servers found, each a heading over its models, and last the
+ // models saved here that no server has now, under Not found on this computer, which change only when the owner says.
+ const SAVED={default:'Default model',offered:'Offered in Local Chat',acts:'Acts in the Terminal'};
+ const MISSING='~missing';
  const models=kit.mountListDetail(holders.models,option({name:'admin-models',label:t('Models'),filter:t('Search models'),
   columns:[{key:'model',label:t('Model'),text:m=>m.model+(m.isDefault?' · '+t('default'):'')},
-   {key:'server',label:t('Server'),below:true,text:m=>[m.server,m.allowed?t('offered'):t('not offered'),...(m.acts&&m.tools!==false?[t('may act')]:[])].join(' · ')}],
-  key:m=>m.server_id+'/'+m.model,itemName:m=>m.model,state:m=>m.allowed?'':'stopped',redraw:'always',
-  empty:t('No model server with models is running on this computer.'),detail:(m,pane)=>drawModel(m,pane)}));
+   {key:'server',label:t('Server'),below:true,text:m=>m.missing?[t('not found'),...m.saved.map(kind=>t(SAVED[kind]))].join(' · ')
+    :[m.server,m.allowed?t('offered'):t('not offered'),...(m.acts&&m.tools!==false?[t('may act')]:[])].join(' · ')}],
+  key:m=>m.server_id+'/'+m.model,itemName:m=>m.model,state:m=>m.allowed&&!m.missing?'':'stopped',redraw:'always',
+  group:m=>m.group,
+  empty:t('No model server with models is running on this computer.'),detail:(m,pane)=>m.missing?drawMissing(m,pane):drawModel(m,pane)}));
  const everyModel=btn('Offer every model','',()=>run(()=>pending([everyModel],models.panes.extra,async()=>{
   await fresh();
   if(!overview.allowed.length)return note(t('Every model was already offered.'));
   overview=await call('llm_admin_set_models',{allowed:[],language:ctx.locale()});draw();told();note(t('Saved'));})));
- const offeredNote=el('p','lc-status');
- models.panes.extra.append(everyModel,offeredNote);
+ const offeredNote=el('p','lc-status'),foundNote=el('p','lc-status');
+ models.panes.extra.append(foundNote,everyModel,offeredNote);
+ // The servers found, as one short line over the list: each with its models, or why it has none; none, said so. A cloud
+ // vendor on the owner's key (release 0.3.5) is marked so: whether it took the key, and how many models it lists.
+ const serverName=s=>s.cloud?f('{0} · cloud',s.name):s.name;
+ const serverText=s=>s.state==='ready'?f(s.count===1?'{0} · 1 model':'{0} · {1} models',serverName(s),s.count)
+  :s.state==='refused'?f('{0} · key refused',serverName(s)):s.state==='unreached'?f('{0} · not reached',serverName(s))
+  :s.cloud?f('{0} · no model listed',serverName(s))
+  :s.state==='key'?f('{0} · asks for a key',s.name):s.state==='off'?f('{0} · not found now',s.name)
+  :s.state==='error'?f('{0} · not a model server',s.name):f('{0} · no model ready',s.name);
+ const foundText=()=>{const found=overview?.found||[];
+  return found.length?f('Found: {0}.',found.map(serverText).join(ctx.locale().startsWith('zh')?'、':', ')):t('No model server found on this computer.');};
  function modelRows(){
   const o=overview||{servers:[]};
-  return o.servers.flatMap(s=>s.models.map(m=>({model:m.model,server:s.name,server_id:s.id,allowed:m.allowed,acts:!!m.acts,tools:m.tools,
-   isDefault:o.default?.model===m.model&&o.default?.provider===s.id})));
+  return [...o.servers.flatMap((s,at)=>s.models.map(m=>({model:m.model,server:s.name,server_id:s.id,allowed:m.allowed,acts:!!m.acts,tools:m.tools,
+   isDefault:o.default?.model===m.model&&o.default?.provider===s.id,group:{key:s.id,label:serverName(s),rank:at}}))),
+   ...(o.missing||[]).map(m=>({model:m.model,server:'',server_id:MISSING,missing:true,saved:m.saved,allowed:false,
+    group:{key:MISSING,label:t('Not found on this computer'),rank:o.servers.length}}))];
+ }
+ // A model saved here that no server has now: what it is saved as, and a button for each, pressed only by the owner.
+ const plain=name=>String(name).replace(/:latest$/,'');
+ function drawMissing(m,pane){
+  pane.innerHTML=`<div class="lc-detail"><h3>${kit.escapeHTML(m.model)}</h3>${kit.fieldsMarkup([{label:t('About'),fields:[
+   {label:t('State'),value:t('No model server on this computer has it now.')},
+   {label:t('Saved as'),value:m.saved.map(kind=>t(SAVED[kind])).join(' · ')}]}],{locale:ctx.locale()})}</div>`;
+  const steps=el('div','lc-steps'),detail=pane.querySelector('.lc-detail');
+  // Each acts on what Local LLM holds when pressed (F19).
+  const still=async kind=>{await fresh();const now=(overview.missing||[]).find(r=>r.model===m.model);return !!now&&now.saved.includes(kind);};
+  if(m.saved.includes('default'))steps.append(btn('Stop using it as the default','',()=>run(()=>pending(stepsOf(steps),detail,async()=>{
+   if(!await still('default'))return note(t('It was already not the default.'));
+   overview=await call('llm_admin_set_models',{default:'',language:ctx.locale()});draw();told();note(t('Saved'));}))));
+  if(m.saved.includes('offered'))steps.append(btn('Stop offering it','',()=>run(()=>pending(stepsOf(steps),detail,async()=>{
+   if(!await still('offered'))return note(t('It was already not offered.'));
+   // An empty list offers every model: one more model must stay offered first.
+   const list=(overview.allowed||[]).filter(name=>plain(name)!==plain(m.model));
+   if(!list.length)throw Error(t('Offer another model first.'));
+   overview=await call('llm_admin_set_models',{allowed:list,language:ctx.locale()});draw();told();note(t('Saved'));}))));
+  if(m.saved.includes('acts'))steps.append(btn('Stop letting it act','',()=>run(()=>pending(stepsOf(steps),detail,async()=>{
+   if(!await still('acts'))return note(t('It was already not allowed to act.'));
+   const list=(overview.acting||[]).filter(name=>plain(name)!==plain(m.model));
+   overview=await call('llm_admin_set_models',{acting:list,language:ctx.locale()});draw();told();note(t('Saved'));}))));
+  detail.append(steps,el('p','lc-status',t('Kept until you choose otherwise; it is offered again once a server here has it.')));
+  return drawn(stepsOf(steps));
  }
  function drawModel(m,pane){
   pane.innerHTML=`<div class="lc-detail"><h3>${kit.escapeHTML(m.model)}</h3>${kit.fieldsMarkup([{label:t('About'),fields:[
@@ -88,8 +131,7 @@ function mount(box,ctx){
   if(m.tools!==false||m.acts)steps.append(btn(m.acts?'Stop letting it act':'Let it act in the Terminal','',()=>run(()=>pending(stepsOf(steps),detail,async()=>{
    const now=await freshModel(m);
    if(now.acts===acts)return note(t(acts?'It was already allowed to act.':'It was already not allowed to act.'));
-   // Its name may be kept with or without Ollama's :latest.
-   const plain=name=>name.replace(/:latest$/,'');
+   // Its name may be kept with or without Ollama's :latest (plain).
    const list=(overview.acting||[]).filter(name=>plain(name)!==plain(now.model));if(acts)list.push(now.model);
    overview=await call('llm_admin_set_models',{acting:list,language:ctx.locale()});draw();told();note(t('Saved'));}))));
   detail.append(steps,el('p','lc-status',t('A model that may act can open pages, set parameters and use controls in the person’s Terminal; they allow each change on a card there.')));
@@ -379,7 +421,8 @@ function mount(box,ctx){
   bar.replaceChildren(...SECTIONS.map(id=>{tabs[id].textContent=t(NAMES[id])+(id==='now'&&overview.now.length?' ('+overview.now.length+')':'');return tabs[id];}),el('span','lc-spacer'),refresh);
   hint.textContent=t('Which devices may use Local LLM is set in Retis MAS Manager (Sharing).');
   models.update(modelRows());
-  const total=modelRows().length,offered=modelRows().filter(r=>r.allowed).length;
+  foundNote.textContent=foundText();
+  const total=modelRows().filter(r=>!r.missing).length,offered=modelRows().filter(r=>r.allowed&&!r.missing).length;
   offeredNote.textContent=overview.allowed.length?f('{0} of {1} models offered.',offered,total):t('Every model found is offered.');
   everyModel.hidden=!overview.allowed.length;
   now.update(overview.now);

@@ -1917,7 +1917,7 @@ installNotices({api,signedIn:()=>!!runtime.user,show:message=>toast(message,{kee
 installViewIntros({api,signedIn:()=>!!runtime.user});
 installWindowSave({api,remoteIdOf,browser:id=>ui.browsers.find(b=>b.id===id),notice:message=>toast(message),show:message=>toast(message,{keep:false})});
 installLinkGroups({account:()=>runtime.user?.id||null,api,notice:message=>toast(message),text:t,
- allBrowsers:()=>ui.workspaces.flatMap(w=>w.id===ui.workspaceId?ui.browsers:w.browsers),
+ allBrowsers:()=>ui.workspaces.flatMap(w=>w.id===ui.workspaceId?ui.browsers:w.browsers),shownBrowsers:()=>ui.browsers,
  workspaceName:b=>(ui.workspaces.find(w=>(w.id===ui.workspaceId?ui.browsers:w.browsers).includes(b))||{}).name||'',
  changed:()=>{clearTimeout(linkRender);linkRender=setTimeout(()=>{render();persist();},50);}});
 let linkRender=null;

@@ -7,8 +7,12 @@ Two ways to answer `llm_chat`:
   are found on their usual ports, and others can be added by URL (`--server`, loopback only). A call goes to the
   server that has the requested model; with none named, to the preferred model (`--model`) or the first one found.
   No key and no vendor: the prompt stays on this computer. Models are downloaded or loaded in the server itself.
+- a cloud vendor on the owner's own key (release 0.3.5, Alvin, 2026-12-29, the exception in AGENTS.md): Anthropic,
+  OpenAI, xAI, Amazon Bedrock and OpenRouter, each key typed on the Cloud tab of Retis MAS Manager's settings for Local
+  LLM. It is read from the component's settings file into memory at start, never into llm.json, and goes only to its
+  vendor's own host. A question to a cloud model goes to that company, and the owner's account with it pays.
 - the user's own vendor key: the pulser publishes each vendor's API description (Anthropic, OpenAI), and the
-  user's Terminal calls the vendor itself with the key kept in Terminal settings → LLM keys. The key never
+  user's Terminal calls the vendor itself with the key kept in Terminal settings → LLM keys. That key never
   reaches this pulser.
 
 It also serves Local Chat (本機對話, phemacast/llm_chat): each person's own conversations with the models here, from
@@ -20,7 +24,8 @@ operations go under Retis MAS Manager's `Manager: Configure`.
         [--server http://127.0.0.1:9000/v1 ...] [--health-port N]
 
 `--server` replaces the added servers kept in the state folder, and `--model` the preferred model. Without them, the
-servers, the default model and whether the usual ports are asked come from the settings chosen in Retis MAS Manager.
+servers, the default model and whether the usual ports are asked come from the settings chosen in Retis MAS Manager,
+whose form lists only the model servers found on this computer and the models they have (release 0.3.5).
 """
 import argparse
 import asyncio
@@ -38,15 +43,17 @@ OLD_DEFAULT_SERVER = 'http://127.0.0.1:11434/v1'  # the one server this pulser u
 # What AI apps on this computer are told about the two pulses they may call at /mcp (phemacast.network.mcp).
 MCP_PULSES = {
     'llm_models': 'The models the model servers on this computer (Ollama, LM Studio, vLLM, llama.cpp and others) can '
-                  'answer with now, and the one a chat without a model uses.',
-    'llm_chat': 'Ask a model running on this computer: give `prompt` or `messages`, and optionally a `model` from '
-                'llm_models and `max_tokens`. The prompt and the answer stay on this computer.',
+                  'answer with now, then those of the cloud vendors on the owner\'s keys (marked `cloud`), and the one a '
+                  'chat without a model uses.',
+    'llm_chat': 'Ask a model from llm_models: give `prompt` or `messages`, and optionally a `model` and `max_tokens`. '
+                'With a model on this computer the prompt and the answer stay on this computer; with a cloud model '
+                '(marked `cloud`) they go to that company.',
 }
 
 
 def prepare(state, port, *, model=None, servers=None):
     from phemacast.network.configure import configure, upgrade, write, use_port
-    from phemacast.pulsers.local_models import KNOWN_SERVERS, MODELS, loopback_url
+    from phemacast.pulsers.local_models import MODELS, loopback_url
     from prompits.components import settings as component_settings
     state = Path(state).expanduser().resolve()
     if state.is_relative_to(ROOT):
@@ -76,14 +83,12 @@ def prepare(state, port, *, model=None, servers=None):
         model = chosen['model']
     if isinstance(chosen.get('scan'), bool):
         local['scan'] = chosen['scan']
-    # Each usual server on its own: `<id>_on` (asked or not) and `<id>_url` (another address on this computer).
-    known = {}
-    for server in KNOWN_SERVERS:
-        on, url = chosen.get(server['id'] + '_on'), loopback_url(chosen.get(server['id'] + '_url'))
-        if isinstance(on, bool) or url:
-            known[server['id']] = {**({'enabled': on} if isinstance(on, bool) else {}), **({'url': url} if url else {})}
-    if chosen or 'known' not in local:  # saved settings say it all; an address not on this computer keeps the usual one
-        local['known'] = known
+    local['known'] = known_servers(local.get('known'), chosen)
+    off = cloud_off(local.get('cloud_off'), chosen)  # the cloud vendors switched off, kept only when there are any
+    if off:
+        local['cloud_off'] = off
+    else:
+        local.pop('cloud_off', None)
     if servers is not None:
         urls = [loopback_url(url) for url in servers]
         if not all(urls):
@@ -93,6 +98,63 @@ def prepare(state, port, *, model=None, servers=None):
         local['model'] = model.strip()
     write(path, document)
     return path
+
+
+def known_servers(kept, chosen):
+    """What the owner chose for each usual server, kept here: {id: {"enabled": false, "url": another address}}, only
+    what differs from its usual (release 0.3.5). The Manager's Model servers list lists only the servers found and saves
+    only the rows the owner changed (`model_servers`), applied over what was kept; the settings from before, one row per
+    usual server (`<id>_on`, `<id>_url`), are applied first while they are still saved (until the form is next saved).
+    A server that isn't usual, or an address not on this computer, is left out rather than stopping the component."""
+    from phemacast.pulsers.local_models import KNOWN_SERVERS, loopback_url
+    from phemacast.pulsers.local_servers import default_url
+    usual = {server['id']: server for server in KNOWN_SERVERS}
+    known = {key: dict(value) for key, value in (kept or {}).items() if key in usual and isinstance(value, dict)}
+    rows = [{'server': key, **({'on': chosen[key + '_on']} if isinstance(chosen.get(key + '_on'), bool) else {}),
+             **({'url': chosen[key + '_url']} if key + '_url' in chosen else {})} for key in usual]
+    rows += [row for row in chosen.get('model_servers') or [] if isinstance(row, dict)]
+    for row in rows:
+        key = row.get('server')
+        if key not in usual:
+            continue
+        entry = known.setdefault(key, {})
+        if isinstance(row.get('on'), bool):
+            entry['enabled'] = row['on']
+        url = loopback_url(row.get('url'))
+        if url:
+            entry['url'] = url
+    for key, entry in list(known.items()):  # only what differs from the usual
+        if entry.get('enabled') is not False:
+            entry.pop('enabled', None)
+        if loopback_url(entry.get('url')) in ('', default_url(usual[key])):
+            entry.pop('url', None)
+        if not entry:
+            known.pop(key)
+    return known
+
+
+def cloud_off(kept, chosen):
+    """The cloud vendors the owner switched off, kept here (no key: those stay in the component's settings file). The
+    Cloud vendors list saves only the rows the owner changed (`cloud_vendors`), applied over what was kept."""
+    from phemacast.pulsers.local_servers import CLOUD_VENDORS
+    vendors = [vendor['id'] for vendor in CLOUD_VENDORS]
+    off = {item for item in kept or [] if item in vendors}
+    for row in chosen.get('cloud_vendors') or []:
+        if isinstance(row, dict) and row.get('vendor') in vendors and isinstance(row.get('on'), bool):
+            (off.discard if row['on'] else off.add)(row['vendor'])
+    return [vendor for vendor in vendors if vendor in off]
+
+
+def cloud_vendors(state, document, client=None):
+    """The cloud vendors on the owner's keys, as typed on Local LLM's Cloud tab (release 0.3.5): each key read from the
+    component's settings file into memory only, never into llm.json, a log or a reply."""
+    from phemacast.pulsers.local_models import CloudVendors
+    from phemacast.pulsers.local_servers import CLOUD_VENDORS
+    from prompits.components import settings as component_settings
+    chosen = component_settings.read(state)
+    return CloudVendors({vendor['id']: chosen.get(vendor['id'] + '_key') for vendor in CLOUD_VENDORS},
+                        region=str(chosen.get('bedrock_region') or ''), client=client,
+                        off=(document.get('local_models') or {}).get('cloud_off') or [])
 
 
 def pulser_config(document):
@@ -123,16 +185,16 @@ def pulser_config(document):
     network['operation_seconds'] = {'llm_chat': CALL_SECONDS}
     return {'name': NAME, 'host': '127.0.0.1', 'port': network['port'], 'plaza_url': '', 'role': 'pulser',
             'description': 'LLM chat with the models on this computer (Ollama, LM Studio, vLLM, llama.cpp and others), '
-                           'or with your own vendor key from your Terminal.',
+                           'with cloud vendors on its owner\'s keys, or with your own vendor key from your Terminal.',
             'default_points': 0, 'max_tokens': site.get('max_tokens', 8192),
             'providers': providers, 'supported_pulses': pulses, 'local_network': network}
 
 
-def local_models(document, client=None):
+def local_models(document, client=None, cloud=None):
     from phemacast.pulsers.local_models import LocalModels
     local = document.get('local_models') or {}
     return LocalModels(local.get('servers') or [], scan=local.get('scan', True) is not False, client=client,
-                       known=local.get('known') or {})
+                       known=local.get('known') or {}, cloud=cloud)
 
 
 # The canonical models Local Chat's news and web search ask the person's Terminal for (phemacast/llm_chat/tools.py): a
@@ -156,7 +218,7 @@ def build(path, *, client=None, computer=None, clients=None):
     from phemacast.pulsers.local_chat import LocalChat
     from phemacast.pulsers.local_models import LocalLLMPulser
     document = json.loads(Path(path).read_text())
-    models = local_models(document, client)
+    models = local_models(document, client, cloud_vendors(Path(path).parent, document, client))
     config = pulser_config(document)
     pulser = LocalLLMPulser(config=config, auto_register=False, local_models=models,
                             preferred_model=(document.get('local_models') or {}).get('model') or '')
@@ -175,12 +237,21 @@ def build(path, *, client=None, computer=None, clients=None):
     return pulser, resource, models
 
 
-def health(models):
+def health(models, chosen=None, refresh=False):
     from prompits.components.health import health_payload
+    # `refresh`: the owner pressed Refresh on the settings form, so the servers are asked again now.
+    details = models.details(chosen, refresh=refresh)
     status = models.status()
-    # Each server's state and the models found, beside its settings in Retis MAS Manager.
+    # The servers found and the models they have, as Retis MAS Manager's settings form lists them (release 0.3.5);
+    # `chosen`: the default and embedding models saved, shown as not found when no server has them now.
     return health_payload(ready=status['ready'], version='', reason=status['reason'], needs=status['needs'],
-                          reasons=status['reasons'], details=models.details())
+                          reasons=status['reasons'], details=details)
+
+
+def chosen_models(pulser):
+    """The default model and the embedding model chosen now (Local Chat's admin page may have changed them)."""
+    chat = getattr(pulser, 'local_chat', None)
+    return {'model': pulser.preferred_model, 'embedding_model': str(chat.setting('embedding_model') or '') if chat else ''}
 
 
 async def serve(path, health_port=None):
@@ -195,7 +266,8 @@ async def serve(path, health_port=None):
         clients = None
     if clients is not None:
         pulser.local_chat.use_link(AssetLink(clients, asyncio.get_running_loop()))
-    checker = await serve_health(health_port, lambda: health(models)) if health_port else None
+    checker = await serve_health(health_port, lambda refresh=False: health(models, chosen_models(pulser), refresh=refresh)) \
+        if health_port else None
     try:
         await resource.task
     finally:
